@@ -66,6 +66,7 @@ import {
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, NAME_MAX,
   S_IFMT, S_IFDIR, S_IFREG, S_IFLNK,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "debugfs";
@@ -116,22 +117,26 @@ const TABLE_W = 820;
 const ROWS_WANTED = 18;
 const DEFAULT_H = STEPS_TOP + ROWS_WANTED * ROW_H + FOOT_H;
 
-const PAPER = 0x0e1217ff;
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x9aa5b4ff;
-const HEAD_INK = 0xbcc8d6ff;
-const RULE = 0x29313cff;
-const BAND_PAPER = 0x141a21ff;
-const CURSOR_FILL = 0x2d4a6bff;
-const OUTLINE = 0x9fc6f0ff;
+/* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
+ * chrome read. The local names are what keep each draw site reading as prose about its own
+ * surfaces. */
+const pal = paletteFor(SCHEME_DEFAULT);
+const PAPER = pal.PAPER;
+const INK = pal.INK;
+const INK_DIM = pal.INK_DIM;
+const HEAD_INK = pal.HEAD_INK;
+const RULE = pal.RULE;
+const BAND_PAPER = pal.PLATE;
+const CURSOR_FILL = pal.SELECT_PLATE;
+const OUTLINE = pal.FOCUS_RING;
 /** A row that carries the finding this view is about: an inode with more than one name, a journal
  *  that stopped mid-replay, a mount that is read-only when the volume is not. One warm colour, as
  *  `src/bin/top.mjs` gives a zombie, because the colour is the only way a table says so at a
  *  glance. */
-const MARK_INK = 0xe8946cff;
+const MARK_INK = pal.FAIL_INK;
 /** A figure that is not a reading. Dimmer than `INK_DIM`, so a column of em dashes reads as a
  *  column that is withholding rather than as a column that is broken. */
-const UNKNOWN_INK = 0x6b7684ff;
+const UNKNOWN_INK = pal.SELF_INK;
 
 /**
  * The mark for a figure this program has no reading for, and it is `src/bin/top.mjs`' and

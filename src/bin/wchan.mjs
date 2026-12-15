@@ -56,6 +56,7 @@ import {
   SYS_NAME, unpackI64,
   F_SINK, F_FILE, F_PIPE_R, F_PIPE_W, F_TTY, F_WIN, F_SYNTH, F_TMP, F_PTY_M, F_DATA,
   REARM_MS, HB_MISS_LIMIT, HB_PERIOD_MS,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "wchan";
@@ -132,30 +133,34 @@ const TABLE_W = 760;
 const ROWS_WANTED = 14;
 const DEFAULT_H = ROWS_TOP + ROWS_WANTED * ROW_H + BAND_H + FOOT_H;
 
-const PAPER = 0x0e1217ff;
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x9aa5b4ff;
-const HEAD_INK = 0xbcc8d6ff;
-const RULE = 0x29313cff;
-const CURSOR_FILL = 0x2d4a6bff;
-const OUTLINE = 0x9fc6f0ff;
+/* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
+ * chrome read. The local names are what keep each draw site reading as prose about its own
+ * surfaces. */
+const pal = paletteFor(SCHEME_DEFAULT);
+const PAPER = pal.PAPER;
+const INK = pal.INK;
+const INK_DIM = pal.INK_DIM;
+const HEAD_INK = pal.HEAD_INK;
+const RULE = pal.RULE;
+const CURSOR_FILL = pal.SELECT_PLATE;
+const OUTLINE = pal.FOCUS_RING;
 /** The bottom band's paper, a shade off `PAPER` so a split reads as two regions without a second
  *  rule. */
-const BAND_PAPER = 0x141a21ff;
-const TRACK_FILL = 0x1d242dff;
+const BAND_PAPER = pal.PLATE;
+const TRACK_FILL = pal.PLATE_LIT;
 /** A zombie, and a figure that contradicts itself. `src/bin/top.mjs`' zombie ink and
  *  `src/bin/xray.mjs`' refusal ink are the same warm orange, for the same reason: it is the one
  *  thing in the table a reader scans for. */
-const WARN_INK = 0xe8946cff;
+const WARN_INK = pal.FAIL_INK;
 /** A process that is parked — the amber of a thing in flight, `src/bin/xray.mjs`' `INSIDE_INK`. */
-const PARKED_INK = 0xc8b06cff;
+const PARKED_INK = pal.INSIDE_INK;
 /** The observer's own row, dimmer than everything else. It is an honest row and not noise, so it is
  *  drawn rather than hidden — but a reader looking for what the system is waiting on should not
  *  have to subtract this program by eye. */
-const SELF_INK = 0x6b7684ff;
+const SELF_INK = pal.SELF_INK;
 /** A joined blocking relationship: both ends named, which is the one thing here no other view can
  *  show. */
-const JOIN_INK = 0x8fd49bff;
+const JOIN_INK = pal.JOIN_INK;
 
 /** The mark for a figure that is NOT measured, and it is `src/bin/top.mjs`' and
  *  `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and a `0`

@@ -26,6 +26,7 @@
 
 import {
   WIN_CAP_H, WIN_INSET, GRIP_N_PX, GRIP_CORNER_PX, blurRingArea, blurBoxArea,
+  cssColor, paletteFor, SCHEME_DEFAULT,
 } from "../abi.mjs";
 import { TARGET_MIN_PX, TARGET_MIN_AA_PX } from "./touch.mjs";
 /* The class the terminal widget writes when the keyboard is elsewhere. Imported rather than
@@ -121,9 +122,15 @@ export const FONT_PX = 12;
  * paper that has moved.
  */
 
+/* THE CHROME READS THE SAME PALETTE THE PROGRAMS DO. `PALETTE` in `src/abi.mjs` is the one
+ * definition; this sheet is generated, so a role arrives here as a `cssColor` of the same integer a
+ * program fills a rectangle with. That is what stops the client area and the program inside it from
+ * being two statements of one colour. */
+const pal = paletteFor(SCHEME_DEFAULT);
+
 /** The terminal screen's paper and its ink. */
-export const TERM_PAPER = "#fbfdff";
-export const TERM_INK = "#17242f";
+export const TERM_PAPER = cssColor(pal.TERM_PAPER);
+export const TERM_INK = cssColor(pal.TERM_INK);
 
 /** WHERE THE TEXT IS MARKED, in both of its states: a solid block where the keyboard is, and a
  *  hairline around the same extent where it is not. Black rather than the shell's blue, by
@@ -134,7 +141,7 @@ export const TERM_INK = "#17242f";
  *  and the pair of states is the same pair. A second hex is how one of them comes to sit on a paper
  *  that has moved. The glyphs invert to `TERM_PAPER` under a selection's block and are left alone
  *  under the outline, which is why the outline needs no second ink. */
-export const MARK_INK = "#000";
+export const MARK_INK = cssColor(pal.MARK_INK);
 
 /** The outline's width, CSS px. One, so it is a hairline that does not move a glyph. */
 export const MARK_EDGE_PX = 1;
@@ -465,10 +472,10 @@ export function styleSheet() {
   position: absolute;
   left: ${INSET}px; right: ${INSET}px; top: ${CAP_H}px; bottom: ${INSET}px;
   display: flex; min-height: 0;
-  background: #f4f7fb;
+  background: ${cssColor(pal.BODY_FILL)};
   border-top: 1px solid rgba(255,255,255,.65);
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);
-  color: #10212f;
+  color: ${cssColor(pal.INK)};
   overflow: hidden;
 }
 .aero-desktop .terminal {
@@ -534,7 +541,7 @@ export function styleSheet() {
  * rectangle nobody renders — so 'src/wm/surface.mjs' sets width, height, flex and both min-* floors
  * inline, on every host. A copy here would be a second statement of a fact with one owner, and the
  * hosts that do not load this sheet would not get it. */
-.aero-desktop .window-body canvas { background: #fff }
+.aero-desktop .window-body canvas { background: ${cssColor(pal.CANVAS_FILL)} }
 
 .aero-desktop .is-not-responding .window-title h2 { color: #d8dde2 }
 .aero-desktop .is-not-responding .aero-sheen { background: rgba(190,190,190,.28) }

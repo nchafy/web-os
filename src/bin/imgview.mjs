@@ -45,6 +45,7 @@ import {
   DOBJ_BITMAP, DOBJ_PNG,
   DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
   decodeBitmap, encodeTextRun, fmtBit, fmtsOf, fmtName, keyBytesOf,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "imgview";
@@ -75,14 +76,18 @@ const BAND_H_CSS = 24;
  *  `px()` is the one thing that turns it into the SURFACE px `DL_TEXT`'s `a2` carries. */
 const REASON_PX_CSS = 11;
 
-const PAPER = 0x0b0d11ff;
-const FRAME = 0x3a3f48ff;
+/* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
+ * chrome read. The local names are what keep each draw site reading as prose about its own
+ * surfaces. */
+const pal = paletteFor(SCHEME_DEFAULT);
+const PAPER = pal.PAPER;
+const FRAME = pal.BAND_UNKNOWN;
 /** The colour of a REFUSAL. A reader must be able to tell "nothing arrived" from "something
  *  arrived that I cannot show", and those are the two things this window can be. */
-const REFUSED = 0xd84a7aff;
+const REFUSED = pal.REFUSED_INK;
 /** And of a target that is being dragged over, which is the only feedback a drag has from inside
  *  the receiving process. */
-const HOVER = 0xd8d14aff;
+const HOVER = pal.HOVER_INK;
 
 /**
  * THE MOST PIXELS THIS PROGRAM WILL DRAW, because every one of them is a FILL_RECT.

@@ -59,6 +59,7 @@ import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "arena";
@@ -755,23 +756,27 @@ const PANE_LEAD = 14;
 const TABLE_W = 760;
 const DEFAULT_H = FREE_TOP + FREE_H + STATUS_H + FOOT_H + 6;
 
-const PAPER = 0x0e1217ff;
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x9aa5b4ff;
-const HEAD_INK = 0xbcc8d6ff;
-const RULE = 0x29313cff;
-const BAND_PAPER = 0x141a21ff;
+/* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
+ * chrome read. The local names are what keep each draw site reading as prose about its own
+ * surfaces. */
+const pal = paletteFor(SCHEME_DEFAULT);
+const PAPER = pal.PAPER;
+const INK = pal.INK;
+const INK_DIM = pal.INK_DIM;
+const HEAD_INK = pal.HEAD_INK;
+const RULE = pal.RULE;
+const BAND_PAPER = pal.PLATE;
 /** The arena's free space. Darker than the band, so a hole reads as absence rather than as another
  *  colour of block. */
-const HOLE_FILL = 0x1d242dff;
-const OUTLINE = 0x9fc6f0ff;
+const HOLE_FILL = pal.PLATE_LIT;
+const OUTLINE = pal.FOCUS_RING;
 /** A refusal's INK, and `xray`'s and `top`'s for the same reason: it is the one thing a reader
  *  scans for, so it gets the one warm colour. */
-const FAIL_INK = 0xe8946cff;
+const FAIL_INK = pal.FAIL_INK;
 /** The declaration's INK. Not warm — it is not a failure — and not dim, because a reader must not
  *  be able to skip it. */
-const DECL_INK = 0xc8b06cff;
-const FOCUS_FILL = 0x2d4a6bff;
+const DECL_INK = pal.INSIDE_INK;
+const FOCUS_FILL = pal.SELECT_PLATE;
 
 /**
  * The block colours, indexed by the id read out of the arena.
@@ -781,9 +786,7 @@ const FOCUS_FILL = 0x2d4a6bff;
  * share a colour — which is why the map also outlines the block the current op touched, and why
  * the sequence pane carries the id in text.
  */
-const BLOCK_INKS = Object.freeze([
-  0x5e9ad6ff, 0x8fd49bff, 0xd9a0deff, 0xe3cc74ff, 0x7fd2d2ff, 0xd98f8fff,
-]);
+const BLOCK_INKS = pal.CATEGORY_INKS;
 
 /** The mark for a figure that was not measured, and it is `src/bin/files.mjs`', `src/bin/top.mjs`'
  *  and `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and
@@ -1389,7 +1392,7 @@ export function frameOps(view) {
           ? "coalesce all"
           : `mode ${op.coalesce ? "on free" : "deferred"}`;
     line(`${String(i + 1).padStart(4)} ${applied ? " " : "·"} ${what}`, {
-      x: paneLeft, y, rgba: applied ? (atCursor ? INK : INK_DIM) : 0x5b6472ff, cols: paneCols,
+      x: paneLeft, y, rgba: applied ? (atCursor ? INK : INK_DIM) : INK_DIM, cols: paneCols,
     });
   }
 

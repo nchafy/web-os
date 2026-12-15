@@ -66,6 +66,7 @@ import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME, errName,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "xray";
@@ -203,28 +204,32 @@ const TABLE_W = 760;
 const ROWS_WANTED = 17;
 const DEFAULT_H = STEPS_TOP + ROWS_WANTED * ROW_H + LEARN_BAND_H + FOOT_H;
 
-const PAPER = 0x0e1217ff;
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x9aa5b4ff;
-const HEAD_INK = 0xbcc8d6ff;
-const RULE = 0x29313cff;
-const CURSOR_FILL = 0x2d4a6bff;
-const OUTLINE = 0x9fc6f0ff;
+/* THE PALETTE, BOUND AND NOT OWNED. `PALETTE` in `src/abi.mjs` holds these roles once, for every
+ * program and for the chrome; this file names them locally so each draw site still reads as prose
+ * about its own surfaces. */
+const pal = paletteFor(SCHEME_DEFAULT);
+const PAPER = pal.PAPER;
+const INK = pal.INK;
+const INK_DIM = pal.INK_DIM;
+const HEAD_INK = pal.HEAD_INK;
+const RULE = pal.RULE;
+const CURSOR_FILL = pal.SELECT_PLATE;
+const OUTLINE = pal.FOCUS_RING;
 /** The bottom band's paper and the right pane's, a shade off `PAPER` so a split reads as two
  *  regions without a second rule. */
-const BAND_PAPER = 0x141a21ff;
+const BAND_PAPER = pal.PLATE;
 /** THE TIMELINE'S TRACK: darker than the band so the refusal ticks on it read. */
-const TRACK_FILL = 0x1d242dff;
+const TRACK_FILL = pal.PLATE_LIT;
 /** A FAILED CALL'S INK. A negative `r0` is an errno and is the one thing in the list a reader
  *  scans for, so it gets the one warm colour — `src/bin/top.mjs`' zombie ink, for the same
  *  reason: the colour is the only way a table says that at a glance. */
-const FAIL_INK = 0xe8946cff;
+const FAIL_INK = pal.FAIL_INK;
 /** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise, so
  *  they are drawn rather than hidden — but a reader looking for what the SYSTEM did should not have
  *  to subtract this program by eye. */
-const SELF_INK = 0x6b7684ff;
+const SELF_INK = pal.SELF_INK;
 /** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
-const INSIDE_INK = 0xc8b06cff;
+const INSIDE_INK = pal.INSIDE_INK;
 
 /**
  * THE FOUR VERDICTS AND THEIR MARKS, which are `docs/LEARNING-MODE.md` §7's own — `● live
@@ -240,10 +245,10 @@ const INSIDE_INK = 0xc8b06cff;
  * who read it as `live` would carry the wrong lesson away.
  */
 const VERDICTS = Object.freeze({
-  live: { mark: "●", ink: 0x8fd49bff },
-  partial: { mark: "◐", ink: 0xe3cc74ff },
-  inverted: { mark: "◑", ink: 0xd99adeff },
-  absent: { mark: "○", ink: 0x8f9aa8ff },
+  live: { mark: "●", ink: pal.VERDICT_LIVE },
+  partial: { mark: "◐", ink: pal.VERDICT_PARTIAL },
+  inverted: { mark: "◑", ink: pal.VERDICT_INVERTED },
+  absent: { mark: "○", ink: pal.VERDICT_ABSENT },
 });
 
 /** THE THREE HONESTY CATEGORIES, `docs/LEARNING-MODE.md` §2's own. A claim about THE VIEW. An

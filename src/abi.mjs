@@ -2379,6 +2379,283 @@ export function pixelColor(rgba) {
   return `rgba(${c.r},${c.g},${c.b},${c.a})`;
 }
 
+/* ---- THE COLOUR SCHEME, AND THE ONE PALETTE EVERY SURFACE DRAWS FROM --------------------------
+ *
+ * WHY THIS IS IN `src/abi.mjs` AND NOT IN `src/libos/std.mjs`, which is where a userland convention
+ * belongs: `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is `["/src/abi.mjs"]`, so this is the only
+ * module a program may import, and std arrives as `env.std` at RUN time. A palette read at module
+ * scope — which is what every one of these programs does, because its metrics object is frozen at
+ * load — cannot come from std without being read a syscall at a time before the first draw. The
+ * caret-form row in `CLAUDE.md`'s known-copies list makes the same argument for the same reason.
+ *
+ * It is integers and a pure accessor, so it does not give this module behaviour: no read, no write,
+ * no capability. `src/wm/aero.mjs` imports it page-side and `cssColor`s what it needs, which is how
+ * the chrome and the programs stop being two statements of one colour.
+ *
+ * THE VALUES ARE THE NUMBERS THE SCHEME IS MADE OF AND THEY ARE NOT INTERCHANGEABLE WITH TASTE.
+ * Each one clears the WCAG 2.2 floor its ROLE owes against the surface it sits on — 4.5 for text
+ * (SC 1.4.3), 3.0 for a graphical object a reader must be able to see (SC 1.4.11) — and
+ * `mockups/theme.html` is where every pair is computed and shown.
+ *
+ * THREE VALUES CHANGED RATHER THAN BEING PORTED, each because the arithmetic refused the original:
+ *   - `BAND_UNKNOWN` was 0x3a3f48, which is 1.71 against the paper where its role owes 3.0. A row's
+ *     band IS its format (`src/bin/files.mjs`), so it is not decoration. One value now, clearing
+ *     both papers, because a mid grey can.
+ *   - `MARK_INK` is black BY INSTRUCTION and stays black in the LIGHT scheme, where it reads 20.60.
+ *     On the dark paper it is 1.16 — which `src/bin/editor.mjs`'s own docstring states as "a weak
+ *     mark, and that is worth saying" — so the dark scheme inverts it. Light being the default is
+ *     what makes the instruction's value the one a reader meets.
+ *   - Every band and selection hue PASSES on dark paper and FAILS on light: the green 0x9fd4a8 is
+ *     10.76 against 0x12161c and 1.65 against the light paper. Inverting only the ink would have
+ *     left a selected row invisible to a reader who cannot separate it by hue, so the light column
+ *     darkens each hue and keeps the near-black ink on it.
+ */
+
+/** The three values of `org.freedesktop.appearance color-scheme`, which is the name this setting
+ *  has (<https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html>).
+ *  `NO_PREFERENCE` is not a palette: it RESOLVES to one, against the browser's own preference. */
+export const SCHEME_NO_PREFERENCE = 0;
+export const SCHEME_DARK = 1;
+export const SCHEME_LIGHT = 2;
+
+/** WHAT A READER WHO HAS NEVER CHOSEN GETS. Light, by instruction. */
+export const SCHEME_DEFAULT = SCHEME_LIGHT;
+
+/** The spelling a human writes and reads, in both directions. `auto` and not `no-preference`: it is
+ *  what the one command takes, and the portal's own word is a value of a D-Bus variant rather than
+ *  anything a person types. */
+export const SCHEME_NAME = Object.freeze({
+  [SCHEME_NO_PREFERENCE]: "auto",
+  [SCHEME_DARK]: "dark",
+  [SCHEME_LIGHT]: "light",
+});
+export const SCHEME_BY_NAME = Object.freeze({
+  auto: SCHEME_NO_PREFERENCE, dark: SCHEME_DARK, light: SCHEME_LIGHT,
+});
+
+/**
+ * ONE PALETTE, TWO SCHEMES, ONE KEY SET. Every role below is drawn by at least two surfaces; a role
+ * drawn by one is still here, because the alternative is a program holding a colour nothing else can
+ * see and the next scheme forgetting it exists.
+ *
+ * A KEY MISSING FROM EITHER SCHEME IS A DRAWING NOBODY SEES — `fill(ops, x, y, w, h, undefined)`
+ * encodes as 0 and paints transparent black — so the two key sets are asserted equal at module load
+ * rather than at a draw. The assertion is below the tables.
+ */
+const LIGHT = {
+  /* The paper, and it is ONE paper for all four programs. The tree graded it — editor and files
+   * 0x12161c, top 0x10151b, xray 0x0e1217, denser views on deeper paper — and that ladder is what
+   * "the same palette across apps" removes: four near-whites are one white, so the grade had
+   * nothing left to say on this side. */
+  PAPER: 0xfbfdffff,
+  /** A DESKTOP'S PAPER, AND IT IS NO PAPER AT ALL: transparent in both schemes, so the WALLPAPER is
+   *  what a reader sees between the icons. */
+  DESKTOP_PAPER: 0x00000000,
+  /** The window body behind a program's canvas, and the canvas's own ground. Chrome rather than
+   *  paper: `.window-body` carries a border-top and an inset shadow, so it is a surface of its own. */
+  BODY_FILL: 0xf4f7fbff,
+  CANVAS_FILL: 0xffffffff,
+
+  INK: 0x10212fff,
+  INK_DIM: 0x5a6a7aff,
+  HEAD_INK: 0x35485aff,
+  /** A separator and a plate: no contrast floor, because neither carries anything on its own. */
+  RULE: 0xccd8e5ff,
+  PLATE: 0xe9eff6ff,
+  PLATE_LIT: 0xdde7f2ff,
+  LIT_FILL: 0xe8eef6ff,
+  HOVER_WASH: 0x1a73c724,
+
+  /** The caret and the selection, which are two facts with one decision behind them. */
+  MARK_INK: 0x000000ff,
+  /** The glyph over a filled mark: the paper, in both schemes. The terminal already inverts its
+   *  glyphs; a LIGHT editor's ink is 1.28 against black, so it inverts here too. */
+  MARK_GLYPH: 0xfbfdffff,
+
+  FOCUS_RING: 0x1a73c7ff,
+  OUTLINE: 0x5a6a7aff,
+  SELECT_FILL: 0x3f8f55ff,
+  SELECT_FILL_DIR: 0xb4781aff,
+  INK_SELECTED: 0x0b1118ff,
+  /** `top`'s selected row, which is a PLATE and not a hue: the state is carried by `OUTLINE` over
+   *  it, which is why this one owes no floor and that one does. */
+  SELECT_PLATE: 0xcfe0f2ff,
+
+  BAND_PNG: 0x2b7fbeff,
+  BAND_BITMAP: 0x3f8f55ff,
+  BAND_TEXT: 0x6f7a88ff,
+  BAND_DIR: 0xb4781aff,
+  BAND_UNKNOWN: 0x7b8694ff,
+  /** The rubber band: a translucent wash inside a solid edge. The alpha is the low byte. */
+  BAND_WASH: 0x2b7fbe3c,
+  BAND_EDGE: 0x1a73c7ff,
+  BAR_THUMB: 0x7b8694ff,
+  BAR_THUMB_EDGE: 0x5a6a7aff,
+
+  /** A zombie in `top` and a failed call in `xray` are one ink, and were one value in the tree
+   *  before they were one name. */
+  FAIL_INK: 0xa8431aff,
+  SELF_INK: 0x5a6a7aff,
+  INSIDE_INK: 0x846312ff,
+  VERDICT_LIVE: 0x2f7a46ff,
+  VERDICT_PARTIAL: 0x8a6610ff,
+  VERDICT_INVERTED: 0x8156b8ff,
+  VERDICT_ABSENT: 0x5a6a7aff,
+
+  /** A JOINED PAIR in `src/bin/wchan.mjs` — one end parked on the other. The same green
+   *  `VERDICT_LIVE` carries and deliberately NOT that role: a verdict is a claim about a mechanism
+   *  and a join is a reading of two processes, so the day one of them needs its own hue, it has
+   *  one to change. */
+  JOIN_INK: 0x2f7a46ff,
+  /**
+   * SIX MARKS THAT MUST BE TOLD APART, for a view that colours items by identity rather than by
+   * kind — `src/bin/arena.mjs` colours a block by `id % length` so a reader can watch one MOVE
+   * between two policies' maps.
+   *
+   * AN ARRAY ROLE AND NOT SIX ROLES: nothing names an individual one, the index is arithmetic over
+   * the length, and a seventh would be a seventh row here rather than an edit anywhere else. All
+   * six clear SC 1.4.11's 3.0 against both papers, which the tree's six did not: against the light
+   * paper they measured 1.57 to 2.91, so a map of blocks would have been six washes of white.
+   */
+  CATEGORY_INKS: Object.freeze([
+    0x2b7fbeff, 0x2f7a46ff, 0x8156b8ff, 0x8a6610ff, 0x136f73ff, 0xa8433fff,
+  ]),
+  /** A REFUSAL, in `src/bin/imgview.mjs`: a picture this program will not decode. Its own hue
+   *  because a refusal is neither a failure in flight (`FAIL_INK`) nor a verdict. */
+  REFUSED_INK: 0xb02255ff,
+  /** WHAT THE POINTER IS OVER, as a mark rather than a wash — `imgview`'s hovered region. */
+  HOVER_INK: 0x6f6a00ff,
+
+  TERM_PAPER: 0xfbfdffff,
+  TERM_INK: 0x17242fff,
+  TERM_PROMPT: 0x1a5fa8ff,
+};
+
+const DARK = {
+  PAPER: 0x12161cff,
+  DESKTOP_PAPER: 0x00000000,
+  BODY_FILL: 0x12161cff,
+  CANVAS_FILL: 0x12161cff,
+
+  INK: 0xe8edf4ff,
+  INK_DIM: 0x97a1afff,
+  HEAD_INK: 0xbcc8d6ff,
+  RULE: 0x2a313bff,
+  PLATE: 0x1a2027ff,
+  PLATE_LIT: 0x27313cff,
+  LIT_FILL: 0x1e2630ff,
+  HOVER_WASH: 0x9fc6f024,
+
+  /** INVERTED, and this is the one role whose dark value is NOT the tree's. See the block above. */
+  MARK_INK: 0xe8edf4ff,
+  MARK_GLYPH: 0x12161cff,
+
+  FOCUS_RING: 0x8fd0ffff,
+  OUTLINE: 0xdde3ebff,
+  SELECT_FILL: 0x9fd4a8ff,
+  SELECT_FILL_DIR: 0xe8aa3cff,
+  INK_SELECTED: 0x0b1118ff,
+  SELECT_PLATE: 0x2d4a6bff,
+
+  BAND_PNG: 0x4a9bd8ff,
+  BAND_BITMAP: 0x9fd4a8ff,
+  BAND_TEXT: 0x8a8f98ff,
+  BAND_DIR: 0xe8aa3cff,
+  /** 0x3a3f48 in the tree, which is 1.71 against this paper. See the block above. */
+  BAND_UNKNOWN: 0x7b8694ff,
+  BAND_WASH: 0x4a9bd83c,
+  BAND_EDGE: 0x8fd0ffff,
+  BAR_THUMB: 0x7b8694ff,
+  BAR_THUMB_EDGE: 0x97a1afff,
+
+  FAIL_INK: 0xe8946cff,
+  SELF_INK: 0x6b7684ff,
+  INSIDE_INK: 0xc8b06cff,
+  VERDICT_LIVE: 0x8fd49bff,
+  VERDICT_PARTIAL: 0xe3cc74ff,
+  VERDICT_INVERTED: 0xd99adeff,
+  VERDICT_ABSENT: 0x8f9aa8ff,
+
+  JOIN_INK: 0x8fd49bff,
+  CATEGORY_INKS: Object.freeze([
+    0x5e9ad6ff, 0x8fd49bff, 0xd9a0deff, 0xe3cc74ff, 0x7fd2d2ff, 0xd98f8fff,
+  ]),
+  REFUSED_INK: 0xd84a7aff,
+  HOVER_INK: 0xd8d14aff,
+
+  TERM_PAPER: 0x12161cff,
+  TERM_INK: 0xe8edf4ff,
+  TERM_PROMPT: 0x8fd0ffff,
+};
+
+/* THE TWO KEY SETS ARE ASSERTED EQUAL AT MODULE LOAD, both ways, which is the same shape
+ * `WITEM_TRAY`'s exclusivity assertion has and for the same reason: a role present in one scheme
+ * and absent from the other is an `undefined` that encodes as 0 and paints TRANSPARENT BLACK. It
+ * draws, it throws nothing, and it is invisible in exactly one of the two schemes — so the check
+ * that would catch it is the one nobody runs in both. */
+{
+  const l = Object.keys(LIGHT).sort(), d = Object.keys(DARK).sort();
+  const missing = (a, b) => a.filter((k) => !b.includes(k));
+  const lackedByDark = missing(l, d), lackedByLight = missing(d, l);
+  if (lackedByDark.length || lackedByLight.length) {
+    throw new Error(
+      `PALETTE: the schemes disagree about roles — dark lacks [${lackedByDark}], ` +
+      `light lacks [${lackedByLight}]`);
+  }
+  /* AND AN ARRAY ROLE'S LENGTHS, because a key set says nothing about them: a six-colour light set
+   * beside a five-colour dark one indexes `undefined` on the sixth item in exactly one scheme, and
+   * `undefined` encodes as 0 and paints transparent black. Same failure as a missing key, one level
+   * in. */
+  for (const k of l) {
+    const a = LIGHT[k], b = DARK[k];
+    if (Array.isArray(a) !== Array.isArray(b)) {
+      throw new Error(`PALETTE: ${k} is an array in one scheme and not the other`);
+    }
+    if (Array.isArray(a) && a.length !== b.length) {
+      throw new Error(`PALETTE: ${k} is ${a.length} long in light and ${b.length} in dark`);
+    }
+  }
+}
+
+/** Every role, per scheme. Frozen, because a program that could edit the palette would be a program
+ *  that edits every OTHER program's palette — one module instance is shared across a realm. */
+export const PALETTE = Object.freeze({
+  [SCHEME_LIGHT]: Object.freeze({ ...LIGHT }),
+  [SCHEME_DARK]: Object.freeze({ ...DARK }),
+});
+
+/** Every role name, as data, so a check can enumerate the palette rather than restate it. */
+export const PALETTE_ROLES = Object.freeze(Object.keys(LIGHT).sort());
+
+/**
+ * THE PALETTE FOR A SCHEME, and the one place `NO_PREFERENCE` is resolved.
+ *
+ * `prefersDark` is the CALLER's reading of the browser, passed in rather than measured: `matchMedia`
+ * does not exist in a process realm (`src/libos/lockdown.mjs` strips it, and a Worker has no
+ * `window` anyway), so a program that tried to answer this itself would get `undefined` and resolve
+ * every `auto` to light. The page reads the media query and the setting carries the answer.
+ *
+ * AN UNKNOWN SCHEME RESOLVES TO THE DEFAULT RATHER THAN THROWING, because the value arrives from a
+ * file a reader can edit: a settings file with `color-scheme=purple` in it is a reader's typo and
+ * not a reason to leave a program with no colours at all.
+ */
+export function paletteFor(scheme, prefersDark = false) {
+  if (scheme === SCHEME_LIGHT) return PALETTE[SCHEME_LIGHT];
+  if (scheme === SCHEME_DARK) return PALETTE[SCHEME_DARK];
+  if (scheme === SCHEME_NO_PREFERENCE) {
+    return prefersDark ? PALETTE[SCHEME_DARK] : PALETTE[SCHEME_LIGHT];
+  }
+  return PALETTE[SCHEME_DEFAULT];
+}
+
+/** Which scheme a resolved palette IS, for a reader that has one and needs to say so. Identity and
+ *  not a colour comparison: two schemes could legitimately agree about any single role. */
+export function schemeOfPalette(pal) {
+  if (pal === PALETTE[SCHEME_LIGHT]) return SCHEME_LIGHT;
+  if (pal === PALETTE[SCHEME_DARK]) return SCHEME_DARK;
+  return -1;
+}
+
 /**
  * THE BUILD MANIFEST: which bytes belong to one build.
  *

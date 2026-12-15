@@ -154,6 +154,7 @@ import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DL_MAX_OPS, DLT_MONO, DLT_ELLIPSIS,
   TEXT_SIZES, ADVANCE_PATH, MONO_ADVANCE_PER_PX, decodeAdvances, advanceWidth,
   encodeTextRun, keyBytesOf, keysymOf, itemAt, wheelAt, pointerAt,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "editor";
@@ -374,49 +375,57 @@ const SA_HELP = "Enter saves  ·  Esc cancels  ·  ctrl-T lists the types";
  *  "nothing", so these start below it and the two spaces never collide. */
 const SA_HIT_TYPE = -2;
 
-/* ---- THE PALETTE ------------------------------------------------------------------------------
+/* ---- THE PALETTE, WHICH THIS PROGRAM NO LONGER OWNS -------------------------------------------
  *
- * A KNOWN SECOND COPY. These are the values
- * `src/bin/files.mjs` draws its own list with — `PAPER` 0x12161cff, `INK` 0xe8edf4ff, the dim ink
- * and the rule — and they are RESTATED because there is nowhere yet to import them from: a program
- * may not import kernel code, `src/wm/aero.mjs` is page-side and builds a stylesheet, and
- * `src/libos/std.mjs` has no palette. Two programs is the second caller that earns one
- * (`CLAUDE.md`: the second caller justifies the abstraction), so the condition that closes this row
- * is a `std` palette with these four names in it.
+ * THE ROW `CLAUDE.md` MARKED AS OWED IS CLOSED. These were a known second copy of
+ * `src/bin/files.mjs`'s values, restated because there was nowhere to import them from. There is
+ * now: `PALETTE` in `src/abi.mjs`, which is the one module `PROGRAM_IMPORTS` lets a program import,
+ * so the condition that block named — "a palette with these four names in it" — is met at the only
+ * address available to a process.
+ *
+ * THE NAMES STAY LOCAL AND THE VALUES DO NOT. A binding is not a copy: edit the palette and this
+ * program draws the edit. What the local names buy is that every draw site below still reads as
+ * prose about this program's own surfaces, and that the next scheme is one reassignment here rather
+ * than forty renames in the draw code.
+ *
+ * `SCHEME_DEFAULT` AND NOT A SETTING, YET. Reading the reader's choice needs a file, and this is
+ * read at module scope — before `main` has an `env`. The scheme the setting selects arrives in the
+ * slice that adds the file; until then every program resolves the same default, which is the
+ * property that makes the four of them one palette at all.
  */
-const PAPER = 0x12161cff;
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x97a1afff;
-const RULE = 0x2a313bff;
+const pal = paletteFor(SCHEME_DEFAULT);
+const PAPER = pal.PAPER;
+const INK = pal.INK;
+const INK_DIM = pal.INK_DIM;
+const RULE = pal.RULE;
 /** The status strip's plate, a shade off the paper so the strip reads as chrome and not as a line
- *  of the document. `src/bin/files.mjs`'s `CRUMB_FILL`. */
-const FOOT_FILL = 0x1a2027ff;
+ *  of the document. `src/bin/files.mjs` draws its address strip with the same role. */
+const FOOT_FILL = pal.PLATE;
 /**
  * THE ONE COLOUR OF A MARK THIS PROGRAM PUTS OVER TEXT — the caret and the selection, which are two
  * facts with one decision behind them: solid while the keyboard is in this window, an outline of
- * the same box while it is elsewhere. BLACK BY INSTRUCTION, and `src/wm/aero.mjs`'s `MARK_INK`
- * is the terminal's statement of the same choice — two programs cannot share a constant here (see
- * `PAPER`'s note above), so this is a second STATEMENT of one decision and the condition that
- * closes the row is the same `std` palette.
+ * the same box while it is elsewhere.
+ *
+ * BLACK BY INSTRUCTION, AND NOW BLACK WHERE THAT READS. The instruction's value is the LIGHT
+ * scheme's and the light scheme is the default, so a reader meets it at 20.60 against the paper.
+ * This file used to carry the figure the other way round and say so: on 0x12161c a black block
+ * differed from its paper by 18 of 255 and was a weak mark. `PALETTE`'s dark scheme inverts it for
+ * that reason, which is why `MARK_GLYPH` below exists.
  *
  * ONE CONSTANT AND NOT TWO, which is a claim about the design and not a saving: a caret and a
  * selection are both "where the text is marked", and giving them separate tints would be inventing
  * a distinction the reader was not offered. `www/m29.html` finds the caret by this ink and takes
  * the LAST such fill in a batch, which the caret is — it is pushed after the selection's spans.
  *
- * ON THIS PAPER IT IS A WEAK MARK AND THAT IS WORTH SAYING. The document's paper is `PAPER`,
- * rgb(18,22,28), so a black block differs from it by 18 of 255 on the darkest channel. The
- * terminal's paper is near-white and the same black reads hard there. Changing it is one edit here
- * and one in `src/wm/aero.mjs`.
- *
- * THE GLYPHS ARE NOT INVERTED OVER IT, and the terminal's are — one rule, two papers. A mark must
- * leave its text readable, so the run keeps whichever of a screen's two colours stands off black:
- * this document's `INK` is near-white already, while the terminal's ink is near-black and so
- * inverts to its paper. Inverting here would draw `PAPER` on black and hide the marked text
- * altogether. It is why both marks are drawn BEFORE the runs: the glyph paints over the block, so
- * a caret sitting on a character does not hide it.
+ * THE GLYPHS INVERT OVER A FILLED MARK, which is a change of data and not of rule. The rule was
+ * always "the run keeps whichever of the screen's two colours stands off the mark", and this
+ * document's ink used to be the near-white one. A light paper makes the ink near-black — 1.28
+ * against the mark — so the glyph that stands off it is the paper, which is what the terminal has
+ * always drawn. Both marks are still drawn BEFORE the runs: the glyph paints over the block, so a
+ * caret sitting on a character does not hide it.
  */
-const MARK_INK = 0x000000ff;
+const MARK_INK = pal.MARK_INK;
+const MARK_GLYPH = pal.MARK_GLYPH;
 /** The unfocused outline's width, SURFACE px rather than CSS: a hairline that stays a hairline. */
 const SEL_EDGE_W = 1;
 /** The keysyms that extend a selection under Shift and drop one without it. A SET AND NOT A TEST
@@ -430,9 +439,9 @@ const SELECT_MOVERS = new Set([
  * thumb is `INK_DIM`'s neighbour from `src/bin/files.mjs`'s `BAND_UNKNOWN`, and the edge is the
  * dimmer ink. A thumb the colour of the track is a thumb nobody can see; a thumb the colour of the
  * caret would claim to be the keyboard. */
-const BAR_TRACK = 0x1a2027ff;
-const BAR_THUMB = 0x3a3f48ff;
-const BAR_THUMB_EDGE = 0x97a1afff;
+const BAR_TRACK = pal.PLATE;
+const BAR_THUMB = pal.BAR_THUMB;
+const BAR_THUMB_EDGE = pal.BAR_THUMB_EDGE;
 
 /** Characters, not code units: `"x".length` is 1 and `"😀".length` is 2, and a caret column that
  *  counted code units would land between the halves of a surrogate pair — bytes no decoder reads
@@ -467,6 +476,44 @@ function expand(line, tabW = TAB_W) {
     }
   }
   return out;
+}
+
+/**
+ * ONE LINE'S TEXT RUNS, WITH THE MARKED COLUMNS DRAWN IN THE OTHER COLOUR.
+ *
+ * WHY A SPLIT RUN RATHER THAN ONE RUN AND A BLEND: a display list has no blend mode and
+ * `DL_TEXT` carries one colour per run (`src/abi.mjs`), so a glyph that must read differently where
+ * a mark is under it is a SECOND RUN or it is nothing. Up to three — before, marked, after — and
+ * exactly one when nothing on this line is marked, which is every line in most frames.
+ *
+ * THE COLUMNS ARE VISUAL AND THE SLICING IS BY CHARACTER. `drawn` is `expand`ed, so one column is
+ * one character and a tab has already become the spaces it stands for; slicing it by code UNITS
+ * would cut a surrogate pair in half and hand the renderer bytes no decoder reads back, which is
+ * the hazard `chars` exists for.
+ *
+ * IT COSTS A HEADER PER SEGMENT and the caller's budget test already measures what this returns —
+ * `run.length` is checked against `DL_MAX_OPS` before any of it is pushed — so a marked line is
+ * priced by the same clause an unmarked one is.
+ *
+ * `emit` IS A PARAMETER AND NOT A MODULE FUNCTION, because the one that builds a run closes over
+ * the FRAME's scale: `px` and `S` are per-paint, so a run encoded against a remembered scale is a
+ * run placed for a window that has since resized. Reaching for the closure from module scope was
+ * the first version of this function and it threw `text is not defined` on the first paint — in the
+ * browser only, since a module-scope reference resolves at CALL time and every node-side import
+ * check passed over it.
+ */
+function markedRuns(emit, run, drawn, x0, y, cellW, mark) {
+  const cs = chars(drawn);
+  const from = mark ? Math.max(0, Math.min(cs.length, mark.from)) : 0;
+  const to = mark ? Math.max(from, Math.min(cs.length, mark.to)) : 0;
+  const at = (col) => x0 + col * cellW;
+  if (!mark || to <= from) {
+    emit(run, drawn, { x: x0, y, rgba: INK });
+    return;
+  }
+  if (from > 0) emit(run, cs.slice(0, from).join(""), { x: x0, y, rgba: INK });
+  emit(run, cs.slice(from, to).join(""), { x: at(from), y, rgba: MARK_GLYPH });
+  if (to < cs.length) emit(run, cs.slice(to).join(""), { x: at(to), y, rgba: INK });
 }
 
 /**
@@ -1756,6 +1803,15 @@ export function run(env) {
        */
       const sel = selectionOf(anchor, cy, cx);
       let spans = 0;
+      /* WHICH COLUMNS OF WHICH LINE A FILLED MARK IS UNDER, collected HERE because this loop is
+       * already walking the spans the viewport can see and a second walk would be a second
+       * `Array.from` per line (see the note above). Keyed by line; a selection is contiguous, so
+       * one range per line is the whole of it.
+       *
+       * ONLY WHEN `focused`, and that is the rule rather than an optimisation: an outlined mark is
+       * a hairline AROUND the glyphs and leaves them alone, so inverting under one would recolour
+       * text nothing is drawn over. */
+      const markCols = new Map();
       for (const span of selectionSpans(sel, lines, first, last)) {
         const row = lines[span.line];
         const x0 = b.x - scrollX + (visColOf(row, span.from) * cell.w) / S;
@@ -1767,7 +1823,10 @@ export function run(env) {
         const w = (x1 - x0) + tail;
         if (w <= 0) continue;
         const y = yOfLine(span.line, scrollY, b);
-        if (focused) fill(ops, x0, y, w, LINE_H, MARK_INK);
+        if (focused) {
+          fill(ops, x0, y, w, LINE_H, MARK_INK);
+          markCols.set(span.line, { from: visColOf(row, span.from), to: visColOf(row, span.to) });
+        }
         else {
           ops.push({
             op: DL_STROKE_RECT,
@@ -1794,10 +1853,21 @@ export function run(env) {
        * `monoCell`), so the division by `S` is what puts it in the CSS px every other length in
        * this function is in. `ensureVisible` keeps the same width as its right-edge margin.
        */
-      const caretX = b.x - scrollX + (visColOf(lines[cy], cx) * cell.w) / S;
+      const caretCol = visColOf(lines[cy], cx);
+      const caretX = b.x - scrollX + (caretCol * cell.w) / S;
       const caretY = yOfLine(cy, scrollY, b);
       const caretW = cell.w / S;
-      if (focused) fill(ops, caretX, caretY, caretW, LINE_H, MARK_INK);
+      if (focused) {
+        fill(ops, caretX, caretY, caretW, LINE_H, MARK_INK);
+        /* THE CHARACTER UNDER THE CARET INVERTS WITH IT, and it is UNIONED with the selection's
+         * range rather than replacing it: the caret is at one END of a selection, so the two are
+         * contiguous and `min`/`max` is the whole join. Without this the one cell a reader is
+         * actually looking at is the one cell drawn in the ink the block is hiding. */
+        const had = markCols.get(cy);
+        markCols.set(cy, had
+          ? { from: Math.min(had.from, caretCol), to: Math.max(had.to, caretCol + 1) }
+          : { from: caretCol, to: caretCol + 1 });
+      }
       else {
         ops.push({
           op: DL_STROKE_RECT,
@@ -1814,7 +1884,8 @@ export function run(env) {
         const drawn = expand(lines[i]);
         if (drawn === "") continue;
         const run = [];
-        text(run, drawn, { x: b.x - scrollX, y: yOfLine(i, scrollY, b) + TEXT_DY, rgba: INK });
+        markedRuns(text, run, drawn, b.x - scrollX, yOfLine(i, scrollY, b) + TEXT_DY,
+                   cell.w / S, markCols.get(i) ?? null);
         /* THE `+ 1` RESERVED THE CARET'S OP, which is now pushed BEFORE this loop and so is
          * already counted in `ops.length`. It is kept as slack rather than removed: the margin is
          * one op against a 2,043-op batch that is refused WHOLE if it overflows, and the cost of

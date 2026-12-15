@@ -29,6 +29,7 @@ import {
   WPTR_DOWN, WPTR_UP, WPTR_MOVE, clientBoxAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE,
   keyBytesOf,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "paint";
@@ -64,9 +65,22 @@ const MARK_LINE = 2;
 /** `0xRRGGBBAA`. The six a key picks, and the background. Named here because a program's palette
  *  is the program's business; `cssColor` in `src/abi.mjs` is the one thing that turns one of these
  *  into a colour the canvas understands. */
-const PAPER = 0x0b0d11ff;
+/* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
+ * chrome read. The local names are what keep each draw site reading as prose about its own
+ * surfaces. */
+const pal = paletteFor(SCHEME_DEFAULT);
+const PAPER = pal.PAPER;
+/**
+ * THE SIX INKS A READER DRAWS WITH, which are CONTENT and not chrome — a stroke is the document,
+ * so no contrast floor governs it and the hues are not the scheme's roles.
+ *
+ * INK 1 IS THE EXCEPTION AND IS THE SCHEME'S. It was 0xdde3eb and commented "paper white", which
+ * is not a colour but a STATEMENT ABOUT THE PAPER: the one ink that always reads, because it is
+ * whatever the paper is not. Left as a literal it would be a near-white stroke on a near-white
+ * paper — a pencil that draws nothing, in the default scheme.
+ */
 const INK = [
-  0xdde3ebff,   // 1  paper white
+  pal.INK,      // 1  the paper's opposite
   0x4a9bd8ff,   // 2  the project's blue
   0xd87a4aff,   // 3  orange
   0x9fd4a8ff,   // 4  green

@@ -34,6 +34,7 @@ import {
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, NAME_MAX,
   SIGTERM, SIGKILL,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "top";
@@ -67,18 +68,22 @@ const ROWS_WANTED = 20;
 /** The surface height that fits `ROWS_WANTED`. `maxRows` inverts this arithmetic. */
 const DEFAULT_H = HEAD_H + ROWS_WANTED * ROW_H + FOOT_H;
 
-const PAPER = 0x10151bff;
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x9aa5b4ff;
-const HEAD_INK = 0xbcc8d6ff;
-const RULE = 0x29313cff;
-const SELECT_FILL = 0x2d4a6bff;
-const ZOMBIE_INK = 0xe8946cff;
-const OUTLINE = 0x9fc6f0ff;
+/* THE PALETTE, BOUND AND NOT OWNED. `PALETTE` in `src/abi.mjs` holds these roles once, for every
+ * program and for the chrome; this file names them locally so each draw site still reads as prose
+ * about its own surfaces. */
+const pal = paletteFor(SCHEME_DEFAULT);
+const PAPER = pal.PAPER;
+const INK = pal.INK;
+const INK_DIM = pal.INK_DIM;
+const HEAD_INK = pal.HEAD_INK;
+const RULE = pal.RULE;
+const SELECT_FILL = pal.SELECT_PLATE;
+const ZOMBIE_INK = pal.FAIL_INK;
+const OUTLINE = pal.FOCUS_RING;
 /** THE LIT ROW'S WASH. Translucent, so the row's own figures read through it rather than being
  *  redrawn over a second opaque paper, and far enough from `SELECT_FILL` that a driver reading one
  *  pixel cannot mistake the two: over `PAPER` this resolves to about 0x242b35. */
-const HOVER_FILL = 0x9fc6f024;
+const HOVER_FILL = pal.HOVER_WASH;
 /** How far the hover wash is inset from the row's band, in CSS px, TOP AND BOTTOM.
  *
  *  IT IS LOAD-BEARING AND NOT A STYLE. The selection band is exactly `ROW_H` tall and full width,

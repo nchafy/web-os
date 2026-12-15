@@ -69,6 +69,7 @@ import {
   DL_CLEAR, DL_FILL_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "syscount";
@@ -140,22 +141,26 @@ const GRID_W = PAD + TABLE_W + PANE_GAP + PANE_W + PAD;
 const ROWS_WANTED = 20;
 const DEFAULT_H = HEAD_H + ROWS_WANTED * ROW_H + FOOT_H;
 
-const PAPER = 0x10151bff;
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x9aa5b4ff;
-const HEAD_INK = 0xbcc8d6ff;
-const RULE = 0x29313cff;
-const CURSOR_FILL = 0x2d4a6bff;
+/* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
+ * chrome read. The local names are what keep each draw site reading as prose about its own
+ * surfaces. */
+const pal = paletteFor(SCHEME_DEFAULT);
+const PAPER = pal.PAPER;
+const INK = pal.INK;
+const INK_DIM = pal.INK_DIM;
+const HEAD_INK = pal.HEAD_INK;
+const RULE = pal.RULE;
+const CURSOR_FILL = pal.SELECT_PLATE;
 /** A loss's ink, and `src/bin/top.mjs`' zombie ink and `src/bin/xray.mjs`' failed-call ink are the
  *  Same colour for the same reason: It is the one thing in the window a reader scans for, and a
  *  colour is the only way a table says that at a glance. */
-const LOSS_INK = 0xe8946cff;
+const LOSS_INK = pal.FAIL_INK;
 /** A row whose calls all failed, or A process inside A call — the amber of a thing in flight. */
-const INSIDE_INK = 0xc8b06cff;
+const INSIDE_INK = pal.INSIDE_INK;
 /** The observer's own row, dimmer than the rest. An honest row and not noise, so it is drawn rather
  *  Than hidden — but a reader looking for what the system is doing should not have to subtract this
  *  window by eye. `m` is the key that takes it out of the figures. */
-const SELF_INK = 0x6b7684ff;
+const SELF_INK = pal.SELF_INK;
 
 /** The mark for A figure that was NOT measured, and it is `src/bin/files.mjs`', `src/bin/top.mjs`'
  *  And `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and a

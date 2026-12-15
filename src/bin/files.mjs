@@ -65,6 +65,7 @@ import {
   DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE, DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
   O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
   MONO_ADVANCE_PER_PX,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 const NAME = "files";
@@ -1127,9 +1128,15 @@ const MENU_PAD = 4;
  * module throws `Cannot access 'SELECT_FILL' before initialization` on import — constraint 301's
  * rule at another door: an entry point goes below every declaration it reads.
  */
-const SELECT_FILL = 0x9fd4a8ff;
-const SELECT_FILL_DIR = 0xe8aa3cff;
-const LIT_FILL = 0x1e2630ff;
+/* THE PALETTE THIS PROGRAM DRAWS WITH, and it is no longer this program's. `PALETTE` in
+ * `src/abi.mjs` is the one definition — the only module `PROGRAM_IMPORTS` admits — so the editor,
+ * the task manager, the trace viewer and the chrome all read these same roles. It is bound here,
+ * ABOVE `FILES_METRICS` for that object's own reason: it is an object literal evaluated at module
+ * load, so everything it names must already be initialised. */
+const pal = paletteFor(SCHEME_DEFAULT);
+const SELECT_FILL = pal.SELECT_FILL;
+const SELECT_FILL_DIR = pal.SELECT_FILL_DIR;
+const LIT_FILL = pal.LIT_FILL;
 
 export const FILES_METRICS = Object.freeze({
   ROW_H, ROW_GAP, ROW_STRIDE, PAD, HEAD_H, VIEW_TOP, FOOT_H, NAME_X, GLYPH_W, TEXT_PX, FOCUS_INSET,
@@ -1163,53 +1170,53 @@ export const FILES_METRICS = Object.freeze({
   SELECT_FILL, SELECT_FILL_DIR, LIT_FILL,
 });
 
-const PAPER = 0x12161cff;
+const PAPER = pal.PAPER;
 /**
  * A DESKTOP'S PAPER, AND IT IS NO PAPER AT ALL: fully transparent, so the WALLPAPER is what a
  * reader sees between the icons.
  */
-const DESKTOP_PAPER = 0x00000000;
-const OUTLINE = 0xdde3ebff;
+const DESKTOP_PAPER = pal.DESKTOP_PAPER;
+const OUTLINE = pal.OUTLINE;
 /** A row's colour IS ITS FORMAT, because that is the only thing a reader can see without text. */
 const BAND = {
-  [DOBJ_PNG]: 0x4a9bd8ff,
-  [DOBJ_BITMAP]: 0x9fd4a8ff,
-  [DOBJ_TEXT]: 0x8a8f98ff,
+  [DOBJ_PNG]: pal.BAND_PNG,
+  [DOBJ_BITMAP]: pal.BAND_BITMAP,
+  [DOBJ_TEXT]: pal.BAND_TEXT,
 };
-const BAND_UNKNOWN = 0x3a3f48ff;
+const BAND_UNKNOWN = pal.BAND_UNKNOWN;
 /* THE INK. A list is read, so the contrast between these and `PAPER` is the whole of whether it
    works — and the selected row inverts, which is what every file manager does. */
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x97a1afff;
-const INK_SELECTED = 0x0b1118ff;
-const HEAD_INK = 0xbcc8d6ff;
-const HEAD_RULE = 0x2a313bff;
+const INK = pal.INK;
+const INK_DIM = pal.INK_DIM;
+const INK_SELECTED = pal.INK_SELECTED;
+const HEAD_INK = pal.HEAD_INK;
+const HEAD_RULE = pal.RULE;
 /** A DIRECTORY'S BAND, which is a kind rather than a format: amber, because that is the colour the
  *  shell's folder icon is drawn in (`src/wm/icons.mjs`) and a reader should see one thing. */
-const BAND_DIR = 0xe8aa3cff;
+const BAND_DIR = pal.BAND_DIR;
 /** THE KEYBOARD CURSOR'S RING, and it is its own HUE rather than its own brightness: the selection
  *  already owns a filled band outlined in `OUTLINE`, so a second near-white rectangle would make
  *  "focused" and "selected" the same picture — which is the state a press on the header produces,
  *  and the one a reader most needs to tell apart. */
-const FOCUS_RING = 0x8fd0ffff;
+const FOCUS_RING = pal.FOCUS_RING;
 /**
  * THE HOVER'S BAND, AND IT IS A FILL RATHER THAN AN INK.
  */
 /** THE RUBBER BAND: a translucent wash inside a solid edge, which is what makes a band over a lit
  *  or selected row read as a band over it rather than as a third selection colour. The alpha is the
  *  low byte and `cssColor` is what turns it into a canvas `rgba()` (constraint 224). */
-const BAND_WASH = 0x4a9bd83c;
-const BAND_EDGE = 0x8fd0ffff;
+const BAND_WASH = pal.BAND_WASH;
+const BAND_EDGE = pal.BAND_EDGE;
 /** THE ADDRESS STRIP'S OWN TWO TONES: the strip is one step off the paper so a reader can see
  *  where it ends, and a segment under the pointer is one step off that. `CRUMB_FILL` doubles as the
  *  search field's and the view button's ground, because they are the same strip. */
-const CRUMB_FILL = 0x1a2027ff;
-const CRUMB_LIT = 0x27313cff;
+const CRUMB_FILL = pal.PLATE;
+const CRUMB_LIT = pal.PLATE_LIT;
 /** WHAT A LETTERBOXED THUMBNAIL SITS ON. `thumbFit` keeps the aspect ratio, so a non-square
  *  picture leaves bars inside its cell — and a bar of `PAPER` makes a 64x16 strip read as a drawing
  *  that stopped rather than as the shape of the image. One step off the paper, like `LIT_FILL`:
  *  a plate is a statement about the cell, not a second selection colour. */
-const THUMB_PLATE = 0x1a2027ff;
+const THUMB_PLATE = pal.PLATE;
 
 /**
  * HOW FAR THE POINTER MUST MOVE BEFORE A PRESS BECOMES A DRAG, in CSS pixels.
