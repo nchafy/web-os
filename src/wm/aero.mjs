@@ -125,14 +125,19 @@ export const FONT_PX = 12;
 export const TERM_PAPER = "#fbfdff";
 export const TERM_INK = "#17242f";
 
-/** A selection's one colour, in both of its states: a solid block where the keyboard is, and a
- *  hairline around the same text where it is not. Black rather than the shell's blue, by
- *  instruction. The glyphs invert to `TERM_PAPER` under the block and are left alone under the
- *  outline, which is why the outline needs no second ink. */
-export const SELECT_INK = "#000";
+/** WHERE THE TEXT IS MARKED, in both of its states: a solid block where the keyboard is, and a
+ *  hairline around the same extent where it is not. Black rather than the shell's blue, by
+ *  instruction.
+ *
+ *  ONE CONSTANT FOR THE CURSOR AND THE SELECTION, which is `src/bin/editor.mjs`'s `MARK_INK` under
+ *  the same name for the same reason: a caret and a selection are both "where the text is marked",
+ *  and the pair of states is the same pair. A second hex is how one of them comes to sit on a paper
+ *  that has moved. The glyphs invert to `TERM_PAPER` under a selection's block and are left alone
+ *  under the outline, which is why the outline needs no second ink. */
+export const MARK_INK = "#000";
 
 /** The outline's width, CSS px. One, so it is a hairline that does not move a glyph. */
-export const SELECT_EDGE_PX = 1;
+export const MARK_EDGE_PX = 1;
 
 /* ---- The shell's own metrics
  *
@@ -493,7 +498,7 @@ export function styleSheet() {
 /* A SELECTION WHERE THE KEYBOARD IS: a solid block with the glyphs inverted over it, which is the
  * one thing '::selection' does and does perfectly. */
 .aero-desktop .terminal::selection {
-  background: ${SELECT_INK};
+  background: ${MARK_INK};
   color: ${TERM_PAPER};
 }
 /* AND WHERE IT IS NOT: nothing, because the mark is then an OUTLINE, and '::selection' accepts only
@@ -508,7 +513,21 @@ export function styleSheet() {
 /* ONLY THE MARK IS HERE. The overlay's geometry is written inline by 'src/wm/terminal.mjs', which
  * says why: a host that does not install this sheet still has to lay the boxes out of flow. */
 .aero-desktop .terminal-sel-box {
-  border: ${SELECT_EDGE_PX}px solid ${SELECT_INK};
+  border: ${MARK_EDGE_PX}px solid ${MARK_INK};
+}
+/* THE CURSOR, AS A BLOCK, and the same two states: filled where the keyboard is, an outline of the
+ * same cell where it is not. Only the mark is here — 'src/wm/terminal.mjs' measures the cell out of
+ * a real Range and writes every length inline, for the overlay's reason.
+ *
+ * 'box-sizing' IS THE WIDGET'S, written inline, so the outline grows inward and the block and the
+ * outline cover exactly the same cell. Without it the outline is two pixels wider than the glyph it
+ * is drawn around, which reads as a cursor that moves when a window loses focus. */
+.aero-desktop .terminal-cur {
+  background: ${MARK_INK};
+}
+.aero-desktop .terminal.${IDLE_CLASS} .terminal-cur {
+  background: transparent;
+  border: ${MARK_EDGE_PX}px solid ${MARK_INK};
 }
 /* THE BACKGROUND IS THE SKIN'S AND THE EXTENT IS NOT. A surface's CSS box is its contract with the
  * kernel — the accounted area has to be the visible area or constraint 49's governor charges for a

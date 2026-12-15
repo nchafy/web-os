@@ -13,9 +13,16 @@ The half of `bench/text-select/probe.mjs` that only a browser can answer. Two su
      here (the browser's own `::selection`, read back as its computed background) and an OUTLINE
      while it is elsewhere (`.terminal-sel-box` nodes, counted).
 
+  3. THE BLOCK CURSOR, which did not exist: the terminal drew the pty's text and nothing said where
+     the next character would land. A FILLED cell where the keyboard is and an OUTLINE of the same
+     cell where it is not, read off the computed style, with the cell and the position measured by
+     this page's own Ranges rather than taken from the widget's claim.
+
   python3 bench/text-select/terminal.py
   python3 bench/text-select/terminal.py --control no-keysym
   python3 bench/text-select/terminal.py --control no-select
+  python3 bench/text-select/terminal.py --control cursor-cell-constant
+  python3 bench/text-select/terminal.py --control cursor-never-outlines
 
 Each control patches the SERVED source and declares the readings it must move.
 """
@@ -49,6 +56,24 @@ CONTROLS = {
         "with": "  .aero-desktop .terminal { user-select: none }\n",
         "moves": ["selectedText", "filledWhileFocused", "outlinedWhileIdle"],
     },
+    "cursor-cell-constant": {
+        "what": "the block's width is a hard-coded advance instead of a measured glyph — the "
+                "defect a font STACK makes available, since which family renders is the reader's "
+                "machine's answer and not this repo's",
+        "file": "src/wm/terminal.mjs",
+        "find": "    if (this.cellW > 0) return this.cellW;\n",
+        "with": "    return 3;\n",
+        "moves": ["cursorIsOneCell"],
+    },
+    "cursor-never-outlines": {
+        "what": "the idle rule matches nothing, so the block stays FILLED with the keyboard "
+                "elsewhere — which is the whole of what this change is about, drawn as a window "
+                "that still looks like the one being typed into",
+        "file": "src/wm/aero.mjs",
+        "find": ".aero-desktop .terminal.${IDLE_CLASS} .terminal-cur {\n",
+        "with": ".aero-desktop .terminal.not-a-class-anything-wears .terminal-cur {\n",
+        "moves": ["cursorOutlinedWhileIdle"],
+    },
 }
 
 #: What the screen's selection looks like RIGHT NOW, read off the document rather than inferred.
@@ -67,6 +92,61 @@ STATE = r"""(() => {
     selectable: getComputedStyle(pre).userSelect,
     scrollTop: pre.scrollTop,
     screen: pre.textContent,
+  };
+})()"""
+
+#: THE BLOCK CURSOR AS IT IS DRAWN, plus the two figures it is asserted against — AND THIS PAGE
+#: MEASURES BOTH ITSELF. The widget's own `cursorDrawn`/`cursorFilled` are its claim about what it
+#: did; the cell here is a Range over the first character of the LAST line and the position is a
+#: collapsed Range at the end of the screen's text, so the reading shares no arithmetic with
+#: `#drawCursor` beyond the browser's own layout. A hard-coded advance is exactly the defect a font
+#: STACK makes available, and a probe that re-used the widget's number could not see it.
+CURSOR = r"""(() => {
+  const pre = document.querySelector('.aero-desktop .terminal');
+  if (!pre) return { error: 'no terminal' };
+  const cur = pre.querySelector('.terminal-cur');
+  if (!cur) return { error: 'no cursor element' };
+  const cs = getComputedStyle(cur);
+  const r = cur.getBoundingClientRect();
+  const node = [...pre.childNodes].find((n) => n.nodeType === 3);
+  const data = node ? node.data : '';
+  let cellW = 0;
+  let endX = null;
+  let endY = null;
+  if (node && data.length) {
+    const first = data.lastIndexOf('\n') + 1;
+    if (first < data.length) {
+      const a = document.createRange();
+      a.setStart(node, first);
+      a.setEnd(node, first + 1);
+      cellW = a.getBoundingClientRect().width;
+    }
+    /* WHERE THE LAST VISIBLE CHARACTER OF THE SCREEN IS DRAWN, as its own rect.
+     *
+     * TWO NAIVE READINGS WERE WRONG BEFORE THIS ONE, in opposite directions, and both were wrong
+     * about the SCREEN rather than about the cursor. `data.length` is 11 cells too far right: the
+     * line discipline's VERASE writes `\b` space `\b`, so an erased character leaves a SPACE in the
+     * buffer past where the cursor now is. Stripping those spaces is then one cell too far LEFT,
+     * because the prompt's own trailing space is one of them and it is a real column. So neither
+     * end of the text answers "where does the next byte land" — only putting a byte there does,
+     * which is what the clause built on this does. */
+    const tail = data.slice(first).replace(/ +$/, '');
+    if (tail.length > 0) {
+      const b = document.createRange();
+      b.setStart(node, first + tail.length - 1);
+      b.setEnd(node, first + tail.length);
+      const rb = b.getBoundingClientRect();
+      endX = rb.left;
+      endY = rb.top;
+    }
+  }
+  return {
+    display: cs.display,
+    background: cs.backgroundColor,
+    borderWidth: cs.borderTopWidth,
+    borderColor: cs.borderTopColor,
+    w: r.width, h: r.height, x: r.left, y: r.top,
+    cellW, endX, endY,
   };
 })()"""
 
@@ -164,6 +244,49 @@ def main() -> int:
             came_back = not down["screen"].rsplit("\n", 1)[-1].endswith("ls /usr/bin")
             print("  Down walked back to the typed line      :", came_back)
 
+            # ---- 2. THE BLOCK CURSOR, FILLED -----------------------------------------------
+            # The keyboard is still in the terminal here: nothing above moved it.
+            cur_on = page.evaluate(CURSOR)
+            if cur_on.get("error"):
+                print("FATAL the cursor:", cur_on)
+                return 4
+            cursor_drawn = (cur_on["display"] == "block"
+                            and cur_on["w"] > 0 and cur_on["h"] > 0)
+            cursor_is_one_cell = cur_on["cellW"] > 0 and abs(cur_on["w"] - cur_on["cellW"]) < 0.5
+            cursor_filled = (cur_on["background"] == "rgb(0, 0, 0)"
+                             and cur_on["borderWidth"] == "0px")
+            print()
+            print("  the cursor is a drawn block             :", cursor_drawn,
+                  f"({cur_on['w']:.2f} x {cur_on['h']:.2f} px)")
+            print("  ...one measured cell wide               :", cursor_is_one_cell,
+                  f"(cell {cur_on['cellW']:.2f} px)")
+            print("  ...and SOLID while focused              :", cursor_filled,
+                  f"({cur_on['background']}, border {cur_on['borderWidth']})")
+
+            # ---- 3. AND IT IS WHERE THE NEXT BYTE LANDS ------------------------------------
+            # THE DEFINITION, PUT TO THE SCREEN RATHER THAN DERIVED. One printable key: the
+            # character the pty echoes must be drawn in the cell the block was occupying, and the
+            # block must then be one cell to the right of it. No arithmetic over `col` and no end
+            # of the text node — both of those were wrong, in opposite directions, before this.
+            #
+            # IT IS ALSO A READING ABOUT THE PTY AND NOT THE KEYBOARD (constraint 161): `write` is
+            # the only writer of `col`, so the echo is what moved the block.
+            page.type_keys("x")
+            time.sleep(0.5)
+            cur_typed = page.evaluate(CURSOR)
+            landed_in_the_block = (cur_typed.get("endX") is not None
+                                   and abs(cur_typed["endX"] - cur_on["x"]) < 0.5
+                                   and abs(cur_typed["endY"] - cur_on["y"]) < 0.5)
+            moved_one_cell = (cur_on["cellW"] > 0
+                              and abs(cur_typed["x"] - cur_on["x"] - cur_on["cellW"]) < 0.5)
+            cursor_showed_the_landing = landed_in_the_block and moved_one_cell
+            print("  ...and the echoed byte landed IN it     :", cursor_showed_the_landing,
+                  f"(block was x {cur_on['x']:.2f}, byte drawn at {cur_typed.get('endX')}, "
+                  f"block now {cur_typed.get('x', 0):.2f})")
+            # Leave the line as it was found, so the drag below marks the screen and not a draft.
+            page.press("Backspace")
+            time.sleep(0.4)
+
             # ---- 2. THE SELECTION ----------------------------------------------------------
             pts = page.evaluate(DRAG_POINTS)
             for kind, x in (("mousePressed", pts["x0"]), ("mouseMoved", (pts["x0"] + pts["x1"]) / 2),
@@ -193,6 +316,22 @@ def main() -> int:
                   f"(boxes {idle['boxes']}, idle {idle['idleClass']})")
             print("  the screen's own `user-select`          :", focused["selectable"])
 
+            # ---- 4. THE BLOCK CURSOR, OUTLINED ---------------------------------------------
+            # The same element, the same cell, and the keyboard is now on the taskbar.
+            cur_off = page.evaluate(CURSOR)
+            cursor_outlined = (cur_off.get("background") == "rgba(0, 0, 0, 0)"
+                               and cur_off.get("borderWidth") == "1px"
+                               and cur_off.get("borderColor") == "rgb(0, 0, 0)")
+            # AND IT DID NOT MOVE OR RESIZE. `box-sizing: border-box` is what makes the outline grow
+            # inward; without it the block is two pixels wider when a window loses the keyboard.
+            cursor_same_box = (cursor_drawn and abs(cur_off.get("w", 0) - cur_on["w"]) < 0.5
+                               and abs(cur_off.get("x", 0) - cur_on["x"]) < 0.5)
+            print()
+            print("  the cursor is OUTLINED while idle       :", cursor_outlined,
+                  f"({cur_off.get('background')}, border {cur_off.get('borderWidth')})")
+            print("  ...over exactly the same cell           :", cursor_same_box,
+                  f"({cur_on['w']:.2f} -> {cur_off.get('w', 0):.2f} px)")
+
             readings = {
                 "recalled": recalled,
                 "didNotScroll": did_not_scroll and scrollable,
@@ -200,6 +339,12 @@ def main() -> int:
                 "selectedText": selected_text,
                 "filledWhileFocused": filled_while_focused,
                 "outlinedWhileIdle": outlined_while_idle,
+                "cursorDrawn": cursor_drawn,
+                "cursorIsOneCell": cursor_is_one_cell,
+                "cursorShowedTheLanding": cursor_showed_the_landing,
+                "cursorFilledWhileFocused": cursor_filled,
+                "cursorOutlinedWhileIdle": cursor_outlined,
+                "cursorKeptItsCell": cursor_same_box,
             }
             print()
             if control:

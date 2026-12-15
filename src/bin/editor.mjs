@@ -214,8 +214,6 @@ const TEXT_DY = 2;
  *  VIEWPORT, this sits below it, and a canvas clip only ever INTERSECTS — so a strip drawn after
  *  the clip would be cut away entirely and a reader would have no status line and no error. */
 const FOOT_H = 18;
-/** The caret's width, CSS px. One, so it scales to two device px at dpr 2 and stays a hairline. */
-const CARET_W = 1;
 /**
  * A TAB STOP, IN COLUMNS, AND WHY A TAB IS EXPANDED AT ALL.
  *
@@ -249,32 +247,35 @@ const PAPER = 0x12161cff;
 const INK = 0xe8edf4ff;
 const INK_DIM = 0x97a1afff;
 const RULE = 0x2a313bff;
-/** The caret. `FOCUS_RING`'s colour in `src/bin/files.mjs`, which is the same job: the one mark
- *  that says where the keyboard is pointing. */
-const CARET_INK = 0x8fd0ffff;
 /** The status strip's plate, a shade off the paper so the strip reads as chrome and not as a line
  *  of the document. `src/bin/files.mjs`'s `CRUMB_FILL`. */
 const FOOT_FILL = 0x1a2027ff;
 /**
- * THE SELECTION'S ONE COLOUR, in both of its states: a solid block under the glyphs while the
- * keyboard is in this window, and a hairline around the same run while it is elsewhere. BLACK BY
- * INSTRUCTION, and `src/wm/aero.mjs`'s `SELECT_INK` is the terminal's statement of the same choice
- * — two programs cannot share a constant here (see `PAPER`'s note above), so this is a second
- * STATEMENT of one decision and the condition that closes the row is the same `std` palette.
+ * THE ONE COLOUR OF A MARK THIS PROGRAM PUTS OVER TEXT — the caret and the selection, which are two
+ * facts with one decision behind them: solid while the keyboard is in this window, an outline of
+ * the same box while it is elsewhere. BLACK BY INSTRUCTION, and `src/wm/aero.mjs`'s `MARK_INK`
+ * is the terminal's statement of the same choice — two programs cannot share a constant here (see
+ * `PAPER`'s note above), so this is a second STATEMENT of one decision and the condition that
+ * closes the row is the same `std` palette.
+ *
+ * ONE CONSTANT AND NOT TWO, which is a claim about the design and not a saving: a caret and a
+ * selection are both "where the text is marked", and giving them separate tints would be inventing
+ * a distinction the reader was not offered. `www/m29.html` finds the caret by this ink and takes
+ * the LAST such fill in a batch, which the caret is — it is pushed after the selection's spans.
  *
  * ON THIS PAPER IT IS A WEAK MARK AND THAT IS WORTH SAYING. The document's paper is `PAPER`,
- * rgb(18,22,28), so a black block differs from it by 18 of 255 on the darkest channel: the
- * selection reads mostly as the GLYPHS inverting to `SEL_TEXT`, and the unfocused outline is a
- * hairline of near-paper on paper. The terminal's paper is near-white and the same black reads
- * hard there. Changing it is one edit here and one in `src/wm/aero.mjs`.
+ * rgb(18,22,28), so a black block differs from it by 18 of 255 on the darkest channel. The
+ * terminal's paper is near-white and the same black reads hard there. Changing it is one edit here
+ * and one in `src/wm/aero.mjs`.
  *
- * THE GLYPHS ARE NOT INVERTED OVER THE BLOCK, and the terminal's are — one rule, two papers. A
- * selection must leave its text readable, so the run keeps whichever of a screen's two colours
- * stands off black: this document's `INK` is near-white already, while the terminal's ink is
- * near-black and so inverts to its paper. Inverting here would draw `PAPER` on black and hide the
- * selected text altogether.
+ * THE GLYPHS ARE NOT INVERTED OVER IT, and the terminal's are — one rule, two papers. A mark must
+ * leave its text readable, so the run keeps whichever of a screen's two colours stands off black:
+ * this document's `INK` is near-white already, while the terminal's ink is near-black and so
+ * inverts to its paper. Inverting here would draw `PAPER` on black and hide the marked text
+ * altogether. It is why both marks are drawn BEFORE the runs: the glyph paints over the block, so
+ * a caret sitting on a character does not hide it.
  */
-const SEL_INK = 0x000000ff;
+const MARK_INK = 0x000000ff;
 /** The unfocused outline's width, SURFACE px rather than CSS: a hairline that stays a hairline. */
 const SEL_EDGE_W = 1;
 /** The keysyms that extend a selection under Shift and drop one without it. A SET AND NOT A TEST
@@ -746,7 +747,7 @@ function barAt(pointCss, box, axes) {
 }
 
 export const EDITOR_METRICS = Object.freeze({
-  PAD, TEXT_PX, LINE_H, TEXT_DY, FOOT_H, CARET_W, TAB_W, START_W, START_H,
+  PAD, TEXT_PX, LINE_H, TEXT_DY, FOOT_H, TAB_W, START_W, START_H,
   BAR_W, THUMB_MIN,
   chars, expand, visColOf, cxOfVisCol, visWidthOf, widestVisCol,
   splitDoc, joinDoc, clampCaret, insertText, splitLine, deleteBack, deleteForward,
@@ -1255,7 +1256,10 @@ export function run(env) {
      * cell is the table's own number and the division is `cssPointAt`'s, so the two directions use
      * one factor. */
     const xCss = (visColOf(lines[cy], cx) * cell.w) / S;
-    const room = Math.max(0, b.w - CARET_W * 2);
+    /* THE MARGIN IS THE BLOCK'S OWN WIDTH and not a constant. The caret is one CELL wide, measured
+     * (`monoCell`), so a hairline margin here would scroll a block to the right edge with all but
+     * one pixel of it off screen. */
+    const room = Math.max(0, b.w - cell.w / S);
     if (xCss < scrollX) scrollX = xCss;
     else if (xCss > scrollX + room) scrollX = xCss - room;
     /* THROUGH THE AXIS'S OWN CLAMP AND NOT `Math.max(0, …)`, which is what this line was. A caret at
@@ -1409,18 +1413,45 @@ export function run(env) {
         const w = (x1 - x0) + tail;
         if (w <= 0) continue;
         const y = yOfLine(span.line, scrollY, b);
-        if (focused) fill(ops, x0, y, w, LINE_H, SEL_INK);
+        if (focused) fill(ops, x0, y, w, LINE_H, MARK_INK);
         else {
           ops.push({
             op: DL_STROKE_RECT,
             a0: px(x0), a1: px(y), a2: px(x0 + w) - px(x0), a3: px(y + LINE_H) - px(y),
-            a4: SEL_INK, a5: SEL_EDGE_W,
+            a4: MARK_INK, a5: SEL_EDGE_W,
           });
         }
         spans += 1;
       }
       account.selSpans = spans;
       account.selFilled = spans > 0 && focused;
+      /**
+       * THE CARET, A CELL-WIDE BLOCK, AND IT IS DRAWN BEFORE THE TEXT.
+       *
+       * A HAIRLINE WENT AFTER THE RUNS and a block must go before them, which is the opposite rule
+       * for the opposite reason: a one-pixel line inside a glyph has to be on top to be seen at
+       * all, while an opaque box on top HIDES the character it is sitting on. The glyph paints over
+       * the block, so a caret in the middle of a word reads as that letter on a black ground.
+       *
+       * FILLED WHERE THE KEYBOARD IS AND AN OUTLINE WHERE IT IS NOT, which is this change's whole
+       * subject and is the same pair the selection above is drawn with.
+       *
+       * ITS WIDTH IS THE MEASURED CELL and never a constant: `cell.w` is in SURFACE px (see
+       * `monoCell`), so the division by `S` is what puts it in the CSS px every other length in
+       * this function is in. `ensureVisible` keeps the same width as its right-edge margin.
+       */
+      const caretX = b.x - scrollX + (visColOf(lines[cy], cx) * cell.w) / S;
+      const caretY = yOfLine(cy, scrollY, b);
+      const caretW = cell.w / S;
+      if (focused) fill(ops, caretX, caretY, caretW, LINE_H, MARK_INK);
+      else {
+        ops.push({
+          op: DL_STROKE_RECT,
+          a0: px(caretX), a1: px(caretY),
+          a2: px(caretX + caretW) - px(caretX), a3: px(caretY + LINE_H) - px(caretY),
+          a4: MARK_INK, a5: SEL_EDGE_W,
+        });
+      }
       for (let i = first; i <= last; i += 1) {
         /* ONE RUN PER LINE, BUILT APART AND MEASURED, WHICH IS WHAT `DL_MAX_OPS` COSTS. A batch
          * over the cap is refused WHOLE, so the last line that fits is drawn and the rest are
@@ -1430,14 +1461,13 @@ export function run(env) {
         if (drawn === "") continue;
         const run = [];
         text(run, drawn, { x: b.x - scrollX, y: yOfLine(i, scrollY, b) + TEXT_DY, rgba: INK });
+        /* THE `+ 1` RESERVED THE CARET'S OP, which is now pushed BEFORE this loop and so is
+         * already counted in `ops.length`. It is kept as slack rather than removed: the margin is
+         * one op against a 2,043-op batch that is refused WHOLE if it overflows, and the cost of
+         * being wrong here is a window that silently stops repainting. */
         if (ops.length + run.length + 1 > DL_MAX_OPS) break;
         ops.push(...run);
       }
-      /* THE CARET, LAST AND INSIDE THE CLIP. Its x is a VISUAL column times the measured cell —
-       * the one position this program computes rather than hands over — and it is drawn after the
-       * text so a caret inside a glyph is visible rather than under it. */
-      const caretX = b.x - scrollX + (visColOf(lines[cy], cx) * cell.w) / S;
-      fill(ops, caretX, yOfLine(cy, scrollY, b), CARET_W, LINE_H, CARET_INK);
     }
 
     const rc = env.win.draw(made.fd, ops);
@@ -2061,17 +2091,24 @@ export function run(env) {
        * a canvas per animation frame. `std.lastClientEvent` collapses the batch. */
       const client = isDoc ? env.std.lastClientEvent(evs) : null;
       for (const ev of evs) {
-        /* WHERE THE KEYBOARD WENT, which this program dropped until a selection existed to care.
-         * A selection is drawn FILLED while the keyboard is here and OUTLINED while it is
-         * elsewhere, so the picture owes a repaint on a focus change and on nothing else about it.
-         * The DIALOG's focus is not this document's: only `isDoc` writes the flag. */
+        /* WHERE THE KEYBOARD WENT, which this program dropped until a mark existed to care. The
+         * caret and a selection are both drawn FILLED while the keyboard is here and OUTLINED
+         * while it is elsewhere, so the picture owes a repaint on a focus change and on nothing
+         * else about it. The DIALOG's focus is not this document's: only `isDoc` writes the flag.
+         *
+         * THE REPAINT IS UNCONDITIONAL AND WAS ONCE GATED ON THERE BEING A SELECTION. There is
+         * always a caret, so a window with no selection kept the filled block after the keyboard
+         * had gone — which is the whole of what this change is about, drawn as a window that still
+         * looks like the one being typed into. Measured: `bench/text-select/editor.py --control
+         * no-drag` moved `caretOutlinedWhileIdle` with the editor otherwise correct, and the
+         * control refused the run rather than the defect going out behind it. */
         if (ev.type === WEV_FOCUS) {
           if (!isDoc) continue;
           const next = (ev.a | 0) !== 0;
           if (next !== focused) {
             focused = next;
             account.focusChanges += 1;
-            if (selectionOf(anchor, cy, cx)) repaint = true;
+            repaint = true;
           }
           continue;
         }

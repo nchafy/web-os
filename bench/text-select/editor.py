@@ -14,6 +14,10 @@ pixel sample would struggle with and this record does not.
   python3 bench/text-select/editor.py
   python3 bench/text-select/editor.py --control never-outlines
   python3 bench/text-select/editor.py --control no-drag
+  python3 bench/text-select/editor.py --control caret-hairline
+
+THE CARET IS HERE TOO, and for the same reason: it is drawn in the same ink with the same pair of
+states, and `split_marks` is what keeps the two apart.
 """
 import pathlib
 import sys
@@ -26,10 +30,10 @@ sys.path.insert(0, str(REPO / "scripts"))
 import probe as M26  # noqa: E402
 import cdp  # noqa: E402
 
-#: BLACK, as `src/bin/editor.mjs`'s `SEL_INK`. Spelled here because a probe asserting against a
-#: constant it imported from its subject asserts nothing; if the colour changes, this fails and is
-#: meant to.
-SEL_RGBA = 0x000000FF
+#: BLACK, as `src/bin/editor.mjs`'s `MARK_INK` — the caret's colour and the selection's, which are
+#: one constant there. Spelled here because a probe asserting against a constant it imported from
+#: its subject asserts nothing; if the colour changes, this fails and is meant to.
+MARK_RGBA = 0x000000FF
 
 CONTROLS = {
     "never-outlines": {
@@ -38,7 +42,16 @@ CONTROLS = {
         "file": "src/bin/editor.mjs",
         "find": "          const next = (ev.a | 0) !== 0;\n",
         "with": "          const next = true;\n",
-        "moves": ["outlinedWhileIdle"],
+        "moves": ["outlinedWhileIdle", "caretOutlinedWhileIdle"],
+    },
+    "caret-hairline": {
+        "what": "the caret is a one-pixel line again, which is what this program drew before the "
+                "block — the mark is still there and still black, and it no longer says which "
+                "CELL the next character goes into",
+        "file": "src/bin/editor.mjs",
+        "find": "      const caretW = cell.w / S;\n",
+        "with": "      const caretW = 1;\n",
+        "moves": ["caretSteppedItsOwnWidth"],
     },
     "no-drag": {
         "what": "a move sample during a press does not move the caret, so a drag marks nothing "
@@ -73,8 +86,26 @@ EDITOR = r"""(() => {
 
 
 def marks(state):
-    """The selection's own rectangles: every rect drawn in `SEL_RGBA`, filled or stroked."""
-    return [q for q in state.get("rects", []) if q["rgba"] == SEL_RGBA]
+    """Every rect drawn in `MARK_RGBA`, filled or stroked — the selection's spans AND the caret."""
+    return [q for q in state.get("rects", []) if q["rgba"] == MARK_RGBA]
+
+
+def split_marks(state):
+    """The spans and the caret, told apart BY ORDER and not by size.
+
+    `src/bin/editor.mjs` pushes the selection's spans and THEN the caret, both in `MARK_INK` — one
+    constant, because a caret and a selection are both "where the text is marked" — so the colour
+    alone is not a discriminator and the caret is the last of them. `www/m29.html`'s `caretRect`
+    walks the same batch backwards for the same reason.
+
+    NOT BY WIDTH. A caret is one cell and a span is usually several, but a selection of exactly one
+    character is a span one cell wide, and a probe that guessed would then report the caret twice
+    and the span never.
+    """
+    found = marks(state)
+    if not found:
+        return [], None
+    return found[:-1], found[-1]
 
 
 def served(control):
@@ -154,13 +185,17 @@ def main() -> int:
             y = box["y"] + 6 + 8
             drag(page, box["x"] + 8, box["x"] + 60, y)
             focused = page.evaluate(EDITOR)
-            fills = [q for q in marks(focused) if q["fill"]]
-            strokes = [q for q in marks(focused) if not q["fill"]]
-            marked = len(marks(focused)) > 0
+            spans, caret = split_marks(focused)
+            fills = [q for q in spans if q["fill"]]
+            strokes = [q for q in spans if not q["fill"]]
+            marked = len(spans) > 0
             filled_while_focused = len(fills) > 0 and len(strokes) == 0
+            caret_filled = caret is not None and caret["fill"]
             print("  a drag marked a run                     :", marked,
                   f"({len(fills)} filled, {len(strokes)} outlined)")
             print("  ...drawn FILLED while focused           :", filled_while_focused)
+            print("  the caret is a FILLED block             :", caret_filled,
+                  f"({caret['w'] if caret else '-'} x {caret['h'] if caret else '-'} surface px)")
 
             # THE KEYBOARD GOES ELSEWHERE AND THE SELECTION STAYS. Focusing the taskbar is a
             # reader's real gesture; the editor is told through `WEV_FOCUS` and repaints.
@@ -168,11 +203,19 @@ def main() -> int:
                           " if (t) { t.tabIndex = -1; t.focus(); } })()")
             time.sleep(0.8)
             idle = page.evaluate(EDITOR)
-            ifills = [q for q in marks(idle) if q["fill"]]
-            istrokes = [q for q in marks(idle) if not q["fill"]]
+            ispans, icaret = split_marks(idle)
+            ifills = [q for q in ispans if q["fill"]]
+            istrokes = [q for q in ispans if not q["fill"]]
             outlined_while_idle = len(istrokes) > 0 and len(ifills) == 0
+            # AND THE CARET WITH THEM, over exactly the cell it filled. The stroke op's recorded
+            # extent is the op's own, so a block that grew by its border width when the window lost
+            # the keyboard would move this and nothing else.
+            caret_outlined = (icaret is not None and not icaret["fill"] and caret is not None
+                              and icaret["w"] == caret["w"] and icaret["h"] == caret["h"])
             print("  ...and OUTLINED once it is not          :", outlined_while_idle,
                   f"({len(ifills)} filled, {len(istrokes)} outlined)")
+            print("  the caret is an OUTLINE of the same cell :", caret_outlined,
+                  f"({caret['w'] if caret else '-'} -> {icaret['w'] if icaret else '-'})")
 
             # AND TYPING OVER IT REPLACES IT. The window is re-focused first, because a blocked or
             # unfocused window is not where a reader's keys go.
@@ -193,11 +236,32 @@ def main() -> int:
                 and not any("hello" in q for q in runs)
             print("  ...and typing over it replaced the run  :", typed_over, runs)
 
+            # ---- THE CARET IS ONE ADVANCE WIDE, PUT TO THE PROGRAM RATHER THAN DERIVED ---------
+            # One more character, and the block must step by exactly its own width. That ties the
+            # width to the ADVANCE without this probe knowing either number: a caret drawn one
+            # pixel wide steps a whole cell and fails, and one drawn a cell wide at the wrong cell
+            # steps by the wrong amount and fails too.
+            _, caret_before = split_marks(after)
+            page.type_keys("Y")
+            time.sleep(0.6)
+            stepped = page.evaluate(EDITOR)
+            _, caret_after = split_marks(stepped)
+            caret_stepped = (caret_before is not None and caret_after is not None
+                             and caret_before["w"] > 0
+                             and caret_after["x"] - caret_before["x"] == caret_before["w"])
+            print("  the caret stepped its own width         :", caret_stepped,
+                  f"({caret_before['x'] if caret_before else '-'} -> "
+                  f"{caret_after['x'] if caret_after else '-'}, "
+                  f"w {caret_before['w'] if caret_before else '-'})")
+
             readings = {
                 "marked": marked,
                 "filledWhileFocused": filled_while_focused,
                 "outlinedWhileIdle": outlined_while_idle,
                 "typedOver": typed_over,
+                "caretFilledWhileFocused": caret_filled,
+                "caretOutlinedWhileIdle": caret_outlined,
+                "caretSteppedItsOwnWidth": caret_stepped,
             }
             print()
             if control:

@@ -137,9 +137,58 @@ export class Terminal {
      * for the same reason: it is what makes the boxes resolve against the screen's own padding box
      * and scroll with the glyphs. */
     sel.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;pointer-events:none";
+    /* `z-index: 0` MAKES THE SCREEN A STACKING CONTEXT, and that is what the cursor's `z-index: -1`
+     * below resolves against. `position: relative` with `z-index: auto` is NOT one, so without this
+     * a negative child would escape the `pre` altogether and paint behind the window. A stacking
+     * context is not a backdrop root — the list that breaks the glass chain is opacity, filter,
+     * mask, clip-path and mix-blend-mode (see `.aero-desktop .window`) — so the frame's blur is
+     * untouched. */
     pre.style.position = "relative";
+    pre.style.zIndex = "0";
     pre.append(sel);
     this.selEl = sel;
+    /**
+     * THE CURSOR, ONE ELEMENT, CREATED ONCE AND MOVED.
+     *
+     * Not rebuilt per draw like a selection box: there is exactly one of it, and `render` runs on
+     * every byte the pty echoes.
+     *
+     * `z-index: -1` PUTS IT BEHIND THE GLYPHS, which is `src/bin/editor.mjs`'s rule for the same
+     * mark — an opaque block painted ON TOP hides the character it is sitting on, and `::selection`
+     * is the only thing in CSS that inverts text. Behind, a glyph on a black ground stays the glyph.
+     * It paints above the screen's own background and below its text, which is what the stacking
+     * context above buys.
+     *
+     * `display: none` UNTIL IT HAS BEEN MEASURED. A zero-width block at 0,0 is a mark on the first
+     * character of the screen, and a terminal with no text yet has no cell to be a block of.
+     *
+     * A SIBLING OF THE SELECTION OVERLAY AND NOT A CHILD OF IT, which is not a tidiness choice:
+     * `#drawSelection` empties the overlay on every call, so a cursor inside it is removed by the
+     * next byte of output and `querySelector('.terminal-cur')` answers null. Measured — the first
+     * run of `bench/text-select/terminal.py` reported `no cursor element` with the element being
+     * created on every construction. Both resolve against the same containing block: the `pre`'s
+     * padding box, because the `pre` is the nearest positioned ancestor of each.
+     */
+    const cur = document.createElement("div");
+    cur.className = "terminal-cur";
+    cur.setAttribute("aria-hidden", "true");
+    cur.style.cssText = "position:absolute;box-sizing:border-box;z-index:-1;display:none";
+    pre.append(cur);
+    this.curEl = cur;
+    /** Whether the last draw put the cursor on the screen, and whether it was the FILLED state —
+     *  read by a check, because a filled block and an outlined one are the same element and a page
+     *  cannot tell them apart from the geometry. `setFocused` is not the writer: the class is, and
+     *  these record what was drawn under it. */
+    this.cursorDrawn = false;
+    this.cursorFilled = false;
+    /** THE CELL, CSS px, measured out of a real rendered glyph and cached.
+     *
+     *  Cached because the cursor is almost always at the END of the line — `src/bin/sh.mjs`'s line
+     *  editor is append-only — so the usual draw has no character under it to measure, and a scan
+     *  for one on every byte of output is a forced layout per byte. The screen's font is a
+     *  monospace stack at a size given in CSS px (`FONT_PX`, `src/wm/aero.mjs`), and neither the
+     *  device pixel ratio nor browser zoom changes a CSS px, so one measurement holds for life. */
+    this.cellW = 0;
     /* The selection is the DOCUMENT's, so its changes are reported on the document and not on the
      * element that holds the text. The handler is cheap and returns at once for a focused widget
      * or a selection that is not in this one, and it removes itself once the element is gone —
@@ -154,7 +203,10 @@ export class Terminal {
     pre.ownerDocument.addEventListener("selectionchange", this.onSelChange);
     // A SCROLL MOVES THE TEXT UNDER A SELECTION THAT DID NOT CHANGE, and the boxes are in the
     // text's own coordinates, so they are re-measured rather than left where the glyphs were.
-    pre.addEventListener("scroll", () => this.#drawSelection());
+    pre.addEventListener("scroll", () => {
+      this.#drawSelection();
+      this.#drawCursor();
+    });
     spec.into.append(pre);
     this.el = pre;
     this.render();
@@ -197,6 +249,7 @@ export class Terminal {
     this.focused = next;
     this.el.classList.toggle(IDLE_CLASS, !next);
     this.#drawSelection();
+    this.#drawCursor();
   }
 
   /**
@@ -247,6 +300,97 @@ export class Terminal {
       el.append(box);
       this.selBoxes += 1;
     }
+  }
+
+  /**
+   * THE CELL, MEASURED OUT OF A REAL GLYPH, or 0 if the screen has none yet.
+   *
+   * A RANGE OVER ONE CHARACTER and never a constant: the font is a STACK, so which family actually
+   * renders is the reader's machine's answer and not this file's, and a hard-coded advance would
+   * put the block half a cell off for anyone without the first family installed. `src/kernel/
+   * advance.mjs` prices the canvas's font and not this one, and a program may not be asked.
+   */
+  #cellWidth(data) {
+    if (this.cellW > 0) return this.cellW;
+    const doc = this.el.ownerDocument;
+    for (let i = 0; i < data.length; i += 1) {
+      if (data[i] === "\n") continue;
+      const r = doc.createRange();
+      r.setStart(this.textNode, i);
+      r.setEnd(this.textNode, i + 1);
+      const w = r.getBoundingClientRect().width;
+      if (w > 0) {
+        this.cellW = w;
+        return w;
+      }
+    }
+    return 0;
+  }
+
+  /**
+   * THE BLOCK CURSOR. Filled where the keyboard is, an outline of the same cell where it is not —
+   * which is this change's whole subject, and the same pair the selection is drawn with.
+   *
+   * ITS POSITION COMES OFF THE PTY'S OWN BYTE STREAM AND NOT OFF A KEYSTROKE, which is what keeps
+   * constraint 161 intact however much a cursor looks like an echo. `this.col` is moved by `write`
+   * alone — by the characters, the `\r` and the `\b` the line discipline sent — so what is drawn
+   * here is where the KERNEL says the cursor is. A widget that advanced it on a keypress would be
+   * echoing, and would be wrong by one character for the whole of a Ctrl-C'd line.
+   *
+   * MEASURED WITH A RANGE RATHER THAN COMPUTED FROM A COLUMN. The screen is `white-space: pre-wrap`,
+   * so a line longer than the window occupies several visual rows and column arithmetic puts the
+   * block off the right edge of the first one. The browser already knows where that offset renders.
+   */
+  #drawCursor() {
+    const cur = this.curEl;
+    if (!cur) return;
+    const data = this.textNode.data;
+    /* THE OFFSET INTO THE SCREEN'S ONE TEXT NODE: every completed line plus its newline, then the
+     * column within the line being written. `render` joins the same two halves with the same
+     * separator, so the two cannot disagree about where the last line starts. */
+    let off = 0;
+    for (const ln of this.lines) off += ln.length + 1;
+    off += Math.min(this.col, this.line.length);
+    if (off > data.length) off = data.length;
+    const doc = this.el.ownerDocument;
+    const range = doc.createRange();
+    /* TWO WAYS TO ASK FOR THE POSITION AND ONE SOURCE FOR THE WIDTH.
+     *
+     * A character to sit on gets a range over it; past the end of the line — which is where a
+     * prompt leaves the cursor — a collapsed range reports a zero-width rect at the right place.
+     * Either way the POSITION is the browser's.
+     *
+     * THE WIDTH IS `#cellWidth`'S AND NEVER THE RECT'S, even though the first branch has a rect
+     * whose width is a cell. Taking it there is a second derivation of one fact, and it made
+     * `#cellWidth` unreachable at a prompt — `bench/text-select/terminal.py --control
+     * cursor-cell-constant` patched the cell to 3 px and the cursor came out the right size,
+     * because the erase residue the line discipline leaves (`\b` space `\b`) means there IS a
+     * character after the cursor and this branch measured that space. A control attached to
+     * nothing reports the same green as a passing check. */
+    if (off < data.length && data[off] !== "\n") {
+      range.setStart(this.textNode, off);
+      range.setEnd(this.textNode, off + 1);
+    } else {
+      range.setStart(this.textNode, off);
+      range.collapse(true);
+    }
+    const rect = range.getBoundingClientRect();
+    const w = this.#cellWidth(data);
+    if (!rect || w <= 0 || rect.height <= 0) {
+      cur.style.display = "none";
+      this.cursorDrawn = false;
+      return;
+    }
+    // The border box, and the scroll offsets put the rect back into the text's own coordinates —
+    // `#drawSelection`'s conversion, for its reason.
+    const base = this.el.getBoundingClientRect();
+    cur.style.display = "block";
+    cur.style.left = `${rect.left - base.left + this.el.scrollLeft}px`;
+    cur.style.top = `${rect.top - base.top + this.el.scrollTop}px`;
+    cur.style.width = `${w}px`;
+    cur.style.height = `${rect.height}px`;
+    this.cursorDrawn = true;
+    this.cursorFilled = this.focused;
   }
 
   #key(event) {
@@ -320,6 +464,7 @@ export class Terminal {
     // The glyphs moved, so the boxes marking them are re-measured. Writing `data` collapses a
     // selection that spanned the replaced text, in which case this draws nothing.
     this.#drawSelection();
+    this.#drawCursor();
   }
 
   /** What is on the screen — what a reader would see, which is what M4a's check asks. */
