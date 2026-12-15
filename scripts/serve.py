@@ -13,6 +13,9 @@ never, so it is a relaxation and never a plan. See docs/CONSTRAINTS.md constrain
 Usage:
     scripts/serve.py                 # serve the REPOSITORY ROOT on 8000; preflight at /www/
     scripts/serve.py --port 8771 --root www
+    scripts/serve.py --name my-branch  # a REVIEW server: http://my-branch.localhost:<derived>/www/
+                                     # and every page it serves is titled `my-branch`, so the tab
+                                     # names the tree. See `review_port` and `Handler.review_name`
     scripts/serve.py --no-isolation  # deliberately omit the headers, to prove a check fails
     scripts/serve.py --ignore-range  # answer a ranged GET with the whole object, as the deployed
                                      # Cloudflare origin does (RFC 9110 §14.2)
@@ -116,6 +119,42 @@ EXTRA_TYPES = {
 }
 
 
+#: `--name`: the loopback hostname a review server answers on. `<branch>.localhost` needs no
+#: `/etc/hosts` entry — the Secure Contexts algorithm makes a host that is `localhost` or ends in
+#: `.localhost` potentially trustworthy, and the resolver here answers it 127.0.0.1 — so the rename
+#: must not cost cross-origin isolation. `bench/review-server/probe.py` is the gate that measures
+#: that in both engines rather than trusting the spec, because a non-isolated origin leaves
+#: `SharedArrayBuffer` undefined and nothing boots.
+#: <https://w3c.github.io/webappsec-secure-contexts/#is-origin-trustworthy>
+REVIEW_HOST_SUFFIX = ".localhost"
+
+#: Derived and not chosen, so two branches reviewed at once cannot land on one port, and STABLE
+#: across restarts, so a URL already handed to a reader keeps pointing at the same tree.
+#: 8200-8699 is clear of every port this repository binds itself: 8000 (this file's default), 8731
+#: and 8771 (`scripts/check.py`'s phases), 9333, and the hand-picked 80xx that parallel worktrees
+#: use (eight were live on 8000-8100 when this was written).
+REVIEW_PORT_BASE = 8200
+REVIEW_PORT_SPAN = 500
+
+#: What an unnamed server binds. Here rather than in two argparse strings and a banner.
+DEFAULT_PORT = 8000
+
+#: The directory index names `SimpleHTTPRequestHandler.send_head` looks for, restated because it
+#: resolves them inside its own body and publishes no hook. Only `--name`'s title rewrite reads
+#: this; a drift costs a tab its branch name and never serves a different page.
+INDEX_PAGES = ("index.html", "index.htm")
+
+
+def review_port(name: str) -> int:
+    """The port a branch's review server binds, derived from the branch name.
+
+    `zlib.crc32` and NOT `hash()`: `PYTHONHASHSEED` is randomized per process, so a port derived
+    from `hash()` moves on every restart and every URL already reported points at nothing.
+    """
+    import zlib
+    return REVIEW_PORT_BASE + zlib.crc32(name.encode("utf-8")) % REVIEW_PORT_SPAN
+
+
 #: The sentinel `_send_range` returns when the request is not a range it serves AND it has sent
 #: no response, so `send_head` may fall through to the whole-file path. A bare `None` cannot carry
 #: that: `None` is also what `send_head` returns after it HAS answered (a 404 or a 416), and
@@ -184,6 +223,108 @@ class Handler(SimpleHTTPRequestHandler):
     #: `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms`.
     #: `bench/range-optional/drive.py` is the gate that drives this mode.
     ranges = True
+    #: `--name <branch>`: the feature branch this tree holds. A review server titles every page it
+    #: serves with it and redirects a request aimed at any other host to the named one. None for
+    #: every other caller, where none of that runs — the harnesses bind their own ports and assert
+    #: against 127.0.0.1, and a server that renamed a page under them would be editing the subject.
+    review_name = None
+    #: The port `review_name`'s redirect must name. Set beside it or the redirect sends a reader to
+    #: the default port, where a different branch is answering.
+    review_port_num = None
+
+    #: First `<title>` element, however it is spelled. `DOTALL` because a title may wrap.
+    _TITLE_RE = re.compile(rb"<title\b[^>]*>.*?</title>", re.IGNORECASE | re.DOTALL)
+    #: Where a title is INSERTED when a document carries none. These pages open
+    #: `<!doctype html><meta charset=utf-8><title>`, so the charset declaration is the anchor —
+    #: and it must stay the first thing in the document, since a late one restarts the parse.
+    _CHARSET_RE = re.compile(rb"<meta\s+charset=[^>]*>", re.IGNORECASE)
+
+    def _review_redirect(self):
+        """Answer a request aimed at a host other than `<branch>.localhost`, or return False.
+
+        THE TAB IS THE ONLY PLACE A REVIEWER SEES WHICH TREE THEY ARE LOOKING AT. Three worktrees
+        of this repository open at once give three tabs reading `web-os` and three URLs reading
+        `127.0.0.1`, with nothing on the page or in the chrome telling them apart — measured
+        2026-12-15: eight review servers were live across six worktrees, every one of them
+        anonymous. So the loopback spelling is not refused for being wrong about the bytes (it
+        serves the same tree, on the same port) but for producing a tab that names no branch.
+        A 307 and not a 421: a reader who typed the old URL wants the page, not a lecture.
+        """
+        if not self.review_name:
+            return False
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        if host == self.review_name + REVIEW_HOST_SUFFIX:
+            return False
+        self.send_response(307, "Temporary Redirect")
+        self.send_header(
+            "Location",
+            "http://%s%s:%d%s" % (
+                self.review_name, REVIEW_HOST_SUFFIX, self.review_port_num, self.path))
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return True
+
+    def _review_file(self, local):
+        """The HTML document this request will serve, or None if it will serve something else.
+
+        A DIRECTORY IS THE CASE THAT MATTERS, and testing `isfile` alone is the measured mistake:
+        `/www/` is the URL a reviewer is handed, and the stdlib resolves it to `index.html` inside
+        its own `send_head` rather than by re-entering this one — so a hook that only looked at
+        files left the one page anyone opens titled `Nick Chafy`. Measured in Chrome before this
+        branch had a gate.
+
+        `INDEX_PAGES` must agree with `SimpleHTTPRequestHandler.send_head`'s own tuple. A
+        disagreement costs a title, never a wrong page: the stdlib still serves whatever it finds.
+        """
+        if os.path.isdir(local):
+            if not self.path.split("?", 1)[0].endswith("/"):
+                # The stdlib answers this with a 301 to the slashed form. Let it.
+                return None
+            for index in INDEX_PAGES:
+                candidate = os.path.join(local, index)
+                if os.path.isfile(candidate):
+                    local = candidate
+                    break
+            else:
+                return None
+        if not os.path.isfile(local):
+            return None
+        return local if self.guess_type(local).startswith("text/html") else None
+
+    def _send_review_page(self, path):
+        """Serve one HTML document with its `<title>` replaced by the branch name.
+
+        The rewrite is THIS SERVER'S and never an edit to `www/`: `scripts/publish.py` copies the
+        page verbatim (there is no build step), so a branch name written into the file would ship
+        to the deployed product as its title. It is also why `--name` is opt-in — the harnesses
+        assert over served bytes, and a server rewriting the page under them is a server editing
+        the subject.
+
+        A document carrying NEITHER a title nor a charset declaration is served unchanged and SAYS
+        SO. Silently serving an untitled page is the one outcome this flag exists to prevent.
+        """
+        import html
+        import io
+        try:
+            with open(path, "rb") as fp:
+                body = fp.read()
+        except OSError:
+            self.send_error(404, "File not found")
+            return None
+        tag = b"<title>%s</title>" % html.escape(self.review_name).encode("utf-8")
+        titled, hits = self._TITLE_RE.subn(tag, body, count=1)
+        if not hits:
+            titled, hits = self._CHARSET_RE.subn(lambda m: m.group(0) + tag, body, count=1)
+        if not hits:
+            sys.stderr.write(
+                "  serve.py: %s carries no <title> and no <meta charset>, so its tab cannot be "
+                "named for the branch\n" % self.path)
+            titled = body
+        self.send_response(200)
+        self.send_header("Content-type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(titled)))
+        self.end_headers()
+        return io.BytesIO(titled)
 
     def _in_process_realm(self) -> bool:
         """Does this response create, or sit inside, the process realm?
@@ -229,10 +370,20 @@ class Handler(SimpleHTTPRequestHandler):
         # dot-prefixed is ever part of the OS being served, so refuse it rather than rely on
         # this only ever binding to loopback.
         from urllib.parse import unquote, urlparse
+        if self._review_redirect():
+            return None
         path = unquote(urlparse(self.path).path)
         if any(seg.startswith(".") and seg not in ("", ".") for seg in path.split("/")):
             self.send_error(404, "Not Found")
             return None
+        # BEFORE the range path, so a named server cannot serve an HTML document whose title was
+        # not rewritten. The cost is that a ranged GET of an HTML file is answered whole, and that
+        # is reachable from nothing: a provider's objects are `.mjs`, `.txt` and `.wad`, never a
+        # page, and `--name` is a review server that no harness binds.
+        if self.review_name:
+            local = self._review_file(self.translate_path(self.path))
+            if local is not None:
+                return self._send_review_page(local)
         if self.ranges and self.headers.get("Range"):
             handled = self._send_range(self.headers["Range"])
             # None means "not a range this server serves" AND no response sent, so fall through
@@ -317,9 +468,13 @@ class Handler(SimpleHTTPRequestHandler):
         for name in names:
             disp = name + ("/" if os.path.isdir(os.path.join(path, name)) else "")
             rows.append(f'<li><a href="{quote(disp)}">{html.escape(disp)}</a></li>')
+        # A listing's tab is named for the branch too, with the path after it: `--name` exists so
+        # that no tab this server opens is anonymous, and a listing reading `/www/` names six
+        # worktrees equally well.
+        titled = f"{html.escape(self.review_name)} {here}" if self.review_name else here
         body = (
             "<!doctype html><meta charset=utf-8>"
-            f"<title>{here}</title>"
+            f"<title>{titled}</title>"
             "<style>body{font:14px/1.6 ui-monospace,Menlo,monospace;margin:2rem;color:#1a2430}"
             "a{color:#2f7fd4}h1{font-size:15px}ul{list-style:none;padding:0}</style>"
             f"<h1>{here}</h1><ul>{''.join(rows)}</ul>"
@@ -368,7 +523,22 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="port to bind. Defaults to %d, or to the port `--name` derives from the branch."
+        % DEFAULT_PORT,
+    )
+    ap.add_argument(
+        "--name",
+        default=None,
+        help="the feature branch this tree holds. Serves it at http://<name>"
+        + REVIEW_HOST_SUFFIX
+        + ":<derived port>/, titles every page with <name> so the tab names the tree, and "
+        "redirects any other host there. This is what a human review server is started as; the "
+        "branch is `git branch --show-current` with any `worktree-` prefix removed.",
+    )
     ap.add_argument(
         "--root",
         default=REPO,
@@ -416,6 +586,13 @@ def main(argv: list[str] | None = None) -> int:
     Handler.csp = not args.no_csp
     Handler.ranges = not args.ignore_range
     Handler.cacheable = args.cacheable
+    # An explicit --port wins over a derived one, so a reviewer can be moved off a collision
+    # without renaming the branch.
+    port = args.port if args.port is not None else (
+        review_port(args.name) if args.name else DEFAULT_PORT)
+    Handler.review_name = args.name
+    Handler.review_port_num = port
+    host = (args.name + REVIEW_HOST_SUFFIX) if args.name else "127.0.0.1"
     state = "ISOLATED" if Handler.isolate else "NOT ISOLATED (--no-isolation)"
     if not Handler.csp:
         state += ", NO PROCESS-REALM CSP (--no-csp)"
@@ -424,20 +601,37 @@ def main(argv: list[str] | None = None) -> int:
     if Handler.cacheable:
         state += ", CACHEABLE (--cacheable)"
     print(f"serve.py: {root}", file=sys.stderr)
-    print(f"serve.py: http://127.0.0.1:{args.port}/  [{state}]", file=sys.stderr)
+    if args.name:
+        print(f"serve.py: review server for branch {args.name}", file=sys.stderr)
+    print(f"serve.py: http://{host}:{port}/  [{state}]", file=sys.stderr)
     if os.path.isdir(os.path.join(root, "www")):
-        print(f"serve.py:   preflight  http://127.0.0.1:{args.port}/www/", file=sys.stderr)
+        print(f"serve.py:   preflight  http://{host}:{port}/www/", file=sys.stderr)
     if os.path.isdir(os.path.join(root, "mockups")):
-        print(f"serve.py:   mockups    http://127.0.0.1:{args.port}/mockups/", file=sys.stderr)
+        print(f"serve.py:   mockups    http://{host}:{port}/mockups/", file=sys.stderr)
     if not Handler.isolate:
         print(
             "serve.py: SharedArrayBuffer will be undefined. The kernel cannot boot.",
             file=sys.stderr,
         )
 
-    # Loopback only. Nothing here is meant to be reachable from another machine.
+    # Loopback only. Nothing here is meant to be reachable from another machine, and
+    # `<branch>.localhost` resolves here too, so the named host costs no exposure.
     try:
-        Server(("127.0.0.1", args.port), Handler).serve_forever()
+        server = Server(("127.0.0.1", port), Handler)
+    except OSError as e:
+        # NAME THE PORT, THE BRANCH AND THE WAY OUT. A derived port is taken by exactly two things
+        # — this branch's own earlier server, or another branch that derived the same number — and
+        # a reader who cannot tell those apart will kill a peer's review server to free it.
+        print(f"serve.py: cannot bind 127.0.0.1:{port}: {e}", file=sys.stderr)
+        print(
+            f"serve.py: `lsof -nP -iTCP:{port} -sTCP:LISTEN` names the holder, and "
+            "`lsof -p <pid> -a -d cwd` names the worktree it is serving. Kill it only if it is "
+            "this branch's; otherwise pass --port.",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        server.serve_forever()
     except KeyboardInterrupt:
         return 0
     return 0
