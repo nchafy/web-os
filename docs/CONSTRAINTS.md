@@ -6208,8 +6208,8 @@ and
     **The offset has to be shown to reach the PICTURE.** Every other reading is arithmetic on a
     field, and a field the renderer ignores satisfies all of them. So each scroller is looked at
     from six viewpoints — three distances either side of its own midpoint, aimed at it — with the
-    lights emptied so a flicker cannot move the frame, and the frame is hashed at the base offset and again
-    64 units along. 5 of 66 viewpoints differ; the rest are inside a wall, facing away, or too far
+    lights emptied so a flicker cannot move the frame, and the frame is hashed at the base offset
+    and again 64 units along. 5 of 66 viewpoints differ; the rest are inside a wall, facing away, or too far
     for 64 units to land on another texel. **The first attempt at this reported 0 of 54 and was
     read as a renderer that ignores `xOff`** — the view object carried `ang` where `renderFrame`
     reads `angle`, so every frame was empty with `wallPixels: 0`, and an undefined field is not an
@@ -6218,3 +6218,53 @@ and
     **`scrollBase` on the side is `baseLight`'s rule from 426**, for the same reason: the parsed
     level is shared between worlds and with the renderer, so a second world off one level starts
     where the first one's scroll reached unless the WAD's own offset is kept.
+
+429. **The perpetual lift, its stop, and the blazing doors — the last three line specials the
+    episode uses that the port lacked, plus two it had wrong.** `EV_DoPlat`'s `perpetualRaise`
+    (`p_plats.c:233-249`), `EV_StopPlat` (`:294-307`), `P_ActivateInStasis` (`:276-289`) and
+    `EV_DoDoor`'s blaze cases (`p_doors.c:195-215`). After this the episode's line specials are
+    complete: measured after this change, **0 line specials across all nine maps have no row**, and
+    the only sector specials left standing after the spawn are 5 (×55), 7 (×33), 9 (×41) and 16
+    (×9) — the four a player walks on.
+
+    **The perpetual lift is the only plat that is never removed.** Measured on E1M7 line 1225, tag
+    42: it runs 136..216, visits 21 distinct floors over 900 tics and spends 424 of them at the top
+    and 343 at the bottom, with its thinker still alive at the end. **Both counts are the clause and
+    neither is**: a lift removed at the top and a lift that always resumes upward each report time
+    at the top and none at the bottom after one descent. `--control perpetual-stops-at-the-top` and
+    `--control perpetual-resumes-upward` are those two worlds.
+
+    **Both bounds are clamped by the sector's own floor**, `low` down to it and `high` up to it, so
+    a lift starting outside its neighbours' range still has a range to run in. **It starts in a
+    random direction** (`P_Random() & 1`), which is the opposite of special 12's in-sync strobe
+    (426) and is deliberate: a corridor of perpetual lifts does not move as one. **E1M7's own 53
+    starts upward anyway**, so every reading taken from it holds over a port that dropped the
+    random draw; the direction is read instead off a 53 planted on one tagged line of each map that
+    has a clean one — three of the nine, starting `d`, `u`, `u`.
+
+    **A stopped plat keeps its sector's `world.active` slot.** The original leaves it on
+    `activeplats`, and that list is what `P_ActivateInStasis` searches — so dropping it would make
+    a stop permanent. Here the visible damage runs the other way too: with the sector free, the next
+    trigger builds a second thinker over the frozen one.
+    `--control a-stopped-plat-loses-its-slot`.
+
+    **A restart reports `fired: false`, and that is the original's answer.** `EV_DoPlat` calls
+    `P_ActivateInStasis` BEFORE its sector loop and that loop skips a sector with `specialdata` —
+    which a stopped plat still has — so it returns 0 having already restarted the plat. The clause
+    reads `platsRestarted`; a clause reading `fired` here would read the wrong field.
+
+    **`blazeRaise` is `openWaitClose` and `blazeOpen` is `open`, and 113 and 114 had them crossed
+    over.** 113 is `blazeClose` and was an `openWaitClose`; 114 is `blazeRaise` and was an `open`.
+    **E1M6 carries a 114**, so a door the episode uses stayed open for ever — a live defect on a
+    real line, and from in front of it a door that worked. 107, 110, 115 and 116 were absent
+    altogether, and 107 is used once on E1M6.
+
+    **A close over a closed door moves nothing, so 107's door is opened first by a planted 109.**
+    E1M6 line 2780's door is shut where the level starts: measured without the open it reports
+    `-24 -> -24` in one tic, which a removed implementation reports identically. With it: -24 to 44
+    in nine tics and back in nine, four times `VDOORSPEED` over 68 units.
+
+    **The six locked switch doors were missing.** `EV_DoLockedDoor` (`p_doors.c:300-350`):
+    133/135/137 are one-shot and 99/134/136 repeatable, all `blazeOpen`. E1M7 carries a 133 — a blue
+    key switch that did nothing. The refusal is asserted beside the opening, because a row with no
+    `key` opens for everyone and is identical on every other reading.

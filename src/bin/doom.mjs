@@ -2386,6 +2386,12 @@ const exitTo = (trig, target, once, extra = {}) =>
 /* `target: "none"` because `EV_Teleport` acts on a THING and not on a sector: the tag names where
  * the destination marker stands, which is a lookup and not a thinker. A row declaring `tag` here
  * would be refused by `targetsOf` on a map whose destination sector has no other special. */
+/* `EV_StopPlat`. No `target`, because it acts on the THINKERS with a tag and not on sectors -- a
+ * row declaring `tag` would be refused by `targetsOf` wherever those sectors carry no other
+ * special, which is most of them. */
+const stop = (trig, once, extra = {}) =>
+  Object.freeze({ verb: "stop", trig, target: "none", once, ...extra });
+
 const teleport = (trig, once, extra = {}) =>
   Object.freeze({ verb: "teleport", trig, target: "none", once, ...extra });
 
@@ -2421,18 +2427,47 @@ export const LINE_SPECIALS = Object.freeze({
   86:   door("open", TRIG.WALK, "tag", false),
   90:   door("openWaitClose", TRIG.WALK, "tag", false),
   103:  door("open", TRIG.USE, "tag", true),
+  /* The blazing doors, four times `VDOORSPEED` (`p_doors.c:195-215`). **`blazeRaise` is
+   * `openWaitClose` and `blazeOpen` is `open`**, and the two were crossed over on 113 and 114: 113
+   * is `blazeClose` and was an `openWaitClose`, and 114 is `blazeRaise` and was an `open`. E1M5
+   * carries a 114, so a door the episode uses waited at the top for ever. 107, 110, 115 and 116
+   * were absent; 107 is used once, on E1M6. */
   105:  door("openWaitClose", TRIG.WALK, "tag", false, { speed: VDOORSPEED * 4 }),
   106:  door("open", TRIG.WALK, "tag", false, { speed: VDOORSPEED * 4 }),
+  107:  door("close", TRIG.WALK, "tag", false, { speed: VDOORSPEED * 4 }),
   108:  door("openWaitClose", TRIG.WALK, "tag", true, { speed: VDOORSPEED * 4 }),
   109:  door("open", TRIG.WALK, "tag", true, { speed: VDOORSPEED * 4 }),
+  110:  door("close", TRIG.WALK, "tag", true, { speed: VDOORSPEED * 4 }),
   111:  door("openWaitClose", TRIG.USE, "tag", true, { speed: VDOORSPEED * 4 }),
   112:  door("open", TRIG.USE, "tag", true, { speed: VDOORSPEED * 4 }),
-  113:  door("openWaitClose", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
-  114:  door("open", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+  113:  door("close", TRIG.USE, "tag", true, { speed: VDOORSPEED * 4 }),
+  114:  door("openWaitClose", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+  115:  door("open", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+  116:  door("close", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+
+  /* The locked SWITCH doors, `EV_DoLockedDoor` (`p_doors.c:300-350`). 133/135/137 are one-shot
+   * (`P_ChangeSwitchTexture(line, 0)`, `p_switch.c:497-507`) and 99/134/136 repeatable
+   * (`..., 1`, `:628-636`). All six are `blazeOpen`, so they open at four times the speed and do
+   * not come back. E1M6 carries a 133, which was a blue key switch that did nothing. */
+  99:   door("open", TRIG.USE, "tag", false, { key: "blue", speed: VDOORSPEED * 4 }),
+  133:  door("open", TRIG.USE, "tag", true,
+    { key: "blue", speed: VDOORSPEED * 4 }),
+  134:  door("open", TRIG.USE, "tag", false, { key: "red", speed: VDOORSPEED * 4 }),
+  135:  door("open", TRIG.USE, "tag", true, { key: "red", speed: VDOORSPEED * 4 }),
+  136:  door("open", TRIG.USE, "tag", false, { key: "yellow", speed: VDOORSPEED * 4 }),
+  137:  door("open", TRIG.USE, "tag", true, { key: "yellow", speed: VDOORSPEED * 4 }),
   // Lifts: down to the lowest surrounding floor, wait, come back.
   10:   plat("downWaitUp", TRIG.WALK, "tag", true, { monster: true }),
   21:   plat("downWaitUp", TRIG.USE, "tag", true),
   88:   plat("downWaitUp", TRIG.WALK, "tag", false, { monster: true }),
+
+  /* The perpetual lift and its stop (`p_spec.c:682-686`, `:709-712`, `:900-903`, `:918-921`). 53 is
+   * W1 and 87 WR; 54 is W1 and 89 WR. E1M7 carries one 53 and no stop, so the stop's half of the
+   * pair is exercised by planting it -- a table written from the original and not from this WAD. */
+  53:   plat("perpetualRaise", TRIG.WALK, "tag", true),
+  87:   plat("perpetualRaise", TRIG.WALK, "tag", false),
+  54:   stop(TRIG.WALK, true),
+  89:   stop(TRIG.WALK, false),
   62:   plat("downWaitUp", TRIG.USE, "tag", false),
   120:  plat("downWaitUp", TRIG.WALK, "tag", false, { speed: PLATSPEED * 2 }),
   121:  plat("downWaitUp", TRIG.WALK, "tag", true, { speed: PLATSPEED * 2 }),
@@ -2806,6 +2841,10 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       /* How many scrollers were ticked. **Not a count of units moved** -- it counts iterations, so
        * it reports the same figure over a tree whose walls do not move (428). */
       scrollSteps: 0,
+      // `EV_StopPlat` and `P_ActivateInStasis`, counted apart: a stop that found nothing and a
+      // restart that woke nothing are two different silences (429).
+      platsStopped: 0,
+      platsRestarted: 0,
     },
   };
   /* `P_SpawnSpecials`' light half, which needs the world's own random number generator and its stat
@@ -3032,6 +3071,23 @@ function platThinker(world, secIndex, row, lineIndex = -1) {
   let low = Math.min(high, lowestFloorSurrounding(level, world.secLines, secIndex));
   let state = "down";
   let once = false;
+  let perpetual = false;
+  if (row.kind === "perpetualRaise") {
+    /* `EV_DoPlat`'s `perpetualRaise` (`p_plats.c:233-249`). The only plat that is never removed:
+     * it runs between the lowest and highest surrounding floors for the rest of the level.
+     *
+     * **Both bounds are clamped by the sector's OWN floor** -- `low` down to it and `high` up to it
+     * -- so a lift that starts outside the range its neighbours describe still has a range to run
+     * in, rather than one bound on the wrong side of the other.
+     *
+     * **It starts in a random direction**, `P_Random() & 1`, which is `up` or `down` in `plat_e`'s
+     * order. A corridor of perpetual lifts started on one tic therefore does not move as one, which
+     * is the opposite of special 12's in-sync strobe (426) and is the whole visible difference. */
+    low = Math.min(sec.floor, lowestFloorSurrounding(level, world.secLines, secIndex));
+    high = Math.max(sec.floor, highestFloorSurrounding(level, world.secLines, secIndex));
+    state = (pRandom(world.rnd) & 1) ? "down" : "up";
+    perpetual = true;
+  }
   if (row.kind === "raiseToNearestAndChange") {
     /* `EV_DoPlat`'s `raiseToNearestAndChange` (`p_plats.c:185-195`). Four specials point at this
      * and the port had none of them: 20 (S1), 22 (W1), 47 (G1) and 95 (WR). It is NOT a lift --
@@ -3068,11 +3124,19 @@ function platThinker(world, secIndex, row, lineIndex = -1) {
     }
   }
   return {
-    verb: "plat", sector: secIndex, speed: row.speed, state, wait: 0, high, low, once,
+    verb: "plat", sector: secIndex, speed: row.speed, state, wait: 0, high, low, once, perpetual,
+    // `in_stasis`, which `EV_StopPlat` sets and `P_ActivateInStasis` clears. A stopped plat keeps
+    // its sector's `world.active` slot: the original leaves it on `activeplats` too, which is how
+    // a later 53 on the same tag can find it and start it again.
+    stasis: false, oldState: null,
     tick() {
+      if (this.stasis) return false;
       if (this.state === "waiting") {
         this.wait -= 1;
-        if (this.wait <= 0) this.state = "up";
+        /* `if (plat->sector->floorheight == plat->low) up; else down;` (`p_plats.c:112-116`). A
+         * perpetual lift turns around at BOTH ends, so the test is where it is and not which way
+         * it came -- a plat that always resumed upward would ride to the top and stay. */
+        if (this.wait <= 0) this.state = sec.floor === this.low ? "up" : "down";
         return false;
       }
       const up = this.state === "up";
@@ -3092,7 +3156,15 @@ function platThinker(world, secIndex, row, lineIndex = -1) {
       /* `T_PlatRaise`'s arrival switch (`p_plats.c:86-101`): `downWaitUpStay` waits at the bottom
        * and comes back, and `raiseToNearestAndChange` is removed where it arrives. */
       if (this.once) return true;
-      if (this.state === "down") { this.state = "waiting"; this.wait = PLATWAIT; return false; }
+      /* `T_PlatRaise`'s arrival switch names `downWaitUpStay`, `blazeDWUS`, `raiseAndChange` and
+       * `raiseToNearestAndChange` and falls through for everything else -- so a `perpetualRaise`
+       * reaching the TOP waits and goes back down, where a `downWaitUpStay` reaching the top is
+       * removed. */
+      if (this.state === "down" || this.perpetual) {
+        this.state = "waiting";
+        this.wait = PLATWAIT;
+        return false;
+      }
       return true;
     },
   };
@@ -3584,6 +3656,40 @@ export function runScrollers(world) {
   }
 }
 
+/**
+ * `EV_StopPlat` (`p_plats.c:294-307`) and `P_ActivateInStasis` (`:276-289`).
+ *
+ * A stop puts every active plat with the line's tag into `in_stasis`, remembering which way it was
+ * going; a later `perpetualRaise` on the same tag takes them out again. **A stopped plat keeps its
+ * sector's `world.active` slot**, as the original keeps it on `activeplats` -- that list is what
+ * `P_ActivateInStasis` searches, so a plat dropped from it could never be restarted.
+ *
+ * The stasis flag lives on the thinker and not in a second table, so `runTic` needs no knowledge of
+ * it: a stopped plat's own `tick` returns early.
+ */
+export function stopPlats(world, tag) {
+  let stopped = 0;
+  for (const th of world.thinkers) {
+    if (th.verb !== "plat" || th.stasis || world.level.sectors[th.sector].tag !== tag) continue;
+    th.oldState = th.state;
+    th.stasis = true;
+    stopped += 1;
+  }
+  return stopped;
+}
+
+/** The other half: a `perpetualRaise` on a tag restarts the plats a stop left there. */
+export function activateInStasis(world, tag) {
+  let woken = 0;
+  for (const th of world.thinkers) {
+    if (th.verb !== "plat" || !th.stasis || world.level.sectors[th.sector].tag !== tag) continue;
+    th.state = th.oldState;
+    th.stasis = false;
+    woken += 1;
+  }
+  return woken;
+}
+
 function pressSwitch(world, lineIndex, row) {
   /* `TRIG.SHOOT` is here too, and for the same reason: `P_ShootSpecialLine` calls
    * `P_ChangeSwitchTexture` for all three of its specials, with `useAgain` 0, 1, 0 -- which is
@@ -3697,6 +3803,17 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
     return { fired: true, verb: "light", kind: row.kind || "on", sectors: touched };
   }
 
+  /* `EV_StopPlat`. **A verb of its own, and before `targetsOf` for the light verbs' reason**: it
+   * acts on the THINKERS carrying a tag, starts none, and names no target sector -- so
+   * `targetsOf`, whose answer for `target: "none"` is an empty list, refuses it outright. */
+  if (row.verb === "stop") {
+    const stopped = stopPlats(world, L.tag);
+    if (row.once) world.spent.add(lineIndex);
+    pressSwitch(world, lineIndex, row);
+    world.stats.platsStopped += stopped;
+    return { fired: true, verb: "stop", sectors: stopped };
+  }
+
   const secs = targetsOf(world, lineIndex, row);
   if (!secs.length) return { fired: false, why: "no-target" };
 
@@ -3712,6 +3829,16 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
     if (row.once) world.spent.add(lineIndex);
     pressSwitch(world, lineIndex, row);
     return { fired: true, verb: "stairs", sectors: secs.length, started: steps.length };
+  }
+
+  /* `EV_DoPlat`'s `case perpetualRaise: P_ActivateInStasis(line->tag);` (`p_plats.c:156-158`),
+   * BEFORE its own sector loop. A sector holding a stopped plat is skipped by that loop -- it still
+   * has `specialdata` -- so without this a stopped perpetual lift could never be restarted and the
+   * only visible effect of special 53 on that tag would be nothing at all. */
+  let woken = 0;
+  if (row.kind === "perpetualRaise") {
+    woken = activateInStasis(world, L.tag);
+    world.stats.platsRestarted += woken;
   }
 
   let started = 0;

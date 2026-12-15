@@ -1535,6 +1535,165 @@ function readingsOf(mod) {
     }
   }
 
+  /* The perpetual lift, its stop, and the blazing doors (429). */
+  {
+    // E1M7 line 1225, tag 42: the episode's one special 53.
+    const lv = mod.readLevel(wad, "E1M7");
+    const at = lv.lines.findIndex((L) => L.special === 53);
+    const tag = lv.lines[at].tag;
+    out.perpetualLines = lv.lines.filter((L) => L.special === 53).length;
+    {
+      const w = mod.makeWorld(lv);
+      const r = mod.fireLine(w, at, mod.TRIG.WALK, null);
+      const th = w.thinkers.find((t) => t.verb === "plat");
+      out.perpetualFired = r.fired ? 1 : 0;
+      out.perpetualRange = `${th.low}..${th.high}`;
+      out.perpetualStartFloor = lv.sectors[th.sector].floor;
+      const seen = new Set();
+      let tops = 0;
+      let bottoms = 0;
+      for (let t = 0; t < 900; t += 1) {
+        mod.runTic(w);
+        const f = lv.sectors[th.sector].floor;
+        seen.add(f);
+        if (f === th.high) tops += 1;
+        if (f === th.low) bottoms += 1;
+      }
+      /* **Both ends visited, in 900 tics.** A lift that was removed at the top would report tics at
+       * the top and none at the bottom after its first descent, and a lift that always resumed
+       * upward would report the same -- so the pair is the clause and neither half is. */
+      out.perpetualFloorsVisited = seen.size;
+      out.perpetualTicsAtTop = tops;
+      out.perpetualTicsAtBottom = bottoms;
+      out.perpetualStillRunning = w.thinkers.length;
+    }
+
+    /* Which way each lift starts. E1M7's own 53 happens to start upward, so a port that dropped
+     * `P_Random() & 1` is invisible from it -- the direction is read instead off a 53 planted on
+     * one tagged line of every map that has a clean one, which is three of the nine. A dash is a
+     * map with no line to plant on. */
+    {
+      const starts = [];
+      for (const name of EPISODE) {
+        const lvp = mod.readLevel(wad, name);
+        const w = mod.makeWorld(lvp);
+        const plantAt = lvp.lines.findIndex((L) => !L.special && L.tag);
+        if (plantAt < 0) { starts.push("-"); continue; }
+        lvp.lines[plantAt] = { ...lvp.lines[plantAt], special: 53 };
+        mod.fireLine(w, plantAt, mod.TRIG.WALK, null);
+        const th = w.thinkers.find((t) => t.verb === "plat");
+        starts.push(th ? th.state[0] : "x");
+      }
+      out.perpetualStartStates = starts.join("");
+    }
+
+    /* `EV_StopPlat` and `P_ActivateInStasis`, both planted: E1M7 has the 53 and no stop, so the
+     * other half of the pair has no line in the episode at all. */
+    {
+      const lv2 = mod.readLevel(wad, "E1M7");
+      const w = mod.makeWorld(lv2);
+      mod.fireLine(w, at, mod.TRIG.WALK, null);
+      for (let t = 0; t < 40; t += 1) mod.runTic(w);
+      const stopAt = lv2.lines.findIndex((L, i) => i !== at && !L.special);
+      lv2.lines[stopAt] = { ...lv2.lines[stopAt], special: 54, tag };
+      const rs = mod.fireLine(w, stopAt, mod.TRIG.WALK, null);
+      /* -1 everywhere there is no plat left to stop, which a control can produce: a perpetual lift
+       * removed at the top is gone by tic 40, and reading `.sector` off `undefined` throws. A
+       * control that throws prints neither PASS nor FAIL. */
+      const th = w.thinkers.find((t) => t.verb === "plat") || null;
+      const frozenAt = th ? lv2.sectors[th.sector].floor : -1;
+      let movedWhileStopped = th ? 0 : -1;
+      for (let t = 0; t < 200; t += 1) {
+        mod.runTic(w);
+        if (th && lv2.sectors[th.sector].floor !== frozenAt) movedWhileStopped += 1;
+      }
+      out.stopFired = rs.fired ? 1 : 0;
+      out.platsStopped = w.stats.platsStopped;
+      out.ticsMovedWhileStopped = movedWhileStopped;
+      out.stoppedKeepsItsSlot = th && w.active.has(th.sector) ? 1 : 0;
+
+      // ...and a later `perpetualRaise` on the tag takes it out of stasis.
+      const wakeAt = lv2.lines.findIndex((L, i) => i !== at && i !== stopAt && !L.special);
+      lv2.lines[wakeAt] = { ...lv2.lines[wakeAt], special: 87, tag };
+      const rw = mod.fireLine(w, wakeAt, mod.TRIG.WALK, null);
+      const after = new Set();
+      for (let t = 0; t < 300; t += 1) {
+        mod.runTic(w);
+        if (th) after.add(lv2.sectors[th.sector].floor);
+      }
+      out.platsRestarted = w.stats.platsRestarted;
+      out.floorsVisitedAfterRestart = after.size;
+      /* **The restart reports `fired: false`, and that is the original's answer.** `EV_DoPlat`'s
+       * sector loop skips a sector with `specialdata` -- which a stopped plat still has -- so it
+       * returns 0 having restarted the plat in the statement before the loop. A clause reading
+       * `fired` here would be reading the wrong field. */
+      out.restartReportedFired = rw.fired ? 1 : 0;
+      out.restartWhy = rw.why || "";
+    }
+
+    /* 107, blazing close, on E1M6 line 2780. Its door is SHUT where the level starts, so it is
+     * opened first by a planted 109 -- a close over a closed door moves nothing and would score a
+     * removed implementation as correct. */
+    {
+      const lv3 = mod.readLevel(wad, "E1M6");
+      const w = mod.makeWorld(lv3);
+      const closeAt = lv3.lines.findIndex((L) => L.special === 107);
+      const sec = lv3.sectors.findIndex((x) => x.tag === lv3.lines[closeAt].tag);
+      const shut = lv3.sectors[sec].ceil;
+      const openAt = lv3.lines.findIndex((L, i) => i !== closeAt && !L.special);
+      lv3.lines[openAt] = { ...lv3.lines[openAt], special: 109, tag: lv3.lines[closeAt].tag };
+      mod.fireLine(w, openAt, mod.TRIG.WALK, null);
+      let t1 = 0;
+      while (w.thinkers.length && t1 < 600) { mod.runTic(w); t1 += 1; }
+      const open = lv3.sectors[sec].ceil;
+      const r = mod.fireLine(w, closeAt, mod.TRIG.WALK, null);
+      let t2 = 0;
+      while (w.thinkers.length && t2 < 600) { mod.runTic(w); t2 += 1; }
+      out.blazeCloseFired = r.fired ? 1 : 0;
+      out.blazeCloseCycle = `${shut}->${open}->${lv3.sectors[sec].ceil}`;
+      out.blazeOpenTics = t1;
+      out.blazeCloseTics = t2;
+    }
+
+    // 114, blazing RAISE, on E1M6 line 2551: it opens and comes BACK. It was an `open`.
+    {
+      const lv4 = mod.readLevel(wad, "E1M6");
+      const w = mod.makeWorld(lv4);
+      const raiseAt = lv4.lines.findIndex((L) => L.special === 114);
+      const sec = lv4.sectors.findIndex((x) => x.tag === lv4.lines[raiseAt].tag);
+      const shut = lv4.sectors[sec].ceil;
+      mod.fireLine(w, raiseAt, mod.TRIG.USE, null);
+      let peak = shut;
+      let tics = 0;
+      while (w.thinkers.length && tics < 3000) {
+        mod.runTic(w);
+        tics += 1;
+        if (lv4.sectors[sec].ceil > peak) peak = lv4.sectors[sec].ceil;
+      }
+      out.blazeRaiseTics = tics;
+      out.blazeRaiseReturned = lv4.sectors[sec].ceil === shut ? 1 : 0;
+      out.blazeRaisePeakedAbove = peak > shut ? 1 : 0;
+    }
+
+    // 133, the blue blazing switch door, on E1M7 line 3150. Refused without the card.
+    {
+      const lv5 = mod.readLevel(wad, "E1M7");
+      const lockAt = lv5.lines.findIndex((L) => L.special === 133);
+      const sec = lv5.sectors.findIndex((x) => x.tag === lv5.lines[lockAt].tag);
+      const shut = lv5.sectors[sec].ceil;
+      const w = mod.makeWorld(lv5);
+      const r = mod.fireLine(w, lockAt, mod.TRIG.USE, { keys: { blue: true } });
+      let tics = 0;
+      while (w.thinkers.length && tics < 3000) { mod.runTic(w); tics += 1; }
+      out.lockedBlazeOpened = `${shut}->${lv5.sectors[sec].ceil}`;
+      out.lockedBlazeTics = tics;
+      out.lockedBlazeFired = r.fired ? 1 : 0;
+      const w2 = mod.makeWorld(lv5);
+      const r2 = mod.fireLine(w2, lockAt, mod.TRIG.USE, null);
+      out.lockedBlazeWithoutTheKey = r2.why || "";
+    }
+  }
+
   return out;
 }
 
@@ -1698,7 +1857,7 @@ ok("...and every step arrives, at build8's quarter speed and not at a floor's",
  * `switchesChangedToTheirPartner` is the reading that means anything: writing any other name moves
  * a "changed" count just as well. */
 ok("a pressed switch shows its partner texture, on its own front side",
-  BASE.switchesCarryingArt === 62 && BASE.switchesChanged === 52
+  BASE.switchesCarryingArt === 63 && BASE.switchesChanged === 52
   && BASE.switchesChangedToTheirPartner === BASE.switchesChanged,
   { carryingArt: BASE.switchesCarryingArt, changed: BASE.switchesChanged,
     toTheirPartner: BASE.switchesChangedToTheirPartner });
@@ -1912,7 +2071,137 @@ ok("...and the offset moves what is drawn, from a viewpoint that can see it",
   BASE.scrollViewpoints === 66 && BASE.scrollViewpointsThatMoved === 5,
   { viewpoints: BASE.scrollViewpoints, moved: BASE.scrollViewpointsThatMoved });
 
+/* The perpetual lift, its stop, and the blazing doors (429).
+ *
+ * `perpetualTicsAtTop` and `perpetualTicsAtBottom` are asserted TOGETHER and neither alone is the
+ * clause: a lift removed at the top and a lift that always resumes upward both report time at the
+ * top and none at the bottom after one descent. */
+ok("...and each one picks its own starting direction",
+  BASE.perpetualStartStates === "-du---u--",
+  { starts: BASE.perpetualStartStates });
+
+ok("the perpetual lift runs between both surrounding floors and is never removed",
+  BASE.perpetualLines === 1 && BASE.perpetualFired === 1 && BASE.perpetualRange === "136..216"
+  && BASE.perpetualStartFloor === 216 && BASE.perpetualFloorsVisited === 21
+  && BASE.perpetualTicsAtTop === 424 && BASE.perpetualTicsAtBottom === 343
+  && BASE.perpetualStillRunning === 1,
+  { lines: BASE.perpetualLines, range: BASE.perpetualRange, visited: BASE.perpetualFloorsVisited,
+    atTop: BASE.perpetualTicsAtTop, atBottom: BASE.perpetualTicsAtBottom,
+    running: BASE.perpetualStillRunning });
+
+/* A stop freezes it and KEEPS its sector's slot, which is what lets a later 53 find it. The restart
+ * reports `fired: false` because `EV_DoPlat`'s sector loop skips a sector with `specialdata` and
+ * returns 0 having already restarted the plat -- so the clause reads `platsRestarted`, and
+ * `restartWhy` is asserted so the refusal is the expected one and not a different silence. */
+ok("...and a platform stop freezes it until another 53 on the tag starts it again",
+  BASE.stopFired === 1 && BASE.platsStopped === 1 && BASE.ticsMovedWhileStopped === 0
+  && BASE.stoppedKeepsItsSlot === 1 && BASE.platsRestarted === 1
+  && BASE.floorsVisitedAfterRestart === 21 && BASE.restartReportedFired === 0
+  && BASE.restartWhy === "already-moving",
+  { stopped: BASE.platsStopped, movedWhileStopped: BASE.ticsMovedWhileStopped,
+    keptItsSlot: BASE.stoppedKeepsItsSlot, restarted: BASE.platsRestarted,
+    visitedAfter: BASE.floorsVisitedAfterRestart, reportedFired: BASE.restartReportedFired,
+    why: BASE.restartWhy });
+
+/* 107 was absent and its door starts SHUT, so it is opened by a planted 109 first -- a close over a
+ * closed door moves nothing and would score a removed implementation as correct. Nine tics each
+ * way, which is `VDOORSPEED * 4` over 68 units. */
+ok("a blazing close shuts a door that a blazing open just opened, in nine tics each way",
+  BASE.blazeCloseFired === 1 && BASE.blazeCloseCycle === "-24->44->-24"
+  && BASE.blazeOpenTics === 9 && BASE.blazeCloseTics === 9,
+  { cycle: BASE.blazeCloseCycle, openTics: BASE.blazeOpenTics, closeTics: BASE.blazeCloseTics });
+
+/* 114 is `blazeRaise`, which opens and COMES BACK, and the port had it as a plain `open`. E1M6
+ * carries one, so this was a live defect on a real line: a door that stayed open for ever. */
+ok("...and a blazing raise comes back down, which the port had as an open",
+  BASE.blazeRaiseTics === 182 && BASE.blazeRaiseReturned === 1
+  && BASE.blazeRaisePeakedAbove === 1,
+  { tics: BASE.blazeRaiseTics, returned: BASE.blazeRaiseReturned,
+    peaked: BASE.blazeRaisePeakedAbove });
+
+/* 133, the blue blazing switch door on E1M7 -- a key switch that did nothing. The refusal is
+ * asserted beside the opening: a row with no `key` opens for everyone and looks identical here. */
+ok("a locked blazing switch opens for the card and refuses without it",
+  BASE.lockedBlazeFired === 1 && BASE.lockedBlazeOpened === "120->244"
+  && BASE.lockedBlazeTics === 16 && BASE.lockedBlazeWithoutTheKey === "locked",
+  { opened: BASE.lockedBlazeOpened, tics: BASE.lockedBlazeTics,
+    withoutTheKey: BASE.lockedBlazeWithoutTheKey });
+
 const BREAKS = {
+  "perpetual-stops-at-the-top": {
+    why: "the arrival switch without its perpetual case, so a 53 is removed at the top like a "
+      + "`downWaitUpStay`. It rides up once and stays there, which looks like a lift that worked.",
+    find: "      if (this.state === \"down\" || this.perpetual) {",
+    with: "      if (this.state === \"down\") {",
+    mustMove: ["perpetualFloorsVisited", "perpetualTicsAtTop", "perpetualTicsAtBottom",
+      "perpetualStillRunning", "floorsVisitedAfterRestart"],
+    mustHold: ["perpetualRange", "perpetualStartFloor", "perpetualLines"],
+  },
+  "perpetual-resumes-upward": {
+    why: "`T_PlatRaise`'s wait resuming upward unconditionally rather than testing where the floor "
+      + "IS. A lift at the top then tries to go further up, arrives at once, waits, tries again -- "
+      + "a lift stuck at the ceiling with a thinker that never stops.",
+    find: "if (this.wait <= 0) this.state = sec.floor === this.low ? \"up\" : \"down\";",
+    with: "if (this.wait <= 0) this.state = \"up\";",
+    mustMove: ["perpetualTicsAtTop", "perpetualTicsAtBottom", "perpetualFloorsVisited",
+      "floorsVisitedAfterRestart"],
+    mustHold: ["perpetualRange", "perpetualStillRunning", "perpetualLines"],
+  },
+  "perpetual-starts-upward": {
+    why: "`plat->status = P_Random() & 1` replaced by a constant. Every perpetual lift on a map "
+      + "then starts on the same tic in the same direction, which is the in-sync strobe's look "
+      + "(426) applied to the one thinker the original deliberately scatters.",
+    find: "    state = (pRandom(world.rnd) & 1) ? \"down\" : \"up\";",
+    with: "    state = \"up\";",
+    mustMove: ["perpetualStartStates"],
+    /* E1M7's own 53 starts upward anyway, so every reading taken from it HOLDS -- which is why the
+     * direction is read off three planted lifts instead. A control's sample must be chosen by what
+     * the patch changes. */
+    mustHold: ["perpetualRange", "perpetualStillRunning", "perpetualFloorsVisited",
+      "perpetualTicsAtTop", "perpetualTicsAtBottom"],
+  },
+  "a-stop-is-forever": {
+    why: "`P_ActivateInStasis` never called, so a stopped lift can never be started again. "
+      + "`EV_DoPlat` calls it BEFORE its own sector loop, and that loop skips a sector holding a "
+      + "stopped plat -- so without it a 53 on the tag does nothing at all and reports nothing.",
+    find: "    woken = activateInStasis(world, L.tag);",
+    with: "",
+    mustMove: ["platsRestarted", "floorsVisitedAfterRestart"],
+    mustHold: ["platsStopped", "ticsMovedWhileStopped", "stoppedKeepsItsSlot",
+      "restartReportedFired", "perpetualTicsAtTop"],
+  },
+  "a-stopped-plat-loses-its-slot": {
+    why: "a stop that drops the sector from `world.active`, as a plat that finished does. The "
+      + "original leaves it on `activeplats`, and that list is what `P_ActivateInStasis` searches "
+      + "-- but here the visible effect is the opposite one: the sector is free, so the next "
+      + "trigger builds a SECOND thinker over the frozen one.",
+    find: "    th.stasis = true;\n    stopped += 1;",
+    with: "    th.stasis = true;\n    world.active.delete(th.sector);\n    stopped += 1;",
+    mustMove: ["stoppedKeepsItsSlot", "restartReportedFired", "restartWhy"],
+    /* `floorsVisitedAfterRestart` HOLDS: `activateInStasis` searches the THINKERS and not
+     * `world.active`, so the restart still finds the frozen plat. What the free slot buys is a
+     * SECOND thinker on the next trigger, which is what `restartWhy` moving off `already-moving`
+     * is a reading of. */
+    mustHold: ["platsStopped", "ticsMovedWhileStopped", "perpetualTicsAtTop",
+      "floorsVisitedAfterRestart"],
+  },
+  "blaze-raise-is-an-open": {
+    why: "114 back to `open`, as the port shipped it. E1M6's door opens at four times the speed "
+      + "and never comes back -- which is a door that worked, from in front of it.",
+    find: "  114:  door(\"openWaitClose\", TRIG.USE, \"tag\", false, { speed: VDOORSPEED * 4 }),",
+    with: "  114:  door(\"open\", TRIG.USE, \"tag\", false, { speed: VDOORSPEED * 4 }),",
+    mustMove: ["blazeRaiseTics", "blazeRaiseReturned"],
+    mustHold: ["blazeRaisePeakedAbove", "blazeCloseCycle", "lockedBlazeOpened"],
+  },
+  "a-locked-blazing-switch-needs-no-key": {
+    why: "133 without its `key`. The door opens for a player who has no blue card, and every "
+      + "clause about the door itself still passes -- the refusal is the only reading that moves.",
+    find: "  133:  door(\"open\", TRIG.USE, \"tag\", true,\n"
+      + "    { key: \"blue\", speed: VDOORSPEED * 4 }),",
+    with: "  133:  door(\"open\", TRIG.USE, \"tag\", true, { speed: VDOORSPEED * 4 }),",
+    mustMove: ["lockedBlazeWithoutTheKey"],
+    mustHold: ["lockedBlazeOpened", "lockedBlazeTics", "lockedBlazeFired"],
+  },
   "walls-do-not-scroll": {
     why: "`P_UpdateSpecials`' one animating case removed, which is the tree as it shipped: eleven "
       + "`COMPBLUE` walls in the episode stand still. Nothing throws, and a reader who has not "
