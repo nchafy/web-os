@@ -6144,3 +6144,48 @@ and
     against that floor and assigns off `maxlight`, which are different numbers, so the sector
     alternates between the two and brightens rather than dims.
     `--control firelight-floors-at-the-room`.
+
+427. **A line can change a sector's light, and the table carries ten rows for it where the episode
+    uses one.** `EV_LightTurnOn` (`p_lights.c:41-78`), `EV_TurnTagLightsOff` (`:85-118`) and
+    `EV_StartLightStrobing` (`:239-256`), dispatched at `p_spec.c:585-605`, `:634-636`, `:718-720`,
+    `:817-829` and `p_switch.c:638-647`. Measured over Freedoom's episode one: the only use is
+    E1M3's switch 138, which lights its one tagged sector from 112 to 255. The other nine rows are
+    exercised by planting the special on E1M1's line 753, whose tag names three sectors — a table
+    written from the original rather than from this WAD is the point, and an unimplemented special
+    is silent.
+
+    **`EV_LightTurnOn`'s `bright` is declared OUTSIDE its sector loop, and that is transcribed.**
+    With `bright === 0` the first tagged sector searches its neighbours for the brightest and writes
+    it; every later tagged sector is then given THAT value, because `if (!bright)` is false by the
+    time it is reached. Measured on E1M1 tag 3: sectors 76, 126 and 129 sit at 192, 160 and 145 with
+    brightest neighbours of 192, 160 and 160, and all three come up to 192. A per-sector search is
+    the obvious repair and lights the far end of a corridor differently from the near end —
+    `--control brightest-near-is-per-sector`. The search floor is 0 and not the sector's own light,
+    so a "light turn on" can turn a sector DOWN.
+
+    **`EV_TurnTagLightsOff` is per-sector where `EV_LightTurnOn` is not**, its `min` being declared
+    inside the loop, and it starts from the sector's own light — so a sector no neighbour is darker
+    than is left alone rather than raised. The two functions' asymmetry is a reading of the code and
+    not of their names. **E1M1 tag 3 cannot see that**: each of its three sectors has a neighbour at
+    or below its own light, so an own-start and a 255-start agree about all three. E1M3 tag 20 is
+    the case that can — sectors 160 and 163 at 112 with no darker neighbour — and it is what
+    `--control turn-off-searches-from-the-top` moves.
+
+    **`EV_StartLightStrobing` skips a sector with `specialdata`**, so a sector whose floor is
+    already moving gets no strobe and the line still counts as fired. It is the one light function
+    that consults `world.active`.
+
+    **The light branch runs BEFORE `targetsOf`, unlike every other verb, and the reason is a tag of
+    0.** The first version of this said `targetsOf` refuses a tagged sector with no thinker to hang,
+    and a control written on that premise moved nothing — `targetsOf` is "the sectors with this
+    tag" and asks no more. The real reason is narrower and is the original's: none of the three
+    light functions guards against `tag === 0`, and `P_FindSectorFromLineTag` has none either, so a
+    light line with no tag acts on every UNTAGGED sector. Measured: 175 of E1M1's 182. `targetsOf`
+    answers an empty list for a tagless line, which is right for a thinker and wrong for a light.
+    `--control light-lines-need-a-thinker-target` is the placement-after world, and the planted
+    tagless line is the one clause that can see it — the episode's own light line carries a tag and
+    fires either way.
+
+    **Adding 138 and 139 moved the switch census of constraint 423 from 61/51 to 62/52, and the
+    repeatable count from 15 to 16.** A USE special with a tag is a switch, so the census tracks the
+    table. Third time: the figure is coupled to its subject, which is why it keeps moving.

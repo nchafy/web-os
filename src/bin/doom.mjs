@@ -2389,6 +2389,12 @@ const exitTo = (trig, target, once, extra = {}) =>
 const teleport = (trig, once, extra = {}) =>
   Object.freeze({ verb: "teleport", trig, target: "none", once, ...extra });
 
+/* `p_lights.c`'s three line functions, as rows. `bright` is `EV_LightTurnOn`'s second argument and
+ * 0 is its "search for the brightest neighbour" sentinel, so it is spelled rather than omitted --
+ * an absent key and a zero are the same thing to that function and must not be to a reader. */
+const light = (kind, trig, once, extra = {}) =>
+  Object.freeze({ verb: "light", kind, trig, target: "tag", once, ...extra });
+
 export const LINE_SPECIALS = Object.freeze({
   1:    door("openWaitClose", TRIG.USE, "self", false, { monster: true }),
   26:   door("openWaitClose", TRIG.USE, "self", false, { key: "blue" }),
@@ -2492,6 +2498,23 @@ export const LINE_SPECIALS = Object.freeze({
   97:   teleport(TRIG.WALK, false, { monster: true }),
   125:  teleport(TRIG.WALK, true, { monster: true, monsterOnly: true }),
   126:  teleport(TRIG.WALK, false, { monster: true, monsterOnly: true }),
+
+  /* The light lines (426). `p_spec.c:585-605`, `:634-636`, `:718-720`, `:817-829` and
+   * `p_switch.c:638-647`. Eleven of the episode's uses are 48, which is a scroller and not a
+   * light; these five are what it has: 12 once, 13 once, 104 once and 138 once, plus 17's single
+   * use. `35`, `79`, `80`, `81` and `139` are unused in episode one and are here because the
+   * table is the original's and not this WAD's -- an unimplemented special is silent, and silence
+   * is what every clause in `bench/m37-doom/specials.mjs` exists to refuse. */
+  12:   light("on", TRIG.WALK, true, { bright: 0 }),
+  13:   light("on", TRIG.WALK, true, { bright: 255 }),
+  17:   light("strobe", TRIG.WALK, true),
+  35:   light("on", TRIG.WALK, true, { bright: 35 }),
+  79:   light("on", TRIG.WALK, false, { bright: 35 }),
+  80:   light("on", TRIG.WALK, false, { bright: 0 }),
+  81:   light("on", TRIG.WALK, false, { bright: 255 }),
+  104:  light("off", TRIG.WALK, true),
+  138:  light("on", TRIG.USE, false, { bright: 255 }),
+  139:  light("on", TRIG.USE, false, { bright: 35 }),
 });
 
 /** Which key a locked special wants, by its line special. Read from the same table, once. */
@@ -2775,6 +2798,9 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       /* How many times a light thinker wrote a sector's light. Counted because the picture cannot
        * be read for it: a static light and a flicker caught mid-bright are the same frame (426). */
       lightChanges: 0,
+      /* How many light LINE specials fired. Apart from `lightChanges`, which a line special does
+       * not touch unless it started a strobe (426). */
+      lightLinesFired: 0,
     },
   };
   /* `P_SpawnSpecials`' light half, which needs the world's own random number generator and its stat
@@ -3140,6 +3166,41 @@ const FASTDARK = 15;
 const SLOWDARK = 35;
 
 /**
+ * `P_SpawnStrobeFlash(sector, fastOrSlow, inSync)` (`p_lights.c:174-206`).
+ *
+ * Its own function because `EV_StartLightStrobing` is the second caller: a line special starts one
+ * of these on a tagged sector, and a `P_SpawnStrobeFlash` written twice is two definitions of what
+ * a strobe is.
+ */
+function strobeThinker(world, secIndex, fast, inSync) {
+  const { level, secLines } = world;
+  const sec = level.sectors[secIndex];
+  const maxlight = sec.light;
+  let minlight = minSurroundingLight(level, secLines, secIndex, maxlight);
+  // `if (flash->minlight == flash->maxlight) flash->minlight = 0;` -- a sector with no darker
+  // neighbour would otherwise strobe between one value and itself, which is a static light.
+  if (minlight === maxlight) minlight = 0;
+  return {
+    verb: "light", sector: secIndex, maxlight, minlight,
+    darktime: fast ? FASTDARK : SLOWDARK, brighttime: STROBEBRIGHT,
+    count: inSync ? 1 : (pRandom(world.rnd) & 7) + 1,
+    tick() {
+      this.count -= 1;
+      if (this.count) return false;
+      if (sec.light === this.minlight) {
+        sec.light = this.maxlight;
+        this.count = this.brighttime;
+      } else {
+        sec.light = this.minlight;
+        this.count = this.darktime;
+      }
+      world.stats.lightChanges += 1;
+      return false;
+    },
+  };
+}
+
+/**
  * `p_lights.c`: the four light thinkers, and `P_SpawnSpecials`' table of which sector gets which.
  *
  * Eighty sectors across episode one carry one of these specials -- 1 nineteen times, 2 three times,
@@ -3195,35 +3256,10 @@ function lightThinkers(world) {
       };
       out.push(th);
     } else if (kind === 2 || kind === 3 || kind === 4 || kind === 12 || kind === 13) {
-      /* `P_SpawnStrobeFlash(sector, fastOrSlow, inSync)`. 2 and 13 are fast, 3 and 12 slow; 12 and
-       * 13 start IN SYNC, which is what makes a corridor of them pulse together instead of
-       * scattering. 4 is a fast strobe that keeps its special, being also death slime. */
-      const fast = kind === 2 || kind === 4 || kind === 13;
-      const inSync = kind === 12 || kind === 13;
-      const maxlight = sec.light;
-      let minlight = minLight(i, maxlight);
-      // `if (flash->minlight == flash->maxlight) flash->minlight = 0;` -- a sector with no darker
-      // neighbour would otherwise strobe between one value and itself, which is a static light.
-      if (minlight === maxlight) minlight = 0;
-      const th = {
-        verb: "light", sector: i, maxlight, minlight,
-        darktime: fast ? FASTDARK : SLOWDARK, brighttime: STROBEBRIGHT,
-        count: inSync ? 1 : (pRandom(world.rnd) & 7) + 1,
-        tick() {
-          this.count -= 1;
-          if (this.count) return false;
-          if (level.sectors[i].light === this.minlight) {
-            level.sectors[i].light = this.maxlight;
-            this.count = this.brighttime;
-          } else {
-            level.sectors[i].light = this.minlight;
-            this.count = this.darktime;
-          }
-          world.stats.lightChanges += 1;
-          return false;
-        },
-      };
-      out.push(th);
+      /* 2 and 13 are fast, 3 and 12 slow; 12 and 13 start IN SYNC. 4 is a fast strobe that keeps
+       * its special, being also death slime. */
+      out.push(strobeThinker(world, i, kind === 2 || kind === 4 || kind === 13,
+        kind === 12 || kind === 13));
     } else if (kind === 8) {
       /* `P_SpawnGlowingLight`: a slow ramp, `GLOWSPEED` a tic, starting DOWNWARD. The reversal
        * un-does the step that crossed the bound and then turns, so the light never actually
@@ -3431,6 +3467,82 @@ function buildStairs(world, lineIndex, row, secs) {
  *
  * `useAgain` is `!row.once`: `P_ChangeSwitchTexture(line, 0)` for an S1 and `(line, 1)` for an SR.
  */
+/**
+ * `EV_LightTurnOn` (`p_lights.c:41-78`): set every sector with this line's tag to `bright`.
+ *
+ * **`bright === 0` means "the brightest neighbour", and `bright` is declared OUTSIDE the sector
+ * loop.** So the first tagged sector computes the maximum of its own neighbours and writes it, and
+ * every later tagged sector is given THAT value without a search of its own -- `if (!bright)` is
+ * false by then. Transcribed, not repaired: a corridor of tagged sectors lit by this line all come
+ * up to one brightness in the original, and a per-sector search would light the far end of a
+ * corridor differently from the near end.
+ *
+ * The search floor is 0 and not the sector's own light, so a sector brighter than every neighbour
+ * is turned DOWN by a "light turn on".
+ */
+export function lightTurnOn(world, lineIndex, bright) {
+  const { level, secLines } = world;
+  const tag = level.lines[lineIndex].tag;
+  let value = bright;
+  let touched = 0;
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag !== tag) continue;
+    if (!value) {
+      for (const li of secLines.get(i) || []) {
+        const o = otherSector(level, li, i);
+        if (o >= 0 && level.sectors[o].light > value) value = level.sectors[o].light;
+      }
+    }
+    level.sectors[i].light = value;
+    touched += 1;
+  }
+  return touched;
+}
+
+/**
+ * `EV_TurnTagLightsOff` (`p_lights.c:85-118`): every tagged sector down to its darkest neighbour.
+ *
+ * Per-sector, unlike `EV_LightTurnOn` -- `min` is declared inside the loop there and `bright`
+ * outside it, which is the whole asymmetry between the two and is not a reading of either name.
+ * `min` starts at the sector's OWN light, so a sector darker than all its neighbours is left alone
+ * rather than raised.
+ */
+export function turnTagLightsOff(world, lineIndex) {
+  const { level, secLines } = world;
+  const tag = level.lines[lineIndex].tag;
+  let touched = 0;
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag !== tag) continue;
+    level.sectors[i].light = minSurroundingLight(level, secLines, i,
+      level.sectors[i].light);
+    touched += 1;
+  }
+  return touched;
+}
+
+/**
+ * `EV_StartLightStrobing` (`p_lights.c:239-256`): a slow strobe on every tagged sector.
+ *
+ * **It skips a sector with `specialdata`** -- a sector whose floor or ceiling is already moving
+ * gets no strobe, and the line still counts as fired. That is the one light function that consults
+ * `world.active`, and the reason is the original's: a light thinker and a plat thinker would both
+ * be hung off one `specialdata` field there.
+ *
+ * `SLOWDARK` and `inSync` 0, so the lamps it starts scatter.
+ */
+export function startLightStrobing(world, lineIndex) {
+  const { level } = world;
+  const tag = level.lines[lineIndex].tag;
+  let started = 0;
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag !== tag || world.active.has(i)) continue;
+    const th = strobeThinker(world, i, false, false);
+    world.lights.push(th);
+    started += 1;
+  }
+  return started;
+}
+
 function pressSwitch(world, lineIndex, row) {
   /* `TRIG.SHOOT` is here too, and for the same reason: `P_ShootSpecialLine` calls
    * `P_ChangeSwitchTexture` for all three of its specials, with `useAgain` 0, 1, 0 -- which is
@@ -3523,6 +3635,25 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
     return r.fired
       ? { fired: true, verb: "teleport", ...r }
       : { fired: false, why: r.why, verb: "teleport" };
+  }
+
+  /* The light verbs. **Before `targetsOf`, which every other verb runs first.** A light writes a
+   * sector's own `light` field and hangs no thinker, and the original's three light functions
+   * compare `sector->tag == line->tag` with NO tag-0 guard (`p_lights.c:41-118`;
+   * `P_FindSectorFromLineTag` has none either). So a tagless light line acts on every untagged
+   * sector -- 175 of E1M1's 182 -- where `targetsOf` answers an empty list for one. */
+  if (row.verb === "light") {
+    let touched = 0;
+    if (row.kind === "strobe") touched = startLightStrobing(world, lineIndex);
+    else if (row.kind === "off") touched = turnTagLightsOff(world, lineIndex);
+    else touched = lightTurnOn(world, lineIndex, row.bright);
+    /* **Fired even when it touched nothing**, which is the original's answer: `EV_LightTurnOn` and
+     * `EV_TurnTagLightsOff` return void, and `P_CrossSpecialLine` clears the special regardless.
+     * A switch is pressed on the same terms. */
+    if (row.once) world.spent.add(lineIndex);
+    pressSwitch(world, lineIndex, row);
+    world.stats.lightLinesFired += 1;
+    return { fired: true, verb: "light", kind: row.kind || "on", sectors: touched };
   }
 
   const secs = targetsOf(world, lineIndex, row);

@@ -1355,6 +1355,98 @@ function readingsOf(mod) {
     }
   }
 
+  /* The light LINE specials (426). `p_lights.c` has three functions and the table has ten rows for
+   * them; this WAD uses ONE of the ten, so nine are exercised by planting the special on a line
+   * whose tag already names three sectors. Planting rather than skipping, because an unimplemented
+   * special is silent and silence is what every clause in this file exists to refuse. */
+  {
+    const LIGHT_LINES = [12, 13, 17, 35, 79, 80, 81, 104, 138, 139];
+    const used = [];
+    for (const name of EPISODE) {
+      const lv = mod.readLevel(wad, name);
+      for (let i = 0; i < lv.lines.length; i += 1) {
+        if (LIGHT_LINES.includes(lv.lines[i].special)) used.push(`${name}:${lv.lines[i].special}`);
+      }
+    }
+    out.lightLinesInEpisode = used.join(",");
+
+    // The one real use: E1M3's switch 138, which lights its tagged sector to full.
+    {
+      const lv = mod.readLevel(wad, "E1M3");
+      const w = mod.makeWorld(lv);
+      const at = lv.lines.findIndex((L) => L.special === 138);
+      const tagged = lv.sectors.map((sec, k) => [k, sec])
+        .filter(([, sec]) => sec.tag === lv.lines[at].tag).map(([k]) => k);
+      const was = tagged.map((k) => lv.sectors[k].light).join("+");
+      const r = mod.fireLine(w, at, mod.TRIG.USE, null);
+      out.realLightLineFired = r.fired ? 1 : 0;
+      out.realLightLineChange = `${was}->${tagged.map((k) => lv.sectors[k].light).join("+")}`;
+      out.realLightLinesCounted = w.stats.lightLinesFired;
+    }
+
+    /* Every row, planted on E1M1's line 753 -- tag 3, which names sectors 76, 126 and 129 at
+     * 192, 160 and 145 with brightest neighbours of 192, 160 and 160. That third sector is what
+     * makes the tag worth planting on: `EV_LightTurnOn`'s `bright` is declared OUTSIDE its sector
+     * loop, so all three come up to 192 and not to 192/160/160. */
+    const plant = (special) => {
+      const lv = mod.readLevel(wad, "E1M1");
+      const w = mod.makeWorld(lv);
+      lv.lines[753] = { ...lv.lines[753], special };
+      const secs = [76, 126, 129];
+      const r = mod.fireLine(w, 753, mod.LINE_SPECIALS[special].trig, null);
+      return {
+        fired: r.fired ? 1 : 0,
+        after: secs.map((k) => lv.sectors[k].light).join("+"),
+        strobes: w.lights.filter((t) => secs.includes(t.sector)).length,
+      };
+    };
+    out.plantedLightBefore = "192+160+145";
+    const planted = Object.fromEntries(LIGHT_LINES.map((sp) => [sp, plant(sp)]));
+    out.plantedLightFired = LIGHT_LINES.map((sp) => planted[sp].fired).join("");
+    out.plantedLightAfter = LIGHT_LINES.map((sp) => `${sp}:${planted[sp].after}`).join(" ");
+    out.brightestNearShared = planted[12].after;
+    out.strobeLineStarted = planted[17].strobes;
+
+    /* `EV_TurnTagLightsOff` starts its search at the SECTOR'S OWN light, so a sector every
+     * neighbour is brighter than is left alone. E1M3 tag 20 is that case: sectors 160 and 163 sit
+     * at 112 with no darker neighbour between them. A search from 255 raises both, which is the
+     * asymmetry with `EV_LightTurnOn` read backwards. */
+    {
+      const lv = mod.readLevel(wad, "E1M3");
+      const w = mod.makeWorld(lv);
+      lv.lines[1352] = { ...lv.lines[1352], special: 104 };
+      mod.fireLine(w, 1352, mod.TRIG.WALK, null);
+      out.darkestSectorsLeftAlone = [160, 163].map((k) => lv.sectors[k].light).join("+");
+    }
+
+    /* A tag of 0. The original's three light functions compare `sector->tag == line->tag` with no
+     * guard, and `P_FindSectorFromLineTag` has none either -- so a light line with no tag acts on
+     * every UNTAGGED sector, which is most of the map. That is why the light branch runs before
+     * `targetsOf`: `targetsOf` answers an empty list for a tagless line, which is right for a
+     * thinker and wrong for a light. */
+    {
+      const lv = mod.readLevel(wad, "E1M1");
+      const w = mod.makeWorld(lv);
+      const at = lv.lines.findIndex((L) => !L.tag && !L.special);
+      lv.lines[at] = { ...lv.lines[at], special: 13 };
+      const r = mod.fireLine(w, at, mod.TRIG.WALK, null);
+      out.taglessLightFired = r.fired ? 1 : 0;
+      out.taglessLightSectors = r.sectors;
+      out.untaggedSectorsOnE1M1 = lv.sectors.filter((sec) => !sec.tag).length;
+    }
+
+    /* `EV_StartLightStrobing` skips a sector with `specialdata`, which is `world.active` here. The
+     * line still fires and the other two sectors still get their strobe. */
+    {
+      const lv = mod.readLevel(wad, "E1M1");
+      const w = mod.makeWorld(lv);
+      lv.lines[753] = { ...lv.lines[753], special: 17 };
+      w.active.set(76, { verb: "door", sector: 76 });
+      const r = mod.fireLine(w, 753, mod.TRIG.WALK, null);
+      out.strobeLineSkippedAnActiveSector = r.fired && r.sectors === 2 ? 1 : 0;
+    }
+  }
+
   return out;
 }
 
@@ -1518,7 +1610,7 @@ ok("...and every step arrives, at build8's quarter speed and not at a floor's",
  * `switchesChangedToTheirPartner` is the reading that means anything: writing any other name moves
  * a "changed" count just as well. */
 ok("a pressed switch shows its partner texture, on its own front side",
-  BASE.switchesCarryingArt === 61 && BASE.switchesChanged === 51
+  BASE.switchesCarryingArt === 62 && BASE.switchesChanged === 52
   && BASE.switchesChangedToTheirPartner === BASE.switchesChanged,
   { carryingArt: BASE.switchesCarryingArt, changed: BASE.switchesChanged,
     toTheirPartner: BASE.switchesChangedToTheirPartner });
@@ -1526,7 +1618,7 @@ ok("a pressed switch shows its partner texture, on its own front side",
  * still pressed, and one tic past it all 15 have sprung back. A clause on the late edge alone
  * passes over a button that expires immediately. */
 ok("...and a repeatable one springs back at BUTTONTIME, not a tic before it",
-  BASE.repeatableSwitchesCarryingArt === 15 && BASE.repeatableSwitchesReset === 15
+  BASE.repeatableSwitchesCarryingArt === 16 && BASE.repeatableSwitchesReset === 16
   && BASE.repeatableSwitchesResetEarly === 0,
   { repeatable: BASE.repeatableSwitchesCarryingArt, reset: BASE.repeatableSwitchesReset,
     resetEarly: BASE.repeatableSwitchesResetEarly });
@@ -1662,7 +1754,117 @@ ok("a second world off one level gets the same lights, at the light the WAD gave
   { first: BASE.firstWorldLights, second: BASE.secondWorldLights,
     fromBase: BASE.secondWorldStartedFromBase, ticsAwayFromBase: BASE.ticsAwayFromBase });
 
+/* The light LINE specials (426).
+ *
+ * `lightLinesInEpisode` is one entry, which is the reason nine of the ten rows are planted: a table
+ * written from the original rather than from this WAD is the point, and a clause over only what the
+ * WAD uses would leave nine rows asserted by nothing. */
+ok("the episode's one light line fires and lights its sector to full",
+  BASE.lightLinesInEpisode === "E1M3:138" && BASE.realLightLineFired === 1
+  && BASE.realLightLineChange === "112->255" && BASE.realLightLinesCounted === 1,
+  { used: BASE.lightLinesInEpisode, fired: BASE.realLightLineFired,
+    change: BASE.realLightLineChange, counted: BASE.realLightLinesCounted });
+
+/* All ten rows, planted. 13/81/138 go to 255, 35/79/139 to 35, 12/80 search, 104 goes down to each
+ * sector's own darkest neighbour and 17 changes no light at all -- it starts thinkers. Asserted as
+ * one string so a row that stopped firing cannot hide behind nine that still do. */
+ok("...and every light line in the table does what its own case does",
+  BASE.plantedLightFired === "1111111111"
+  && BASE.plantedLightAfter === "12:192+192+192 13:255+255+255 17:192+160+145 35:35+35+35 "
+    + "79:35+35+35 80:192+192+192 81:255+255+255 104:192+160+130 138:255+255+255 139:35+35+35",
+  { fired: BASE.plantedLightFired, after: BASE.plantedLightAfter });
+
+/* `EV_LightTurnOn`'s `bright` is declared outside its sector loop, so the first tagged sector's
+ * search result is given to every later one. Sector 129's brightest neighbour is 160 and it comes
+ * up to 192 -- the value sector 76 found. A per-sector search is the obvious repair and changes
+ * what the corridor looks like. */
+ok("a brightest-near search runs once and every tagged sector gets that one answer",
+  BASE.brightestNearShared === "192+192+192" && BASE.plantedLightBefore === "192+160+145",
+  { before: BASE.plantedLightBefore, after: BASE.brightestNearShared });
+
+/* A strobe line starts thinkers rather than writing a light, and skips a sector whose floor is
+ * already moving. Both halves in one clause, because a port that started none would satisfy the
+ * skip test by accident. */
+/* `EV_TurnTagLightsOff` leaves a sector every neighbour is brighter than exactly where it was,
+ * because `min` starts at the sector's own light. E1M3 tag 20 is that case. */
+ok("...and a lights-off leaves a sector no neighbour is darker than alone",
+  BASE.darkestSectorsLeftAlone === "112+112",
+  { after: BASE.darkestSectorsLeftAlone });
+
+/* A light line with no tag acts on every UNTAGGED sector, there being no tag-0 guard anywhere in
+ * the original's light path. 175 of E1M1's 182 sectors, measured. This is the clause the light
+ * branch's placement before `targetsOf` exists for, and the only one that can tell the two
+ * placements apart -- the episode's own light line carries a tag. */
+ok("a light line with no tag lights every untagged sector, as the original does",
+  BASE.taglessLightFired === 1 && BASE.taglessLightSectors === 175
+  && BASE.untaggedSectorsOnE1M1 === 175,
+  { fired: BASE.taglessLightFired, touched: BASE.taglessLightSectors,
+    untagged: BASE.untaggedSectorsOnE1M1 });
+
+ok("a strobe line starts one strobe per tagged sector, and none on a sector already moving",
+  BASE.strobeLineStarted === 3 && BASE.strobeLineSkippedAnActiveSector === 1,
+  { started: BASE.strobeLineStarted, skippedActive: BASE.strobeLineSkippedAnActiveSector });
+
 const BREAKS = {
+  "brightest-near-is-per-sector": {
+    why: "`bright` moved inside `EV_LightTurnOn`'s sector loop, so each tagged sector searches its "
+      + "own neighbours. It is the obvious repair for a variable that looks like it was meant to "
+      + "be local, and it lights the far end of a corridor differently from the near end.",
+    /* The needle spans the declaration AND the loop head, because the patch has to MOVE the
+     * declaration rather than delete it. A control that leaves `value` undeclared throws instead
+     * of measuring, and a throwing control prints neither PASS nor FAIL. */
+    find: "  let value = bright;\n"
+      + "  let touched = 0;\n"
+      + "  for (let i = 0; i < level.sectors.length; i += 1) {\n"
+      + "    if (level.sectors[i].tag !== tag) continue;",
+    with: "  let touched = 0;\n"
+      + "  for (let i = 0; i < level.sectors.length; i += 1) {\n"
+      + "    if (level.sectors[i].tag !== tag) continue;\n"
+      + "    let value = bright;",
+    mustMove: ["brightestNearShared", "plantedLightAfter"],
+    mustHold: ["realLightLineChange", "strobeLineStarted", "lightThinkers"],
+  },
+  "turn-off-searches-from-the-top": {
+    why: "`EV_TurnTagLightsOff` starting its search at 255 rather than at the sector's own light. "
+      + "A sector darker than every neighbour is then RAISED by a lights-off, which is the "
+      + "asymmetry between this function and `EV_LightTurnOn` read backwards.",
+    find: "    level.sectors[i].light = minSurroundingLight(level, secLines, i,\n"
+      + "      level.sectors[i].light);",
+    with: "    level.sectors[i].light = minSurroundingLight(level, secLines, i, 255);",
+    mustMove: ["darkestSectorsLeftAlone"],
+    /* `plantedLightAfter` HOLDS, and that is the finding: E1M1 tag 3's three sectors each have a
+     * neighbour at or below their own light, so an own-start and a 255-start agree about all
+     * three. A control's sample must be chosen by what the patch changes. */
+    mustHold: ["plantedLightAfter", "brightestNearShared", "realLightLineChange",
+      "strobeLineStarted"],
+  },
+  "strobe-line-ignores-a-moving-sector": {
+    why: "`EV_StartLightStrobing` without its `specialdata` test, so a sector whose floor is "
+      + "already moving gets a strobe too. Nothing throws; the sector just has two thinkers where "
+      + "the original allows one.",
+    find: "if (level.sectors[i].tag !== tag || world.active.has(i)) continue;",
+    with: "if (level.sectors[i].tag !== tag) continue;",
+    mustMove: ["strobeLineSkippedAnActiveSector"],
+    mustHold: ["strobeLineStarted", "plantedLightAfter", "brightestNearShared"],
+  },
+  "light-lines-need-a-thinker-target": {
+    why: "the light branch placed after `targetsOf`, as every other verb is. A light acts on a "
+      + "sector's `light` field and hangs no thinker. `targetsOf` answers an empty list for a "
+      + "TAGLESS line, which is right for a thinker and wrong for a light: the original's three "
+      + "light functions have no tag-0 guard, so a tagless light line acts on every untagged "
+      + "sector.",
+    find: "    let touched = 0;\n    if (row.kind === \"strobe\")",
+    with: "    let touched = 0;\n"
+      + "    if (!targetsOf(world, lineIndex, row).length) {\n"
+      + "      return { fired: false, why: \"no-target\" };\n"
+      + "    }\n"
+      + "    if (row.kind === \"strobe\")",
+    mustMove: ["taglessLightFired", "taglessLightSectors"],
+    /* The episode's own light line carries a tag, so it fires either way -- `realLightLineChange`
+     * HOLDS. Only a tagless line can tell the two placements apart, which is why one is planted. */
+    mustHold: ["realLightLineChange", "realLightLineFired", "lightLinesInEpisode",
+      "lightThinkers", "untaggedSectorsOnE1M1"],
+  },
   "strobe-shares-one-dark-time": {
     why: "one dark time passed to both strobe spawners. A fast strobe and a slow one are the same "
       + "code with `FASTDARK` against `SLOWDARK`, so a port that reaches for one constant gets two "
