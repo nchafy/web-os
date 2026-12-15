@@ -1251,7 +1251,11 @@ export function renderFrame(r, view) {
       const tx = dx * sinA - dy * cosA;
       if (Math.abs(tx) > 2 * tz) continue;
 
-      const d = r.spriteDefs.get(info.s);
+      /* A death run may be drawn from a DIFFERENT sprite. A barrel is `BAR1` alive and `BEXP`
+       * exploding -- `info.c` changes `SPR_` mid-chain and no monster does, so `deathSpr` is null
+       * on every other row and this falls back to the thing's own (415). */
+      const dying = mo.phase === MOBJ.DEATH && mo.info && mo.info.deathSpr;
+      const d = r.spriteDefs.get(dying ? mo.info.deathSpr : info.s);
       const letter = mo.frame || info.f;
       const fr = d && d.frames[letter.charCodeAt(0) - 65];
       if (!fr) continue;
@@ -1272,7 +1276,11 @@ export function renderFrame(r, view) {
         x1, x2, z: tz, scale, patch, mirror: fr.mirror[rot],
         yTop: HALF_H - (gzt - view.z) * scale,
         light: sec.light,
-        full: false,
+        /* `FF_FULLBRIGHT`. Every `S_BEXP*` frame is `32768|n` in `info.c:944-948`, so an explosion
+         * is lit by itself and not by the room -- a barrel going up in a dark corner must light
+         * the corner. `deathFull` carries it per row rather than being inferred from "has a
+         * `deathSpr`", which would be two facts in one field. */
+        full: Boolean(dying && mo.info.deathFull),
       });
     }
   };
@@ -2471,7 +2479,10 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
      * barrel that does not appear at this skill must not block. */
     solids: level.things.filter((th) => !th.absent && !th.taken
       && THING_SPRITES[th.type] && THING_SPRITES[th.type].solid === true
-      && !THING_SPRITES[th.type].mon)
+      /* A thing `spawnMobjs` turns into a mobj is NOT furniture, and the test is membership in
+       * `MONSTERS` rather than a `mon` flag on the sprite row -- two tables saying the same thing
+       * is how a barrel ends up solid twice, once as scenery and once as a mobj (415). */
+      && !MONSTERS[th.type])
       /* Each carries its OWN radius and height, because `blockingThing` reads those fields and a
        * `level.things` row has neither. Without this `blockdist` is `NaN`, every `>=` against it
        * is false, and the function falls through to "blocked" for every position on the map --
@@ -2504,6 +2515,7 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       unknownSectorSpecials: 0,
       splashHits: 0,
       splashDamage: 0,
+      barrelsExploded: 0,
     },
   };
 }
@@ -2912,6 +2924,7 @@ export const ACTIONS = Object.freeze([
   "pain",     // A_Pain: the flinch sound, which is all it is
   "scream",   // A_Scream: the death cry
   "fall",     // A_Fall: stop blocking, so a corpse can be walked over
+  "explode",  // A_Explode: P_RadiusAttack at 128, which is a barrel's fourth death frame
 ]);
 
 /**
@@ -2936,6 +2949,23 @@ const monster = (spr, opts) => Object.freeze({
   painTics: opts.painTics || 3,
   death: opts.death || "HIJKL",
   deathTics: opts.deathTics || 5,
+  /* An optional death chain written as `info.c`'s own rows -- `[letter, tics, action]`, the shape
+   * `atk` already uses. A monster's death is five frames of one length with its scream and its
+   * `A_Fall` at fixed steps, which `death`/`deathTics` says in two fields; a barrel's is
+   * `5,5,5,10,10` with `A_Explode` on the FOURTH, and that delay is what makes a row of them
+   * detonate in sequence rather than together (415). Not a new mechanism: `setPhase` and
+   * `runMobjTic` already walk a triple list for `atk`. */
+  deathChain: opts.deathChain ? Object.freeze(opts.deathChain.map(Object.freeze)) : null,
+  /* Whether this thing has an AI at all. A barrel is `MF_SHOOTABLE` with `S_NULL` for its see,
+   * pain, melee and missile states and a speed of 0, so it is a mobj that never looks, chases or
+   * attacks -- and `look`/`chase` returned for one would run `P_LookForPlayers` on a barrel. */
+  mon: opts.mon !== false,
+  /* The sprite its DEATH run is drawn from, where that differs from its life. A barrel is BAR1
+   * alive and BEXP exploding; no monster changes sprite name, so this is null for every other row
+   * and the renderer falls back to `spr`. */
+  deathSpr: opts.deathSpr || null,
+  /** `FF_FULLBRIGHT` on the death run's frames: an explosion lights itself. */
+  deathFull: opts.deathFull === true,
   xdeath: opts.xdeath || "",
   xdeathTics: opts.xdeathTics || 5,
   speed: opts.speed || 8,
@@ -3016,12 +3046,51 @@ export const MONSTERS = Object.freeze({
     pain: "G", death: "HIJKLMNOP", xdeath: "",
     speed: 16, painChance: 20, missile: 1, mass: 1000,
   }),
+  /**
+   * The exploding barrel (`info.c:1888-1912`), which is a mobj and not furniture.
+   *
+   * It stood in `world.solids` -- the map's immovable scenery -- so it could not be shot, could not
+   * be killed, and the 96 of them across episode one were obstacles rather than weapons. A reader
+   * who shoots a barrel expects the room to go up (415).
+   *
+   *     2035, S_BAR1, 20 spawnhealth, S_NULL seestate, ... S_BEXP deathstate,
+   *     0 speed, 10 radius, 42 height, 100 mass, 0 damage,
+   *     MF_SOLID|MF_SHOOTABLE|MF_NOBLOOD
+   *
+   * Every `S_NULL` is why `mon: false`: no see state, no pain state, no melee, no missile, speed 0.
+   * It is shootable and solid and does nothing until it dies.
+   *
+   * The death chain is `info.c:944-948`, verbatim, with `A_Explode` on the FOURTH frame:
+   *
+   *     {SPR_BEXP,32768, 5,{NULL},     S_BEXP2}
+   *     {SPR_BEXP,32769, 5,{A_Scream}, S_BEXP3}
+   *     {SPR_BEXP,32770, 5,{NULL},     S_BEXP4}
+   *     {SPR_BEXP,32771,10,{A_Explode},S_BEXP5}
+   *     {SPR_BEXP,32772,10,{NULL},     S_NULL}
+   *
+   * 15 tics pass between a barrel dying and its blast, which is what makes a row of them go up one
+   * after another instead of all at once. `A_Fall` is absent from the chain and the barrel still
+   * stops blocking, because `P_KillMobj` clears `MF_SOLID` for anything it kills (`p_inter.c:694`).
+   *
+   * `stand: "AB"` is `S_BAR1`/`S_BAR2`, the idle flicker, and the sprite is BAR1 while the
+   * explosion is BEXP -- a death run that changes sprite name, which no monster does.
+   */
+  2035: monster("BAR1", {
+    stand: "AB", standTics: 6, walk: "A", mon: false,
+    atk: [], pain: "", painChance: 0, speed: 0, mass: 100, reaction: 0,
+    deathSpr: "BEXP", deathFull: true,
+    deathChain: [["A", 5, null], ["B", 5, "scream"], ["C", 5, null],
+      ["D", 10, "explode"], ["E", 10, null]],
+    xdeath: "",
+  }),
 });
 
 /** Every action a row names must be one this file implements, asserted at module load: a state
  *  naming an action that does not exist idles forever and looks like a monster that never woke. */
 for (const [num, row] of Object.entries(MONSTERS)) {
-  for (const [, , act] of row.atk) {
+  // `deathChain` beside `atk`: a death chain names actions too, and a row whose fourth frame
+  // names a misspelled `A_Explode` would hold its corpse frame for ever and detonate nothing (415).
+  for (const [, , act] of [...row.atk, ...(row.deathChain || [])]) {
     if (act !== null && !ACTIONS.includes(act)) {
       throw new Error(`monster ${num} names action ${JSON.stringify(act)}, `
         + "which is not in ACTIONS");
@@ -3153,7 +3222,8 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
       reaction: info.reaction,
       moveDir: -1,
       moveCount: 0,
-      monster: true,
+      // `mon` is the row's own: a barrel is a mobj with no AI (415).
+      monster: info.mon !== false,
       float: Boolean(sprite && sprite.float),
       dropoff: false,
     };
@@ -3183,10 +3253,21 @@ export function setPhase(mo, phase) {
     mo.tics = tics;
     return act;
   }
+  /* A death chain written as `info.c`'s own rows, where a row has one. Walked exactly like `atk`
+   * (415), because a barrel's five frames carry two lengths and an action on the fourth. */
+  if (phase === MOBJ.DEATH && info.deathChain) {
+    const [frame, tics, act] = info.deathChain[0];
+    mo.frame = frame;
+    mo.tics = tics;
+    return act;
+  }
   const run = phaseRun(info, phase);
   if (!run.frames.length) return setPhase(mo, MOBJ.WALK);
   mo.frame = run.frames[0];
   mo.tics = run.tics;
+  // A thing with no AI never looks and never chases: a barrel is `MF_SHOOTABLE` with `S_NULL` for
+  // every behavioural state, so handing `P_LookForPlayers` one is asking a barrel to hunt (415).
+  if (!info.mon) return null;
   return phase === MOBJ.STAND ? "look" : (phase === MOBJ.WALK ? "chase" : null);
 }
 
@@ -3211,6 +3292,14 @@ export function runMobjTic(mo) {
     return act;
   }
 
+  if (mo.phase === MOBJ.DEATH && info.deathChain) {
+    if (mo.step >= info.deathChain.length) { mo.tics = -1; mo.step -= 1; return null; }
+    const [frame, tics, act] = info.deathChain[mo.step];
+    mo.frame = frame;
+    mo.tics = tics;
+    return act;
+  }
+
   const run = phaseRun(info, mo.phase);
   if (mo.step >= run.frames.length) {
     // A death run ends on its last frame and stays there; everything else loops or walks on.
@@ -3220,6 +3309,7 @@ export function runMobjTic(mo) {
   }
   mo.frame = run.frames[mo.step];
   mo.tics = run.tics;
+  if (!info.mon) return null;
   if (mo.phase === MOBJ.STAND) return "look";
   if (mo.phase === MOBJ.WALK) return "chase";
   // The death run's second frame screams and its third stops blocking, which is `info.c`'s
@@ -3634,6 +3724,15 @@ export function doAction(world, mo, action) {
     // `A_Fall` clears `MF_SOLID`: a corpse must not go on blocking the corridor it died in.
     mo.solid = false;
     world.stats.died += 1;
+    return;
+  }
+  if (action === "explode") {
+    /* `A_Explode`: `P_RadiusAttack(thingy, thingy->target, 128)` (`p_enemy.c`). A barrel reaches
+     * it on the fourth frame of its death run, 15 tics after it was killed, which is what makes a
+     * row of them go up one after another -- the blast kills the next barrel, whose own chain then
+     * runs the same 15 tics (415). */
+    radiusAttack(world, mo, mo.target || null, 128);
+    world.stats.barrelsExploded += 1;
     return;
   }
 }

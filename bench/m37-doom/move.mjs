@@ -168,7 +168,11 @@ function readingsOf(mod) {
     const p = mod.spawnPlayer(lvl);
     w.player = p;
     things.solidFurniture = w.solids.length;
-    things.liveMonsters = w.mobjs.length;
+    /* MONSTERS and not mobjs. `world.mobjs` stopped being a list of monsters at 415, when the
+     * exploding barrel became a shootable thing with a death chain -- the 22 barrels on E1M1 moved
+     * from `solids` to `mobjs`, so both of these readings changed meaning without either clause
+     * going red. */
+    things.liveMonsters = w.mobjs.filter((x) => x.monster).length;
 
     const probeAt = (ox, oy, tx, ty, extra = {}) => mod.tryMove(lvl,
       { x: ox, y: oy, z: 0, radius: PLAYER_RADIUS, height: PLAYER_HEIGHT,
@@ -213,7 +217,7 @@ function readingsOf(mod) {
       things.stepBesideFurnitureOk = beside.ok === true ? 1 : 0;
     }
 
-    const mo = clearCandidate(w.mobjs);
+    const mo = clearCandidate(w.mobjs.filter((x) => x.monster));
     things.monsterFound = mo ? 1 : 0;
     if (mo) {
       const reach = mo.radius + PLAYER_RADIUS;

@@ -38,6 +38,14 @@ function readingsOf(mod) {
   const wad = mod.parseWad(raw);
   const out = {};
 
+  /* **`world.mobjs` is not a list of monsters.** It became a list of MOBJS at 415, when the
+   * exploding barrel stopped being scenery and started being a shootable thing with a death chain
+   * -- which is what Doom's own thinker list is. Every clause here whose subject is a monster
+   * therefore asks for one: two went red at once over a correct engine, the slope sweep because a
+   * 42-tall barrel is not a 56-tall imp, and the behind-the-back clause because a barrel never
+   * wakes. The splash sweep deliberately does NOT filter -- a blast hits a barrel. */
+  const monstersOf = (world) => world.mobjs.filter((x) => x.monster);
+
   const fresh = () => {
     const lvl = mod.readLevel(wad, "E1M1");
     const w = mod.makeWorld(lvl);
@@ -55,7 +63,7 @@ function readingsOf(mod) {
    * way round. So the spot is chosen by asking `sightBetween`, at a distance short enough that a
    * missile monster will fire rather than close. */
   const facing = (ctx, back = false) => {
-    for (const mo of ctx.w.mobjs) {
+    for (const mo of monstersOf(ctx.w)) {
       for (const away of [80, 120, 160, 220]) {
         const dir = back ? mo.angle + Math.PI : mo.angle;
         const x = mo.x + Math.cos(dir) * away;
@@ -114,17 +122,17 @@ function readingsOf(mod) {
   /* ---- the state machine runs ---------------------------------------------------------------- */
   {
     const { w } = fresh();
-    out.mobjsSpawned = w.mobjs.length;
+    out.mobjsSpawned = monstersOf(w).length;
     // A standing monster cycles its frames. Reading one monster would be reading one type, so the
     // count is over every monster that has more than one standing frame.
-    const cycles = w.mobjs.filter((m) => m.info.stand.length > 1);
+    const cycles = monstersOf(w).filter((m) => m.info.stand.length > 1);
     const before = cycles.map((m) => m.frame).join("");
     for (let i = 0; i < 12; i += 1) mod.runMobjTic(cycles[0]);
     out.standingFrameMoved = cycles.length && cycles[0].frame !== before[0] ? 1 : 0;
     out.cyclingTypes = cycles.length;
     // ...and a death run ends on its last frame and stays there, rather than looping back to
     // standing, which would make a corpse stand up.
-    const m = w.mobjs[0];
+    const m = monstersOf(w)[0];
     mod.setPhase(m, mod.MOBJ.DEATH);
     for (let i = 0; i < 400; i += 1) mod.runMobjTic(m);
     out.deadFrame = m.frame;
@@ -166,7 +174,7 @@ function readingsOf(mod) {
   {
     const ctx = fresh();
     const { w, p } = ctx;
-    const m = w.mobjs.map((q) => ({ q, d: Math.hypot(q.x - p.x, q.y - p.y) }))
+    const m = monstersOf(w).map((q) => ({ q, d: Math.hypot(q.x - p.x, q.y - p.y) }))
       .sort((a, b) => a.d - b.d)[0].q;
     m.target = p;
     mod.setPhase(m, mod.MOBJ.WALK);
@@ -305,7 +313,7 @@ function readingsOf(mod) {
      * ray is still shortened, it is the acceptance test that changes -- so a control on the
      * ordering needs a reading where a thing sits beyond the shortening. Chosen by what the patch
      * changes rather than by what the clause is about. */
-    const hidden = w.mobjs.find((mo) => mo.health > 0
+    const hidden = monstersOf(w).find((mo) => mo.health > 0
       && !mod.sightBetween(w.level, p.x, p.y, mo.x, mo.y));
     out.hiddenFound = hidden ? 1 : 0;
     if (hidden) {
@@ -334,7 +342,7 @@ function readingsOf(mod) {
    */
   {
     const { w } = fresh();
-    const t = w.mobjs.find((mo) => mo.health > 0);
+    const t = monstersOf(w).find((mo) => mo.health > 0);
     /* A bomb spot with the rocket's own extent, built from the missile row rather than invented.
      *
      * `z` and `sector` are ARGUMENTS and not `t`'s: `PIT_RadiusAttack` ends in `P_CheckSight`, so a
@@ -405,6 +413,66 @@ function readingsOf(mod) {
     out.splashSparedForNoSight = sparedForNoSight;
   }
 
+  /* ---- a barrel ------------------------------------------------------------------------------
+   *
+   * `info.c:1888-1912` and `info.c:944-948`. A barrel stood in `world.solids` -- the map's immovable
+   * scenery -- so it could not be shot, could not be killed, and the 96 across episode one were
+   * obstacles rather than weapons (415).
+   *
+   * The 15-tic delay is the clause that matters. `A_Explode` is on the FOURTH frame of `S_BEXP`,
+   * after 5+5+5 tics, which is what makes a row of barrels go up one after another instead of
+   * together. An engine that detonates on death looks identical in a screenshot and chains in one
+   * tic.
+   */
+  {
+    const { w } = fresh();
+    const bars = w.mobjs.filter((mo) => mo.type === 2035);
+    out.barrelsAsMobjs = bars.length;
+    out.barrelsLeftAsFurniture = w.solids.filter((s) => s.type === 2035).length;
+    const b = bars[0];
+    out.barrelHp = b ? b.health : -1;
+    out.barrelHasAI = b && b.monster ? 1 : 0;
+    out.barrelSolid = b && b.solid === true ? 1 : 0;
+    if (b) {
+      mod.damageMobj(w, b, 50);
+      out.barrelDiesSolid = b.solid === true ? 1 : 0;
+      // The tic the blast lands on, counted from the tic after death. `A_Explode` is the fourth
+      // frame's action and the first three run 5 tics each.
+      let boomAt = -1;
+      for (let t = 0; t < 40 && boomAt < 0; t += 1) {
+        const before = w.stats.barrelsExploded;
+        mod.runTic(w);
+        if (w.stats.barrelsExploded > before) boomAt = t;
+      }
+      out.barrelBoomTic = boomAt;
+      out.barrelDeathSprite = b.info.deathSpr === "BEXP" ? 1 : 0;
+    }
+    // ...and a chain: a second barrel inside the first's square must go up too. Counted as
+    // explosions from ONE shot, which is more than one only if the blast kills a neighbour.
+    {
+      const c = fresh();
+      const cb = c.w.mobjs.filter((mo) => mo.type === 2035);
+      let near = null;
+      for (const a of cb) {
+        for (const d of cb) {
+          if (a === d) continue;
+          if (Math.max(Math.abs(a.x - d.x), Math.abs(a.y - d.y)) - d.radius < 128) {
+            near = a; break;
+          }
+        }
+        if (near) break;
+      }
+      out.barrelHasANeighbour = near ? 1 : 0;
+      if (near) {
+        mod.damageMobj(c.w, near, 50);
+        for (let t = 0; t < 120; t += 1) mod.runTic(c.w);
+        out.barrelChainExplosions = c.w.stats.barrelsExploded;
+      } else {
+        out.barrelChainExplosions = 0;
+      }
+    }
+  }
+
   /* ---- a bullet has a height ------------------------------------------------------------------
    *
    * `P_AimLineAttack` and `PTR_ShootTraverse` (`p_map.c:813-1086`). The port's hitscan had no `z`
@@ -434,7 +502,7 @@ function readingsOf(mod) {
       const p = mod.spawnPlayer(lv);
       w.player = p;
       if (eyeAbove < 0) eyeAbove = mod.shootZ(p) - p.z;
-      for (const mo of w.mobjs) {
+      for (const mo of monstersOf(w)) {
         if (mo.health <= 0) continue;
         // A spot to shoot from, found by asking rather than assumed: eight bearings at four
         // standoffs, taking the first that has a sight line and room for a player to stand.
@@ -511,7 +579,7 @@ function readingsOf(mod) {
     for (let k = 0; k < 40; k += 1) {
       const c = fresh();
       c.p.health = 10000;
-      const mo = c.w.mobjs[k];
+      const mo = monstersOf(c.w)[k];
       if (!mo) continue;
       // Touching it and BEHIND it: inside `MELEERANGE`, outside the arc.
       const behind = mo.angle + Math.PI;
@@ -560,7 +628,7 @@ function readingsOf(mod) {
 
     // Wake the map, then let it walk.
     mod.noiseAlert(ctx.w, ctx.p, ctx.p);
-    const placed = ctx.w.mobjs.map((m) => ({ m, x: m.x, y: m.y }));
+    const placed = monstersOf(ctx.w).map((m) => ({ m, x: m.x, y: m.y }));
     for (let tic = 0; tic < 400; tic += 1) mod.runTic(ctx.w);
     const movers = placed.filter(({ m, x, y }) => Math.hypot(m.x - x, m.y - y) > 48);
     out.monstersThatWalked = movers.length;
@@ -573,7 +641,7 @@ function readingsOf(mod) {
       if (!pos || pos.blockedBy >= 0) return null;
       mod.renderFrame(rr, {
         x: atX, y: atY, z: pos.floorZ + 41, angle: Math.atan2(faceY - atY, faceX - atX),
-        sector: pos.sector, player: ctx.p, missiles: [], mobjs: withMobjs ? ctx.w.mobjs : [],
+        sector: pos.sector, player: ctx.p, missiles: [], mobjs: withMobjs ? monstersOf(ctx.w) : [],
       });
       return Uint8Array.from(rr.frame);
     };
@@ -675,7 +743,7 @@ function readingsOf(mod) {
     out.loudSpotStandable = stand(probeCtx.w, probeCtx.p) ? 1 : 0;
     mod.noiseAlert(probeCtx.w, probeCtx.p, probeCtx.p);
     let hearNotSee = 0;
-    for (const mo of probeCtx.w.mobjs) {
+    for (const mo of monstersOf(probeCtx.w)) {
       if (mo.deaf) continue;
       if (!probeCtx.w.soundTarget[mo.sector]) continue;
       if (mod.sightBetween3D(probeCtx.lvl, mo, probeCtx.p)) continue;
@@ -717,7 +785,7 @@ function readingsOf(mod) {
     out.wokeByEar = loud.heard;
 
     // A deaf monster -- the mapper's own MTF_AMBUSH bit -- ignores what it hears.
-    out.deafMonsters = probeCtx.w.mobjs.filter((m) => m.deaf).length;
+    out.deafMonsters = monstersOf(probeCtx.w).filter((m) => m.deaf).length;
   }
 
   /* ---- the map's own REJECT table -------------------------------------------------------------
@@ -752,7 +820,7 @@ function readingsOf(mod) {
 
     // Does it ever contradict the geometry? One representative point per occupied sector.
     const bySec = new Map();
-    for (const mo of ctx.w.mobjs) if (!bySec.has(mo.sector)) bySec.set(mo.sector, mo);
+    for (const mo of monstersOf(ctx.w)) if (!bySec.has(mo.sector)) bySec.set(mo.sector, mo);
     const pts = [...bySec.values()];
     let contradictions = 0;
     for (const a of pts) {
@@ -831,7 +899,7 @@ function readingsOf(mod) {
     ctx.p.health = 1000;
     // A shooter and a spot with a verified clear line, rather than a guessed offset.
     let shooter = null;
-    for (const mo of ctx.w.mobjs) {
+    for (const mo of monstersOf(ctx.w)) {
       // It must be a monster that HAS a projectile: a demon is melee-only and the first monster
       // the list offers was one, so the fixture was testing a shooter with nothing to throw.
       if (!mod.MONSTER_MISSILE[mo.type]) continue;
@@ -844,7 +912,7 @@ function readingsOf(mod) {
            * monster standing between the shooter and the player is correct Doom behaviour -- they
            * block each other's shots -- and the first spot this search offered had exactly that,
            * so the clause was failing over a renderer doing the right thing. */
-          const blocked = ctx.w.mobjs.some((q) => {
+          const blocked = monstersOf(ctx.w).some((q) => {
             if (q === mo || q.health <= 0) return false;
             const t0 = ((q.x - mo.x) * (x - mo.x) + (q.y - mo.y) * (y - mo.y))
               / ((x - mo.x) ** 2 + (y - mo.y) ** 2);
@@ -892,7 +960,7 @@ function readingsOf(mod) {
       // reaches this reading too.
       const dodge = fresh();
       dodge.p.health = 1000;
-      const other = dodge.w.mobjs.find((q) => q.index === shooter.index);
+      const other = monstersOf(dodge.w).find((q) => q.index === shooter.index);
       dodge.p.x = ctx.p.x; dodge.p.y = ctx.p.y; dodge.p.z = ctx.p.z;
       dodge.p.sector = ctx.p.sector;
       other.target = dodge.p;
@@ -908,7 +976,7 @@ function readingsOf(mod) {
   /* ---- a corpse, and a dead player -- */
   {
     const { w, p } = fresh();
-    const m = w.mobjs[0];
+    const m = monstersOf(w)[0];
     m.solid = true;
     mod.setPhase(m, mod.MOBJ.DEATH);
     for (let i = 0; i < 40; i += 1) {
@@ -999,6 +1067,18 @@ ok("a wall shortens a shot", BASE.someRayWasShortened === 1,
 ok("and a monster behind one is not hit through it",
   BASE.hiddenFound === 1 && BASE.hiddenSurvived === 1,
   { found: BASE.hiddenFound, survived: BASE.hiddenSurvived });
+ok("a barrel is a shootable mobj and not scenery, and it is not a monster",
+  BASE.barrelsAsMobjs === 22 && BASE.barrelsLeftAsFurniture === 0 && BASE.barrelHp === 20
+  && BASE.barrelHasAI === 0 && BASE.barrelSolid === 1,
+  { asMobjs: BASE.barrelsAsMobjs, stillFurniture: BASE.barrelsLeftAsFurniture,
+    hp: BASE.barrelHp, hasAI: BASE.barrelHasAI, solid: BASE.barrelSolid });
+ok("...and it explodes 15 tics after it dies, from its own sprite, having stopped blocking",
+  BASE.barrelBoomTic === 14 && BASE.barrelDiesSolid === 0 && BASE.barrelDeathSprite === 1,
+  { boomAtTic: BASE.barrelBoomTic, stillSolid: BASE.barrelDiesSolid,
+    ownSprite: BASE.barrelDeathSprite });
+ok("...so one shot into a row of them sets off more than one",
+  BASE.barrelHasANeighbour === 1 && BASE.barrelChainExplosions > 1,
+  { neighbourFound: BASE.barrelHasANeighbour, explosions: BASE.barrelChainExplosions });
 ok("a splash falls off linearly and its radius is its damage",
   BASE.splashAt0 === 128 && BASE.splashAt32 === 96 && BASE.splashAt64 === 64
   && BASE.splashAt127 === 1 && BASE.splashAt128 === 0,
@@ -1382,6 +1462,46 @@ const BREAKS = {
       "splashDiagonal", "splashInRange", "pullsToKill"],
   },
 
+  /* The barrel back as scenery, which is the tree as it shipped. It is solid and in the way and
+   * cannot be shot at all, so a reader meets 96 obstacles across the episode where Doom gives them
+   * 96 weapons. */
+  "barrels-are-scenery": {
+    why: "the barrel left in `world.solids` instead of becoming a mobj, which is how it shipped: "
+      + "solid, unshootable, and 22 of them standing in E1M1 doing nothing (415)",
+    /* TWO edits, because one is not the shipped world: left in `solids` AND kept out of `mobjs`.
+     * Breaking only the `solids` filter leaves the barrel solid in both lists, which moves
+     * `barrelsLeftAsFurniture` and nothing else -- a control that reaches its subject and reports
+     * a world that never existed. */
+    find: ["      && !MONSTERS[th.type])",
+      "    const info = MONSTERS[th.type];\n    if (!info) continue;"],
+    with: ["      && !THING_SPRITES[th.type].mon)",
+      "    const info = MONSTERS[th.type];\n    if (!info || info.mon === false) continue;"],
+    /* `barrelHasAI` is 0 in BOTH worlds and was declared as moving: with no barrel there is no
+     * `b` to read it off, so the reading is 0 for "no AI" and 0 for "no barrel". A reading whose
+     * absent case and whose negative case are the same value cannot be a control's subject --
+     * `barrelsAsMobjs` is what separates them, and `barrelHasAI` only means anything beside it. */
+    mustMove: ["barrelsAsMobjs", "barrelsLeftAsFurniture", "barrelHp", "barrelSolid",
+      "barrelBoomTic", "barrelChainExplosions", "barrelHasANeighbour", "barrelDiesSolid",
+      "barrelDeathSprite"],
+    mustHold: ["mobjsSpawned", "barrelHasAI", "splashAt0", "shootEyeAbove"],
+  },
+
+  /* `A_Explode` moved onto the FIRST frame of the death chain, so a barrel detonates the tic it
+   * dies. Nothing on screen separates the two, and the chain then runs in one tic instead of
+   * stepping through the row. */
+  "barrel-blows-on-death": {
+    why: "`A_Explode` placed on the first death frame rather than the fourth (`info.c:947`), so a "
+      + "barrel detonates the moment it dies and a row of them goes up together instead of one "
+      + "after another",
+    find: "    deathChain: [[\"A\", 5, null], [\"B\", 5, \"scream\"], [\"C\", 5, null],\n"
+      + "      [\"D\", 10, \"explode\"], [\"E\", 10, null]],",
+    with: "    deathChain: [[\"A\", 5, \"explode\"], [\"B\", 5, \"scream\"], [\"C\", 5, null],\n"
+      + "      [\"D\", 10, null], [\"E\", 10, null]],",
+    mustMove: ["barrelBoomTic"],
+    mustHold: ["barrelsAsMobjs", "barrelHp", "barrelChainExplosions", "barrelDeathSprite",
+      "splashAt0", "pullsToKill"],
+  },
+
   "corpse-stays-solid": {
     why: "`A_Fall` never clears the blocking, so every corpse goes on blocking the corridor it "
       + "died in. The picture is correct -- the death animation plays -- and the level slowly "
@@ -1447,15 +1567,29 @@ if (tagAt >= 0) {
       + `have ${Object.keys(BREAKS).join(", ")}`);
     process.exit(2);
   }
-  const text = fs.readFileSync(SRC, "utf8");
-  const hits = text.split(b.find).length - 1;
-  if (hits !== 1) {
-    console.log(`FAIL  ${tag}'s needle matched ${hits} times in src/bin/doom.mjs, not once`);
-    console.log(`       ${JSON.stringify(b.find)}`);
+  /* `find`/`with` may be ARRAYS, for a world that is not one edit. A barrel back as scenery takes
+   * two -- it must be left in `world.solids` AND kept out of `spawnMobjs` -- and doing only the
+   * first leaves it solid in both lists, which moves one reading and is not the shipped tree
+   * (415). Each needle is still required to match EXACTLY once, so a drifted one refuses the run
+   * rather than patching nothing. */
+  const finds = Array.isArray(b.find) ? b.find : [b.find];
+  const withs = Array.isArray(b.with) ? b.with : [b.with];
+  if (finds.length !== withs.length) {
+    console.log(`FAIL  ${tag} has ${finds.length} needles and ${withs.length} replacements`);
     process.exit(4);
   }
+  let text = fs.readFileSync(SRC, "utf8");
+  for (let i = 0; i < finds.length; i += 1) {
+    const hits = text.split(finds[i]).length - 1;
+    if (hits !== 1) {
+      console.log(`FAIL  ${tag}'s needle matched ${hits} times in src/bin/doom.mjs, not once`);
+      console.log(`       ${JSON.stringify(finds[i])}`);
+      process.exit(4);
+    }
+    text = text.replace(finds[i], withs[i]);
+  }
   const at = path.join(path.dirname(new URL(import.meta.url).pathname), `patched-ft-${tag}.mjs`);
-  fs.writeFileSync(at, text.replace(b.find, b.with));
+  fs.writeFileSync(at, text);
   let got;
   try { got = readingsOf(await import(`${at}?${Date.now()}`)); } finally { fs.unlinkSync(at); }
 

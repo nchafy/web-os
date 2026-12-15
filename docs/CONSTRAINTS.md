@@ -5544,3 +5544,63 @@ and
     loudly rather than quietly, which is the design working — but none of them is exercised by the
     change that broke it. **Every control in a rig is re-run after any change to its subject file,
     not only the controls the change is about.**
+
+415. **A barrel was scenery, so the 96 of them across episode one were obstacles rather than
+    weapons.** `MT_BARREL` (`info.c:1888-1912`) is `MF_SOLID|MF_SHOOTABLE|MF_NOBLOOD` with 20 hit
+    points, a radius of 10 and a height of 42 — a mobj. It sat in `world.solids`, the map's
+    immovable furniture, so it could not be shot and could not be killed. A reader who shoots a
+    barrel expects the room to go up.
+
+    **Every behavioural state in its row is `S_NULL`** — no see state, no pain state, no melee, no
+    missile, speed 0 — which is why it carries `mon: false` and `setPhase`/`runMobjTic` return no
+    action for it. `look` and `chase` returned for a barrel would hand `P_LookForPlayers` one to
+    hunt with.
+
+    **The death chain is `info.c:944-948`, and the delay in it is the mechanism:**
+
+        {SPR_BEXP,32768, 5,{NULL},     S_BEXP2}
+        {SPR_BEXP,32769, 5,{A_Scream}, S_BEXP3}
+        {SPR_BEXP,32770, 5,{NULL},     S_BEXP4}
+        {SPR_BEXP,32771,10,{A_Explode},S_BEXP5}
+        {SPR_BEXP,32772,10,{NULL},     S_NULL}
+
+    `A_Explode` is on the FOURTH frame, so 15 tics pass between a barrel dying and its blast — which
+    is what makes a row of them go up one after another rather than together. Measured: the blast
+    lands on tic 14 after the kill, and one shot into E1M1's cluster sets off 3. An engine that
+    detonates on death is identical in a screenshot, which is why `--control barrel-blows-on-death`
+    exists.
+
+    `deathChain` is an optional field written as `info.c`'s own `[letter, tics, action]` rows — the
+    shape `atk` already uses, walked by the same code. A monster's death is five frames of one
+    length with its scream and `A_Fall` at fixed steps, which two fields say; a barrel's is
+    `5,5,5,10,10` with an action on the fourth. `A_Fall` is absent from the chain and the barrel
+    still stops blocking, because `P_KillMobj` clears `MF_SOLID` for anything it kills
+    (`p_inter.c:694`).
+
+    **`BEXP` was not in the shipped WAD.** `scripts/trimwad.mjs` discovers sprites from what the maps
+    PLACE, so `BAR1` was kept and the explosion was not — the same shape as `MISL` and `PUFF`, which
+    is why `CARRIED_SPRITES` exists. A sprite reached only through a state chain has to be named.
+    Its frames are `32768|n`, so the explosion is fullbright: `deathFull` carries that per row
+    rather than being inferred from having a `deathSpr`, which would be two facts in one field.
+
+    **The `solids` filter now asks `MONSTERS` and not a flag on the sprite row**, because two tables
+    saying which things are furniture is how a barrel ends up solid twice — once as scenery and once
+    as a mobj.
+
+    **`world.mobjs` stopped being a list of monsters, and three rigs assumed it was.** Two clauses in
+    `bench/m37-doom/fight.mjs` went red at once over a correct engine: the slope sweep, because a
+    42-tall barrel is not a 56-tall imp, and the behind-the-back clause, because a barrel never
+    wakes. `bench/m37-doom/move.mjs`'s `liveMonsters` and its clear-space candidate changed meaning
+    without any clause going red at all. Every reading whose subject is a monster now asks for one
+    through a single `monstersOf`; the splash sweep deliberately does not filter, because a blast
+    hits a barrel.
+
+    **A control may now be several edits.** `barrels-are-scenery` needs two — the barrel left in
+    `solids` AND kept out of `spawnMobjs` — and doing only the first leaves it solid in both lists,
+    which moves one reading and reports a world that never existed. Each needle is still required to
+    match exactly once.
+
+    **`barrelHasAI` was declared as moving and holds at 0 in both worlds**: with no barrel there is
+    no object to read it off, so 0 means "no AI" in one world and "no barrel" in the other. A
+    reading whose absent case and whose negative case are the same value cannot be a control's
+    subject.
