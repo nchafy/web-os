@@ -2451,6 +2451,15 @@ const LIGHT = {
   /** A DESKTOP'S PAPER, AND IT IS NO PAPER AT ALL: transparent in both schemes, so the WALLPAPER is
    *  what a reader sees between the icons. */
   DESKTOP_PAPER: 0x00000000,
+  /** A DESKTOP ICON'S LABEL, AND IT IS THE SAME IN BOTH SCHEMES — because its backdrop is. The
+   *  wallpaper is `.aero-desktop`'s own gradient and no scheme changes it, so an ink derived from
+   *  `INK` is the defect: a light scheme's near-black label measures 3.33 at the top of the icon
+   *  column and 1.11 at the bottom, against SC 1.4.3's 4.5. White clears it the whole way down
+   *  (4.83 / 8.97 / 14.53 over `#3a74ab` / `#1b4a78` / `#0d2944`, the gradient's own three stops),
+   *  and so is a floor the near-white this replaced never met (4.18 at the top). No shadow:
+   *  Windows 7 draws one, and a second offset `DL_TEXT` run per label would put two runs of the
+   *  same text under every icon, which is what `www/deskgrid.mjs` looks a name up by. */
+  DESKTOP_INK: 0xfbfdffff,
   /** The window body behind a program's canvas, and the canvas's own ground. Chrome rather than
    *  paper: `.window-body` carries a border-top and an inset shadow, so it is a surface of its own. */
   BODY_FILL: 0xf4f7fbff,
@@ -2534,6 +2543,7 @@ const LIGHT = {
 const DARK = {
   PAPER: 0x12161cff,
   DESKTOP_PAPER: 0x00000000,
+  DESKTOP_INK: 0xfbfdffff,
   BODY_FILL: 0x12161cff,
   CANVAS_FILL: 0x12161cff,
 

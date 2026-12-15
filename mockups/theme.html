@@ -487,6 +487,15 @@ const ROLES = [
   { floor:null, role:"paper — xray", on:"self", dark:"#0e1217", lite:"#f1f5fa", src:"xray.mjs PAPER" },
   { floor:4.5, role:"ink", on:"paper — editor, files", dark:"#e8edf4", lite:"#10212f",
     src:"all four INK; the light value is aero.mjs .window-body color" },
+  /* THE WALLPAPER IS NOT A ROLE AND IT IS HERE AS A SURFACE, because the thing drawn on it is.
+     The value is `.aero-desktop`'s LIGHTEST stop and so the binding one of three; the same in both
+     columns, because no scheme changes it, which is the whole of why the ink below is too. */
+  { floor:null, role:"wallpaper — lightest stop", on:"self", dark:"#3a74ab", lite:"#3a74ab",
+    src:"aero.mjs .aero-desktop, linear-gradient(168deg, #3a74ab, #1b4a78, #0d2944)" },
+  { floor:4.5, role:"desktop label", on:"wallpaper — lightest stop",
+    dark:"#fbfdff", lite:"#fbfdff",
+    src:"DESKTOP_INK — a desktop name, SC 1.4.3 (395). The near-white it replaced was #e8edf4 and "
+      + "measured 4.18 here; `INK` measures 3.33" },
   { floor:4.5, role:"ink, dim", on:"paper — editor, files", dark:"#97a1af", lite:"#5a6a7a",
     src:"INK_DIM" },
   { floor:4.5, role:"ink, header", on:"paper — editor, files", dark:"#bcc8d6", lite:"#35485a",

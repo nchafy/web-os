@@ -1176,6 +1176,12 @@ const PAPER = pal.PAPER;
  * reader sees between the icons.
  */
 const DESKTOP_PAPER = pal.DESKTOP_PAPER;
+/**
+ * AND SO A DESKTOP'S LABEL INK IS NOT `INK`: the ink a window's body ground owes a floor against is
+ * meaningless over a wallpaper no scheme changes. `src/abi.mjs`'s `DESKTOP_INK` carries the
+ * measurement.
+ */
+const DESKTOP_INK = pal.DESKTOP_INK;
 const OUTLINE = pal.OUTLINE;
 /** A row's colour IS ITS FORMAT, because that is the only thing a reader can see without text. */
 const BAND = {
@@ -2545,11 +2551,25 @@ export async function run(env) {
     });
   };
 
-  /** WHAT THIS PROCESS'S SURFACE IS CLEARED TO, and so what "the backdrop" means inside its own
-   *  drawing. ONE DEFINITION AND TWO READERS — `paint`'s `DL_CLEAR` and the notch `glyph` cuts out
-   *  of a page — because a notch filled in a colour the surface is not cleared to is a dark square
-   *  on the wallpaper rather than a missing corner. See `DESKTOP_PAPER`. */
+  /** WHAT THIS PROCESS'S SURFACE IS CLEARED TO, and so what "the backdrop" means for a row NOTHING
+   *  was drawn under. ONE DEFINITION AND TWO READERS — `paint`'s `DL_CLEAR` and `behindRow` —
+   *  because a notch filled in a colour the surface is not cleared to is a dark square on the
+   *  wallpaper rather than a missing corner. See `DESKTOP_PAPER`. */
   const surfacePaper = () => (desktop ? DESKTOP_PAPER : PAPER);
+
+  /**
+   * WHAT IS ACTUALLY BEHIND ONE ROW'S GLYPH, which is the surface only for a row that was not
+   * filled first. A selected row has a band under it and a lit one a wash, so `glyph`'s notch —
+   * a fill of the background over a fill of the foreground, there being no path op — must be
+   * cut in the band's colour and not in the paper's: a notch in `PAPER` over `SELECT_FILL` is a
+   * white dog-ear on a green row, reported by a reader. ONE EXPRESSION AND TWO CALLERS, and it
+   * is the same decision `detailRow` and `cellItem` already make to draw the band itself.
+   */
+  const behindRow = (row, selected, isLit) => {
+    if (selected) return row.dir ? SELECT_FILL_DIR : SELECT_FILL;
+    if (isLit) return LIT_FILL;
+    return surfacePaper();
+  };
 
   /**
    * A FOLDER OR A PAGE, OUT OF RECTANGLES. There is no image op either, so a 16x16 glyph is what
@@ -2558,7 +2578,7 @@ export async function run(env) {
    * amber a reader learned to read as "directory" is still amber (`src/wm/icons.mjs` draws the
    * shell's folder in the same colour).
    */
-  const glyph = (ops, row, x, y, colour, cell = GLYPH_W) => {
+  const glyph = (ops, row, x, y, colour, cell, behind) => {
     const k = cell / GLYPH_W;
     if (row.dir) {
       fill(ops, x, y + 4 * k, cell, 10 * k, colour);
@@ -2566,9 +2586,9 @@ export async function run(env) {
       return;
     }
     fill(ops, x + 2 * k, y + 1 * k, cell - 5 * k, 13 * k, colour);
-    // The corner, cut back out in the paper colour: the display list has no path op, so a
-    // notch is a fill of the background over a fill of the foreground.
-    fill(ops, x + cell - 6 * k, y + 1 * k, 3 * k, 3 * k, surfacePaper());
+    // The corner, cut back out in WHAT IS BEHIND THIS ROW: the display list has no path op, so a
+    // notch is a fill of the background over a fill of the foreground. `behindRow` says which.
+    fill(ops, x + cell - 6 * k, y + 1 * k, 3 * k, 3 * k, behind);
   };
 
   /**
@@ -2587,7 +2607,7 @@ export async function run(env) {
   /**
    * THE PICTURE FOR ONE ROW: its own bytes if there is a thumbnail, else THE TYPE ICON.
    */
-  const picture = (ops, row, x, y, cell, inkWhenIcon) => {
+  const picture = (ops, row, x, y, cell, inkWhenIcon, behind) => {
     /* THE MODE DECIDES FIRST, AND READING THE CACHE WITHOUT ASKING WAS THE DEFECT. A view change
      * repaints at once and the cache is released on the NEXT fill pass, so the frame drawn
      * immediately after a step down into Details blitted a 96-device-px payload into a 16 CSS px
@@ -2618,7 +2638,7 @@ export async function run(env) {
       drewArt += 1;
       return;
     }
-    glyph(ops, row, x, y, inkWhenIcon, cell);
+    glyph(ops, row, x, y, inkWhenIcon, cell, behind);
     drewIcons += 1;
   };
 
@@ -2654,14 +2674,12 @@ export async function run(env) {
    */
   const detailRow = (rowOps, i, row, selected, cols) => {
     const top = rowTop(i, scroll);
-    if (selected) {
-      fill(rowOps, PAD, top, clientW - PAD * 2, ROW_H,
-        row.dir ? SELECT_FILL_DIR : SELECT_FILL);
-    } else if (i === lit) {
-      fill(rowOps, PAD, top, clientW - PAD * 2, ROW_H, LIT_FILL);
+    const behind = behindRow(row, selected, i === lit);
+    if (selected || i === lit) {
+      fill(rowOps, PAD, top, clientW - PAD * 2, ROW_H, behind);
     }
     const kind = row.dir ? BAND_DIR : (BAND[row.format] || BAND_UNKNOWN);
-    picture(rowOps, row, PAD + 2, top + 2, GLYPH_W, selected ? INK_SELECTED : kind);
+    picture(rowOps, row, PAD + 2, top + 2, GLYPH_W, selected ? INK_SELECTED : kind, behind);
     /* A CUT ROW IS DIMMED, which is Explorer's own statement that a move is pending — and
      * the only one available: the clipboard cannot be asked "is this row's path on you" per
      * frame, so the membership set `toClipboard` kept is what this reads. It changes the NAME's
@@ -2707,20 +2725,25 @@ export async function run(env) {
    * ONE GRID OR LIST CELL: a picture, and the name under it or beside it.
    */
   const cellItem = (rowOps, i, row, selected, cell) => {
-    if (selected) {
-      fill(rowOps, cell.x, cell.y, cell.w, cell.h, row.dir ? SELECT_FILL_DIR : SELECT_FILL);
-    } else if (i === lit) {
-      fill(rowOps, cell.x, cell.y, cell.w, cell.h, LIT_FILL);
+    const behind = behindRow(row, selected, i === lit);
+    if (selected || i === lit) {
+      fill(rowOps, cell.x, cell.y, cell.w, cell.h, behind);
     }
     const kind = row.dir ? BAND_DIR : (BAND[row.format] || BAND_UNKNOWN);
     const cutOut = !!clip && clip.intent === V_CUT && clip.marked.has(row.path);
     const iconX = view.below ? cell.x + (cell.w - view.icon) / 2 : cell.x + 2;
     const iconY = cell.y + (view.below ? 0 : (cell.h - view.icon) / 2);
-    picture(rowOps, row, iconX, iconY, view.icon, selected ? INK_SELECTED : kind);
+    picture(rowOps, row, iconX, iconY, view.icon, selected ? INK_SELECTED : kind, behind);
     const labelX = view.below ? cell.x + 2 : cell.x + view.icon + 6;
     const labelW = view.below ? cell.w - 4 : Math.max(1, cell.w - view.icon - 8);
     const labelY = view.below ? cell.y + view.icon : cell.y + (cell.h - view.lines * LABEL_H) / 2;
-    const ink = selected ? INK_SELECTED : (cutOut ? INK_DIM : INK);
+    /* A DESKTOP'S LABEL TAKES `DESKTOP_INK` AND LOSES THE CUT MARK, and the loss is measured rather
+     * than overlooked: the wallpaper's lightest stop is `#3a74ab`, where white itself measures only
+     * 4.83 against SC 1.4.3's 4.5, so the dimmest ink that still clears the floor there is about
+     * `#f0f3f6` — a dim nobody can see. A selected desktop icon has the band under it and so takes
+     * `INK_SELECTED` like any other row. */
+    const ink = selected ? INK_SELECTED
+      : (desktop ? DESKTOP_INK : (cutOut ? INK_DIM : INK));
     /* AN OPEN RENAME REPLACES THE NAME with the field, in the cell's own label box. The icon stays,
      * which is `detailRow`'s rule for the same reason: the file being renamed is still the file. */
     const field = !!editing && editing.row === i;

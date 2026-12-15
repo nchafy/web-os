@@ -67,11 +67,18 @@ PAGES = [
      "}catch(e){dispatchEvent(new ErrorEvent('error',{message:String(e.message)}))}})()"),
     ("theme-palette",    "mockups/theme.html",
      "(()=>{try{document.querySelector('#tabs [data-v=palette]').click();"
+     # THE FIGURES ARE COUNTED AND NOT INDEXED BY POSITION. `tr:nth-child(5) .ratio` was the first
+     # spelling and it is a sentinel in the wrong place: it says "row 5 carries a number", so
+     # inserting a row above it — the wallpaper surface, which has no ratio of its own — fails over
+     # a page whose arithmetic is perfectly correct. What the clause is about is that the ratios
+     # were COMPUTED, and a floor-bearing row is the one that always has a number to show.
      "const rows=document.querySelectorAll('#paltable tr').length,"
-     "cell=document.querySelector('#paltable tr:nth-child(5) .ratio'),"
-     "r=cell?cell.textContent:'<no such cell>';"
-     "if(rows<18||!/^[0-9]+\\.[0-9]{2}$/.test(r))"
-     "throw Error('palette table is '+rows+' rows, ratio cell '+JSON.stringify(r));"
+     "figs=[...document.querySelectorAll('#paltable .ratio.pass, #paltable .ratio.fail')]"
+     ".map(c=>c.textContent),"
+     "numeric=figs.filter(r=>/^[0-9]+\\.[0-9]{2}$/.test(r)).length;"
+     "if(rows<18||numeric<10)"
+     "throw Error('palette table is '+rows+' rows with '+numeric+' computed ratios of '"
+     "+figs.length+' floor-bearing cells');"
      # AND NO ROW IS BELOW ITS OWN FLOOR, which is the page's contrast claim made assertable: a
      # proposed value that reads well to the eye and fails SC 1.4.3 is exactly the defect a
      # screenshot cannot show. A `.fail` cell names its own row in the message.

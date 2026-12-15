@@ -7161,4 +7161,48 @@ and
     at skill 3 and counted 21 hearers without sight; the rig builds at `SKILL_DEFAULT` and counts
     6. Both are correct readings of different monster sets, so the clause is written against the
     rig's own figure with the other recorded beside it.
-
+395. **A colour is owed a floor against what it is DRAWN ON, and two of them were derived from a
+    surface they are not drawn on — so a light default made a desktop name and a selected row's
+    icon unreadable, both found by a reader looking at the screen.**
+    Both are the palette's own defect and neither is a scheme's: the roles were correct for the
+    window body and wrong for the thing under them.
+    **A desktop label sits on the WALLPAPER, which no scheme changes.** `.aero-desktop`'s gradient
+    is `#3a74ab` / `#1b4a78` / `#0d2944`, and `DESKTOP_PAPER` is transparent so the label is
+    composited over it. Bound to `INK`, the light scheme drew `#10212f` names there: 3.33 / 1.79 /
+    1.11 against SC 1.4.3's 4.5 <https://www.w3.org/TR/WCAG22/#contrast-minimum>. `DESKTOP_INK` is
+    `#fbfdff` in BOTH schemes and measures 4.83 / 8.97 / 14.53 — and so is also a floor the
+    near-white it replaces never met, which was 4.18 at the top of the column.
+    **No shadow, though Windows 7 draws one.** A second offset `DL_TEXT` run per label would put
+    two runs of identical text under every icon, and `www/deskgrid.mjs` looks a name up by its run.
+    **A dim ink on that wallpaper is not available, so the desktop LOSES the cut mark**, stated
+    where the branch is: white itself clears 4.5 by 0.33 at the lightest stop, so the dimmest ink
+    that still clears it is about `#f0f3f6` — a dim nobody can see.
+    **A notch is a fill of the BACKGROUND over a fill of the foreground**, there being no path op,
+    so the colour it takes is what is behind THAT ROW and not what the surface was cleared to. It
+    read `surfacePaper()`, which is right for a row nothing was drawn under and wrong for every
+    selected or lit one: a selected file got a white square cut into its dog-ear over the
+    selection's green band. `behindRow` is the one expression, and it is the same decision
+    `detailRow` and `cellItem` already make to draw the band itself.
+    **Neither is assertable the same way, and that is why `bench/theme/legibility.py` is one probe
+    with two instruments.** `Surface.report().runs` records a run's box, text and flags and NOT its
+    colour, so no display-list reading of an ink exists; `rects` does carry `rgba`, so the notch is
+    read off the renderer's own record (`bench/text-select/editor.py`'s precedent) where a pixel
+    sample would be worst — the two colours are near-identical in brightness in the dark scheme.
+    **The label's contrast is read off TWO photographs of one load**, the product and the same page
+    with the desktop frame hidden (`bench/m26-desktop/probe.py`'s own `HIDE_DESKTOP_FRAME`): a pixel
+    the label did not touch is identical in both, so the ink is found BY DIFFERENCE and the backdrop
+    is the second photograph at the same pixel.
+    **Two cheaper readings were tried and both measure nothing.** A relative reading of the canvas
+    band: `getImageData` does not premultiply, so an antialiased white glyph is `255,255,255` at
+    every alpha from 8 to 255 and the band's min, median and max are one number — "the ink departs
+    upward from its own skirt" is 0 for a correct drawing and for the defect alike. And the
+    wallpaper's DECLARED stops, parsed from the computed `background-image`: white measures 3.27
+    against the top-right radial's composite and 2.45 against its raw stop, so a clause over every
+    stop is RED over a correct desktop. That layer fades to transparent 74.4% of the width from its
+    centre at 78%, which is to say it never reaches the icon column the labels are in. **The
+    backdrop of a clause is the backdrop the subject sits on**, which is not the same statement as
+    the narrowing a control's sample must not make.
+    **`notch-in-the-paper` moves exactly one clause and the precision is the point.**
+    `anUnselectedRowStillNotchesInThePaper` HOLDS in that world, because an unselected row's
+    background IS the paper — a fix that painted every notch in the band's colour would be the same
+    defect pointing the other way.
