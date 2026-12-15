@@ -39,7 +39,7 @@ import {
   WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, WKEY_PAGE_UP, WKEY_PAGE_DOWN,
   keyBytesOf, keysymOf, wheelAt,
   DL_FILL_RECT, DL_CLIP, DLC_RESET,
-  DLT_BOLD, DLT_CENTER, DLT_ELLIPSIS, DLT_MONO, encodeTextRun, textOpCount,
+  DLT_BOLD, DLT_CENTER, DLT_MONO, clipTo, encodeTextRun, monoFit, textOpCount,
   DL_MAX_OPS,
 } from "/src/abi.mjs";
 
@@ -96,6 +96,11 @@ const TABS = Object.freeze([
     label: "syscalls",
     view: SYSCOUNT,
     metrics: SYSCOUNT.SYSCOUNT_METRICS,
+    /* The module constant this view's own width floors at. Named per row because it is not one
+       name: syscount publishes `GRID_W` -- a table plus a pane plus their gap -- where the other
+       three publish `TABLE_W`, so reading `view.TABLE_W` for all four makes `Math.max(wCss,
+       undefined)` NaN for this one, and a NaN width hit-tests nothing and draws nothing. */
+    minW: SYSCOUNT.GRID_W,
     seed: Object.freeze({
       procReadFailures: 0, samples: 0, totalCalls: 0, lastSampleMs: 0,
     }),
@@ -105,6 +110,7 @@ const TABS = Object.freeze([
     label: "filesystem",
     view: DEBUGFS,
     metrics: DEBUGFS.DEBUGFS_METRICS,
+    minW: DEBUGFS.TABLE_W,
     seed: Object.freeze({ reads: 0 }),
   }),
   Object.freeze({
@@ -112,6 +118,7 @@ const TABS = Object.freeze([
     label: "blocking",
     view: WCHAN,
     metrics: WCHAN.WCHAN_METRICS,
+    minW: WCHAN.TABLE_W,
     seed: Object.freeze({ samples: 0 }),
   }),
   Object.freeze({
@@ -119,6 +126,7 @@ const TABS = Object.freeze([
     label: "trace",
     view: XRAY,
     metrics: XRAY.XRAY_METRICS,
+    minW: XRAY.TABLE_W,
     seed: Object.freeze({
       captureCalls: 0, cursorTrimmed: 0, missed: 0, snapshots: 0, trimmed: 0, stepCalls: 0,
     }),
@@ -304,6 +312,12 @@ export function run(env) {
 
   const active = () => tabs[account.tabIndex];
 
+  /** The bottom band's top edge for a tab that draws one, in CSS px, or 0 for a tab that does not.
+   *  One definition, read by the drawing and by `pressVerb`'s process-pane bound. */
+  const bandTopOf = (tab) => (tab === xr
+    ? XRAY.XRAY_METRICS.bottomTopFor(viewHOf(), XRAY.PLAIN_BAND_H)
+    : 0);
+
   /** The row cap this window leaves each view, with the strip's ops already given up. */
   const capFor = (tab) => {
     const cap = tab.spec.view.rowsCapWith(STRIP_OPS);
@@ -315,6 +329,18 @@ export function run(env) {
     for (const tab of tabs) {
       const want = tab.spec.metrics.maxRows(viewHOf());
       tab.maxRows = Math.max(1, Math.min(want, capFor(tab)));
+      /* The width and the band a hit test reads, on the tab itself.
+       *
+       * `pressVerb` is handed the tab object, so every width-dependent target it tests -- the
+       * transport button, the timeline track, the process pane -- is positioned from these. They
+       * were computed only inside `stateFor`, where the DRAWING reads them, so the two views fell
+       * back to their own module `TABLE_W` and hit-tested 140 px left of what was drawn: the
+       * drawn transport answered nothing and blank chrome beside it toggled the tail. `bandTop` was
+       * worse, because `pressVerb` defaults it to 0 and `y < 0` is never true, so the process pane
+       * took no press at all. One assignment per relayout, beside the row cap, because a default
+       * inside the view turns a field the host forgot into a plausible wrong number. */
+      tab.tableW = Math.max(wCss, tab.spec.minW);
+      tab.bandTop = bandTopOf(tab);
     }
   };
   relayout();
@@ -444,7 +470,10 @@ export function run(env) {
   const rowCountOf = (tab) => {
     if (tab === sc) return sc.table.length;
     if (tab === dbg) return (dbg.rowsByView[DEBUGFS.VIEWS[dbg.viewAt].id] || []).length;
-    if (tab === wc) return wc.rows.length;
+    /* The FILTERED count, because `p` is reachable here now: clamping against the whole list
+       lets the one parked row scroll off the top into blank space. The reducer clamps
+       against `visibleRows` too, so these two must be the same list. */
+    if (tab === wc) return WCHAN.visibleRows(wc).length;
     return XRAY.visibleIn(xr.records, xr).length;
   };
 
@@ -469,6 +498,9 @@ export function run(env) {
    * `Surface.runs` holding only whichever was drawn last -- which is what every harness reads.
    */
   const stateFor = (tab) => {
+    /* `tableW` and `bandTop` come off the TAB and are not recomputed here. They are what
+     * `pressVerb` tests against, so a second expression for either is the drawing and the hit test
+     * disagreeing -- which is how the drawn transport button came to answer nothing. */
     const shared = {
       account: tab.account, made, maxRows: tab.maxRows, px, scroll: tab.scroll,
       viewH: viewHOf(), std,
@@ -477,7 +509,7 @@ export function run(env) {
       return {
         ...shared, counter: sc.counter, cursor: sc.cursor, excludeSelf: sc.excludeSelf,
         fmt: sc.fmt,
-        gridW: Math.max(wCss, SYSCOUNT.GRID_W), mib: sc.mib, noCensus: false,
+        gridW: tab.tableW, mib: sc.mib, noCensus: false,
         procRows: sc.procRows, selfPid: env.pid, sortAt: sc.sortAt, table: sc.table,
       };
     }
@@ -485,7 +517,7 @@ export function run(env) {
       const view = DEBUGFS.VIEWS[dbg.viewAt];
       return {
         ...shared, cursorByView: dbg.cursorByView, facts: dbg.facts, root: dbg.root,
-        rows: () => dbg.rowsByView[view.id] || [], tableW: Math.max(wCss, DEBUGFS.TABLE_W),
+        rows: () => dbg.rowsByView[view.id] || [], tableW: tab.tableW,
         view: () => view, viewAt: dbg.viewAt, walkMax: dbg.walkMax,
       };
     }
@@ -495,12 +527,12 @@ export function run(env) {
         cursorRow: () => WCHAN.visibleRows(wc).find((r) => r.pid === wc.cursorPid) || null,
         edges: wc.edges, noPeers: false, paused: wc.paused, rows: wc.rows,
         parkedOnly: wc.parkedOnly,
-        tableW: Math.max(wCss, WCHAN.TABLE_W), visible: () => WCHAN.visibleRows(wc),
+        tableW: tab.tableW, visible: () => WCHAN.visibleRows(wc),
       };
     }
     return {
       ...shared, anatomy: xr.anatomy, bandH: XRAY.PLAIN_BAND_H,
-      bandTop: () => XRAY.XRAY_METRICS.bottomTopFor(viewHOf(), XRAY.PLAIN_BAND_H),
+      bandTop: () => bandTopOf(xr),
       filterPid: xr.filterPid, intoPid: xr.intoPid, learn: false, lessonAt: lessonOf,
       lessonScroll: xr.lessonScroll, lessons: xr.lessons, mode: xr.mode, noCensus: false,
       paneCursor: xr.paneCursor, paused: xr.paused, pinnedSubject: xr.pinnedSubject,
@@ -510,7 +542,7 @@ export function run(env) {
         return row ? row.prog : "?";
       },
       records: xr.records, selfPid: env.pid, step: xr.step,
-      tableW: Math.max(wCss, XRAY.TABLE_W), tookAt: xr.tookAt,
+      tableW: tab.tableW, tookAt: xr.tookAt,
       visible: () => XRAY.visibleIn(xr.records, xr),
     };
   };
@@ -531,15 +563,19 @@ export function run(env) {
         a0: px(box.x), a1: top + px(2), a2: px(box.w), a3: px(STRIP_H - 4),
         a4: on ? TAB_ON : TAB_OFF,
       });
-      /* Centred in its own box and bounded by it: a tab is as wide as the window divided four
-       * ways, so a label pinned to the left pad sits in the corner of a 200 px button, and one
-       * drawn without `maxWidth` runs into the next tab on a narrow window. */
-      ops.push(...encodeTextRun(box.label.slice(0, LABEL_MAX), {
-        x: px(box.x + box.w / 2), y: top + px(LABEL_DY), size: px(LABEL_PX),
-        rgba: on ? INK_ON : INK_OFF,
-        flags: DLT_CENTER | DLT_ELLIPSIS | (on ? DLT_BOLD : DLT_MONO),
-        maxWidth: px(Math.max(8, box.w - TAB_PAD * 2)),
-      }));
+      /* Centred in its own box and CUT to it. A tab is as wide as the window divided four ways, so
+       * a label pinned to the left pad sits in the corner of a wide button; and at the frame's
+       * `MIN_W` floor a tab is 52 px while "filesystem" is about 66, so a centred label that was
+       * not cut spans into BOTH neighbours. The bound is `clipTo` and NOT a `maxWidth` under
+       * `DLT_ELLIPSIS`: the renderer reads `a5` for no text op (`clipTo` in src/abi.mjs), so that
+       * flag bounds nothing -- which this very strip asserted in a comment for one commit. */
+      ops.push(...encodeTextRun(
+        clipTo(box.label, Math.min(LABEL_MAX, monoFit(box.w - TAB_PAD * 2, LABEL_PX))), {
+          x: px(box.x + box.w / 2), y: top + px(LABEL_DY), size: px(LABEL_PX),
+          rgba: on ? INK_ON : INK_OFF,
+          flags: DLT_CENTER | (on ? DLT_BOLD : DLT_MONO),
+        },
+      ));
     }
     return ops;
   };
@@ -555,6 +591,11 @@ export function run(env) {
     if (ops.length > DL_MAX_OPS) account.overBudget += 1;
     return env.win.draw(made.fd, ops);
   };
+
+  /** The errno of a read a VERB asked for, or 0. `applyAndSettle` cannot break the event loop from
+   *  where it stands, so it records the failure and the loop reports it on the next turn -- which
+   *  is the same sentence every other read site produces, rather than a silent freeze. */
+  let readFailed = 0;
 
   /** When the active tab was last read, which `applyAndSettle` resets when a verb asks for a
    *  reading now. DECLARED ABOVE ITS FIRST READER and not beside the loop: a `let` read from a
@@ -577,15 +618,17 @@ export function run(env) {
     const done = tab.spec.view.applyVerb(tab, verb);
     account.scrollCss = tab.scroll;
     if (done.rebuild) rebuildSyscount();
-    if (done.zero) { sc.counter.zero(); readActive(performance.now()); }
+    if (done.zero) sc.counter.zero();
     if (done.anatomy) readXrayAnatomy();
-    if (done.tail || done.snapshot) {
-      /* A transport verb on a tab that has one. `tail` toggles the freeze, which the loop's timed
-       * read tests; `snapshot` asks for a reading now, and resuming asks for one too so a reader
-       * does not wait out the rest of the interval for the picture to catch up. */
-      if (done.tail) tab.paused = !tab.paused;
-      if (done.snapshot || !tab.paused) readActive(performance.now());
+    if (done.tail) tab.paused = !tab.paused;
+    /* A reading NOW, and its errno is kept. `readFailed` is what the loop breaks on: every other
+     * call site in this program reports a failed read, and these two swallowed it -- so a reader who
+     * unpaused onto a broken `/dev/trace` got a frozen picture with nothing said, for at least
+     * another refresh interval, because `lastRead` had been reset under it. */
+    if (done.zero || done.snapshot || (done.tail && !tab.paused)) {
+      const r = readActive(performance.now());
       lastRead = performance.now();
+      if (r < 0 && r !== -EINTR) readFailed = r;
     }
     return done.changed || done.rebuild === true || done.zero === true
       || done.tail === true || done.snapshot === true;
@@ -617,6 +660,7 @@ export function run(env) {
   let lastWake = performance.now();
   let why = "";
   for (;;) {
+    if (readFailed) { why = `read: ${std.errnoName(readFailed)}`; break; }
     if (performance.now() - lastWake > ceiling) {
       why = `idle for ${ceiling} ms`;
       break;

@@ -147,6 +147,41 @@ def focus_window(page, title: str) -> None:
               button="left", clickCount=1, buttons=0)
 
 
+#: The two marks the blocking tab's transport draws. Read off the view rather than spelled here, so
+#: the probe cannot assert a string the window stopped drawing.
+def transport_mark(page, title: str) -> str:
+    texts = run_texts(page, title)
+    for t in texts:
+        if t.strip() in ("> live", "|| paused"):
+            return t.strip()
+    return ""
+
+
+def transport_box(page, title: str):
+    """Where the transport button was DRAWN, in viewport px, from the view's own metrics.
+
+    `transportBoxFor` is the declaring half of `inTransport`, so aiming through it is aiming at the
+    box the window drew -- not at a box this probe computed, which would agree with a broken hit
+    test by construction.
+    """
+    return page.evaluate(f"""import('/src/views/wchan.mjs').then((m) => {{
+      const host = (globalThis.INDEX || {{}}).host;
+      if (!host) return null;
+      for (const e of host.frames.values()) {{
+        if (e && e.win && e.win.titleText === {json.dumps(title)}) {{
+          const el = (e.surface && e.surface.el) || e.win.bodyEl;
+          const r = el.getBoundingClientRect();
+          const wCss = r.width;
+          const box = m.WCHAN_METRICS.transportBoxFor(Math.max(wCss, m.TABLE_W));
+          if (!box) return null;
+          return {{ x: Math.round(r.left + box.x + box.w / 2),
+                   y: Math.round(r.top + box.y + box.h / 2) }};
+        }}
+      }}
+      return null;
+    }})""", await_promise=True)
+
+
 def settle(page, ms: int = 400) -> None:
     page.evaluate(f"new Promise(r=>setTimeout(r,{ms}))", await_promise=True)
 
@@ -176,7 +211,7 @@ CONTROLS = {
                   b"Icon=application-x-executable\nExec=nosuchprogram\n"),
         "moves": {"aDoubleClickOpensAWindow", "everyTabLabelIsDrawnInIt",
                   "andTheViewBehindItDrewAsWell", "andNoLabelSpillsItsStrip",
-                  "aDigitReachesTheViewAndNotTheStrip"},
+                  "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt"},
     },
     #: `bad-exec` moves the two newest clauses by taking the WINDOW away, so it says nothing about
     #: whether either is coupled to its own subject -- a clause asserting a constant would move the
@@ -188,6 +223,21 @@ CONTROLS = {
                     "const LABEL_DY = Math.round((STRIP_H - LABEL_PX) / 2);",
                     "const LABEL_DY = STRIP_H - 8;", 1),
         "moves": {"andNoLabelSpillsItsStrip"},
+    },
+    #: The defect a critic found and this clause now holds: the hit test was handed a state object
+    #: with no `tableW`, so the view fell back to its own module constant and tested a box 140 px
+    #: left of the drawn one.
+    "no-table-width": {
+        "why": "the hit test is handed no width, so it falls back to the view's module constant",
+        #: The hit test only. Blanking `tab.tableW` in `relayout` moved five clauses, because the
+        #: DRAWING reads that same field now and an undefined width renders nothing -- informative,
+        #: but it proves the sharing rather than the hit test. This strips the field at the press
+        #: call site alone, which is the world as it shipped: drawn at one width, tested at another.
+        "replace": ("/src/bin/inspect.mjs",
+                    "        const verb = tab.spec.view.pressVerb(tab, at.x, at.y);",
+                    "        const verb = tab.spec.view.pressVerb("
+                    "{ ...tab, tableW: undefined }, at.x, at.y);", 1),
+        "moves": {"aPressOnTheTransportHitsIt"},
     },
     "digits-eat-the-view": {
         "why": "the strip takes every bare digit for its own tab switch, as it shipped",
@@ -300,6 +350,7 @@ def run(headed: bool, control: str = "") -> dict:
                 out["clauses"]["andTheViewBehindItDrewAsWell"] = False
                 out["clauses"]["andNoLabelSpillsItsStrip"] = False
                 out["clauses"]["aDigitReachesTheViewAndNotTheStrip"] = False
+                out["clauses"]["aPressOnTheTransportHitsIt"] = False
                 return out
 
             runs = win.get("runs") or []
@@ -378,6 +429,33 @@ def run(headed: bool, control: str = "") -> dict:
                     all(h in before for h in only_mounts)
                     and all(h in after for h in only_names)
                     and not any(h in after for h in only_mounts))
+
+            #: A press on a drawn button hits the button that was drawn. The blocking tab's
+            #: transport is positioned from the view's `tableW`, and the window passed its hit test
+            #: a state object with no such field -- so the view fell back to its own module
+            #: `TABLE_W` and tested a box 140 px left of the one on screen. The drawn button
+            #: answered nothing and blank chrome beside it toggled the tail, which is exactly the
+            #: pairing `transportBoxFor`'s docstring exists to prevent. Aimed at the box the
+            #: RENDERER's own metrics put on screen, and scored on the drawn `> live` / `|| paused`
+            #: mark, because that mark is now the same field the timed read tests.
+            press_key(page, TAB_KEY)      # filesystem -> blocking
+            settle(page, 600)
+            mark_before = transport_mark(page, LABEL)
+            box = transport_box(page, LABEL)
+            out["readings"]["transportBox"] = box
+            if not box or not mark_before:
+                out["clauses"]["aPressOnTheTransportHitsIt"] = False
+                out["readings"]["transportRefused"] = "no box or no mark drawn"
+            else:
+                page.call("Input.dispatchMouseEvent", type="mousePressed",
+                          x=box["x"], y=box["y"], button="left", clickCount=1, buttons=1)
+                page.call("Input.dispatchMouseEvent", type="mouseReleased",
+                          x=box["x"], y=box["y"], button="left", clickCount=1, buttons=0)
+                settle(page, 600)
+                mark_after = transport_mark(page, LABEL)
+                out["readings"]["transportMark"] = {"before": mark_before, "after": mark_after}
+                out["clauses"]["aPressOnTheTransportHitsIt"] = (
+                    mark_before != mark_after and bool(mark_after))
     finally:
         httpd.shutdown()
     return out
