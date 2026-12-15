@@ -314,7 +314,7 @@ function readingsOf(mod) {
   /* EPISODE ONE WITH THE LIVE MOBJS, so there is something in front of a grate: a sweep with no
    * things has `maskedEarly` structurally zero. The comment above the clauses carries why this is
    * counted by WHEN rather than read off the picture (410). */
-  let maskSegs = 0, maskEarly = 0, maskLate = 0, maskPixels = 0, maskFrames = 0;
+  let maskSegs = 0, maskEarly = 0, maskLate = 0, maskPixels = 0, maskFrames = 0, maskClip = 0;
   for (let mp = 1; mp <= 9; mp += 1) {
     let l = null;
     try { l = mod.readLevel(wad, `E1M${mp}`); } catch { l = null; }
@@ -331,6 +331,7 @@ function readingsOf(mod) {
       maskFrames += 1;
       maskSegs += mst.maskedSegs; maskEarly += mst.maskedEarly;
       maskLate += mst.maskedLate; maskPixels += mst.maskedPixels;
+      maskClip += mst.maskedClipped;
     }
   }
 
@@ -340,6 +341,7 @@ function readingsOf(mod) {
     maskedLate: maskLate,
     maskedPixels: maskPixels,
     maskedFrames: maskFrames,
+    maskedClipped: maskClip,
     unwrittenPixels: unwritten,
     planePixels: st.planePixels,
     wallPixels: st.wallPixels,
@@ -521,6 +523,14 @@ ok("a masked middle texture is drawn after the walls, never during them",
     && BASE.maskedPixels > 1000,
   { segs: BASE.maskedSegs, early: BASE.maskedEarly, late: BASE.maskedLate,
     pixels: BASE.maskedPixels, frames: BASE.maskedFrames });
+/* The grate is clipped to its own height and hangs from the sector heights.
+ *
+ * The floor is ARITHMETIC and not a round number: the refused rows must be at least a twentieth of
+ * the rows the masked pass considered, so an implementation that refuses one row in a thousand
+ * fails where `> 0` would pass it. Measured at 2,624 refused of 38,700 considered, 6.8%. */
+ok("a masked middle texture is clipped to its own height, never tiled down its opening",
+  BASE.maskedClipped > 0 && BASE.maskedClipped * 20 > BASE.maskedClipped + BASE.maskedPixels,
+  { refusedRows: BASE.maskedClipped, drawnRows: BASE.maskedPixels });
 ok("and BOTH orders happen, so neither arm is untested",
   BASE.maskedEarly > 0 && BASE.maskedLate > 0,
   { behindASprite: BASE.maskedEarly, inFrontOfOne: BASE.maskedLate });
@@ -607,7 +617,35 @@ const BREAKS = {
     mustHold: ["maskedSegs", "maskedEarly", "maskedLate", "maskedFrames", "descentHits",
       "unwrittenPixels", "planePixels", "wallPixels"],
   },
+  /* The wrap a wall column needs and a masked column must not have. `R_DrawMaskedColumn` walks
+   * POSTS and stops; a row past the end of the texture has no post and shows what is behind the
+   * line (`r_things.c:351-385`). Wrapping tiles a grate down a tall window. */
+  "grate-tiles-vertically": {
+    why: "a masked middle texture repeats down its whole opening, as a wall texture does, so a "
+      + "grate in a tall window is drawn as a stack of grates and the room behind it is never seen",
+    find: "      if (!wrap && (v < 0 || v >= tex.h)) "
+      + "{ stats.maskedClipped += 1; v += texVStep; continue; }",
+    with: "      if (false) { v += texVStep; continue; }",
+    mustMove: ["maskedClipped", "maskedPixels"],
+    mustHold: ["maskedSegs", "maskedEarly", "maskedLate", "maskedFrames", "unwrittenPixels"],
+  },
+  /* The positioning this port shipped: the texture's row 0 put at the top of whatever the clip
+   * left, rather than at the height `R_RenderMaskedSegRange` hangs it from. */
+  "grate-anchored-to-the-opening": {
+    why: "the masked middle texture's row 0 is anchored at the top of the clipped opening instead "
+      + "of at the sector heights `ML_DONTPEGBOTTOM` chooses between (`r_segs.c:243-257`), so "
+      + "every grate slides with its window rather than hanging where the line hangs it",
+    find: "        (ds.mTop[k] - topScreen) * vStep + ds.mYOff, vStep, ds.mRow[k], false);",
+    with: "        ds.mYOff, vStep, ds.mRow[k], false);",
+    mustMove: ["maskedPixels", "maskedClipped"],
+    mustHold: ["maskedSegs", "maskedEarly", "maskedLate", "maskedFrames", "unwrittenPixels"],
+  },
 };
+
+if (process.argv.includes("--readings")) {
+  for (const [k, v] of Object.entries(BASE)) console.log(`  ${k} = ${v}`);
+  process.exit(0);
+}
 
 if (process.argv.includes("--controls")) {
   for (const [tag, b] of Object.entries(BREAKS)) {

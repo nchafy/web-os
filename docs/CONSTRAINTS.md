@@ -5881,3 +5881,32 @@ and
     said so.** A missile that passes through the column goes on to reach the player, so the shot
     that did no damage starts doing some. The declaration was written from the sentence first and
     corrected from the measurement.
+
+421. **A masked middle texture is clipped to its own height and hung from the sector heights, and
+    the port did neither.** Two defects in one expression, both producing the symptom a reader
+    reported as "some objects are see through when it shouldn't be". Constraint 410 fixed the
+    ORDER the grate is drawn in and left both of these standing.
+
+    **`wrap` is the difference between `R_DrawColumn` and `R_DrawMaskedColumn`, and it is not a
+    convenience.** A wall column repeats its texture down the whole opening. A masked column is a
+    run of posts drawn once from `sprtopscreen`, and a row past the end of the texture simply has
+    no post (`r_things.c:351-385`) — which is how the room behind a grate is seen at all. The port
+    had one `drawColumn` doing both, taking the wall's `% tex.h`, so every grate was tiled down its
+    window. Measured over all nine maps at eight headings: 2,624 rows of 38,700 the masked pass
+    considers are past the end of their texture, 6.8%.
+
+    **The floor in the clause is arithmetic and not a round number.** The refused rows must be at
+    least a twentieth of the rows considered, so an implementation refusing one row in a thousand
+    fails where `> 0` would pass it.
+
+    **`R_RenderMaskedSegRange`'s `find positioning`** (`r_segs.c:243-257`) is per SEG and reads the
+    sector heights: `ML_DONTPEGBOTTOM` stands the texture on the higher of the two floors, and
+    otherwise it hangs from the lower of the two ceilings, both relative to `viewz`. The port
+    passed `side.yOff` straight in as the starting `v`, which anchors the texture's row 0 at the top
+    of whatever the clip left — so every grate in the game slid with its window instead of hanging
+    where the line hangs it. The two controls are separate because the two defects are: tiling and
+    anchoring move `maskedPixels` the same direction and `maskedClipped` differently (0 against
+    1,982), which is the only reading that tells them apart.
+
+    **`maskedClipped` is counted and not inferred.** `maskedPixels` falls for a dozen reasons, so a
+    clause reading it alone cannot say whether the clip is the one that moved it.

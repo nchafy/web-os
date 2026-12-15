@@ -826,6 +826,10 @@ export function renderFrame(r, view) {
      * `maskedSegs`, and a grate drawn during the WALL pass appears in neither -- which is how
      * constraint 410's world is told apart from this one. */
     maskedSegs: 0, maskedEarly: 0, maskedLate: 0, maskedPixels: 0,
+    /* Rows a masked column declined to draw because they are past the end of its texture. In the
+     * original these rows have no post; the port tiled them, which is the same count written as
+     * grate. Counted rather than inferred: `maskedPixels` alone falls for a dozen reasons. */
+    maskedClipped: 0,
     missingFlats: 0, missingFlatNames: [],
   };
   r.stats = stats;
@@ -901,7 +905,18 @@ export function renderFrame(r, view) {
   const NO_MASKED = -0x7FFFFFFF;
 
   // ---- a wall column, textured and lit -------------------------------------------------------
-  const drawColumn = (x, yTop, yBot, tex, texU, texVStart, texVStep, row) => {
+  /**
+   * One column of a texture.
+   *
+   * `wrap` is the difference between `R_DrawColumn` and `R_DrawMaskedColumn`, and it is not a
+   * convenience. A wall column repeats its texture down the whole opening; a MASKED column is a
+   * run of posts drawn once from `sprtopscreen`, and a row past the end of the texture simply has
+   * no post (`r_things.c:351-385`). Wrapping one tiles a grate down a tall window and shows the
+   * texture where the original shows the room behind -- the half of constraint 410 that the
+   * deferral did not fix, and one of the two things a reader was reporting as "see through when it
+   * shouldn't be".
+   */
+  const drawColumn = (x, yTop, yBot, tex, texU, texVStart, texVStep, row, wrap = true) => {
     if (!tex) return;
     let y0 = Math.max(yTop, 0);
     let y1 = Math.min(yBot, H - 1);
@@ -911,6 +926,7 @@ export function renderFrame(r, view) {
     const cmBase = row * PAL_COLORS;
     let v = texVStart + (y0 - yTop) * texVStep;
     for (let y = y0; y <= y1; y += 1) {
+      if (!wrap && (v < 0 || v >= tex.h)) { stats.maskedClipped += 1; v += texVStep; continue; }
       const sv = ((v | 0) % tex.h + tex.h) % tex.h;
       if (tex.opaque[colBase + sv]) {
         r.frame[y * W + x] = r.cmap.table[cmBase + tex.pixels[colBase + sv]];
@@ -941,8 +957,16 @@ export function renderFrame(r, view) {
     for (let x = ds.x1; x <= ds.x2; x += 1) {
       const k = x - ds.x1;
       if (ds.mu[k] === NO_MASKED) continue;
+      /* `sprtopscreen = centeryfrac - FixedMul(dc_texturemid, spryscale)`: the screen row the
+       * texture's own row 0 lands on, from the SECTOR heights and never from the clipped opening.
+       * The port passed `side.yOff` straight in as the starting `v`, which anchors row 0 at the
+       * top of whatever the clip left -- so the grate slid with the window rather than hanging
+       * where the line hangs it. `+ ds.mYOff` is `dc_texturemid += rowoffset`, in texels, which
+       * for a Doom texture is the same unit. */
+      const vStep = 1 / ds.mScale[k];
+      const topScreen = HALF_H - ds.mMid * ds.mScale[k];
       drawColumn(x, ds.mTop[k], ds.mBot[k], ds.mTex, ds.mu[k],
-        ds.mYOff, 1 / ds.mScale[k], ds.mRow[k]);
+        (ds.mTop[k] - topScreen) * vStep + ds.mYOff, vStep, ds.mRow[k], false);
     }
     stats.maskedPixels += stats.wallPixels - before;
   };
@@ -1057,6 +1081,13 @@ export function renderFrame(r, view) {
         const n = b - a + 1;
         ds.mTex = midTex;
         ds.mYOff = side.yOff;
+        /* `R_RenderMaskedSegRange`'s `find positioning` (`r_segs.c:243-257`), per SEG and not per
+         * column. `ML_DONTPEGBOTTOM` stands the texture on the higher of the two floors; otherwise
+         * it hangs from the lower of the two ceilings. The port tested neither flag here, so every
+         * grate in the game was positioned by its opening. */
+        ds.mMid = ((line.flags & ML_DONTPEGBOTTOM)
+          ? Math.max(frontSec.floor, backSec.floor) + midTex.h
+          : Math.min(frontSec.ceil, backSec.ceil)) - view.z;
         ds.mu = new Int32Array(n).fill(NO_MASKED);
         ds.mTop = new Int16Array(n);
         ds.mBot = new Int16Array(n);
