@@ -69,15 +69,21 @@ import bidi  # noqa: E402
 #: The anchor is checked before the run and the failure is loud. A gate that patched nothing and
 #: reported a world it never produced is the worst case available here.
 DOOM_REL = "src/bin/doom.mjs"
-STRIP_ROW = "const at = BITMAP_HEADER + ((y - top) * W + sx) * 4;"
-FRAME_ROW = "const at = BITMAP_HEADER + (y * W + sx) * 4;"
+STRIP_ROW = "const dst = BITMAP_HEADER + (y - top) * W * 4;"
+FRAME_ROW = "const dst = BITMAP_HEADER + y * W * 4;"
 
-#: Three, and the set is the Chrome control's. `pixels.every strip...` names the defect;
-#: `pixels.and the sample...` catches it by consequence and is an anti-vacuity guard; the page's own
-#: verdict is not in `flat`, so it is scored separately below.
+#: One, and the set is the Chrome control's. `pixels.every strip...` names the defect; the page's
+#: own verdict is not in `flat`, so it is scored separately below.
+#:
+#: `pixels.and the sample is not one flat colour` was declared here too and MUST NOT be: it is an
+#: anti-vacuity guard and not a consequence of this defect. `scripts/check.py`'s own `why` carries
+#: the reasoning as its third correction, and both engines now measure it -- the alpha clause reads
+#: one point per strip, which puts strip 0 into the sample, and this patch draws strip 0 CORRECTLY.
+#: So the broken world still shows that strip's five sampled columns: 6 distinct colours over 25
+#: matches, Chrome at dpr 2 and Firefox at dpr 1 agreeing to the digit. A declaration that over-
+#: reaches refuses a correct tree, which is what it did here.
 FRAME_ROW_MOVES = {
     "pixels.every strip on screen carries written pixels",
-    "pixels.and the sample is not one flat colour",
 }
 
 STATE = """JSON.stringify((() => {
@@ -182,6 +188,29 @@ def say_readings(got) -> None:
 #: about the camera.
 #:
 #: `cx`/`cy` are the centre of the canvas in CSS px, which is the unit a click takes.
+#: Which surface the click actually focused, by IDENTITY and not by class name.
+#:
+#: The first form of this test asked only whether `activeElement.className` contained "surface",
+#: and a desktop carries two: `files` is a surfaced process whose canvas fills the work area. At
+#: some window sizes doom's frame centre sits over that canvas, so the click focused `files`, the
+#: assertion passed, and the 20 presses went to a process that ignores them -- reported as "0 of 25
+#: lattice points changed" with doom still drawing its own 58 batches, which reads exactly like a
+#: dead key path in the engine. It cost two browser runs and a bisect of a correct tree.
+FOCUSED_SURFACE = """JSON.stringify((() => {
+  const host = (globalThis.M37 || {}).host;
+  const el = document.activeElement || {};
+  const out = { on: String(el.className || ''), size: null, isDoom: false };
+  if (!host) return out;
+  for (const entry of host.frames.values()) {
+    if (!entry.surface) continue;
+    if (entry.surface.el !== el) continue;
+    out.size = entry.surface.w + 'x' + entry.surface.h;
+    out.isDoom = entry.surface.w === 320 && entry.surface.h === 200;
+    return out;
+  }
+  return out;
+})())"""
+
 LIVE_WINDOW = """JSON.stringify((() => {
   const host = (globalThis.M37 || {}).host;
   if (!host) return null;
@@ -215,6 +244,11 @@ LIVE_WINDOW = """JSON.stringify((() => {
 #: frame of movement (constraint 389), so n presses in one frame is ONE frame of turn, about
 #: 0.0088 rad. Measured: that moved a single colour channel by 1. Spacing them puts each in its own
 #: frame, so the turn accumulates to about 1.3 rad over 20.
+#: The viewport the whole gate runs at. Wide enough that the work area floats windows rather than
+#: maximizing them (constraint 369) and that doom's 960x600 frame is not clamped.
+VIEW_W = 1400
+VIEW_H = 900
+
 TURN_PRESSES_LIVE = 20
 TURN_GAP_S = 0.05
 
@@ -254,12 +288,12 @@ def trusted_keys_walk(ff) -> bool:
     before = ff.evaluate(LIVE_WINDOW) or before
     ff.click(before["cx"], before["cy"])
     time.sleep(0.3)
-    focused = ff.evaluate("JSON.stringify({on: String((document.activeElement || {}).className "
-                          "|| '')})")
-    if "surface" not in (focused or {}).get("on", ""):
-        print("  trusted keys: FAIL  the click did not focus the surface (activeElement %r), so "
-              "no key could reach the process and this clause would be about the click"
-              % (focused or {}).get("on"))
+    focused = ff.evaluate(FOCUSED_SURFACE)
+    if not (focused or {}).get("isDoom"):
+        print("  trusted keys: FAIL  the click focused %r rather than doom's own 320x200 surface "
+              "(className %r), so the keys went to another process and this clause would be "
+              "about the click"
+              % ((focused or {}).get("size"), (focused or {}).get("on")))
         return False
     before = ff.evaluate(LIVE_WINDOW) or before
     for _ in range(TURN_PRESSES_LIVE):
@@ -288,6 +322,12 @@ def main(argv=None) -> int:
     base = "http://127.0.0.1:%d" % port
     try:
         with bidi.Firefox(headless=not headed) as ff:
+            # The desktop's size is NOT a free variable. Without this the headless window's size
+            # varied run to run -- measured work areas of 1070x399, 1086x564 and 1304x564 across
+            # four runs of one tree -- and where the doom frame lands in the cascade follows it. A
+            # gate whose subject depends on an uncontrolled layout cannot tell a tree change from a
+            # window size, which is what it did: two reds on a correct tree (431).
+            ff.set_viewport(VIEW_W, VIEW_H)
             print("firefox: %s" % ff.evaluate("navigator.userAgent"))
             print("dpr:     %s" % ff.evaluate("String(devicePixelRatio)"))
 

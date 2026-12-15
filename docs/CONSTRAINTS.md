@@ -6376,3 +6376,48 @@ and
     16-unit walk bob are a separate piece of work, and the eye currently rides at a constant 41
     units above `z`.
 
+
+432. **A live frame stopped equalling a static render the moment the lights began to animate, and
+    the page's pixel clause went red over a correct renderer.** `www/m37.html` samples a 5x5 lattice
+    off the window's own canvas and compares each point against a reference it renders itself, which
+    was an exact equality until 427 started `p_lights.c`'s thinkers. The report was
+    `(213,33) got rgba(0,0,35,255) want rgba(0,0,47,255)` — the same surface one `COLORMAP` row
+    darker, which is the feature working. It was proved introduced rather than latent by running the
+    gate at `b002793`, where it is 34 of 34 with 25 of 25 pixels.
+
+    **The repair is a BOUND and not a tolerance.** Each thinker publishes its own
+    `minlight`/`maxlight`, so the page renders the reference once per light level across their union
+    and collects, per sample point, the SET of colours the renderer produces there. A point no
+    animation can reach keeps exactly one colour and is still asserted exactly. Measured on E1M1:
+    nine animating sectors, light 120..192, 73 renders, 24 points with one colour and one with two
+    — and the program's `rgba(0,0,35,255)` is in that point's set. A tolerance would have accepted
+    any nearby colour at all 25.
+
+    **The width of the bound is itself a clause**, because a bound that may widen unnoticed is a
+    tolerance with extra steps: `the lights reach one sampled point of twenty-five, and nine
+    sectors` asserts both figures, and the comparison clause above it would stay green through any
+    growth in either. The figures agree across engines — Chrome at dpr 2 and Firefox at dpr 1 both
+    read nine and one.
+
+    **The bounds come off a THROWAWAY world built on a second parse of the same map.** `makeWorld`
+    spawns mobjs and marks `th.mo` on the level's things, and a thing with a mobj is drawn from its
+    mobj and never from its map entry (398) — so a world built on the reference's own level would
+    silently drop every monster from the picture the clause is about.
+
+    **Two rig defects were found by this red and are not part of it.** The Firefox gate
+    (`bench/m37-doom/firefox-doom.py`) drove at whatever work area Firefox happened to give it —
+    1070x399, 1086x564 and 1304x564 across runs — and asserted that its click had focused *a*
+    `.surface` by class name.
+    The desktop carries two: `files` is a surfaced process whose canvas fills the work area. So at
+    some layouts the real keys went to `files` while doom went on drawing its own batches, and the
+    gate reported `trusted keys: 0 of 25 lattice points changed` over a product that was fine. The
+    fix is a pinned 1400x900 viewport and an IDENTITY test against doom's own 320x200 surface; at
+    1086x604 the new assertion refuses with the window it actually hit, which is the reading the
+    class-name test could not produce.
+
+    **And the control's declaration was stale in a way `scripts/check.py` had already corrected.**
+    `FRAME_ROW_MOVES` still named `and the sample is not one flat colour`, which that control's own
+    `why` dropped as its third correction: the alpha clause reads one point per strip, and this
+    patch draws strip 0 CORRECTLY, so the broken world still shows that strip's five sampled
+    columns. Both engines measure 6 distinct colours over 25 matches, agreeing to the digit. A
+    declaration that over-reaches refuses a correct tree.

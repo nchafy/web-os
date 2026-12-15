@@ -69,7 +69,7 @@ import { stageDesktop, requireIsolation, DESKTOP_HELP } from '/www/shell.mjs'
 import { spawnProgram, resultOf, until } from '/www/pagekernel.mjs'
 import {
   W, H, STRIPS, INTERVAL_MS_DEFAULT, parseWad, readLevel, makeRenderer, renderFrame,
-  frameToStrips, spawnPlayer, VIEW_HEIGHT,
+  frameToStrips, spawnPlayer, VIEW_HEIGHT, makeWorld,
 } from '/src/bin/doom.mjs'
 import { fbShape, encodeBitmap, BITMAP_HEADER } from '/src/abi.mjs'
 
@@ -209,7 +209,47 @@ function standingFrame(read) {
     const b = bufs[s]
     return `rgba(${b[o]},${b[o + 1]},${b[o + 2]},${b[o + 3]})`
   }
-  return { at, stats, player }
+  /* ...and the colours each sampled point can take while THE SECTOR LIGHTS ANIMATE (432).
+   *
+   * A live frame stopped equalling a static render at 426, when `p_lights.c`'s thinkers started
+   * running: E1M1 has nine animating sectors, and one of these 25 points looks at one. The clause
+   * went red over a CORRECT renderer, reporting `(213,33) got rgba(0,0,35,255) want
+   * rgba(0,0,47,255)` -- the same surface one `COLORMAP` row darker, which is the feature working.
+   *
+   * The fix is a BOUND and not a tolerance. Each thinker publishes its own `minlight`/`maxlight`,
+   * so the page renders the reference once per light level across their union and collects, per
+   * sample point, the set of colours the renderer produces. A point no animation can reach keeps
+   * exactly one colour, so it is still asserted exactly; a point that animates must show one of
+   * the colours its own sector's range produces. Measured on E1M1: 73 renders, 24 points with one
+   * colour and one with two.
+   *
+   * The bounds come off a THROWAWAY world built on a second parse of the same map, because
+   * `makeWorld` spawns mobjs and marks `th.mo` on the level's things -- and a thing with a mobj is
+   * drawn by `addWalking` from a view's `mobjs`, which this reference does not carry (398). Built
+   * on this level it would silently drop every monster from the picture.
+   */
+  const bounds = makeWorld(readLevel(read.wad, MAP_NAME)).lights
+    .map((li) => ({ sector: li.sector, min: li.minlight, max: li.maxlight }))
+  const sets = SAMPLES.map(([x, y]) => new Set([at(x, y)]))
+  if (bounds.length) {
+    const was = bounds.map((b) => read.level.sectors[b.sector].light)
+    const lo = Math.min(...bounds.map((b) => b.min))
+    const hi = Math.max(...bounds.map((b) => b.max))
+    for (let L = lo; L <= hi; L += 1) {
+      for (const b of bounds) {
+        read.level.sectors[b.sector].light = Math.max(b.min, Math.min(b.max, L))
+      }
+      renderFrame(r, view)
+      frameToStrips(r, r.pals[0], bufs, shape)
+      SAMPLES.forEach(([x, y], i) => sets[i].add(at(x, y)))
+    }
+    bounds.forEach((b, i) => { read.level.sectors[b.sector].light = was[i] })
+    // ...and the base frame again, so `at` answers about the picture nobody has touched.
+    renderFrame(r, view)
+    frameToStrips(r, r.pals[0], bufs, shape)
+  }
+  const animated = sets.filter((set) => set.size > 1).length
+  return { at, stats, player, sets, animatedSectors: bounds.length, animatedPoints: animated }
 }
 
 /* ---- the kernel, and the window ------------------------------------------------------------- */
@@ -385,7 +425,9 @@ async function livePhase(k, host, page) {
   const turned = samplePixels(surf)
 
   const want = SAMPLES.map(([x, y]) => page.at(x, y))
-  const matched = standing.filter((row, i) => row.got === want[i]).length
+  // One of the colours the renderer produces for that point across the animated light range, and
+  // the base colour is in that set -- so a point no light reaches is still asserted exactly (432).
+  const matched = standing.filter((row, i) => page.sets[i].has(row.got)).length
   const moved = turned.filter((row, i) => row.got !== standing[i].got).length
   const distinct = new Set(standing.map((row) => row.got)).size
 
@@ -400,12 +442,14 @@ async function livePhase(k, host, page) {
   }
   if (matched < SAMPLES.length) {
     for (let i = 0; i < SAMPLES.length; i += 1) {
-      if (standing[i].got !== want[i]) {
-        say(`  BAD  (${standing[i].x},${standing[i].y}) got ${standing[i].got} want ${want[i]}`)
+      if (!page.sets[i].has(standing[i].got)) {
+        say(`  BAD  (${standing[i].x},${standing[i].y}) got ${standing[i].got} want one of `
+          + `${[...page.sets[i]].join(' ')} (base ${want[i]})`)
       }
     }
   }
-  return { pid, entry, surf, warmed, matched, moved, distinct, strips, batches: surf.batches }
+  return { pid, entry, surf, warmed, matched, moved, distinct, strips, batches: surf.batches,
+    animatedSectors: page.animatedSectors, animatedPoints: page.animatedPoints }
 }
 
 /* ---- the clauses ----------------------------------------------------------------------------- */
@@ -491,6 +535,11 @@ const proofPixels = (live) => ({
      them at the alpha `encodeBitmap` zero-filled. `--negative frame-row-offset` is that world. */
   'every strip on screen carries written pixels': live.strips.written === live.strips.of,
   'every sampled pixel is the one the page rendered': live.matched === SAMPLES.length,
+  /* The bound itself, asserted so it cannot widen into a tolerance: nine animating sectors on
+     E1M1 and exactly one of the 25 points looking at one. A page where this grows is a page whose
+     exactness has quietly gone, and the clause above would stay green through it. */
+  'the lights reach one sampled point of twenty-five, and nine sectors':
+    live.animatedSectors === 9 && live.animatedPoints === 1,
   /* Without this the clause above is satisfied by a flat frame compared against a flat frame. */
   'and the sample is not one flat colour': live.distinct >= 4,
   'typing changed the picture': live.moved > 0,
@@ -526,7 +575,11 @@ async function runProofs() {
   })
   const read = await pageMap()
   const standing = standingFrame(read)
-  const page = { ...read, at: standing.at, stats: standing.stats, player: standing.player }
+  const page = {
+    ...read, at: standing.at, stats: standing.stats, player: standing.player,
+    sets: standing.sets,
+    animatedSectors: standing.animatedSectors, animatedPoints: standing.animatedPoints,
+  }
   say(`page: ${WAD_URL} is ${read.raw.length} bytes, ${read.wad.count} lumps; ${MAP_NAME} has `
     + `${read.level.lines.length} linedefs, ${read.level.sectors.length} sectors, `
     + `${read.level.things.length} things and a ${read.level.nodes.length}-node BSP; the start `
@@ -546,6 +599,8 @@ async function runProofs() {
       window: live.entry.id, batches: live.batches,
       matched: live.matched, of: SAMPLES.length, distinct: live.distinct, moved: live.moved,
       stripsWritten: live.strips.written, strips: live.strips.of, stripAlphas: live.strips.seen,
+      // How much of the lattice the lights can reach, so the bound cannot widen unnoticed (432).
+      animatedSectors: live.animatedSectors, animatedPoints: live.animatedPoints,
     },
     map: {
       name: MAP_NAME,
