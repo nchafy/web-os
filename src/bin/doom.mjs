@@ -51,6 +51,12 @@ const WIN_H = 600;
  *  milliseconds, so 29 would be 34.48 with no step in between. It is also Doom's own tic. */
 export const INTERVAL_MS_DEFAULT = 28;
 
+/** `doomdef.h:122`: Doom's clock, 35 tics a second. Every speed and duration in this file is per
+ *  tic or in tics. Declared HERE rather than beside the door speeds it was written with, because
+ *  `POWER_TICS` is derived from it hundreds of lines earlier and a `const` read above its own
+ *  declaration throws `Cannot access 'TICRATE' before initialization` at module load (301). */
+export const TICRATE = 35;
+
 /** How long the process may live, in ms. The frames are not the lifetime: this program holds its
  *  window up and keeps answering keys until the ceiling. */
 export const CEILING_MS = 300000;
@@ -1761,17 +1767,93 @@ export const PICKUPS = Object.freeze({
   2006: gunRow(7, "cell", "You got the BFG9000!  Oh, yes."),
   // The powerups. Each is a timed effect this port does not run yet, so collecting one is
   // recorded and said, and `powerups` in the account is what says none of them does anything.
-  2022: { give: "power", kind: "invuln", say: "Invulnerability!" },
-  2023: { give: "power", kind: "berserk", say: "Berserk!" },
-  2024: { give: "power", kind: "invis", say: "Partial Invisibility" },
-  2025: { give: "power", kind: "suit", say: "Radiation Shielding Suit" },
-  2026: { give: "power", kind: "map", say: "Computer Area Map" },
-  2045: { give: "power", kind: "goggles", say: "Light Amplification Visor" },
+  /* `kind` is Doom's own `powertype_t` name, because `playerInSpecialSector` reads
+   * `powers.ironfeet` and the row said `suit`: nothing wrote the key the sector code asks for, so
+   * the radiation suit was collected, counted, and leaked on every nukage floor in the game (419).
+   * One name, in one spelling, on both sides. */
+  2022: { give: "power", kind: "invulnerability", say: "Invulnerability!" },
+  2023: { give: "power", kind: "strength", say: "Berserk!" },
+  2024: { give: "power", kind: "invisibility", say: "Partial Invisibility" },
+  2025: { give: "power", kind: "ironfeet", say: "Radiation Shielding Suit" },
+  2026: { give: "power", kind: "allmap", say: "Computer Area Map" },
+  2045: { give: "power", kind: "infrared", say: "Light Amplification Visor" },
 });
 
 /** A player's ceiling for one ammo kind, which a backpack doubles. `p_inter.c`'s `maxammo`. */
 export function ammoCeiling(player, kind) {
   return MAX_AMMO[kind] * (player.backpack ? 2 : 1);
+}
+
+/**
+ * `doomdef.h:231-238`: how long each TIMED power lasts, in tics, at `TICRATE` 35.
+ *
+ * Membership is the discriminator and not a flag: `P_GivePower` answers true for anything in this
+ * table however often it is taken, because it RESETS the timer. Everything not here is the
+ * `if (player->powers[power]) return false; // already got it` branch, which in Doom reaches the
+ * computer map alone.
+ */
+export const POWER_TICS = Object.freeze({
+  invulnerability: 30 * TICRATE,
+  invisibility: 60 * TICRATE,
+  infrared: 120 * TICRATE,
+  ironfeet: 60 * TICRATE,
+});
+
+/**
+ * Which powers are collected and do nothing yet. Drawn and counted, so a reader is not told a lie
+ * about what they picked up.
+ *
+ * `ironfeet` is NOT here: `playerInSpecialSector` reads it, so the radiation suit works. `strength`
+ * is not here either -- it heals and arms the fist. The other four need a renderer or a map, which
+ * is where they are owed.
+ */
+export const INERT_POWERS = Object.freeze(
+  new Set(["invulnerability", "invisibility", "allmap", "infrared"]));
+
+/**
+ * `MAXHEALTH` (`p_local.h:33`).
+ */
+export const MAXHEALTH = 100;
+
+/**
+ * `P_GivePower` (`p_inter.c:287-331`). Returns whether the power was taken.
+ *
+ * Three behaviours and the port had one. A TIMED power is always taken and its clock reset; a
+ * BERSERK pack is always taken and heals 100 through `P_GiveBody`; and everything else -- in Doom,
+ * the computer map alone -- is REFUSED when already held, which is what leaves a second one on the
+ * floor. The port granted nothing and refused nothing, so a reader could take the same sphere
+ * twice and a berserk pack healed them not at all (419).
+ */
+function givePower(player, kind) {
+  if (!player.powers) player.powers = {};
+  const tics = POWER_TICS[kind];
+  if (tics !== undefined) { player.powers[kind] = tics; return true; }
+  if (kind === "strength") {
+    // `P_GiveBody (player, 100)`, which refuses at `MAXHEALTH` and does not stop the pack working.
+    if (player.health < MAXHEALTH) player.health = Math.min(MAXHEALTH, player.health + 100);
+    player.powers[kind] = 1;
+    return true;
+  }
+  if (player.powers[kind]) return false;                               // "already got it"
+  player.powers[kind] = 1;
+  return true;
+}
+
+/**
+ * `P_PlayerThink`'s "Counters, time dependend power ups" block (`p_user.c:300-317`).
+ *
+ * **Strength counts UP and the other four count DOWN**, and that is not a sign error: the berserk
+ * pack's number is how long ago it was taken, which the status bar uses to fade the red tint.
+ * Treating it as a timer would expire a power that never expires. `allmap` has no counter at all --
+ * the map stays for the level.
+ */
+export function tickPowers(player) {
+  const pw = player.powers;
+  if (!pw) return;
+  if (pw.strength) pw.strength += 1;
+  for (const kind of ["invulnerability", "invisibility", "infrared", "ironfeet"]) {
+    if (pw[kind]) pw[kind] -= 1;
+  }
 }
 
 /**
@@ -1839,7 +1921,13 @@ export function collect(player, row) {
     }
     return { took: true, say: row.say };
   }
-  if (row.give === "power") return { took: true, say: row.say, inert: true };
+  if (row.give === "power") {
+    if (!givePower(player, row.kind)) return no;
+    /* `if (player->readyweapon != wp_fist) player->pendingweapon = wp_fist;` -- a berserk pack puts
+     * the fist in the player's hands, which is the whole point of taking one. */
+    if (row.kind === "strength" && player.weapon !== 1) player.weapon = 1;
+    return { took: true, say: row.say, inert: INERT_POWERS.has(row.kind) };
+  }
   return no;
 }
 
@@ -2175,6 +2263,9 @@ export function spawnPlayer(level) {
      * teleport during which `P_PlayerThink` skips `P_MovePlayer` entirely (`p_user.c:245-251`,
      * 416). A monster's field of the same name is its wake delay, and the two never meet. */
     reaction: 0,
+    /* `player->powers[]`, keyed by `powertype_t`'s own names. Written by `givePower` and counted
+     * by `tickPowers`; `playerInSpecialSector` is the one reader with an effect so far (419). */
+    powers: {},
     ammo: { bull: 50, shel: 0, rckt: 0, cell: 0 },
     keys: { blue: false, yellow: false, red: false },
     backpack: false,
@@ -2200,7 +2291,6 @@ export const MAX_AMMO = Object.freeze({ bull: 200, shel: 50, rckt: 50, cell: 300
  * original's: a door moves 2, a lift 4, a floor 1, and a turbo door 8.
  */
 
-export const TICRATE = 35;
 const VDOORSPEED = 2;
 const VDOORWAIT = 150;
 const PLATSPEED = 4;
@@ -6570,6 +6660,8 @@ export async function run(env) {
     // being 28 ms means. A door that took 62 tics to open takes 62 frames.
     const live = runTic(world);
     runPsprite(world, player);
+    // `P_PlayerThink`'s counters, once a tic like the psprite and for the same reason.
+    tickPowers(player);
     account.thrusts += thrustHeld(world, player, holds, account.tics);
     /* The trigger, sampled once a tic like the directions and for the same reason (401). Beside
      * the thrust and not inside it: `P_MovePlayer` and `P_MovePsprites` are two calls. */

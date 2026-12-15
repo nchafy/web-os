@@ -5795,3 +5795,44 @@ and
     were first declared against `flinched` and `woke` — `world.stats` counters, not readings of this
     rig — and the gate reported them as "also moved", because a key absent from the base is neither
     moved nor held. A declaration is checked against the measurement and not against the prose.
+
+419. **A powerup grants a power with a clock, and four of the six grant nothing else.**
+    `P_GivePower` (`p_inter.c:531-573`) is six branches over `powertype_t`, and only two of them do
+    anything a player can feel today: `pw_strength` heals to `MAXHEALTH` (`p_local.h:33`) and
+    arms the fist, and `pw_ironfeet` is read by `P_PlayerInSpecialSector`. `pw_invulnerability`, `pw_invisibility`,
+    `pw_allmap` and `pw_infrared` are each a single field write whose only reader is a renderer this
+    engine does not have — a `COLORMAP` swap, `MF_SHADOW`, the automap and the light level. They are
+    collected and inert, and `INERT_POWERS` names them so the inertness is DECLARED rather than
+    discovered by a reader who picks one up and sees nothing.
+
+    **The clocks are `doomdef.h`'s and are derived from `TICRATE`, never written as tics.**
+    `INVULNTICS (30*TICRATE)`, `INVISTICS (60*TICRATE)`, `INFRATICS (120*TICRATE)` and
+    `IRONTICS (60*TICRATE)` (`doomdef.h:259-262`). That derivation forced `TICRATE` to MOVE to the
+    top of the file: `POWER_TICS` is built hundreds of lines above where `TICRATE` was declared, and
+    a module-scope read of a later `const` is a temporal dead zone — the program threw
+    `Cannot access 'TICRATE' before initialization` and published nothing, which is constraint 301's
+    failure one scope in.
+
+    **`pw_strength` counts UP and every other power counts DOWN**, which is `P_GivePower`'s own
+    asymmetry (`player->powers[pw_strength] = 1` with no tic count) and `P_PlayerThink`'s
+    (`p_user.c:472-486` decrements the others; the berserk's own figure is only read for the palette
+    flash). Measured: a berserk pack heals 40 to 100, sets `readyweapon` to the fist, and its field
+    is 1 and rising rather than 2100 and falling. `--control berserk-is-a-timer` makes it a timer and
+    moves `berserkCountsUp` alone.
+
+    **A timed power is always re-taken and its clock reset**, where the computer map is the one that
+    is REFUSED a second time: `P_TouchSpecialThing`'s `MF_SPECIAL` cases call `P_GivePower` and
+    return false for the map only (`p_inter.c:694-700`), so a second map is left on the floor and a
+    second sphere is picked up. Measured on a planted sphere: 1050 tics, 1030 after 20 tics, taken
+    again, 1050 again.
+
+    **The readings are absolute tic counts and not equality comparisons.** `clock === first` was the
+    first shape, and under `--control powers-grant-nothing` both sides are `undefined`, so the
+    equality holds in both worlds and the control moved nothing — constraint 415's `barrelHasAI`
+    defect, where "it was reset" and "there is no clock" produce one number.
+
+    **`timedPowerTakenAgain` HOLDS under both grant controls, and the reason is the finding.** With
+    `P_GivePower` never called the item is still taken and still reports success, which is the whole
+    shape of the defect; and with the tic count forced undefined the fall-through sets the clock to
+    1, which 20 tics later is 0 and therefore falsy, so the second sphere is accepted for the wrong
+    reason. The defect shows in the counts and never in the acceptance.

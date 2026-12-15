@@ -1399,10 +1399,9 @@ const BREAKS = {
      * means a FARTHER monster absorbs the bullet, so the monster under test is not the one that
      * was hurt. "Hit something" and "hit the thing aimed at" are two readings and only the second
      * sees this. */
-    mustMove: ["slopeAimFound", "slopeLevelHitLevel", "slopeLevelHitAimed", "walkedFromSpawn",
-      "livePixels"],
+    mustMove: ["slopeAimFound", "slopeLevelHitLevel", "slopeLevelHitAimed"],
     mustHold: ["someRayWasShortened", "raysHitAWall", "ignoresBehind", "green", "pullsToKill",
-      "hiddenSurvived", "shootEyeAbove", "slopeOffHitLevel"],
+      "hiddenSurvived", "shootEyeAbove", "slopeOffHitLevel", "walkedFromSpawn", "livePixels"],
   },
   /* The tree as it shipped: a hitscan with no `z`. The thing tests in `PTR_ShootTraverse` are what
    * make a bullet have a height at all, and without them the shot is level and the aim pass is

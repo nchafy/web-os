@@ -508,6 +508,85 @@ function readingsOf(mod) {
     out.cheapestRunOps = textOpCount(1);
   }
 
+  /**
+   * The powerups, which `collect` took and granted nothing for (419). Three behaviours in
+   * `P_GivePower` (`p_inter.c:287-331`) and the port had one, so a reader could take the same
+   * computer map twice, a berserk pack healed them not at all, and the radiation suit was collected
+   * while `playerInSpecialSector` asked for a key no row ever wrote.
+   *
+   * Every figure below is read off the engine after a REAL collection through `touchThings`, not
+   * off `POWER_TICS`: the table is the subject, so asserting it back would assert nothing.
+   */
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const put = (p, type) => {
+      /* E1M1 carries no powerup at all, so the thing is PLANTED on the probe's own level. The
+       * alternative is a map that happens to have one, which makes the clause depend on a level's
+       * furniture rather than on `P_GivePower`. */
+      const th = { type, x: p.x, y: p.y, angle: 0, flags: 7, taken: false, absent: false };
+      lvl.things.push(th);
+      return th;
+    };
+    // A radiation suit: taken, and the key the sector code reads is the key that is written.
+    {
+      const p = mod.spawnPlayer(lvl);
+      const at = lvl.things.length;
+      const th = put(p, 2025);
+      const got = mod.touchThings(lvl, p).filter((g) => g.index === at);
+      out.suitTaken = got.length && !got[0].refused ? 1 : 0;
+      out.suitTics = (p.powers && p.powers.ironfeet) || 0;
+      out.suitIsNotInert = got.length && got[0].inert === false ? 1 : 0;
+      th.taken = true;
+    }
+    // A berserk pack: heals a hurt player to 100, puts the fist up, and ages rather than expires.
+    {
+      const p = mod.spawnPlayer(lvl);
+      p.health = 40;
+      p.weapon = 2;
+      const at = lvl.things.length;
+      const th = put(p, 2023);
+      const got = mod.touchThings(lvl, p).filter((g) => g.index === at);
+      out.berserkTaken = got.length && !got[0].refused ? 1 : 0;
+      out.berserkHealedTo = p.health;
+      out.berserkArmsTheFist = p.weapon === 1 ? 1 : 0;
+      // "Strength counts up to diminish fade" -- it is an age and not a timer.
+      const was = p.powers.strength;
+      mod.tickPowers(p);
+      out.berserkCountsUp = p.powers.strength > was ? 1 : 0;
+      th.taken = true;
+    }
+    // A timed power is always taken, and taking it again RESETS the clock rather than refusing.
+    {
+      const p = mod.spawnPlayer(lvl);
+      const at = lvl.things.length;
+      const th = put(p, 2022);
+      mod.touchThings(lvl, p);
+      /* Absolute tic counts and not comparisons. `clock === first` was the first shape and it is
+       * the `barrelHasAI` defect (415): with no grant at all both sides are `undefined`, so "the
+       * clock was reset" and "there is no clock" read the same 1 and the control moved nothing. */
+      out.timedPowerFirstTics = p.powers.invulnerability | 0;
+      for (let i = 0; i < 20; i += 1) mod.tickPowers(p);
+      out.timedPowerTicsAfter20 = p.powers.invulnerability | 0;
+      th.taken = false;
+      const again = mod.touchThings(lvl, p).filter((g) => g.index === at);
+      out.timedPowerTakenAgain = again.length && !again[0].refused ? 1 : 0;
+      out.timedPowerTicsAfterRetake = p.powers.invulnerability | 0;
+      th.taken = true;
+    }
+    // ...and the computer map is the ONE power Doom refuses a second time.
+    {
+      const p = mod.spawnPlayer(lvl);
+      const at = lvl.things.length;
+      const th = put(p, 2026);
+      mod.touchThings(lvl, p);
+      out.mapTakenOnce = th.taken === true ? 1 : 0;
+      th.taken = false;
+      const again = mod.touchThings(lvl, p).filter((g) => g.index === at);
+      out.mapRefusedTwice = again.length && again[0].refused === true ? 1 : 0;
+      out.mapLeftOnTheFloor = th.taken === true ? 0 : 1;
+    }
+  }
+
   return out;
 }
 
@@ -591,6 +670,27 @@ ok("and standing there again collects nothing", BASE.clipSecondTouch === 0,
   { second: BASE.clipSecondTouch });
 ok("a stimpack at full health is refused", BASE.stimAtFullRefused === 1,
   { refused: BASE.stimAtFullRefused });
+/* `P_GivePower`'s three behaviours, each read after a real collection. The suit's key is asserted
+ * by its TIC COUNT and not by its presence, because `playerInSpecialSector` reads `powers.ironfeet`
+ * and the row said `suit`: a key nothing writes is indistinguishable from a power nothing grants. */
+ok("a radiation suit is taken and writes the key the sector code reads",
+  BASE.suitTaken === 1 && BASE.suitTics === 60 * 35 && BASE.suitIsNotInert === 1,
+  { taken: BASE.suitTaken, tics: BASE.suitTics, notInert: BASE.suitIsNotInert });
+ok("a berserk pack heals to 100, puts the fist up, and counts up rather than down",
+  BASE.berserkTaken === 1 && BASE.berserkHealedTo === 100 && BASE.berserkArmsTheFist === 1
+  && BASE.berserkCountsUp === 1,
+  { taken: BASE.berserkTaken, health: BASE.berserkHealedTo, fist: BASE.berserkArmsTheFist,
+    countsUp: BASE.berserkCountsUp });
+ok("a timed power is always taken again and its clock reset, never refused",
+  BASE.timedPowerFirstTics === 30 * 35
+  && BASE.timedPowerTicsAfter20 === 30 * 35 - 20
+  && BASE.timedPowerTakenAgain === 1
+  && BASE.timedPowerTicsAfterRetake === 30 * 35,
+  { first: BASE.timedPowerFirstTics, after20: BASE.timedPowerTicsAfter20,
+    takenAgain: BASE.timedPowerTakenAgain, afterRetake: BASE.timedPowerTicsAfterRetake });
+ok("...and the computer map is the one power a second of which is left on the floor",
+  BASE.mapTakenOnce === 1 && BASE.mapRefusedTwice === 1 && BASE.mapLeftOnTheFloor === 1,
+  { once: BASE.mapTakenOnce, refused: BASE.mapRefusedTwice, left: BASE.mapLeftOnTheFloor });
 ok("and is still on the floor afterwards", BASE.stimStillThere === 1,
   { stillThere: BASE.stimStillThere });
 ok("and the same one heals exactly ten when hurt",
@@ -753,6 +853,46 @@ const BREAKS = {
     mustMove: ["thingsFiltered", "dmThingTouches"],
     mustHold: ["dmThingFound", "dmWeaponsInMap", "thingsInMap", "clipGave", "clipGoneAfter",
       "stimStillThere", "runRatio", "armsRow"],
+  },
+  /* ---- the powerups (419) ---- */
+  "powers-grant-nothing": {
+    why: "the tree before 419: `collect`'s power branch took the item and granted nothing. A "
+      + "berserk pack healed nothing, a radiation suit wrote no key so every nukage floor leaked "
+      + "through it, and a second computer map was destroyed for no effect. Every pickup still "
+      + "reported `took`, so the count of powerups collected was right in both worlds",
+    find: "    if (!givePower(player, row.kind)) return no;",
+    with: "    if (false) return no;",
+    mustMove: ["suitTics", "berserkHealedTo", "berserkCountsUp", "timedPowerFirstTics",
+      "timedPowerTicsAfter20", "timedPowerTicsAfterRetake", "mapRefusedTwice",
+      "mapLeftOnTheFloor"],
+    /* `timedPowerTakenAgain` HOLDS: granting nothing does not stop the item being taken, which is
+     * the whole shape of this defect -- the pickup reports success and nothing happens. */
+    mustHold: ["suitTaken", "berserkTaken", "berserkArmsTheFist", "timedPowerTakenAgain",
+      "mapTakenOnce", "stimAtFullRefused", "clipGave"],
+  },
+  "every-power-is-refusable": {
+    why: "`P_GivePower`'s timed branch dropped, so every power falls through to \"already got "
+      + "it\" and a second invulnerability sphere is refused where Doom resets the clock. The "
+      + "FIRST of each is identical in both worlds, which is why the clause takes two",
+    find: "  const tics = POWER_TICS[kind];",
+    with: "  const tics = undefined; void POWER_TICS;",
+    /* `timedPowerTakenAgain` holds, and the reason is worth keeping: falling through to the
+     * refusable branch sets the clock to 1, which 20 tics later is 0 and therefore falsy, so the
+     * second sphere IS accepted. The defect shows in the tic counts and not in the acceptance. */
+    mustMove: ["suitTics", "timedPowerFirstTics", "timedPowerTicsAfter20",
+      "timedPowerTicsAfterRetake"],
+    mustHold: ["timedPowerTakenAgain", "suitTaken", "berserkHealedTo", "berserkArmsTheFist",
+      "mapRefusedTwice", "mapTakenOnce"],
+  },
+  "berserk-is-a-timer": {
+    why: "`pw_strength` counted DOWN with the timed powers, where `P_PlayerThink` counts it UP -- "
+      + "\"Strength counts up to diminish fade\" (`p_user.c:302-304`). The pack's number is how "
+      + "long ago it was taken, so a timer expires a power that never expires",
+    find: "  if (pw.strength) pw.strength += 1;",
+    with: "  if (pw.strength) pw.strength -= 1;",
+    mustMove: ["berserkCountsUp"],
+    mustHold: ["berserkHealedTo", "berserkTaken", "berserkArmsTheFist", "suitTics",
+      "timedPowerTicsAfter20"],
   },
 };
 
