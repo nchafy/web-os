@@ -70,7 +70,9 @@
   .grow { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .num { font:11.5px ui-monospace,monospace; flex:0 0 auto; }
   .gut { width:30px; text-align:right; flex:0 0 auto; font:11.5px ui-monospace,monospace; }
-  .caret { display:inline-block; width:2px; height:13px; vertical-align:-2px; }
+  /* A CELL WIDE, because the program draws the caret as a block the width of the measured
+     cell and not as a hairline — `editor.mjs` divides `cell.w` by S for exactly that. */
+  .caret { display:inline-block; width:7px; height:15px; vertical-align:-3px; }
   .crumbs { height:22px; display:flex; align-items:center; gap:4px; padding:0 9px; font-size:11.5px; }
   .foot { position:absolute; left:0; right:0; bottom:0; height:20px; display:flex; align-items:center;
           gap:10px; padding:0 9px; font-size:11px; }
@@ -239,7 +241,22 @@
         invert the ink” — the obvious port — would have shipped a file manager whose selected row is
         invisible to a reader who cannot separate it by hue alone. The light column darkens each hue
         instead and keeps the near-black ink on it.</li>
+      <li><code>MARK_INK</code> — the caret and the selection, black by instruction — is
+        <b>1.16</b> on the editor's paper and <b>20.60</b> on the terminal's. The editor's own
+        docstring states this (“on this paper it is a weak mark and that is worth saying”) and names
+        the two edits that fix it. <b>A light default <em>is</em> that fix</b>, and the mark is the
+        one row where the tree's value belongs in the light column: on dark paper it has to
+        invert.</li>
     </ul>
+  </div>
+  <div class="note">
+    <b>One rule where there were two, and the selection work is what makes it payable.</b> The
+    terminal inverts its glyphs under a mark and the editor does not, because the editor's near-white
+    ink stands off black at 17.85 — stated in <code>editor.mjs</code> as “one rule, two papers”. A
+    light editor's ink is 1.28 against black, so under the light scheme the editor resolves that same
+    rule the terminal's way. The rule the two schemes share: <em>the mark block is whichever extreme
+    stands off the paper, and the glyph over it is the paper.</em> That is a change of data, not of
+    logic.
   </div>
 
   <div class="panel" style="padding:4px 6px"><table class="pal" id="paltable"></table></div>
@@ -483,7 +500,22 @@ const ROLES = [
   { floor:null, role:"row, lit", on:"paper — editor, files", dark:"#1e2630", lite:"#e8eef6",
     src:"files.mjs LIT_FILL — a hover is never the only route to anything, so no floor" },
   { floor:3, role:"focus ring", on:"paper — editor, files", dark:"#8fd0ff", lite:"#1a73c7",
-    src:"files.mjs FOCUS_RING, editor.mjs CARET_INK — a focus indicator, SC 1.4.11" },
+    src:"files.mjs FOCUS_RING — a focus indicator, SC 1.4.11" },
+  /* THE MARK IS THE ROW THIS MOCKUP DID NOT HAVE UNTIL THE SELECTION WORK LANDED, and it is the one
+   * row where the DARK column is a proposal and the light column is the tree's. `MARK_INK` is
+   * black by instruction in both `src/bin/editor.mjs` and `src/wm/aero.mjs`, which is 20.60 on the
+   * terminal's near-white paper and 1.16 on the editor's — a figure the editor's own docstring
+   * already states as "a weak mark, and that is worth saying". */
+  { floor:3, role:"mark — caret and selection", on:"paper — editor, files",
+    dark:"#e8edf4", lite:"#000000",
+    src:"editor.mjs MARK_INK, aero.mjs MARK_INK + .terminal::selection — the TREE holds black, " +
+        "which is this row's light value; the dark column inverts it because black on 0x12161c " +
+        "is 1.16" },
+  { floor:4.5, role:"glyph over the mark", on:"mark — caret and selection",
+    dark:"#12161c", lite:"#fbfdff",
+    src:"the paper, in both schemes. The terminal already inverts its glyphs to TERM_PAPER; the " +
+        "editor does not, because its INK stands off black at 17.85 — and a LIGHT editor's ink is " +
+        "1.28 against it, so the light scheme resolves the editor's own rule the other way" },
   { floor:3, role:"selection outline", on:"paper — editor, files", dark:"#dde3eb", lite:"#5a6a7a",
     src:"files.mjs OUTLINE — what keeps a selection readable when its fill is near the paper" },
   { floor:3, role:"band + selection — directory", on:"paper — editor, files",
@@ -510,9 +542,9 @@ const ROLES = [
    * proposal where every row above has the proposal on the light side. It is also the only surface
    * here that is CSS rather than canvas, so under mechanism A the PAGE repaints it. */
   { floor:null, role:"terminal paper", on:"self", dark:"#12161c", lite:"#fbfdff",
-    src:"aero.mjs .terminal background — the TREE holds the light value; the dark one is proposed" },
+    src:"aero.mjs TERM_PAPER — the TREE holds the light value; the dark one is proposed" },
   { floor:4.5, role:"terminal ink", on:"terminal paper", dark:"#e8edf4", lite:"#17242f",
-    src:"aero.mjs .terminal color — same: the tree holds the light value" },
+    src:"aero.mjs TERM_INK — same: the tree holds the light value" },
   { floor:4.5, role:"terminal prompt", on:"terminal paper", dark:"#8fd0ff", lite:"#1a5fa8",
     src:"the prompt sh writes, drawn by the widget" },
 ];
@@ -571,6 +603,8 @@ const P = (mode) => ({
   rule: valueOf("rule", mode),
   plate: valueOf("chrome plate", mode),
   focus: valueOf("focus ring", mode),
+  mark: valueOf("mark — caret and selection", mode),
+  markGlyph: valueOf("glyph over the mark", mode),
   outline: valueOf("selection outline", mode),
   selDir: valueOf("band + selection — directory", mode),
   sel: valueOf("band + selection — bitmap", mode),
@@ -626,12 +660,19 @@ function paint(mode) {
 
   const ed = document.getElementById("app-editor");
   ed.style.background = p.paper;
+  /* THE MARK IS DRAWN AS THE PROGRAM DRAWS IT: a filled block where the keyboard is, with the glyph
+   * over it in the paper's colour. SEL_LINE carries a selected run so both halves of `MARK_INK`'s
+   * job are on screen at once — a run and a caret are one decision in `editor.mjs`. */
+  const SEL_LINE = 5, SEL_FROM = 5, SEL_TO = 17;
+  const marked = (s) =>
+    `${s.slice(0, SEL_FROM)}<span style="background:${p.mark}; color:${p.markGlyph}">` +
+    `${s.slice(SEL_FROM, SEL_TO)}</span>${s.slice(SEL_TO)}`;
   ed.innerHTML =
     EDITOR_LINES.map((l, i) =>
       `<div class="row mono" style="color:${p.ink}">
          <span class="gut" style="color:${p.dim}">${i + 1}</span>
-         <span class="grow">${l || "&nbsp;"}${i === 7
-           ? `<span class="caret" style="background:${p.focus}">&nbsp;</span>` : ""}</span>
+         <span class="grow">${i === SEL_LINE ? marked(l) : (l || "&nbsp;")}${i === 7
+           ? `<span class="caret" style="background:${p.mark}">&nbsp;</span>` : ""}</span>
        </div>`).join("") +
     `<div class="foot mono" style="background:${p.plate}; color:${p.dim}">
        <span>notes.txt</span><span>8:26</span><span>UTF-8</span></div>`;
@@ -642,7 +683,7 @@ function paint(mode) {
   const pr = `<span style="color:${p.prompt}">~ $</span>`;
   tm.innerHTML =
     `${pr} color-scheme\n${mode}\n${pr} ls /usr/bin | wc -l\n41\n${pr} ` +
-    `<span style="background:${p.termInk}; color:${p.term}">&nbsp;</span>`;
+    `<span style="background:${p.mark}; color:${p.markGlyph}">&nbsp;</span>`;
 
   const fl = document.getElementById("app-files");
   fl.style.background = p.paper;
