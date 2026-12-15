@@ -3,7 +3,7 @@
 
     python3 bench/shell-landing/firefox-preflight.py                      # the tree as it stands
     python3 bench/shell-landing/firefox-preflight.py --url https://nickchafy.com/   # the deployment
-    python3 bench/shell-landing/firefox-preflight.py --prove-failure      # both fault worlds
+    python3 bench/shell-landing/firefox-preflight.py --prove-failure      # every fault world
 
 IT EXISTS BECAUSE A READER REPORTED "3 required capabilities missing. The kernel cannot boot." AND
 THERE WAS ONE FAULT. `www/index.html` measures three things inside a single dedicated worker built
@@ -22,11 +22,20 @@ WHY FIREFOX. The defect was reported in Firefox and the registered suite drives 
 is the fifth bill CLAUDE.md records for that. Both engines are asserted the same way here: the
 healthy run takes a `--url`, so it is pointed at the deployed origin as easily as at a local tree.
 
-THE TWO CONTROLS BREAK THE TWO BRANCHES SEPARATELY, because one `catch` is not the other:
-`--control no-worker` gives the constructor a path that cannot load, which is the ASYNCHRONOUS
-`onerror` branch; `--control worker-refused` makes `URL.createObjectURL` throw, which is the
-SYNCHRONOUS branch that did not exist before the fix. A control that exercised one would have left
-the other unproven, and a policy refusal can arrive either way.
+EACH CONTROL BREAKS ONE BRANCH, because no `catch` here is another, and a fault world scored
+only on being *a* fault is how a 404 came to be reported as a refused policy (395).
+`--control no-worker` gives the constructor a path that cannot load, the ASYNCHRONOUS `onerror`
+branch; `--control worker-refused` makes `URL.createObjectURL` throw, the SYNCHRONOUS branch;
+`--control worker-stalls` and `--control opfs-stalls` let the worker RUN and then strand it on an
+await that never settles, which raises no error at all and which the two above cannot reach.
+The last two are separate because they must print DIFFERENT hints: a lock on one file is not a
+wedged quota, and one sentence for every step is the wrong-layer attribution in miniature.
+
+WHICH BRANCH MAY NAME A POLICY, and this is the point of the per-world clauses. Only the
+synchronous refusal may: `scripts/check.py`'s `worker-unmeasured` control records `SecurityError`
+at construction as what a forbidden `blob:` worker raises. The empty-message error event may NOT —
+constraint 206 measured that shape for a refused policy, but `no-worker` produces the same shape
+from a 404, so the row names both causes and resolves neither. A stall may not: the worker ran.
 
 EACH CONTROL SERVES ITS OWN PATCHED COPY OF THE TREE and the patch matches an EXACT STRING, so a
 needle that has moved stops the run rather than scoring a world it did not build. That guard is the
@@ -76,11 +85,19 @@ CONTROLS: dict[str, tuple[str, str]] = {
         "        const h = await fh.createSyncAccessHandle()",
         "        const h = await new Promise(() => {})",
     ),
+    # A SECOND STALL AT A DIFFERENT STEP, because one hint for every step is the same wrong-layer
+    # attribution in miniature: the row once printed the exclusive-handle explanation for a hang in
+    # `getDirectory`, which is this origin's storage and not any one file.
+    "opfs-stalls": (
+        "        const root = await navigator.storage.getDirectory()",
+        "        const root = await new Promise(() => {})",
+    ),
 }
 
-#: The step the `worker-stalls` control strands the worker on. Declared here so the clause asserts
-#: a NAMED call and not merely that some text was produced.
+#: The step each stall control strands the worker on. Declared here so the clauses assert a NAMED
+#: call, and so a hint that drifts onto the wrong step fails rather than reads plausibly.
 STALLED_STEP = "taking the sync access handle"
+OPFS_STALLED_STEP = "opening OPFS"
 
 #: The three rows that live INSIDE the worker. In a fault world none of them may appear at all:
 #: unmeasured is not absent, and naming them is what sent a reader to the wrong layer.
@@ -111,6 +128,7 @@ STATE = r"""JSON.stringify((() => {
     state: r.state || '',
     workerFault: typeof r.workerFault === 'string' ? r.workerFault : null,
     stalledAt: typeof r.stalledAt === 'string' ? r.stalledAt : null,
+    policyRefusal: r.policyRefusal === true,
     /* THE WHOLE DETAIL, not a prefix: the stall clauses read the far end of this string, and a
      * slice that cut it would report "no policy was blamed" about text it never looked at. */
     rows: rows.map((x) => [x[0], x[1], x[2] || '']),
@@ -174,23 +192,85 @@ def score_fault(st: dict) -> list[tuple[str, bool, str]]:
     ]
 
 
-def score_stall(st: dict) -> list[tuple[str, bool, str]]:
+def _fault_detail(st: dict) -> str | None:
+    """The `capability worker` row's third cell, or None if the row was never drawn. A clause that
+    defaulted this to "" passed every absence-of-text assertion VACUOUSLY, including in the world
+    where the fault row is not rendered at all — which is the world this suite exists to catch."""
+    for name, _value, why in st.get("rows", []):
+        if name == "capability worker":
+            return why
+    return None
+
+
+def score_stall(st: dict, step: str, wanted: str, unwanted: str) -> list[tuple[str, bool, str]]:
     """What a STALL must say beyond being a fault. A stall that merely reports "it was quiet" is
-    the defect: three different calls hang the same way and the reader cannot tell which."""
-    detail = next((why for name, _v, why in st.get("rows", []) if name == "capability worker"), "")
+    the defect: five different calls hang the same way and the reader cannot tell which.
+
+    `wanted` is a phrase only THIS step's hint contains and `unwanted` one only another step's
+    does, so a single hint reused for every step fails instead of reading plausibly."""
+    detail = _fault_detail(st)
+    body = detail or ""
     fault = st.get("workerFault") or ""
     return [
-        ("theStalledCallIsNamed", STALLED_STEP in fault,
-         "report.workerFault names %r: %s" % (STALLED_STEP, STALLED_STEP in fault)),
-        ("theStalledStepIsMachineReadable", st.get("stalledAt") == STALLED_STEP,
+        ("theFaultRowWasDrawn", detail is not None,
+         "a row named 'capability worker' exists: %s" % (detail is not None)),
+        ("theStalledCallIsNamed", step in fault,
+         "report.workerFault names %r: %s" % (step, step in fault)),
+        ("theStalledStepIsMachineReadable", st.get("stalledAt") == step,
          "report.stalledAt is %r" % st.get("stalledAt")),
         # The regression this control exists for. A worker that ran excludes a policy refusal, and
         # saying otherwise sent a reader hunting an extension for a storage lock.
-        ("noPolicyIsBlamedForAStall", "Content-Security-Policy" not in detail,
-         "the row's detail mentions a policy: %s"
-         % ("Content-Security-Policy" in detail)),
-        ("theRowSaysTheWorkerItselfRan", "started and ran" in detail,
-         "the row states the worker ran: %s" % ("started and ran" in detail)),
+        ("noPolicyIsBlamedForAStall", detail is not None and "Content-Security-Policy" not in body,
+         "the row's detail mentions a policy: %s" % ("Content-Security-Policy" in body)),
+        ("theRowSaysTheWorkerItselfRan", "started and ran" in body,
+         "the row states the worker ran: %s" % ("started and ran" in body)),
+        ("theHintMatchesTheStalledStep", wanted in body,
+         "the row carries this step's own hint (%r): %s" % (wanted, wanted in body)),
+        ("noOtherStepsHintIsPrinted", unwanted not in body,
+         "the row carries another step's hint (%r): %s" % (unwanted, unwanted in body)),
+    ]
+
+
+def score_load_failure(st: dict) -> list[tuple[str, bool, str]]:
+    """`no-worker` serves a 404 and NO POLICY EXISTS ANYWHERE IN IT. Firefox reports that with the
+    same empty-message error event as a policy refusal (constraint 206), so the row must name both
+    causes and resolve neither. Asserting a policy here is the original wrong-layer attribution
+    relocated: it sent the reader of a 404 into Troubleshoot Mode."""
+    detail = _fault_detail(st)
+    body = detail or ""
+    return [
+        ("theFaultRowWasDrawn", detail is not None,
+         "a row named 'capability worker' exists: %s" % (detail is not None)),
+        ("theUnfetchedScriptIsNamed", "could not be fetched" in body,
+         "the row names a fetch that failed: %s" % ("could not be fetched" in body)),
+        ("thePolicyIsNamedAsTheOtherCause", "policy that forbids" in body,
+         "the row names a policy as the alternative: %s" % ("policy that forbids" in body)),
+        ("theDiscriminatorIsGiven", "Network panel" in body,
+         "the row says how to tell them apart: %s" % ("Network panel" in body)),
+        # A 404 is not a policy refusal and must not be reported as one.
+        ("noExtensionHuntIsPrescribed", detail is not None and "Troubleshoot Mode" not in body,
+         "the row sends the reader to Troubleshoot Mode: %s" % ("Troubleshoot Mode" in body)),
+        ("aLoadFailureIsNotFlaggedAsAPolicyRefusal", st.get("policyRefusal") is False,
+         "report.policyRefusal is %r" % st.get("policyRefusal")),
+    ]
+
+
+def score_policy_refusal(st: dict) -> list[tuple[str, bool, str]]:
+    """`worker-refused` throws `SecurityError` at construction, which `scripts/check.py`'s
+    `worker-unmeasured` control records as what a policy forbidding a `blob:` worker raises and
+    which nothing else reaching that `catch` does. It is the ONE unambiguous policy signal, so the
+    guidance belongs here — dropping it left a real refusal with less than it had before."""
+    detail = _fault_detail(st)
+    body = detail or ""
+    return [
+        ("theFaultRowWasDrawn", detail is not None,
+         "a row named 'capability worker' exists: %s" % (detail is not None)),
+        ("thePolicyIsNamed", "Content-Security-Policy" in body,
+         "the row names a policy: %s" % ("Content-Security-Policy" in body)),
+        ("theExtensionHuntIsPrescribed", "Troubleshoot Mode" in body,
+         "the row offers Troubleshoot Mode: %s" % ("Troubleshoot Mode" in body)),
+        ("thePolicyRefusalIsMachineReadable", st.get("policyRefusal") is True,
+         "report.policyRefusal is %r" % st.get("policyRefusal")),
     ]
 
 
@@ -262,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
                          "The controls are unavailable there: they patch a served tree.")
     ap.add_argument("--control", choices=sorted(CONTROLS), default=None)
     ap.add_argument("--prove-failure", action="store_true",
-                    help="run both controls and score the DECLARED subset each must move")
+                    help="run every control and score the DECLARED subset each must move")
     args = ap.parse_args(argv)
 
     if args.url and (args.control or args.prove_failure):
@@ -284,9 +364,17 @@ def main(argv: list[str] | None = None) -> int:
         clauses = score(st)
         got_moved = {n for n, ok, _ in clauses if not ok}
         got_held = {n for n, ok, _ in clauses if ok}
-        clauses_fault = score_fault(st)
-        if control == "worker-stalls":
-            clauses_fault = clauses_fault + score_stall(st)
+        #: EACH WORLD'S OWN CLAUSES ON TOP OF THE SHARED ONES. A world with nothing of its own is
+        #: scored only on being *a* fault, which is what let a 404 be reported as a policy.
+        extra = {
+            "worker-stalls": lambda s: score_stall(
+                s, STALLED_STEP, "exclusive per file", "quota initialisation"),
+            "opfs-stalls": lambda s: score_stall(
+                s, OPFS_STALLED_STEP, "quota initialisation", "exclusive per file"),
+            "no-worker": score_load_failure,
+            "worker-refused": score_policy_refusal,
+        }.get(control)
+        clauses_fault = score_fault(st) + (extra(st) if extra else [])
         bad = report("control %s — its own clauses" % control, clauses_fault)
         unexpected = sorted(got_moved - set(MOVES))
         missed = sorted(set(MOVES) - got_moved)

@@ -4932,32 +4932,63 @@ and
     thrusts a tic, and that releasing one leaves the other held. The repeat machinery stays as the
     fallback for a window that did not ask, with `--control hold-without-a-repeat` on that path.
 
-395. **A capability worker that goes quiet is not a refused policy, and the preflight said it was.**
-    `www/index.html` probes worker isolation, the OPFS sync access handle and `Atomics.wait` inside
-    one `blob:` module worker. Its timeout branch read `it did not answer within 4 s` and the row
-    then named a Content-Security-Policy as producing "exactly this, silently". **Constraint 206
-    measures the opposite**: a worker a `worker-src` forbids fires an ERROR EVENT with an empty
-    message, no filename and line 0 — the `onerror` branch, never the timeout. A reader on Firefox
-    156 was sent to hunt an extension-injected policy for a fault a policy was bisected as not
-    producing.
+395. **A capability worker that goes quiet is not a refused policy, and an empty error message
+    does not name one either.** `www/index.html` probes worker isolation, the OPFS sync access
+    handle and `Atomics.wait` inside one `blob:` module worker. Its timeout branch read `it did not
+    answer within 4 s` and the row named a Content-Security-Policy as producing "exactly this,
+    silently". **Constraint 206 measures the opposite**: a worker a `worker-src` forbids fires an
+    ERROR EVENT with an empty message, no filename and line 0 — never the timeout. A reader on
+    Firefox 156 was sent to hunt an extension-injected policy for a fault 206 bisected as not
+    producing it.
 
     **What actually goes quiet is an `await`.** All three probes sit behind awaits that can hang
-    instead of throwing, so no `catch` runs and no error event arrives.
-    `createSyncAccessHandle` is the one that does it in the field: the handle is exclusive per
-    file, so a handle left open by a previous session — or the same origin open in a second tab —
-    makes the second taker WAIT rather than reject.
+    instead of throwing, so no `catch` runs and no error event arrives. `createSyncAccessHandle` is
+    the one that does it in the field: the handle is exclusive per file, so a handle left open by a
+    previous session — or the same origin open in a second tab — makes the second taker WAIT rather
+    than reject. The fix is to make the worker say where it got to, not to lengthen the budget: a
+    `boot` message at module evaluation and a `step` before each await, with the budget REARMED by
+    each step, since progress proves liveness and a fixed budget calls a slow cold profile a stall.
 
-    **Fixed by making the worker say where it got to**, not by lengthening the timeout. A `boot`
-    message is posted at module evaluation and a `step` before each await; the timeout names the
-    last step reached and sets `report.stalledAt`. The two faults are now different layers: no
-    `boot` is the worker layer, a step is that capability's own layer. The policy attribution moved
-    to the empty-message `onerror` branch, which is where 206 put it.
+    **THE FIRST FIX MOVED THE ERROR RATHER THAN RETIRING IT, and a critic caught it, not the
+    suite.** Attribution was relocated from the timeout to the empty-message `onerror` branch on
+    the strength of 206 alone. But `--control no-worker` points the constructor at a 404 and
+    produces the SAME empty-message shape with no policy anywhere in it, as do a wrong MIME type
+    and a failed fetch; the row then told the reader of a 404 to start Troubleshoot Mode. **Empty
+    means ambiguous**, so that branch now names BOTH causes, resolves neither, and gives the
+    discriminator: a fetch that never happened against one that succeeded, in the Network panel.
 
-    **`bench/shell-landing/firefox-preflight.py --control worker-stalls`** strands the worker on
-    `createSyncAccessHandle` and asserts the row names that call, carries it machine-readably, and
-    **mentions no policy at all** — not even to rule one out, since the clause is a substring and
-    cannot tell a denial from an attribution. Three of its four clauses go red with the step
-    markers removed, while the pre-existing `theFaultNamesItself` stays GREEN: the old clause set
-    was satisfied by a fault that named nothing a reader could act on, which is why this survived.
-    Scored on Firefox 156 against this tree and against `https://nickchafy.com/`, 7 of 7 healthy in
-    both.
+    **Exactly one branch may name a policy: the SYNCHRONOUS refusal.** `scripts/check.py`'s
+    `worker-unmeasured` control is built on it — a forbidden `blob:` worker throws `SecurityError`
+    at construction and nothing else reaching that `catch` does. Briefly dropping the hint there
+    left a genuine refusal with less to go on than before the step markers existed. A stall may not
+    name a policy at all, not even to rule one out: the detail is asserted by substring, which
+    cannot tell a denial from an attribution, and a reader scans the term and not the negation.
+
+    **One hint per step, because the steps are different capabilities.** A hang at `opening OPFS`
+    is this origin's storage and a wedged quota initialisation stalls every origin in the profile;
+    a hang at the handle is a lock on one file. A single sentence for all five is the same
+    wrong-layer attribution in miniature, and the first fix shipped it.
+
+    **Four controls, each breaking one branch**, in `bench/shell-landing/firefox-preflight.py`:
+    `no-worker` (404, asserts both causes named, the discriminator given and NO Troubleshoot Mode),
+    `worker-refused` (synchronous `SecurityError`, asserts the policy hint IS present and
+    `report.policyRefusal`), `worker-stalls` and `opfs-stalls` (strand the worker on
+    `createSyncAccessHandle` and on `getDirectory`, each asserting its OWN hint and the absence of
+    the other's). Reinstating the pre-review wording turns four `no-worker` clauses red; collapsing
+    the hints to one turns two `opfs-stalls` clauses red; removing the step markers turns three
+    `worker-stalls` clauses red. **In all three, the pre-existing `theFaultNamesItself` stays
+    GREEN** — the old clause set was satisfied by a fault that named nothing actionable, which is
+    why both the original defect and its relocation survived a green suite.
+
+    **A clause that reads absence MUST require the row.** `noPolicyIsBlamedForAStall` defaulted a
+    missing row to `""` and passed vacuously in the one world — the fault row never drawn — this
+    suite exists to catch. It is anchored on the row existing.
+
+    **`scripts/check.py`'s `worker-unmeasured` control had been dead since `0108e8d`.** Its anchor
+    read `  if (!ok) fatal++` while the page has read `  if (!ok && required) fatal++` since the
+    optional-row case landed. `_patch_tree` refused loudly, which is the harness behaving, but the
+    control measured nothing from then until here. Repaired; it now reports `landing came out fail
+    as required, with 2 red and 24 intact`.
+
+    Scored on Firefox 156 against this tree and `https://nickchafy.com/`: 7 of 7 healthy in both,
+    and 10/10, 11/11, 8/8, 11/11 across the four controls.

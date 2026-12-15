@@ -334,42 +334,69 @@ const workerProbe = await new Promise((resolve) => {
     if (url) URL.revokeObjectURL(url)
     resolve(v)
   }
+  /* THE BUDGET IS PER STEP AND NOT FOR THE WHOLE PROBE, because a step is proof the worker is
+   * alive and a fixed budget would call a slow cold profile a stall. First OPFS use on a cold
+   * profile has been seen past 4 s; expiring then would report "never returned" about a call
+   * that was about to. Progress rearms it, so only silence spends it. */
+  const BUDGET_MS = 4000
+  const arm = () => {
+    if (timer !== null) clearTimeout(timer)
+    timer = setTimeout(() => finish({
+      /* THE WORDING CLAIMS ONLY WHAT WAS OBSERVED: silence for the budget. `boot` is a marker and
+       * not a call, so it gets its own sentence rather than "that call never returned". */
+      fault: step === null
+        ? `it was silent for ${BUDGET_MS / 1000} s and never reached its first line`
+        : step === 'boot'
+          ? `its script ran, then it was silent for ${BUDGET_MS / 1000} s without its message `
+            + 'handler answering'
+          : `its script ran, then it was silent for ${BUDGET_MS / 1000} s while ${step}`,
+      stalledAt: step
+    }), BUDGET_MS)
+  }
   try {
     url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
     w = new Worker(url, { type: 'module' })
-    /* A TIMEOUT NAMES WHERE IT STOPPED (395), and the two cases are different layers. No `boot`
-     * means the script never evaluated, which is the worker layer. A step means the script ran
-     * and that call never returned — the capability's own layer, and a policy is then excluded. */
-    timer = setTimeout(() => finish({
-      fault: step === null
-        ? 'it did not answer within 4 s, and never reached its first line'
-        : `it did not answer within 4 s; it was last ${step}, and that call never returned`,
-      stalledAt: step
-    }), 4000)
+    arm()
     w.onmessage = (e) => {
-      if (e.data && e.data.step) { step = e.data.step; return }
+      if (e.data && e.data.step) { step = e.data.step; arm(); return }
       finish(e.data)
     }
     w.onerror = (e) => {
       const msg = (e && e.message) || ''
       const at = e && e.filename ? ` at ${e.filename}:${e.lineno || 0}` : ''
-      /* THIS EMPTY-MESSAGE BRANCH IS THE MEASURED SIGNATURE OF A REFUSED POLICY, bisected on
-       * Firefox 156.0.1 (constraint 206): a worker a `worker-src` forbids fires an error event
-       * with no message, no filename and line 0. The attribution belongs HERE and nowhere else.
-       * It previously sat on the timeout row as well, where it sent readers to hunt a
-       * Content-Security-Policy for a symptom 206 shows a policy does not produce. */
+      /* AN EMPTY MESSAGE IS AMBIGUOUS AND MUST NOT BE READ AS A POLICY. Constraint 206 measured
+       * the empty message, no filename, line 0 shape for a worker a `worker-src` forbids — AND
+       * `--control no-worker` produces the same shape from a 404 script URL, with no policy
+       * anywhere. A wrong MIME type and a failed fetch land here too. Naming a policy here is the
+       * wrong-layer attribution this probe exists to stop, moved rather than retired: it sent a
+       * reader of a 404 into Troubleshoot Mode. BOTH layers are named, and the discriminator is
+       * given, because the page cannot tell them apart and must not pretend to. */
       finish({
         fault: msg ? `it failed to run: ${msg}${at}`
-                   : 'it failed to run, and the error event carried no message — the signature of '
-                     + 'a Content-Security-Policy that does not allow a blob: worker '
-                     + '(constraint 206). Firefox’s Troubleshoot Mode starts with extensions '
-                     + 'disabled, which separates an injected policy from the browser itself.',
-        policyRefusal: !msg
+                   : 'it failed to run and the error event carried no message, which is the same '
+                     + 'for a script that could not be fetched and for a policy that forbids a '
+                     + 'blob: worker (constraint 206). The Network panel separates them: a fetch '
+                     + 'that never happened is the first, a fetch that succeeded is the second.',
+        ambiguousError: !msg
       })
     }
     w.postMessage(0)
   } catch (e) {
-    finish({ fault: `it could not be constructed: ${String((e && e.name) || e)}` })
+    /* A SYNCHRONOUS REFUSAL IS THE ONE UNAMBIGUOUS POLICY SIGNAL. `scripts/check.py`'s
+     * `worker-unmeasured` control is built on it: a Content-Security-Policy forbidding a `blob:`
+     * worker throws here as a `SecurityError`, and nothing else reaching this `catch` does. The
+     * hint belongs here, and briefly dropping it left a genuine policy refusal with less to go on
+     * than before the step markers existed. */
+    const name = String((e && e.name) || e)
+    finish({
+      fault: `it could not be constructed: ${name}`
+        + (name === 'SecurityError'
+            ? ' — a refusal at construction, which is what a Content-Security-Policy that forbids '
+              + 'a blob: worker raises. Firefox’s Troubleshoot Mode starts with extensions '
+              + 'disabled, which separates an injected policy from the browser itself.'
+            : ''),
+      policyRefusal: name === 'SecurityError'
+    })
   }
 })
 
@@ -393,21 +420,49 @@ if (workerProbe.fault) {
    * a kernel cannot be started on three capabilities nobody established. */
   report.workerFault = workerProbe.fault
   if (workerProbe.stalledAt) report.stalledAt = workerProbe.stalledAt
-  /* THE SUFFIX IS CHOSEN BY WHAT WAS OBSERVED, not fixed. A stall names its own call, so the
-   * reader is pointed at that capability and told the worker itself is sound; a policy refusal
-   * has already named itself in `fault` and needs nothing added. */
+  /* PUBLISHED SO A GATE CAN READ IT, like `report.storageRefused` below. An unpublished flag set
+   * on the resolved object and rendered nowhere is dead, and this one was, for one revision. */
+  if (workerProbe.policyRefusal) report.policyRefusal = true
+  if (workerProbe.ambiguousError) report.ambiguousError = true
+
+  /* ONE HINT PER STEP, because the steps are different capabilities and one sentence for all of
+   * them points the reader at the wrong one. A hang at `opening OPFS` is this origin's storage;
+   * a hang at the handle is a lock on one file. Printing the handle's explanation for either was
+   * the first defect in a smaller form. A step with no entry falls back to naming the call only,
+   * which says less but nothing false. */
+  const STALL_HINT = {
+    'boot': 'the module evaluated and then its message handler never answered, so the probe body '
+      + 'never began.',
+    'opening OPFS': 'navigator.storage.getDirectory() never settled. That is this origin\'s '
+      + 'storage rather than any one file, and a profile whose quota initialisation is wedged '
+      + 'stalls every origin in it.',
+    'opening the probe file': 'getFileHandle never settled on the probe file, with the storage '
+      + 'root already open.',
+    'taking the sync access handle': 'a sync access handle is exclusive per file: one left open '
+      + 'by a previous session, or this origin open in a second tab, makes the next taker wait '
+      + 'rather than fail.',
+    'waiting on Atomics': 'Atomics.wait never returned, though it was given a value that does not '
+      + 'match and must return at once.'
+  }
+  /* `stalledAt` IS SET ONLY BY THE TIMEOUT, so the KEY and not its value is what says a stall
+   * happened — keying the suffix on the value alone told a worker that posted steps and then
+   * raised a real error that it "never reached its first line", contradicting the fault beside
+   * it. A fault that is not a stall already carries its own guidance and gets nothing appended. */
+  const timedOut = Object.prototype.hasOwnProperty.call(workerProbe, 'stalledAt')
+  const at = workerProbe.stalledAt
+  /* NO BRANCH HERE NAMES A POLICY, not even to rule one out: the detail is asserted by a
+   * substring, which cannot tell a denial from an attribution, and a reader scanning the row
+   * reads the term and not the negation either. What the worker DID is the whole answer. */
   addRow('capability worker', false,
     `${workerProbe.fault}. Worker isolation, the OPFS sync handle and Atomics.wait are all `
     + 'probed inside it, so none of the three was measured. '
-    /* THE STALL BRANCH NAMES NO POLICY, not even to rule one out: the detail is asserted by a
-     * substring, which cannot tell a denial from an attribution, and a reader scanning the row
-     * reads the term and not the negation either. What the worker DID is the whole answer. */
-    + (workerProbe.stalledAt
-        ? 'The worker started and ran, so the named call is the one to pursue. A sync access '
-          + 'handle is exclusive per file: one left open by a previous session, or this origin '
-          + 'open in a second tab, makes it wait rather than fail.'
-        : 'The script never reached its first line, which is the worker layer and not any one '
-          + 'capability.'))
+    + (timedOut
+        ? (at
+            ? `The worker started and ran, so the named call is the one to pursue: ${
+                STALL_HINT[at] || 'nothing further is known about this call.'}`
+            : 'The script never reached its first line, which is the worker layer and not any '
+              + 'one capability.')
+        : ''))
 } else {
   addRow('worker is isolated', workerProbe.isolated === true,
     'a worker in a different agent cluster cannot share the kernel SAB.')
