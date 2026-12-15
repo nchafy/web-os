@@ -1,0 +1,436 @@
+// The seam's measurement: can two sections of one window be re-divided by a reader without either
+// section losing the ability to be found again?
+//
+// Five ways a draggable divider draws a clean picture of a broken layout, and not one of them
+// raises an error anywhere:
+//
+//   1. The dragged position is stored as an ABSOLUTE. The seam is correct until the window is
+//      resized, and then every pixel of the gain goes to one section while the other stays where
+//      it was -- which looks like a layout that ignores the window rather than like a stored
+//      number, so the bug is looked for in the resize path.
+//   2. The hit test answers the NEAREST seam. Every press in the window belongs to some divider,
+//      so a press on a row selects nothing and drags the layout instead. `cellAtPoint` against
+//      `itemAtPoint`, one level out (constraint 320).
+//   3. A seam that divides one section is grabbable from ANOTHER. A horizontal divider inside the
+//      right column spans the window's full width in the hit test, so a press in the table at the
+//      same y re-divides a column the reader was not pointing at.
+//   4. The grab is not STICKY. The grab zone is 8 px and a pointer sample arrives per frame, so a
+//      reader dragging at any speed leaves the zone between two samples: the seam moves a few
+//      pixels and stops dead, which reads as a divider with a secret limit.
+//   5. The clamp INVERTS on a small window. With `hi < lo`, `Math.max(lo, Math.min(hi, want))`
+//      answers `lo` for every input, so narrowing a window teleports the seam to the far side --
+//      and widening it again does not bring it back, because the stored offset is now enormous.
+//
+// It drives the real `src/views/seams.mjs`, and each control is a patched COPY of that file with
+// one needle replaced, so a control that stops matching refuses the run rather than scoring a
+// tree it is no longer attached to.
+//
+// What this probe cannot reach, declared: the pixels. It reads the ops a seam produces and asserts
+// their geometry, which is the drawing's arithmetic and not its appearance. A reader's press
+// landing on the line is `bench/inspect/probe.py`'s, in a real browser.
+//
+// Run: node --experimental-loader ./bench/m20-verbs/loader.mjs bench/seams/probe.mjs
+//      ... --control        every control's world, each asserting the subset it moves
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { DL_FILL_RECT } from "../../src/abi.mjs";
+
+const AT = new URL("../../src/views/seams.mjs", import.meta.url);
+
+let SEAMS = null;
+try {
+  SEAMS = await import("/src/views/seams.mjs");
+} catch (e) {
+  console.log(`FATAL: ${e.message}`);
+  console.log("Run with: node --experimental-loader ./bench/m20-verbs/loader.mjs "
+    + "bench/seams/probe.mjs");
+  process.exit(4);
+}
+
+/**
+ * The real module with one needle replaced, imported as a copy.
+ *
+ * It REFUSES rather than patching nothing. A needle that has gone stale makes a control score the
+ * unbroken tree and report PASS, which is the "attached to nothing" lever defect `CLAUDE.md`
+ * names -- and the half-matched case is why the count is asserted exactly and not `>= 1`.
+ */
+function patchedSource(edits) {
+  let src = fs.readFileSync(AT, "utf8");
+  for (const [find, repl] of edits) {
+    const hits = src.split(find).length - 1;
+    if (hits !== 1) {
+      console.log(`FATAL: a control's needle matched ${hits} time(s), not once: `
+        + JSON.stringify(find));
+      console.log("The control is not attached to the code it names.");
+      process.exit(4);
+    }
+    src = src.split(find).join(repl);
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "seams-control-"));
+  const copy = path.join(dir, "seams.mjs");
+  fs.writeFileSync(copy, src);
+  return pathToFileURL(copy).href;
+}
+
+async function patched(...edits) {
+  return import(patchedSource(edits));
+}
+
+/* The module's load-time refusal, as a reading. `selfTest` throws on a seam table it cannot serve,
+ * so a control that breaks the clamp cannot be IMPORTED -- which is the right answer and is also
+ * why the clamp control carries a second needle disabling the throw. Without this, clause 4 would
+ * be an assertion about a module that can no longer exist. */
+async function loadsWith(edits) {
+  try {
+    await import(patchedSource(edits));
+    return null;
+  } catch (e) {
+    return e.message;
+  }
+}
+
+/* The two needles, named once: the clamp control patches both and the refusal clause patches only
+ * the first, so the two readings cannot drift apart. */
+const CLAMP_NEEDLE = [
+  "    const hi = Math.max(lo, bound(s.hi, box, extent - SEAM_FLOOR));",
+  "    const hi = bound(s.hi, box, extent - SEAM_FLOOR);",
+];
+const THROW_NEEDLE = [
+  'if (FAILED.length) throw new Error(`src/views/seams.mjs: ${FAILED.join("; ")}`);',
+  "void FAILED;",
+];
+
+/* The fixture: a window's two dividers, shaped like `src/views/syscount.mjs`' own. The second
+ * declares a span, because that is the property clause 3 is about. */
+const PANE_W = 300;
+const STACK_H = 416;
+const table = (box) => [
+  { id: "pane", axis: "x", of: (b) => b.w - PANE_W },
+  { id: "census", axis: "y", of: (b) => b.h - STACK_H, span: (b) => [b.w - PANE_W, b.w] },
+];
+const BOX = Object.freeze({ w: 900, h: 538 });
+
+function runClauses(S, clampRefusal) {
+  const out = [];
+  const clause = (name, pass, detail) => out.push({ name, pass: Boolean(pass), detail });
+  const frameAt = (box, off) => S.seamFrame(table(box), box, off);
+
+  /* 1. At rest. The view's own derivation, unchanged -- the seam machinery must not move a layout
+   *    nobody has touched, or every window opens somewhere the view did not choose. */
+  {
+    const f = frameAt(BOX, {});
+    clause("an undragged seam rests exactly where its view derives it",
+      f[0].pos === BOX.w - PANE_W && f[1].pos === BOX.h - STACK_H,
+      `pane ${f[0].pos} (want ${BOX.w - PANE_W}), census ${f[1].pos} (want ${BOX.h - STACK_H})`);
+    clause("...and an empty offset table is the same reading as no table at all",
+      S.seamFrame(table(BOX), BOX, undefined)[0].pos === f[0].pos,
+      "a view that has never been dragged may hold no offsets yet");
+  }
+
+  /* 2. The displacement survives a resize. THE clause the whole offset design exists for. */
+  {
+    const narrow = frameAt(BOX, { pane: -150 });
+    const wide = frameAt({ w: BOX.w + 400, h: BOX.h }, { pane: -150 });
+    clause("a dragged seam keeps its DISPLACEMENT when the window is resized",
+      wide.find((s) => s.id === "pane").pos - narrow.find((s) => s.id === "pane").pos === 400,
+      `${narrow[0].pos} at ${BOX.w} wide, ${wide[0].pos} at ${BOX.w + 400} -- the gain must reach `
+      + "both sections, so the seam moves by the whole of it");
+    clause("...and the pane it was dragged to keep is still the width it was dragged to",
+      (BOX.w - narrow[0].pos) === (BOX.w + 400 - wide[0].pos),
+      `${BOX.w - narrow[0].pos} px then ${BOX.w + 400 - wide[0].pos} px`);
+  }
+
+  /* 3. The floors, both ends. A section squeezed to nothing cannot be recovered: the seam that
+   *    would restore it is under the window's own edge. */
+  {
+    const far = frameAt(BOX, { pane: -100000 });
+    const near = frameAt(BOX, { pane: 100000 });
+    clause("a seam dragged past its floor stops at the floor and not at the edge",
+      far[0].pos === far[0].lo && far[0].lo >= S.SEAM_FLOOR,
+      `pos ${far[0].pos}, lo ${far[0].lo}, floor ${S.SEAM_FLOOR}`);
+    clause("...and the far end is bounded by the same arithmetic",
+      near[0].pos === near[0].hi && near[0].hi <= BOX.w,
+      `pos ${near[0].pos}, hi ${near[0].hi}`);
+    clause("the floor is wider than the grab zone, so a seam at it is still grabbable",
+      S.SEAM_FLOOR > S.SEAM_GRAB,
+      `floor ${S.SEAM_FLOOR}, grab ${S.SEAM_GRAB} -- a seam at a floor inside the zone overlaps `
+      + "the window's own edge, where the browser owns the pointer");
+  }
+
+  /* 4. A window too small for two sections and a divider. The clamp MUST NOT invert. */
+  {
+    const tiny = { w: 2 * S.SEAM_FLOOR - 20, h: BOX.h };
+    const f = frameAt(tiny, { pane: 0 });
+    const dragged = frameAt(tiny, { pane: -4000 });
+    clause("a window too small for two floors does not invert the clamp",
+      f[0].hi >= f[0].lo,
+      `lo ${f[0].lo}, hi ${f[0].hi} at ${tiny.w} px -- with hi below lo every input clamps to lo, `
+      + "so narrowing a window teleports the seam to the far side");
+    clause("...and the seam there sits at its floor whatever it is dragged to",
+      dragged[0].pos === S.SEAM_FLOOR && f[0].pos === S.SEAM_FLOOR,
+      `undragged ${f[0].pos}, dragged ${dragged[0].pos}, floor ${S.SEAM_FLOOR}`);
+  }
+
+  /* 5. The hit test REFUSES. A quantizer here hands every press in the window to a divider. */
+  {
+    const f = frameAt(BOX, {});
+    const on = f[0].pos;
+    clause("a press on a seam grabs it",
+      S.seamAt(f, on, 200) === "pane" && S.seamAt(f, on + S.SEAM_GRAB, 200) === "pane",
+      `at ${on} and at the edge of the zone, ${on + S.SEAM_GRAB}`);
+    clause("a press one pixel outside the zone grabs NOTHING, and not the nearest seam",
+      S.seamAt(f, on - S.SEAM_GRAB - 1, 200) === null
+      && S.seamAt(f, Math.round(on / 2), 200) === null,
+      `${on - S.SEAM_GRAB - 1} and ${Math.round(on / 2)} must both refuse: a press that lands in `
+      + "a section is that section's press");
+  }
+
+  /* 6. The span. A divider inside one section is not reachable from another. */
+  {
+    const f = frameAt(BOX, {});
+    const y = f[1].pos;
+    clause("a seam that divides one section is not grabbable from another",
+      S.seamAt(f, 10, y) === null,
+      `a press at x = 10 on the census seam's own y (${y}) is the TABLE's press; the census `
+      + `divider reaches from ${f[1].from} to ${f[1].to}`);
+    /* Sampled clear of the OTHER seam's zone, not at the span's own edge. The two dividers meet
+     * at a corner -- the pane seam runs the full height and the census seam starts at its x -- so
+     * the span's first pixel is inside both zones, and a clause there scores the corner rule
+     * rather than the span. Measured: `from + 1` answered `pane`. */
+    const clear = f[1].from + S.SEAM_GRAB + 1;
+    clause("...and it is grabbable everywhere inside the section it does divide",
+      S.seamAt(f, clear, y) === "census" && S.seamAt(f, f[1].to - 1, y) === "census",
+      `${clear} and ${f[1].to - 1}, both clear of the pane seam's own ${S.SEAM_GRAB} px zone`);
+    clause("where two seams meet at a corner the press goes to the one declared first",
+      S.seamAt(f, f[1].from, y) === "pane",
+      `at (${f[1].from}, ${y}) both zones contain the point; one of them must win, and a view `
+      + "orders its table. Collapsing the two would make the corner dead instead");
+    clause("a seam with no declared span reaches the whole box",
+      S.seamFrame([{ id: "x", axis: "x", of: () => 400 }], BOX, {})[0].to === BOX.h,
+      "the default is the box, so a view states a span only where a section is divided");
+  }
+
+  /* 7. The grab is sticky, and 8. only a release ends it. */
+  {
+    const f = frameAt(BOX, {});
+    const st = { seamOffset: {}, seamHeld: null, account: {} };
+    const grab = S.seamPressVerb(st, f, f[0].pos, 200, true);
+    clause("a press on a seam asks to grab it", /^seamGrab:pane:-?\d+$/.test(grab), grab);
+    S.applySeamVerb(st, grab);
+    const away = S.seamPressVerb(st, f, 120, 200, false);
+    clause("a held seam follows a sample well outside the grab zone",
+      /^seamTo:pane:-?\d+$/.test(away),
+      `${away || '""'} -- a drag leaves an ${S.SEAM_GRAB} px zone between two samples, so a seam `
+      + "that only moved while the pointer was over it stops dead under a normal drag");
+    S.applySeamVerb(st, away);
+    clause("...and the drag reaches the far side of the window",
+      st.seamOffset.pane === 120 - f[0].at,
+      `offset ${st.seamOffset.pane} for a pointer at 120 against a default of ${f[0].at}`);
+    clause("only a release ends the hold",
+      st.seamHeld === "pane"
+      && S.applySeamVerb(st, "seamDrop").changed && st.seamHeld === null,
+      "a buttonless record is the only thing that clears it");
+    clause("...and a release with nothing held costs no repaint",
+      S.applySeamVerb(st, "seamDrop").changed === false,
+      "every buttonless move takes this branch, so an idle pointer must not redraw the window");
+  }
+
+  /* 9. A move that changes nothing reports nothing, and 10. a foreign verb is passed back. */
+  {
+    const f = frameAt(BOX, {});
+    const st = { seamOffset: { pane: -40 }, seamHeld: "pane", account: {} };
+    clause("a sample that does not move the seam reports no change",
+      S.applySeamVerb(st, "seamTo:pane:-40").changed === false,
+      "a pointer held still delivers a sample per frame; each one would otherwise repaint");
+    clause("a verb that is not a seam's comes back unanswered",
+      S.applySeamVerb(st, "cursorTo:4") === null && S.applySeamVerb(st, "sortBy:2") === null,
+      "the view's own reducer must still see every verb this one does not own");
+    clause("a malformed seam verb is not answered either",
+      S.applySeamVerb(st, "seamTo:pane") === null
+      && S.applySeamVerb(st, "seamTo:pane:x") === null,
+      "a partial match would set an offset of NaN, which clamps to NaN and hit-tests nothing");
+  }
+
+  /* 11. What is drawn is what is grabbable, and 12. what it costs. */
+  {
+    const f = frameAt(BOX, {});
+    const ops = S.seamOps(f, BOX, (n) => Math.round(n * 2), null);
+    const lines = ops.filter((o) => o.op === DL_FILL_RECT);
+    const census = f[1];
+    const line = lines.find((o) => o.a1 === Math.round(census.pos * 2) && o.a2 > 100);
+    clause("the line a reader sees spans exactly the zone it can be grabbed in",
+      Boolean(line) && line.a0 === Math.round(census.from * 2)
+      && line.a2 === Math.round((census.to - census.from) * 2),
+      line
+        ? `drawn ${line.a0}..${line.a0 + line.a2}, grabbable `
+          + `${Math.round(census.from * 2)}..${Math.round(census.to * 2)} (device px)`
+        : "no line was drawn at the census seam's own y",
+      );
+    clause("every seam costs the batch what the module says it does",
+      ops.length === f.length * S.SEAM_OPS_EACH,
+      `${ops.length} ops for ${f.length} seams at ${S.SEAM_OPS_EACH} each -- a batch one op over `
+      + "DL_MAX_OPS draws nothing at all (constraint 293), so an uncounted hairline blanks the "
+      + "window at the widest row count");
+    clause("a held seam is drawn in a different colour from one at rest",
+      S.seamOps(f, BOX, (n) => n, "pane")[0].a4 !== lines[0].a4,
+      "a drag that looks identical to a redraw is a drag a reader cannot tell is happening");
+  }
+
+  /* 13. A bound that is not a number falls back rather than clamping to NaN. */
+  {
+    const bad = S.seamFrame(
+      [{ id: "b", axis: "x", of: () => 400, lo: () => undefined, hi: NaN }], BOX, {},
+    );
+    clause("a bound that is not a number falls back to the default floor",
+      Number.isFinite(bad[0].lo) && Number.isFinite(bad[0].hi) && Number.isFinite(bad[0].pos),
+      `lo ${bad[0].lo}, hi ${bad[0].hi}, pos ${bad[0].pos} -- NaN clamps to NaN, and a seam at `
+      + "NaN draws off the window and hit-tests nothing, with no error anywhere");
+  }
+
+  /* The module's own load-time assertion, run here too so a reader of this probe sees it. */
+  clause("the module refuses to load on a self-inconsistent seam table",
+    S.selfTest().length === 0, JSON.stringify(S.selfTest()));
+  /* ...and that it REALLY refuses, measured by importing a copy with the clamp broken. A
+   * `selfTest` that returns a complaint nobody throws on is a lint, not a gate -- and the base
+   * reading above cannot tell the two apart, because a correct module returns an empty list
+   * either way. Skipped under a control, where the subject is a patched copy. */
+  if (clampRefusal !== undefined) {
+    clause("...and the refusal is a THROW and not a returned complaint",
+      typeof clampRefusal === "string" && clampRefusal.includes("inverts the clamp"),
+      clampRefusal === null
+        ? "a copy with the clamp broken imported cleanly, so selfTest is a lint and not a gate"
+        : String(clampRefusal));
+  }
+
+  return out;
+}
+
+/* ── Controls ─────────────────────────────────────────────────────────────────────────────────
+ * Each is the real module with ONE needle replaced, and each declares the clauses it must move and
+ * nothing else. A control that moves more has broken something adjacent; one that moves less is
+ * attached to nothing.
+ */
+const CONTROLS = [
+  {
+    name: "absolute-position",
+    mod: await patched([
+      "    const want = at + (Number.isFinite(off[s.id]) ? off[s.id] : 0);",
+      "    const want = Number.isFinite(off[s.id]) ? off[s.id] + 0 * at : at;",
+    ]),
+    why: "the dragged seam is stored as a position rather than as a displacement -- which is what "
+      + "a reader writes first, because the pointer gives you a position. The layout is correct "
+      + "until the window is resized, and then the whole of the gain goes to one section.",
+    moves: [
+      "a dragged seam keeps its DISPLACEMENT when the window is resized",
+      "...and the pane it was dragged to keep is still the width it was dragged to",
+    ],
+  },
+  {
+    name: "nearest-seam",
+    mod: await patched([
+      "    if (Math.abs(v - s.pos) <= SEAM_GRAB && w >= s.from && w <= s.to) return s.id;\n"
+      + "  }\n  return null;",
+      "    if (w >= s.from && w <= s.to) return s.id;\n  }\n  return null;",
+    ]),
+    why: "the hit test answers whichever seam's span the point is in, with no distance test -- the "
+      + "quantizer shape `cellAtPoint` has and `itemAtPoint` must not (constraint 320). Every "
+      + "press in the window then belongs to a divider, so no row can be selected at all.",
+    /* THREE clauses, declared rather than narrowed. Without the zone, the first seam's span covers
+       the whole height, so it swallows the census's own y too -- the span clauses move for the
+       same single cause, and a control patched to move only one would have to keep a distance test
+       it is the absence of. */
+    moves: [
+      "a press one pixel outside the zone grabs NOTHING, and not the nearest seam",
+      "a seam that divides one section is not grabbable from another",
+      "...and it is grabbable everywhere inside the section it does divide",
+    ],
+  },
+  {
+    name: "no-span",
+    mod: await patched([
+      "    if (Math.abs(v - s.pos) <= SEAM_GRAB && w >= s.from && w <= s.to) return s.id;",
+      "    if (Math.abs(v - s.pos) <= SEAM_GRAB) return s.id;",
+    ]),
+    why: "the cross axis is not tested, so a divider inside the right column is grabbable across "
+      + "the whole window. This is the world the module shipped in for one commit: a press at "
+      + "x = 10 on the census seam's y re-divided a column the reader was not pointing at.",
+    moves: ["a seam that divides one section is not grabbable from another"],
+  },
+  {
+    name: "not-sticky",
+    mod: await patched([
+      "  if (st.seamHeld) {\n    const off = seamOffsetFor(frame, st.seamHeld, xCss, yCss);\n"
+      + "    return off === null ? \"\" : `seamTo:${st.seamHeld}:${off}`;\n  }\n",
+      "",
+    ]),
+    why: "the held seam is not consulted, so a sample only moves a seam while the pointer is still "
+      + "inside the 8 px grab zone. A drag at any speed leaves it between two frames, so the seam "
+      + "moves a few pixels and stops -- which reads as a divider with a secret limit and sends a "
+      + "reader looking for a clamp that is correct.",
+    /* TWO clauses and not three. `only a release ends the hold` holds here, and the precision is
+       the finding: the release lives in `applySeamVerb` and this needle is in `seamPressVerb`, so
+       the hold is still set and still cleared -- it just never moves anything. A control that
+       moved both would not tell the sticky READ from the sticky WRITE. */
+    moves: [
+      "a held seam follows a sample well outside the grab zone",
+      "...and the drag reaches the far side of the window",
+    ],
+  },
+  {
+    name: "inverted-clamp",
+    /* TWO needles. The first is the defect; the second disables the module's own load-time
+       refusal, without which this world cannot be imported at all -- which is the stronger
+       guarantee and is asserted separately, below. */
+    mod: await patched(CLAMP_NEEDLE, THROW_NEEDLE),
+    why: "the far bound is not floored at the near one, so a window narrower than two sections "
+      + "PUBLISHES `hi < lo`. Measured here and worth stating exactly, because the obvious claim "
+      + "is wrong: the POSITION does not move, since `Math.max(lo, Math.min(hi, want))` answers "
+      + "`lo` either way. What breaks is the bound a caller reads -- `seamFrame`'s `hi` is what a "
+      + "view sizes a section against and what a driver aims at, and an upper bound below the "
+      + "lower one describes a seam with no legal position as though it had a range.",
+    /* The second clause this control once declared -- that the seam sits at its floor -- does NOT
+       move, and that is the measurement: the outer `Math.max` makes the inversion invisible to
+       every position. Leaving it declared would have scored a world it cannot see. */
+    moves: [
+      "a window too small for two floors does not invert the clamp",
+      "the module refuses to load on a self-inconsistent seam table",
+    ],
+  },
+];
+
+/* ── Report ─────────────────────────────────────────────────────────────────────────────────── */
+const CONTROL = process.argv.includes("--control") || process.argv.includes("--prove-failure");
+const base = runClauses(SEAMS, await loadsWith([CLAMP_NEEDLE]));
+for (const c of base) console.log(`${c.pass ? "ok  " : "FAIL"}  ${c.name}\n        ${c.detail}`);
+const passed = base.filter((c) => c.pass).length;
+console.log(`\n${passed} of ${base.length} clauses`);
+console.log("NOT scored here: whether a reader's press lands on the line. These are the ops' own "
+  + "arithmetic; `bench/inspect/probe.py` drives a real pointer at a real window.");
+
+let problem = false;
+if (CONTROL) {
+  const wasRed = base.filter((c) => !c.pass).map((c) => c.name);
+  for (const control of CONTROLS) {
+    const got = runClauses(control.mod);
+    const byName = new Map(got.map((c) => [c.name, c]));
+    const red = got.filter((c) => !c.pass).map((c) => c.name);
+    const unexpected = red.filter((n) => !control.moves.includes(n) && !wasRed.includes(n));
+    const unmoved = control.moves.filter((n) => byName.get(n) && byName.get(n).pass);
+    const unknown = control.moves.filter((n) => !byName.has(n));
+    const ok = !unexpected.length && !unmoved.length && !unknown.length;
+    if (!ok) problem = true;
+    console.log(`\ncontrol ${control.name}: ${ok ? "ok" : "REFUSES"}`);
+    console.log(`  ${control.why}`);
+    console.log(`  declared to move ${control.moves.length}, moved ${red.length}: `
+      + `${red.join(" | ") || "nothing"}`);
+    console.log(`  held intact: ${got.length - red.length} of ${got.length}`);
+    if (unknown.length) console.log(`  names no such clause: ${unknown.join(" | ")}`);
+    if (unmoved.length) console.log(`  declared and did NOT move: ${unmoved.join(" | ")}`);
+    if (unexpected.length) console.log(`  moved and was NOT declared: ${unexpected.join(" | ")}`);
+  }
+}
+
+process.exit(passed === base.length && !problem ? 0 : 1);
