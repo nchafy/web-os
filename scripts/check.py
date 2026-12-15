@@ -7752,7 +7752,7 @@ _M22_TRAY = (
     # and `isPinnedRow` are exclusive over all 256 flag words and the bit between them is
     # `WITEM_MENU`, so a status icon carrying it is drawn in the BAND. A different picture rather
     # than an error.
-    ("the tray drew exactly one status icon", "theTrayDrewExactlyOneStatusIcon",
+    ("the tray drew every status icon and no more", "theTrayDrewEveryStatusIconAndNoMore",
      ("trayRows", "icons")),
     ("and the row is the desktop process's own", "theRowIsTheDesktopProcesses",
      ("before", "desk")),

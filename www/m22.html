@@ -1272,8 +1272,15 @@ async function driveTray (k, host, shell, heirs = []) {
 
   let clicked = null
   let opened = null
-  if (iconEls.length === 1) {
-    const aim = aimEl(iconEls[0], 'the tray icon')
+  /* AIMED AT THE `Task Manager` ICON BY NAME, AND NOT AT THE ONLY ONE. The notification area grew a
+   * second status icon -- the colour-scheme switch -- and an aim that indexed `[0]` would start
+   * whichever row the desktop happened to publish first. `aimEl` already takes a name for the
+   * message; the TARGET must be chosen the same way, which is the rule the popup rows above follow
+   * (`clicked whichever row came first would run a verb nobody chose`, line 390). */
+  const TRAY_ICON_LABEL = 'Task Manager'
+  const wantIcon = iconEls.find((el) => (el.title || '').includes(TRAY_ICON_LABEL))
+  if (wantIcon) {
+    const aim = aimEl(wantIcon, `the ${TRAY_ICON_LABEL} tray icon`)
     const known = new Set(host.frames.keys())
     await gesture({ kind: 'click', name: 'click-the-tray-icon', at: aim.at },
       { wait: () => [...host.frames.values()].some((e) => !known.has(e.id)), ms: 20000 })
@@ -1927,14 +1934,22 @@ function proofTray (run) {
    * exclusive over the whole flag word and the bit between them is `WITEM_MENU`, so a status icon
    * carrying it would have been drawn in the band — which is the one way this row can be published
    * wrong, and it is a different picture rather than an error. */
-  tray.theTrayDrewExactlyOneStatusIcon = run.before.tray.length === 1
-    && run.icons.before === 1
-    && run.trayRows.length === 1
-    && run.trayRows[0].hasMenu === false && run.trayRows[0].pinned === false
-  tray.theRowIsTheDesktopProcesses = run.before.tray.length === 1
-    && run.before.tray[0].win === run.desk.win
-    && run.before.tray[0].pid === run.desk.pid
-    && run.before.tray[0].label === 'Task Manager'
+  /* THE DRAWN COUNT IS THE PUBLISHED COUNT, WHICH IS STRICTLY STRONGER THAN THE `=== 1` THIS WAS.
+   * The notification area now holds two status icons -- the task manager and the colour-scheme
+   * switch -- so a literal 1 is a figure the product deliberately changed, and replacing it with 2
+   * would be the same assertion waiting to go stale again. What the clause is ABOUT is that the
+   * tray is a rendering of one published list: as many icons as there are `WITEM_TRAY` rows, no
+   * more and no fewer. `>= 1` is asserted beside it so an empty tray cannot satisfy an equality
+   * between two zeroes, which is the vacuous reading this page refuses elsewhere by name. */
+  tray.theTrayDrewEveryStatusIconAndNoMore = run.trayRows.length >= 1
+    && run.before.tray.length === run.trayRows.length
+    && run.icons.before === run.trayRows.length
+    && run.trayRows.every((r) => r.hasMenu === false && r.pinned === false)
+  /* AND EVERY ONE OF THEM IS THE DESKTOP PROCESS'S, found BY LABEL rather than by position: a row's
+   * index in that one published list is not a contract (`WIN_ITEM_CAP` carries five surfaces). */
+  tray.theRowIsTheDesktopProcesses = run.before.tray.length === run.trayRows.length
+    && run.before.tray.every((r) => r.win === run.desk.win && r.pid === run.desk.pid)
+    && run.before.tray.some((r) => r.label === 'Task Manager')
 
   /* AND A REAL CLICK ON IT RAN THE VERB. An icon that does nothing is not a tray icon, and the
    * route is the third rendering of one published list: `activateItem(win, index, WITEM_TRAY)` into
@@ -1974,7 +1989,7 @@ function proofTray (run) {
   tray.theProcessesThePageStartedAreStillRunning = run.strangers.length === 2
     && run.strangers.every((f) => run.frames.some((g) => g.id === f.id))
 
-  tray.ok = tray.theTrayDrewExactlyOneStatusIcon && tray.theRowIsTheDesktopProcesses
+  tray.ok = tray.theTrayDrewEveryStatusIconAndNoMore && tray.theRowIsTheDesktopProcesses
     && tray.aRealClickOnTheIconStartedTheProgram
     && tray.theIconWentWhenItsOwnProcessDied && tray.theKernelDestroyedItsWindowsToo
     && tray.theIconWentWhenTheLastHolderDied && tray.theDesktopWindowWentWithTheProcess

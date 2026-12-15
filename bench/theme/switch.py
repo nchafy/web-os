@@ -59,10 +59,25 @@ PATCHES = {
         # The broadcast loop's own guard. Forcing it means the write happens and nobody is told.
         "find": "  if (!signal) {",
         "into": "  if (true) {",
-        "moves": ("anOpenProgramRepaints", "theTrayRowMovesAProgram",
-                  "theControlPanelMovesAProgram"),
-        "why": "the setting is written and no process is signalled: the chrome polls and follows, "
-               "an open program never hears",
+        #: SEVEN AND NOT THREE, AND THE EXTRA FOUR ARE THE FINDING. The first draft declared only
+        #: the three "a program repaints" clauses, on the theory that the chrome polls and so is
+        #: untouched. The run refused it, and it was right: the TRAY ROW'S LABEL is
+        #: `src/bin/desktop.mjs`' reading of the same file, re-published on -EINTR — so with no
+        #: signal the label still offers the scheme the reader is already in, the press writes it
+        #: again, and NOTHING downstream of that press moves, chrome included. The control panel's
+        #: mark is stale for the same reason one window along.
+        #:
+        #: So the halves are not cleanly separable in the direction this probe first assumed, and
+        #: that is worth more than a tidy subset: a switch whose LABEL is a program's reading
+        #: depends on the signal even though its effect does not.
+        "moves": ("anOpenProgramRepaints",
+                  "theTrayLabelNamesTheOtherScheme",
+                  "theTrayRowWroteTheSetting", "theTrayRowMovesAProgram",
+                  "theTrayRowMovesTheChrome",
+                  "theControlPanelMovesAProgram", "theControlPanelMovesTheChrome"),
+        "why": "the setting is written and no process is signalled: the chrome still polls and "
+               "follows a change, but no open program hears one — and the tray's own LABEL is a "
+               "program's reading, so the switch offers the scheme already in force",
     },
     "no-chrome-watch": {
         "file": "www/shell.mjs",
@@ -129,11 +144,19 @@ CHROME = r"""(() => {
     rows,
     sheetBytes: sheet ? sheet.textContent.length : -1,
     worn: (globalThis.INDEX || {}).schemeWorn || null,
+    /* THE PAGE'S OWN LIVE READING OF THE FILE, and the clauses about what the file says read THIS
+     * and not a side channel. `watchScheme` polls `scheme-read` once a second — the one verb the
+     * chrome uses — so a clause here is reading exactly what decides the chrome's colours. A probe
+     * that posted its own `scheme-read` would be a second reader that can disagree with the one
+     * under test, and would need a kernel handle the page does not publish. */
     watch: (() => {
       const w = (globalThis.INDEX || {}).schemeWatch
-      return w ? { polls: w.polls, reskins: w.reskins, failures: w.failures,
-                   scheme: w.state && w.state.scheme } : null
+      if (!w) return null
+      const st = w.state || {}
+      return { polls: w.polls, reskins: w.reskins, failures: w.failures,
+               scheme: st.scheme, fromFile: st.fromFile, why: st.why || '' }
     })(),
+    boot: (globalThis.INDEX || {}).scheme || null,
   }
 })()"""
 
@@ -182,14 +205,21 @@ TRAY = r"""(() => {
 
 
 def scheme_file(page) -> dict:
-    """What the kernel says the file holds, through the page's own read route. NOT a second parser:
-    this is `scheme-read`, the one verb the chrome uses, so a clause here reads what the chrome
-    reads."""
-    return page.evaluate(
-        "(() => { const k = (globalThis.INDEX||{}).k; if (!k) return { error: 'no kernel' };"
-        " k.post({ t: 'scheme-read' });"
-        " return k.expect('scheme-read', 4000).then((m) => m.scheme, (e) => ({ error: e.message }));"
-        " })()", await_promise=True)
+    """What the file says, as the CHROME currently reads it: `{scheme, fromFile, why}`.
+
+    OFF `watchScheme`'S OWN STATE AND NOT OFF A SECOND `scheme-read`. The poll is the chrome's one
+    route to this fact, so reading it is reading what decides the frames' colours; a probe issuing
+    its own verb would be a second reader that can disagree with the one under test, and `expect`
+    splices from a shared queue, so the two would race for one reply.
+
+    THE POLL IS 1 s, SO A CLAUSE MUST WAIT FOR IT. That is a real cost of this instrument and it is
+    stated rather than hidden: every `time.sleep` below is sized for the poll and not for the signal.
+    """
+    got = page.evaluate(CHROME)
+    if not isinstance(got, dict) or got.get("error"):
+        return {"error": (got or {}).get("error", "no chrome reading")}
+    w = got.get("watch")
+    return w if isinstance(w, dict) else {"error": "the chrome is not watching the setting"}
 
 
 def wait_live(page, secs: float = 150.0) -> str:
@@ -230,7 +260,11 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             start_file = scheme_file(page)
             out["readings"]["schemeAtBoot"] = start_file
             ok("theBootReportCarriesTheScheme",
-               isinstance(start_file, dict) and isinstance(start_file.get("scheme"), int))
+               isinstance(chrome0_boot := page.evaluate(CHROME), dict)
+               and isinstance(chrome0_boot.get("boot"), dict)
+               and isinstance(chrome0_boot["boot"].get("scheme"), int)
+               and isinstance(chrome0_boot["boot"].get("path"), str)
+               and chrome0_boot["boot"]["path"].endswith("/.config/color-scheme"))
             # A FRESH VOLUME HAS NO FILE AND THAT IS THE DEFAULT, not an error. The clause is that
             # the default is LIGHT, which is the instruction this whole change exists to carry out.
             ok("aReaderWhoNeverChoseGetsLight",
@@ -283,7 +317,7 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["readings"]["chromeAfterPrompt"] = chrome1
             ok("theChromeFollowsThePrompt",
                isinstance(chrome1, dict) and not chrome1.get("error")
-               and body_bgs(chrome1) != body_bgs(chrome0))
+               and chrome_moved(body_bgs(chrome0), body_bgs(chrome1)))
             ok("theChromesPollIsRunning",
                isinstance(chrome1.get("watch"), dict) and chrome1["watch"]["polls"] >= 1
                and chrome1["watch"]["failures"] == 0)
@@ -312,7 +346,8 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                        isinstance(tray_file, dict) and tray_file.get("scheme") == 2)
                     chrome2 = page.evaluate(CHROME)
                     out["readings"]["chromeAfterTray"] = chrome2
-                    ok("theTrayRowMovesTheChrome", body_bgs(chrome2) != before_tray[0])
+                    ok("theTrayRowMovesTheChrome",
+                       chrome_moved(before_tray[0], body_bgs(chrome2)))
                     prog2 = surface_of(page, "editor")
                     out["readings"]["editorAfterTray"] = prog2
                     ok("theTrayRowMovesAProgram",
@@ -327,11 +362,26 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["readings"]["panel"] = panel
             ok("theControlPanelOpens", not panel.get("error") and panel.get("ops", 0) > 0)
             if not panel.get("error"):
-                box = page.evaluate(PANEL_ROW)
+                # `await_promise` BECAUSE `PANEL_ROW` IS ASYNC: it `import()`s the
+                # program's own metrics. Without it `evaluate` hands back the Promise
+                # object, which is a dict with neither `error` nor `x` — a reading that
+                # passes every guard and then crashes on the press.
+                box = page.evaluate(PANEL_ROW, await_promise=True)
                 out["readings"]["panelRow"] = box
                 ok("theControlPanelOffersThreeChoices",
                    isinstance(box, dict) and box.get("choices") == 3)
-                if isinstance(box, dict) and not box.get("error"):
+                # A READING THAT CARRIES NO POINT IS NOT A READING. Guarding on `error`
+                # alone let a Promise object through once; `x` is what the press needs.
+                # RAISED BEFORE IT IS PRESSED, and then re-asked. `theControlPanelOpens` held while
+                # every press went to the editor cascaded over it, which is a working-looking panel
+                # with a dead button — exactly the defect this probe is for, pointed the wrong way.
+                if isinstance(box, dict) and box.get("onPanel") is False and box.get("capX", -1) > 0:
+                    M26.click(page, box["capX"], box["capY"])
+                    M26.settle(page, 400)
+                    box = page.evaluate(PANEL_ROW, await_promise=True)
+                    out["readings"]["panelRowRaised"] = box
+                ok("theRowThePressAimsAtIsThePanels", bool(box.get("onPanel")))
+                if isinstance(box, dict) and "x" in box and box.get("onPanel"):
                     before_panel = (body_bgs(page.evaluate(CHROME)),
                                     surface_of(page, "editor").get("fills"))
                     M26.click(page, box["x"], box["y"])
@@ -341,7 +391,7 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                     ok("theControlPanelWroteTheSetting",
                        isinstance(panel_file, dict) and panel_file.get("scheme") == 1)
                     ok("theControlPanelMovesTheChrome",
-                       body_bgs(page.evaluate(CHROME)) != before_panel[0])
+                       chrome_moved(before_panel[0], body_bgs(page.evaluate(CHROME))))
                     after_panel = surface_of(page, "editor")
                     out["readings"]["editorAfterPanel"] = after_panel
                     ok("theControlPanelMovesAProgram",
@@ -352,16 +402,34 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
     return out
 
 
-def body_bgs(chrome: dict) -> tuple:
-    """Every window body's background, by program, as a COMPARABLE PRIMITIVE.
+def body_bgs(chrome: dict) -> dict:
+    """Every window body's background, keyed by the program that owns it.
 
-    A TUPLE OF STRINGS AND NOT THE DICT. A control that compares an object-valued reading with `!=`
+    STRINGS AND NOT THE RAW READING. A control that compares an object-valued reading with `!=`
     differs by identity on every run and reports its subject as moved in every world, including a
-    correct one — measured, CLAUDE.md §Verification's sixth species.
+    correct one — CLAUDE.md §Verification's sixth species.
     """
     if not isinstance(chrome, dict) or chrome.get("error"):
-        return ()
-    return tuple(sorted((r["prog"], r["bg"]) for r in chrome.get("rows", [])))
+        return {}
+    return {r["prog"]: r["bg"] for r in chrome.get("rows", [])}
+
+
+def chrome_moved(before: dict, after: dict) -> bool:
+    """Whether the chrome RE-COLOURED, over the windows BOTH readings have.
+
+    THE INTERSECTION AND NOT THE WHOLE SET, AND A CONTROL FOUND THIS. The first version compared the
+    two readings outright, and an editor opened between them — so the set gained a member and the
+    comparison was true however the colours fell. Under `--control no-chrome-watch`, where the
+    re-skin is deleted, the clause still HELD: a check that reports success while its subject is
+    removed is measuring the window count, which is the "attached to nothing" species.
+
+    IT ALSO REFUSES AN EMPTY OVERLAP, because two readings with no program in common say nothing
+    about colour and must not read as "it moved".
+    """
+    shared = set(before) & set(after)
+    if not shared:
+        return False
+    return any(before[p] != after[p] for p in shared)
 
 
 #: THE `Dark` ROW'S CENTRE IN VIEWPORT px, through the PROGRAM'S OWN `CONTROL_METRICS`. A restated
@@ -379,10 +447,22 @@ PANEL_ROW = r"""(async () => {
   if (n < 0) return { error: 'the panel has no Dark row: ' + JSON.stringify(m.choices) }
   const box = m.rowBox(n)
   const rect = entry.win.bodyEl.getBoundingClientRect()
+  const x = Math.round(rect.x + box.x + box.w / 2)
+  const y = Math.round(rect.y + box.y + box.h / 2)
+  /* WHAT IS ACTUALLY AT THAT POINT. The kernel CASCADES a window that asks for the default origin
+   * (`WinMgr.#cascade`), so a panel opened after an editor can sit UNDER it at the same coordinates
+   * — and a press would then be delivered to the editor with nothing anywhere saying so. This is
+   * the m37 hazard one window along, and a harness must fail when it is not reading what it was
+   * pointed at. The caption is reported too, so the caller can raise the window and ask again. */
+  const hit = document.elementFromPoint(x, y)
+  const cap = entry.win.el.querySelector('.window-caption, .caption')
+  const capRect = cap ? cap.getBoundingClientRect() : null
   return {
-    choices: m.choices.length, row: n,
-    x: Math.round(rect.x + box.x + box.w / 2),
-    y: Math.round(rect.y + box.y + box.h / 2),
+    choices: m.choices.length, row: n, x, y,
+    onPanel: !!(hit && entry.win.bodyEl.contains(hit)),
+    hit: hit ? String(hit.className || hit.tagName) : 'nothing',
+    capX: capRect ? Math.round(capRect.x + capRect.width / 2) : -1,
+    capY: capRect ? Math.round(capRect.y + capRect.height / 2) : -1,
   }
 })()"""
 
@@ -407,7 +487,12 @@ def main() -> int:
         print(f"  note: {note}")
     for k in sorted(clauses):
         print(f"  [{'ok  ' if clauses[k] else 'FAIL'}] {k}")
-    print(f"\nreadings: {json.dumps(out['readings'], default=str)[:2000]}")
+    # THE READINGS ARE PRINTED IN FULL WHEN SOMETHING FAILED, and truncated otherwise. A harness
+    # that truncates its evidence at a fixed width makes the failing case the one it says least
+    # about — which is backwards, and cost a diagnosis run.
+    blob = json.dumps(out["readings"], default=str, indent=1, sort_keys=True)
+    anyfail = any(not v for v in out["clauses"].values()) or out["notes"]
+    print(f"\nreadings: {blob if anyfail else blob[:2000]}")
 
     failed = sorted(k for k, v in clauses.items() if not v)
     if not names:

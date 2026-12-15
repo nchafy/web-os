@@ -441,8 +441,13 @@ export function run(env) {
         continue;
       }
       if (ev.type === WEV_POINTER) {
-        const p = pointerAt(ev);
-        if (p.mods & WPTR_LEAVE) {
+        /* `ev.mods` AND NOT `pointerAt(ev).mods`, WHICH DOES NOT EXIST. `pointerAt` returns
+         * `{x, y, buttons}` only (`src/abi.mjs`), so a test against `p.mods` is a test against
+         * `undefined` — it is always 0, every press falls through to the hover branch, and the panel
+         * draws a perfectly correct row that nothing can choose. Measured: `theControlPanelOpens`
+         * held and all three of its switch clauses failed, which is the live-looking-button defect
+         * with the button drawn by this program. `src/bin/files.mjs` reads `ev.mods` directly. */
+        if (ev.mods & WPTR_LEAVE) {
           // `a`/`b` ARE NOT A POSITION ON A LEAVE (304), so the point is never read here.
           if (hover !== -1) { hover = -1; paint(); }
           continue;
@@ -452,7 +457,8 @@ export function run(env) {
          * a program doing one without the other gets four billion CSS pixels (`src/libos/std.mjs`). */
         const at = std.cssPointAt(ev, S);
         const n = CONTROL_METRICS.rowAtPoint(at.x, at.y);
-        if (p.mods & WPTR_DOWN) {
+        const p = pointerAt(ev);
+        if (ev.mods & WPTR_DOWN) {
           if ((p.buttons & BTN_LEFT) && n >= 0) {
             cursor = n;
             account.cursor = cursor;
