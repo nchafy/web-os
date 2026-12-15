@@ -27,9 +27,7 @@ keep the title clause green, since a page with no SharedArrayBuffer still has a 
 from __future__ import annotations
 
 import argparse
-import os
 import pathlib
-import subprocess
 import sys
 import time
 
@@ -38,6 +36,9 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 import bidi  # noqa: E402
 from serve import REVIEW_HOST_SUFFIX, review_port  # noqa: E402
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from serverctl import Served  # noqa: E402
 
 #: A fixed branch name, for `bench/review-server/probe.py`'s reason: the title clause compares the
 #: served page against a string, and reading the live branch would compare the tree with itself.
@@ -58,13 +59,18 @@ def main(argv: list[str] | None = None) -> int:
     port = review_port(NAME)
     host = NAME + REVIEW_HOST_SUFFIX
     serve_args = ["--name", NAME] + (["--no-isolation"] if args.prove_failure else [])
-    server = subprocess.Popen(
-        [sys.executable, str(REPO / "scripts" / "serve.py")] + serve_args,
-        cwd=str(REPO), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(1.5)
 
     clauses: list[tuple[str, bool, str]] = []
-    try:
+    # THROUGH `Served`, AND IT WAITS FOR THE PORT. This file used `stderr=DEVNULL` and a flat
+    # `time.sleep(1.5)`, which cannot tell "my server did not start" from "the page is broken": a
+    # stale server on the derived port is measured instead, and under `--prove-failure` a surviving
+    # isolated one keeps the kernel clauses green and the run blames the proof. `serve.py` exits 2
+    # on a taken port with a diagnostic naming the holder, and discarding it was the defect.
+    with Served(serve_args) as server:
+        why = server.wait(port)
+        if why is not None:
+            print("bench/review-server/firefox-review.py: %s" % why, file=sys.stderr)
+            return 2
         with bidi.Firefox(headless=not args.headed) as ff:
             ff.navigate(f"http://{host}:{port}/www/")
             title = ff.evaluate("document.title")
@@ -88,13 +94,6 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(0.5)
             clauses.append(("theDesktopBootsInFirefox", windows >= 1,
                             "%d window(s) within %.0f s" % (windows, BOOT_TIMEOUT_S)))
-    finally:
-        server.terminate()
-        try:
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server.kill()
-
     print("bench/review-server/firefox-review.py  http://%s:%d/www/" % (host, port))
     failed = 0
     for name, ok, detail in clauses:
