@@ -298,9 +298,8 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                 return out
             said = M26.typed(page, "color-scheme dark", want=12.0)
             out["readings"]["promptSaid"] = said.strip()[-200:]
-            # THE POLL'S INTERVAL IS 1 s AND THE SIGNAL IS IMMEDIATE, so the chrome is the slower
-            # half: 3 s covers both with margin rather than racing the faster one.
-            time.sleep(3.0)
+            chrome1, fills1, took = wait_both(page, body_bgs(chrome0), prog0.get("fills"), "editor")
+            out["readings"]["promptTook"] = took
 
             after_file = scheme_file(page)
             out["readings"]["schemeAfterPrompt"] = after_file
@@ -308,16 +307,11 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                isinstance(after_file, dict) and after_file.get("scheme") == 1
                and after_file.get("fromFile") is True)
 
-            prog1 = surface_of(page, "editor")
-            out["readings"]["editorDark"] = prog1
-            ok("anOpenProgramRepaints",
-               not prog1.get("error") and prog1.get("fills") != prog0.get("fills"))
+            out["readings"]["editorDark"] = {"fills": fills1}
+            ok("anOpenProgramRepaints", took["progS"] is not None)
 
-            chrome1 = page.evaluate(CHROME)
             out["readings"]["chromeAfterPrompt"] = chrome1
-            ok("theChromeFollowsThePrompt",
-               isinstance(chrome1, dict) and not chrome1.get("error")
-               and chrome_moved(body_bgs(chrome0), body_bgs(chrome1)))
+            ok("theChromeFollowsThePrompt", took["chromeS"] is not None)
             ok("theChromesPollIsRunning",
                isinstance(chrome1.get("watch"), dict) and chrome1["watch"]["polls"] >= 1
                and chrome1["watch"]["failures"] == 0)
@@ -337,21 +331,20 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                     # dark it must offer LIGHT. Asserted before the press, because after it the row
                     # has been re-published and the evidence is gone.
                     ok("theTrayLabelNamesTheOtherScheme", "Light theme" in (row["title"] or ""))
-                    before_tray = (body_bgs(chrome1), surface_of(page, "editor").get("fills"))
+                    before_tray = (body_bgs(chrome1), fills1)
                     M26.click(page, row["x"], row["y"])
-                    time.sleep(3.0)
+                    chrome2, fills2, took2 = wait_both(page, before_tray[0], before_tray[1],
+                                                       "editor")
+                    out["readings"]["trayTook"] = took2
                     tray_file = scheme_file(page)
                     out["readings"]["schemeAfterTray"] = tray_file
                     ok("theTrayRowWroteTheSetting",
                        isinstance(tray_file, dict) and tray_file.get("scheme") == 2)
-                    chrome2 = page.evaluate(CHROME)
                     out["readings"]["chromeAfterTray"] = chrome2
-                    ok("theTrayRowMovesTheChrome",
-                       chrome_moved(before_tray[0], body_bgs(chrome2)))
-                    prog2 = surface_of(page, "editor")
-                    out["readings"]["editorAfterTray"] = prog2
-                    ok("theTrayRowMovesAProgram",
-                       not prog2.get("error") and prog2.get("fills") != before_tray[1])
+                    ok("theTrayRowMovesTheChrome", took2["chromeS"] is not None)
+                    out["readings"]["editorAfterTray"] = {"fills": fills2}
+                    ok("theTrayRowMovesAProgram", took2["progS"] is not None)
+                    chrome1, fills1 = chrome2, fills2
 
             # ---- switch three: the control panel -----------------------------------------------
             back = M26.focus_prompt(page)
@@ -382,21 +375,18 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                     out["readings"]["panelRowRaised"] = box
                 ok("theRowThePressAimsAtIsThePanels", bool(box.get("onPanel")))
                 if isinstance(box, dict) and "x" in box and box.get("onPanel"):
-                    before_panel = (body_bgs(page.evaluate(CHROME)),
-                                    surface_of(page, "editor").get("fills"))
+                    before_panel = (body_bgs(chrome1), fills1)
                     M26.click(page, box["x"], box["y"])
-                    time.sleep(3.0)
+                    chrome3, fills3, took3 = wait_both(page, before_panel[0], before_panel[1],
+                                                       "editor")
+                    out["readings"]["panelTook"] = took3
                     panel_file = scheme_file(page)
                     out["readings"]["schemeAfterPanel"] = panel_file
                     ok("theControlPanelWroteTheSetting",
                        isinstance(panel_file, dict) and panel_file.get("scheme") == 1)
-                    ok("theControlPanelMovesTheChrome",
-                       chrome_moved(before_panel[0], body_bgs(page.evaluate(CHROME))))
-                    after_panel = surface_of(page, "editor")
-                    out["readings"]["editorAfterPanel"] = after_panel
-                    ok("theControlPanelMovesAProgram",
-                       not after_panel.get("error")
-                       and after_panel.get("fills") != before_panel[1])
+                    ok("theControlPanelMovesTheChrome", took3["chromeS"] is not None)
+                    out["readings"]["editorAfterPanel"] = {"fills": fills3}
+                    ok("theControlPanelMovesAProgram", took3["progS"] is not None)
     finally:
         httpd.shutdown()
     return out
@@ -412,6 +402,39 @@ def body_bgs(chrome: dict) -> dict:
     if not isinstance(chrome, dict) or chrome.get("error"):
         return {}
     return {r["prog"]: r["bg"] for r in chrome.get("rows", [])}
+
+
+#: HOW LONG A SWITCH IS GIVEN TO REACH BOTH HALVES, and why it is a BOUND and not a sleep. Measured
+#: in Firefox at dpr 1: the program half lands in 0.00-0.25 s (the signal) and the chrome's in
+#: 0.51-1.02 s (the 1 s poll), so the two do not arrive in a fixed order and a flat sleep read one of
+#: them mid-flight. A clause that fails here failed because nothing moved in 12 s.
+SWITCH_WAIT_S = 12.0
+
+
+def wait_both(page, before_bodies: dict, before_fills, prog: str,
+              bound: float = SWITCH_WAIT_S) -> tuple:
+    """Poll until BOTH the chrome and `prog`'s interior have re-coloured, or the bound passes.
+
+    Returns `(chrome, fills, {"chromeS": .., "progS": ..})`, each latency being when that half was
+    FIRST seen moved or `None` for one that never did. Latched on first sighting: a program repaints
+    and may repaint again, so a figure taken at the end is the slower half's twice.
+    """
+    started = time.time()
+    chrome_s = None
+    prog_s = None
+    chrome = page.evaluate(CHROME)
+    fills = surface_of(page, prog).get("fills")
+    while True:
+        if chrome_s is None and chrome_moved(before_bodies, body_bgs(chrome)):
+            chrome_s = round(time.time() - started, 2)
+        if prog_s is None and fills is not None and fills != before_fills:
+            prog_s = round(time.time() - started, 2)
+        if (chrome_s is not None and prog_s is not None) or time.time() - started >= bound:
+            break
+        time.sleep(0.25)
+        chrome = page.evaluate(CHROME)
+        fills = surface_of(page, prog).get("fills")
+    return chrome, fills, {"chromeS": chrome_s, "progS": prog_s}
 
 
 def chrome_moved(before: dict, after: dict) -> bool:
