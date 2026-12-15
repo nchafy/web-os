@@ -5382,3 +5382,68 @@ and
     nearest of three** and that is load-bearing: a zombie's speed is 8 and its radius 20, so a spot
     40 units out leaves the box 12 short of the line after one step and the door is never touched —
     a clause standing too far away holds in both worlds.
+
+412. **A hitscan had no `z`: every bullet was level, so a monster on a ledge was shot through the
+    wall beneath it and a monster in a pit shot back as though it were standing alongside.**
+    `P_LineAttack` is two passes and the port had neither. `P_AimLineAttack` (`p_map.c:1018-1051`)
+    opens a slope window of `+/- 100*FRACUNIT/160`, narrows it at every two-sided line it crosses,
+    and sets `aimslope` to the midpoint of the first thing that fits — that is Doom's auto-aim.
+    `PTR_ShootTraverse` (`p_map.c:899-1012`) then fires at that one slope: a two-sided line is a
+    wall for THIS shot only when the slope misses its opening at that line's distance, and a thing
+    is hit only when the slope falls between its bottom and top as seen from the muzzle.
+
+    The port resolved every wall first, shortened the ray, and then took the nearest thing within
+    its radius of the line. Horizontally that is right. Vertically it does not exist, so a thing's
+    floor made no difference to whether a bullet reached it and a line either blocked every shot or
+    none.
+
+    **`shootz` is `t1->z + (t1->height>>1) + 8` and NOT the view height** (`p_map.c:1027`). The eye
+    the renderer draws from is 41 units up; the muzzle is 36. Five units of difference changes
+    which monsters are hit by nothing measurable over three maps — `--control eye-at-the-view-height`
+    moves 3 of 243 across the level/off-level line and no hit count by more than 3 — so the only
+    thing that can catch it is a clause reading the figure itself.
+
+    **The intercepts are sorted by distance and lines and things interleave.** Resolving every wall
+    and then searching cannot express "the shot passed over the step and hit the imp behind it",
+    because whether the step is a wall depends on the slope at the step's own distance.
+
+    **A monster's bullet is `P_LineAttack` too, and that is the second half of "I am being shot by
+    enemies I cannot see".** `attackPlayer` stood on `sightBetween3D` plus a hand-rolled "does the
+    ray pass within the player's radius" test — the horizontal half of `A_PosAttack` with the
+    vertical half absent, and with nothing in the way able to stop the bullet, not even another
+    monster. A sight line between two eye points says nothing about whether a bullet at a given
+    slope clears the geometry between them. The player is therefore an intercept like any other
+    thing: leaving it out of the list makes every monster's bullet a miss.
+
+    **`A_SPosAttack` fires three traces and not one.** `rollDamage` sums a row's `shots` into one
+    figure, which is right for a claw and wrong for a shotgun guy — three bullets that can hit three
+    different things cannot be one trace carrying their total.
+
+    **Measured over E1M1, E1M3 and E1M5, every live monster approached from a standable spot with a
+    sight line and shot twice, once level and once at `P_BulletSlope`'s aim: 220 monsters span the
+    shooter's eye and 209 are hit by both; 23 are clear of it and 0 are hit by a level shot, 8 by an
+    aimed one.** The remaining 15 are correctly unshootable — Doom's aim window is `+/- 100/160` and
+    its auto-aim reaches 1024 units, so a thing high above at range cannot be shot at all.
+
+    **Three declarations on one control were wrong before the gate settled them**, and each is a
+    different mistake. `eye-at-the-view-height` was declared as moving its figure ALONE, on the
+    reasoning that 5 units cannot change a hit count; it moves five more readings, because the test
+    is whether the eye is inside the body and a body's top edge is exactly where 5 units decides.
+    `wall-after-thing`'s needle stopped existing, and its replacement moves the slope sweep in the
+    direction that reads backwards until the mechanism is named: hits go DOWN, because a farther
+    monster absorbs the bullet, so "hit something" and "hit the thing aimed at" are two readings and
+    only the second sees it. And `every-line-passes` was first pointed at the one-sided test, where
+    **the malformed-line guard added in the same change refused the input before the gate under test
+    could run** — `CLAUDE.md`'s fifth species, a control that reached nothing and reported green.
+    Pointing it at the decision instead takes `raysHitAWall` 64 → 0.
+
+    That guard is itself the control's finding: a line FLAGGED two-sided with no back side
+    dereferenced `sides[-1]`. `P_LineOpening` guards exactly that case and `PTR_ShootTraverse`
+    cannot reach it, because a well-formed WAD never sets the flag without the side — Freedoom's
+    episode one has 0 of them. It is guarded here because the engine reads a third party's bytes,
+    so a malformed map must be a refusal and never an exception.
+
+    **Still owed on this path:** `P_ShootSpecialLine`, so a shootable switch cannot be shot; the
+    puff and blood mobjs; `P_DamageMobj`'s target switching, so a monster hit by another monster's
+    bullet does not turn on it; and `PIT_AddThingIntercepts`' box-diagonal test, which is wider than
+    a radius on the diagonals and narrower on the axes — a separate change with its own measurement.

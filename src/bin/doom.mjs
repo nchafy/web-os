@@ -3810,28 +3810,53 @@ export function attackPlayer(world, mo) {
     return { hit: false, why: "missile away", missile: kind };
   }
   if (!row.missile) return { hit: false, why: "out of reach" };
-  if (!sightBetween3D(world.level, mo, player)) {
-    return { hit: false, why: "no line" };
-  }
-  /* `P_GunShot`: the shot is AIMED, with an angle error, and misses by geometry rather than by a
-   * probability. Doom's is `angle += (P_Random()-P_Random())<<20`, which over a full circle is
-   * about +/- 2.8 degrees; the miss then falls out of whether that ray still passes within the
-   * target's radius at this range -- so accuracy degrades with distance for a reason instead of
-   * by a curve. An invented `hitChance` stood here and is what P21 is about.
+  /**
+   * `A_PosAttack` (`p_enemy.c:1084-1101`), which is `P_AimLineAttack` and then `P_LineAttack`:
    *
-   * `MONSTER_SPREAD` is `1 << 20` of Doom's 32-bit `angle_t` expressed in radians, which is the
-   * same quantity in this port's units and not a figure chosen to feel right. */
-  const err = pRandomSpread(world.rnd) * MONSTER_SPREAD;
-  const aim = Math.atan2(dy, dx) + err;
-  const miss = Math.abs(Math.sin(aim - Math.atan2(dy, dx))) * dist;
-  if (miss > player.radius) {
-    world.stats.missed += 1;
-    return { hit: false, why: "missed", by: Math.round(miss) };
+   *     A_FaceTarget (actor);
+   *     angle = actor->angle;
+   *     slope = P_AimLineAttack (actor, angle, MISSILERANGE);
+   *     angle += (P_Random()-P_Random())<<20;
+   *     damage = ((P_Random()%5)+1)*3;
+   *     P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
+   *
+   * The slope is taken at the UNSPREAD angle and the spread angle is then fired with it, which is
+   * why a shotgun guy's three pellets all arrive at the same height.
+   *
+   * This stood as `sightBetween3D` plus a hand-rolled "does the ray pass within the player's
+   * radius" test. The horizontal half of that was right and the vertical half did not exist, so a
+   * monster on a ledge, in a pit, or behind a step shot the player as though they were level with
+   * it -- and nothing in the way could stop the bullet, not even another monster (412). That is
+   * the remaining half of "I am being shot by enemies I cannot see": a sight line between two eye
+   * points says nothing about whether a bullet at a given slope clears the geometry between them.
+   *
+   * It also means a monster's bullet can now hit ANOTHER MONSTER, as the original's does. What is
+   * still owed is `P_DamageMobj`'s target switching, so the one that got hit does not turn on the
+   * one that shot it.
+   */
+  const faced = Math.atan2(dy, dx);
+  const aimed = aimLineAttack(world, mo, faced, MISSILE_RANGE);
+  /* `A_SPosAttack`'s loop: THREE traces, each with its own spread and its own roll, and all three
+   * at the one slope. `rollDamage` sums a row's `shots` into one figure, which is right for a
+   * claw and wrong for a shotgun guy -- three bullets that can hit three different things cannot
+   * be one trace carrying their total. The per-trace roll is `shots: 1` of the same row. */
+  const one = { shots: 1, sides: row.missile.sides, mul: row.missile.mul };
+  let took = 0, landed = false, elsewhere = 0, dead = false;
+  for (let i = 0; i < row.missile.shots; i += 1) {
+    const err = pRandomSpread(world.rnd) * MONSTER_SPREAD;
+    const shot = lineAttack(world, mo, faced + err, MISSILE_RANGE, aimed.slope,
+      rollDamage(world.rnd, one));
+    if (shot.hit && shot.player) {
+      landed = true; took += shot.took; dead = dead || Boolean(shot.dead);
+    } else if (shot.hit) elsewhere += 1;
   }
-  const r = damagePlayer(world, player, rollDamage(world.rnd, row.missile));
+  if (!landed) {
+    world.stats.missed += 1;
+    return { hit: false, why: elsewhere ? "hit another thing" : "missed", elsewhere };
+  }
   world.stats.hits += 1;
-  world.stats.damage += r.took;
-  return { hit: true, melee: false, took: r.took, dead: r.dead };
+  world.stats.damage += took;
+  return { hit: true, melee: false, took, dead, elsewhere };
 }
 
 
@@ -3975,54 +4000,222 @@ export function damageMobj(world, mo, damage) {
 }
 
 /**
- * `P_LineAttack`: the nearest live thing along a ray, within range and behind no wall.
+ * `shootz`: `t1->z + (t1->height>>1) + 8*FRACUNIT` (`p_map.c:1027` and `:1072`, written twice in
+ * the original and once here).
  *
- * Walls are tested FIRST and the trace is shortened to the wall, rather than the thing being found
- * and then checked: a monster behind a closed door is nearer along the ray than the door is far,
- * so testing the thing first and the wall after hits through walls whenever the monster is closer
- * than the wall is distant. The distinction is invisible in open rooms, which is where it would be
- * tried.
+ * **Not `VIEW_HEIGHT`.** The eye the renderer draws from is 41 units up; the eye a bullet leaves
+ * from is half the height plus 8, which is 36 for a 56-tall player. Using the view height would be
+ * a plausible 5 units of error on every shot, invisible at any distance a reader fires at.
  */
-export function lineAttack(world, from, angle, range, damage) {
+export function shootZ(mo) {
+  return mo.z + Math.floor((mo.height || PLAYER_HEIGHT) / 2) + 8;
+}
+
+/**
+ * `topslope`/`bottomslope`'s initial values in `P_AimLineAttack`: `+/- 100*FRACUNIT/160`
+ * (`p_map.c:1031-1033`). The comment beside them is "can't shoot outside view angles", and the
+ * figures are the 200-unit-high view at a 320-unit width -- so this is the ORIGINAL's field of
+ * aim and not a tuning constant.
+ */
+export const AIM_SLOPE = 100 / 160;
+
+/** `P_LineOpening` (`p_maputl.c`): the gap a two-sided line leaves, as `[top, bottom]`. */
+function openingOf(level, L) {
+  if (L.left < 0 || L.right < 0) return [0, 0];
+  const fs = level.sectors[level.sides[L.right].sector];
+  const bs = level.sectors[level.sides[L.left].sector];
+  if (!fs || !bs) return [0, 0];
+  return [Math.min(fs.ceil, bs.ceil), Math.max(fs.floor, bs.floor)];
+}
+
+/**
+ * `P_PathTraverse` with `PT_ADDLINES|PT_ADDTHINGS`: everything the ray crosses, **in distance
+ * order**.
+ *
+ * The order is the whole reason this exists. A two-sided line only stops a bullet when the shot's
+ * slope is outside the line's opening *at that line's distance*, so lines and things have to be
+ * interleaved -- resolving every wall first and then looking for a thing cannot express "the shot
+ * passed over the step and hit the imp behind it".
+ *
+ * `frac` is the fraction along the trace, which is what both passes divide by to get a slope.
+ *
+ * **The thing test is a radius about the ray and not Doom's own.** `PIT_AddThingIntercepts`
+ * crosses one diagonal of the thing's bounding box, chosen by the sign of `trace.dx ^ trace.dy`,
+ * which is wider than a radius on the diagonals and narrower on the axes. That is a separate
+ * change with its own measurement and is recorded as owed rather than folded in here.
+ */
+function pathIntercepts(world, from, angle, range, shooter) {
   const level = world.level;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const ex = from.x + cos * range, ey = from.y + sin * range;
+  const out = [];
 
-  // Shorten the ray at the first solid line it crosses.
-  let reach = range;
   const cand = linesNear(level, Math.min(from.x, ex), Math.max(from.x, ex),
     Math.min(from.y, ey), Math.max(from.y, ey), new Set());
   for (const li of cand) {
     const L = level.lines[li];
-    // A doorway is not a wall while it is open; a shut door is. `sightBetween` carries why.
-    if (L.right >= 0 && L.left >= 0) {
-      const fs = level.sectors[level.sides[L.right].sector];
-      const bs = level.sectors[level.sides[L.left].sector];
-      if (fs && bs && Math.min(fs.ceil, bs.ceil) - Math.max(fs.floor, bs.floor) > 0) continue;
-    }
     const x1 = level.vertX[L.v1], y1 = level.vertY[L.v1];
     const x2 = level.vertX[L.v2], y2 = level.vertY[L.v2];
     if (!segmentsCross(from.x, from.y, ex, ey, x1, y1, x2, y2)) continue;
-    // Where along the ray it crossed, so a nearer wall wins over a farther one.
     const d = ((x1 - from.x) * (y2 - y1) - (y1 - from.y) * (x2 - x1))
       / (cos * (y2 - y1) - sin * (x2 - x1));
-    if (d > 0 && d < reach) reach = d;
+    if (d > 0) out.push({ frac: d / range, line: li, thing: null });
   }
 
-  let best = null, bestAt = reach;
-  for (const mo of world.mobjs) {
-    if (mo.phase === MOBJ.GONE || mo.health <= 0) continue;
+  /* The PLAYER is an intercept too, and that is not symmetry for its own sake: a monster's bullet
+   * is `P_LineAttack` in the original, so the only way it reaches the player is by being the
+   * nearest shootable thing on the ray. Leaving the player out of the list makes every monster's
+   * bullet a miss. */
+  const things = world.player ? [world.player, ...world.mobjs] : world.mobjs;
+  for (const mo of things) {
+    if (mo === shooter) continue;
     const rx = mo.x - from.x, ry = mo.y - from.y;
     const along = rx * cos + ry * sin;
-    if (along <= 0 || along > bestAt) continue;
-    const off = Math.abs(rx * sin - ry * cos);
-    if (off > mo.radius) continue;
-    best = mo;
-    bestAt = along;
+    if (along <= 0 || along > range) continue;
+    if (Math.abs(rx * sin - ry * cos) > mo.radius) continue;
+    out.push({ frac: along / range, line: -1, thing: mo });
   }
-  if (!best) return { hit: false, reach };
-  const r = damageMobj(world, best, damage);
-  return { hit: true, at: bestAt, target: best, killed: Boolean(r.killed) };
+
+  out.sort((a, b) => a.frac - b.frac);
+  return out;
+}
+
+/**
+ * `P_AimLineAttack`: what slope a shot down this angle should take, and whether anything is there.
+ *
+ * This is Doom's auto-aim, and its absence is why a hitscan in this port had no `z` at all: every
+ * shot was level, every monster was at the shooter's own height, and a thing's floor made no
+ * difference to whether a bullet reached it. A player firing at an imp on a ledge above them hit
+ * it; so did one firing at the wall below it.
+ *
+ * The slope window starts at `+/- AIM_SLOPE` and each two-sided line narrows it to its own
+ * opening. When the window closes the aim stops -- that is a wall, whatever its lower texture
+ * looks like. A thing inside the window sets the slope to the MIDPOINT of its clipped extent, so
+ * the shot is aimed at the visible part of it and not at its centre.
+ *
+ * Returns `{ slope, target }` where `target` is `linetarget`. A caller MUST pass the slope to
+ * `lineAttack` rather than re-deriving it: the original runs the aim once and then fires each
+ * pellet at a spread angle with that one slope (`A_PosAttack`, `A_FireShotgun`), so re-aiming per
+ * pellet would make every pellet home.
+ */
+export function aimLineAttack(world, from, angle, range) {
+  const level = world.level;
+  const sz = shootZ(from);
+  let top = AIM_SLOPE, bottom = -AIM_SLOPE;
+  for (const it of pathIntercepts(world, from, angle, range, from)) {
+    const dist = range * it.frac;
+    if (!it.thing) {
+      const L = level.lines[it.line];
+      if ((L.flags & ML_TWOSIDED) === 0) return { slope: 0, target: null };
+      const [openTop, openBottom] = openingOf(level, L);
+      if (openBottom >= openTop) return { slope: 0, target: null };
+      const fs = level.sectors[level.sides[L.right].sector];
+      const bs = level.sectors[level.sides[L.left].sector];
+      /* The `!=` guards are the original's (`p_map.c:838-853`) and are not an optimisation to
+       * drop: a line whose two floors are level narrows nothing, so a shot across a flat room
+       * crossing twenty two-sided lines keeps the full window. */
+      if (fs.floor !== bs.floor) {
+        const s = (openBottom - sz) / dist;
+        if (s > bottom) bottom = s;
+      }
+      if (fs.ceil !== bs.ceil) {
+        const s = (openTop - sz) / dist;
+        if (s < top) top = s;
+      }
+      if (top <= bottom) return { slope: 0, target: null };
+      continue;
+    }
+    const th = it.thing;
+    // `!(th->flags & MF_SHOOTABLE)`: "corpse or something". It returns TRUE -- the aim carries on
+    // past a corpse rather than stopping at it.
+    if (th.health <= 0 || th.phase === MOBJ.GONE) continue;
+    let tTop = (th.z + th.height - sz) / dist;
+    if (tTop < bottom) continue;
+    let tBottom = (th.z - sz) / dist;
+    if (tBottom > top) continue;
+    if (tTop > top) tTop = top;
+    if (tBottom < bottom) tBottom = bottom;
+    return { slope: (tTop + tBottom) / 2, target: th };
+  }
+  return { slope: 0, target: null };
+}
+
+/**
+ * `P_BulletSlope` (`p_pspr.c:601-619`): the player's auto-aim, which tries the angle they are
+ * facing and then two more.
+ *
+ * `1 << 26` of Doom's 32-bit `angle_t` is 360/64 degrees, so the sweep is the aim angle and then
+ * +5.625 and -5.625. The range is `16*64` and NOT `MISSILERANGE` -- auto-aim reaches 1024 units
+ * where a bullet reaches 2048, so a target further than 1024 away is shot at level.
+ */
+export const AUTOAIM_RANGE = 16 * 64;
+/** `1 << 26` of a 32-bit turn, in radians. Derived from the shift, never written as 5.625. */
+export const AUTOAIM_STEP = (2 * Math.PI * (1 << 26)) / 2 ** 32;
+
+export function bulletSlope(world, mo) {
+  let r = aimLineAttack(world, mo, mo.angle, AUTOAIM_RANGE);
+  if (!r.target) r = aimLineAttack(world, mo, mo.angle + AUTOAIM_STEP, AUTOAIM_RANGE);
+  if (!r.target) r = aimLineAttack(world, mo, mo.angle - AUTOAIM_STEP, AUTOAIM_RANGE);
+  return r;
+}
+
+/**
+ * `P_LineAttack` + `PTR_ShootTraverse`: fire down a ray at a fixed slope and hurt the first thing
+ * the slope actually reaches.
+ *
+ * The slope is the caller's -- `P_LineAttack`'s fourth argument -- because the aim pass runs once
+ * per trigger pull and the shoot pass runs once per pellet.
+ *
+ * A two-sided line is a wall for THIS shot when the slope misses its opening at that distance. So
+ * the same line stops a shot aimed low and passes one aimed level, which is how a bullet clears a
+ * step and how one fired at a reader's feet does not go through the floor. A one-sided line is
+ * always a wall.
+ *
+ * `damage` of 0 is the original's own test trace: it traces and reports and hurts nothing.
+ *
+ * **Still owed on this path:** `P_ShootSpecialLine`, so a shootable switch cannot be shot; the
+ * puff and blood mobjs; and `P_DamageMobj`'s target switching, so a monster hit by another
+ * monster's bullet does not turn on it.
+ */
+export function lineAttack(world, from, angle, range, slope, damage) {
+  const level = world.level;
+  const sz = shootZ(from);
+  let reach = range;
+  for (const it of pathIntercepts(world, from, angle, range, from)) {
+    const dist = range * it.frac;
+    if (!it.thing) {
+      const L = level.lines[it.line];
+      let wall = (L.flags & ML_TWOSIDED) === 0;
+      const [openTop, openBottom] = wall ? [0, 0] : openingOf(level, L);
+      /* A line FLAGGED two-sided with no back side. `P_LineOpening` guards it explicitly
+       * (`openrange = 0` and return) and `PTR_ShootTraverse` cannot reach it, because a
+       * well-formed WAD never sets the flag without the side -- Freedoom's episode one has 0 of
+       * them. It is guarded here rather than left to dereference `sides[-1]`, which is a crash and
+       * not a wrong picture: the engine reads a third party's bytes, so a malformed map must be a
+       * refusal and never an exception. Found by `--control every-line-passes`, which reaches it
+       * by making the one-sided test answer false. */
+      if (!wall && openBottom >= openTop) wall = true;
+      if (!wall) {
+        const fs = level.sectors[level.sides[L.right].sector];
+        const bs = level.sectors[level.sides[L.left].sector];
+        if (fs.floor !== bs.floor && (openBottom - sz) / dist > slope) wall = true;
+        if (!wall && fs.ceil !== bs.ceil && (openTop - sz) / dist < slope) wall = true;
+      }
+      if (!wall) continue;
+      return { hit: false, reach: dist, wall: it.line };
+    }
+    const th = it.thing;
+    if (th.health <= 0 || th.phase === MOBJ.GONE) continue;
+    if ((th.z + th.height - sz) / dist < slope) continue;  // shot over the thing
+    if ((th.z - sz) / dist > slope) continue;              // shot under the thing
+    if (th === world.player) {
+      const r = damagePlayer(world, th, damage);
+      return { hit: true, at: dist, target: th, player: true, took: r.took, dead: r.dead };
+    }
+    const r = damageMobj(world, th, damage);
+    return { hit: true, at: dist, target: th, killed: Boolean(r.killed) };
+  }
+  return { hit: false, reach };
 }
 
 /**
@@ -4081,6 +4274,10 @@ export function fireWeapon(world, player, inChain = false) {
   const range = w.melee ? FIST_RANGE : ATTACK_RANGE;
   let hits = 0, killed = 0;
   const pellets = w.melee ? 1 : w.shots;
+  /* `P_BulletSlope` is called ONCE per trigger pull, before the pellet loop: `A_FireShotgun` runs
+   * it and then loops seven `P_GunShot`s at the one slope. Running it per pellet would re-aim each
+   * one and turn a spread into seven homing bullets (412). */
+  const aim = bulletSlope(world, player);
   for (let i = 0; i < pellets; i += 1) {
     // The spread is symmetric about the aim, so a single-pellet weapon with a spread still points
     // where the player is looking on average rather than consistently to one side.
@@ -4096,7 +4293,7 @@ export function fireWeapon(world, player, inChain = false) {
      * pellets spread on every shot, so its row must not be gated on the counter. */
     const accurate = w.firstShotAccurate && !player.refire;
     const off = w.spread && !accurate ? pRandomSpread(world.rnd) * w.spread : 0;
-    const r = lineAttack(world, player, player.angle + off, range,
+    const r = lineAttack(world, player, player.angle + off, range, aim.slope,
       rollDamage(world.rnd, w.damage));
     if (r.hit) hits += 1;
     if (r.killed) killed += 1;

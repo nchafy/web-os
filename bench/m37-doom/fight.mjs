@@ -65,6 +65,14 @@ function readingsOf(mod) {
         ctx.p.y = y;
         // `tryMove` sets `sector` on every move, so a teleporting fixture owes the same (396).
         ctx.p.sector = mod.sectorAt(ctx.lvl, x, y);
+        /* ...and it sets `z`, `floorZ` and `ceilZ`, which this did not. The player therefore stood
+         * at the SPAWN's floor height wherever it was put: on E1M1, z 0 inside a sector whose floor
+         * is 176, with the monster's feet 192 up. Nothing could see it while a hitscan had no `z`.
+         * The moment one did, the shot was 156 units below the target at 80 units' range -- a slope
+         * of 1.95 against an aim window of 0.625 -- and three clauses about KILLING went red over a
+         * correct engine (412). A fixture that moves a thing owes every field the mover writes. */
+        const pos = mod.checkPosition(ctx.lvl, ctx.p, x, y, ctx.w);
+        if (pos) { ctx.p.floorZ = pos.floorZ; ctx.p.ceilZ = pos.ceilZ; ctx.p.z = pos.floorZ; }
         ctx.p.angle = Math.atan2(mo.y - y, mo.x - x);
         return mo;
       }
@@ -283,7 +291,8 @@ function readingsOf(mod) {
     let shortened = 0, tried = 0;
     for (let i = 0; i < 64; i += 1) {
       const ang = (i / 64) * Math.PI * 2;
-      const r = mod.lineAttack(w, p, ang, mod.ATTACK_RANGE, 0);
+      // Slope 0 and damage 0: `P_LineAttack`'s own test trace, fired level.
+      const r = mod.lineAttack(w, p, ang, mod.ATTACK_RANGE, 0, 0);
       tried += 1;
       if (r.reach !== undefined && r.reach < mod.ATTACK_RANGE) shortened += 1;
     }
@@ -302,11 +311,95 @@ function readingsOf(mod) {
     if (hidden) {
       const hp0 = hidden.health;
       p.angle = Math.atan2(hidden.y - p.y, hidden.x - p.x);
-      mod.lineAttack(w, p, p.angle, mod.ATTACK_RANGE, 10);
+      mod.lineAttack(w, p, p.angle, mod.ATTACK_RANGE, mod.bulletSlope(w, p).slope, 10);
       out.hiddenSurvived = hidden.health === hp0 ? 1 : 0;
     } else {
       out.hiddenSurvived = 0;
     }
+  }
+
+  /* ---- a bullet has a height ------------------------------------------------------------------
+   *
+   * `P_AimLineAttack` and `PTR_ShootTraverse` (`p_map.c:813-1086`). The port's hitscan had no `z`
+   * at all: a shot was level, a thing's floor made no difference to whether it was reached, and a
+   * two-sided line either blocked every shot or none. A monster on a ledge above the player was hit
+   * by a shot aimed at the wall below it, and a monster in a pit shot back as though it were
+   * standing beside them (412).
+   *
+   * The reading separates the two axes rather than counting hits. Every live monster on three maps
+   * is approached from a standable spot with a clear sight line, and then shot TWICE: once level,
+   * once at `P_BulletSlope`'s aim. A monster whose body spans the shooter's eye must be hit by
+   * both -- the horizontal half is unchanged and a regression there would show here. A monster
+   * entirely above or below that eye must be missed by the level shot, and hit by the aimed one
+   * only when the aim pass actually found it, which is not all of them: Doom's aim window is
+   * +/- 100/160 and its auto-aim reaches 1024 units, so a thing high above at range is correctly
+   * unshootable.
+   *
+   * Three maps and not one, because E1M1 places only four monsters off the shooter's level.
+   */
+  {
+    let placed = 0, atLevel = 0, offLevel = 0, aimFound = 0;
+    let levelHitLevel = 0, levelHitAimed = 0, offHitLevel = 0, offHitAimed = 0;
+    let eyeAbove = -1;
+    for (const name of ["E1M1", "E1M3", "E1M5"]) {
+      const lv = mod.readLevel(wad, name);
+      const w = mod.makeWorld(lv);
+      const p = mod.spawnPlayer(lv);
+      w.player = p;
+      if (eyeAbove < 0) eyeAbove = mod.shootZ(p) - p.z;
+      for (const mo of w.mobjs) {
+        if (mo.health <= 0) continue;
+        // A spot to shoot from, found by asking rather than assumed: eight bearings at four
+        // standoffs, taking the first that has a sight line and room for a player to stand.
+        let spot = null;
+        for (const away of [80, 120, 160, 220]) {
+          for (let b = 0; b < 8 && !spot; b += 1) {
+            const a = (b / 8) * Math.PI * 2;
+            const x = mo.x + Math.cos(a) * away, y = mo.y + Math.sin(a) * away;
+            if (!mod.sightBetween(lv, mo.x, mo.y, x, y)) continue;
+            const pos = mod.checkPosition(lv, p, x, y, w);
+            if (!pos || pos.blockedBy >= 0 || pos.ceilZ - pos.floorZ < p.height) continue;
+            spot = { x, y, floorZ: pos.floorZ, ceilZ: pos.ceilZ, sector: pos.sector };
+          }
+          if (spot) break;
+        }
+        if (!spot) continue;
+        placed += 1;
+        p.x = spot.x; p.y = spot.y; p.z = spot.floorZ; p.floorZ = spot.floorZ;
+        p.ceilZ = spot.ceilZ; p.sector = spot.sector;
+        p.angle = Math.atan2(mo.y - p.y, mo.x - p.x);
+        const sz = mod.shootZ(p);
+        // "Off the shooter's level" is the thing's whole BODY clear of the eye, not its centre:
+        // a 56-tall imp whose feet are 20 units down is still squarely in front of the muzzle.
+        const off = mo.z > sz || mo.z + mo.height < sz;
+        if (off) offLevel += 1; else atLevel += 1;
+        const aim = mod.bulletSlope(w, p);
+        if (aim.target === mo) aimFound += 1;
+        const hp = mo.health;
+        mod.lineAttack(w, p, p.angle, mod.ATTACK_RANGE, 0, 5);
+        const byLevel = mo.health < hp;
+        mo.health = hp;
+        mod.lineAttack(w, p, p.angle, mod.ATTACK_RANGE, aim.slope, 5);
+        const byAimed = mo.health < hp;
+        mo.health = hp;
+        if (off) {
+          if (byLevel) offHitLevel += 1;
+          if (byAimed) offHitAimed += 1;
+        } else {
+          if (byLevel) levelHitLevel += 1;
+          if (byAimed) levelHitAimed += 1;
+        }
+      }
+    }
+    out.slopePlaced = placed;
+    out.slopeAtLevel = atLevel;
+    out.slopeOffLevel = offLevel;
+    out.slopeAimFound = aimFound;
+    out.slopeLevelHitLevel = levelHitLevel;
+    out.slopeLevelHitAimed = levelHitAimed;
+    out.slopeOffHitLevel = offHitLevel;
+    out.slopeOffHitAimed = offHitAimed;
+    out.shootEyeAbove = eyeAbove;
   }
 
   /* ---- a monster notices a player touching it -------------------------------------------------
@@ -819,6 +912,23 @@ ok("a wall shortens a shot", BASE.someRayWasShortened === 1,
 ok("and a monster behind one is not hit through it",
   BASE.hiddenFound === 1 && BASE.hiddenSurvived === 1,
   { found: BASE.hiddenFound, survived: BASE.hiddenSurvived });
+ok("a bullet leaves the eye `shootz` names, which is not the one the renderer draws from",
+  BASE.shootEyeAbove === 36 && BASE.shootEyeAbove !== 41,
+  { above: BASE.shootEyeAbove, viewHeight: 41 });
+ok("a level shot hits a monster level with the shooter, over three maps",
+  BASE.slopePlaced > 200 && BASE.slopeAtLevel > 200
+  && BASE.slopeLevelHitLevel / BASE.slopeAtLevel > 0.9
+  && BASE.slopeLevelHitAimed === BASE.slopeLevelHitLevel,
+  { placed: BASE.slopePlaced, atLevel: BASE.slopeAtLevel,
+    hitLevel: BASE.slopeLevelHitLevel, hitAimed: BASE.slopeLevelHitAimed });
+ok("...and misses every monster whose body is clear of that eye",
+  BASE.slopeOffLevel >= 20 && BASE.slopeOffHitLevel === 0,
+  { offLevel: BASE.slopeOffLevel, hitByALevelShot: BASE.slopeOffHitLevel });
+ok("...which the aim pass then finds, for the ones inside Doom's own aim window",
+  BASE.slopeOffHitAimed > 0 && BASE.slopeOffHitAimed < BASE.slopeOffLevel
+  && BASE.slopeAimFound > BASE.slopeAtLevel * 0.8,
+  { hitWhenAimed: BASE.slopeOffHitAimed, of: BASE.slopeOffLevel,
+    aimFoundATarget: BASE.slopeAimFound });
 /* The fixture's own validity, and the figure is SKILL-dependent: the sweep that chose this spot
  * ran at skill 3 and counted 21 hearers without sight, while this rig builds its world at
  * `SKILL_DEFAULT` and counts 6. Both are correct readings of different monster sets -- a harder
@@ -1019,8 +1129,12 @@ const BREAKS = {
     why: "the trace finds the nearest thing before shortening itself at the wall, so a monster "
       + "behind a closed door is hit whenever it is nearer than the door is far. Every shot in an "
       + "open room is unaffected, which is where this would be tried.",
-    find: "    if (along <= 0 || along > bestAt) continue;",
-    with: "    if (along <= 0) continue;",
+    /* Retargeted when the trace gained a `z` axis (412): the ordering stopped being "shorten,
+     * then search" and became `pathIntercepts`' distance sort, so the needle it broke no longer
+     * exists. The break is the same world reached the same way -- every thing resolved before
+     * every line -- and it moves the same reading. */
+    find: "  out.sort((a, b) => a.frac - b.frac);",
+    with: "  out.sort((a, b) => (a.thing ? 0 : 1) - (b.thing ? 0 : 1));",
     /* Declared twice wrongly before the run settled it, and both errors are worth keeping.
      *
      * First `pullsToKill`, on the reasoning that shooting through a wall changes a kill. It does
@@ -1032,13 +1146,94 @@ const BREAKS = {
      * accepted first, so the hidden one survives in both worlds. A reading that can hold for an
      * unrelated reason is not a control's subject.
      *
-     * What moves is `raysHitAWall`, 64 to 55: a ray that accepts a thing beyond the wall returns
-     * without a `reach`, so nine of the sweep's rays stop reporting the wall they crossed. The
-     * clause asserting the shortening is the one coupled to the ordering, which is the opposite of
-     * what was declared first. */
-    mustMove: ["raysHitAWall"],
-    mustHold: ["someRayWasShortened", "ignoresBehind", "green", "pullsToKill", "hiddenSurvived"],
+     * It moved `raysHitAWall` 64 to 55 while the trace resolved walls first and then searched. It
+     * no longer does, and that is the third wrong declaration on one control: with the intercepts
+     * sorted by distance (412), no ray of the 64-ray sweep carries a thing at slope 0, so
+     * reordering the list cannot change what that sweep reports. `every-line-passes` is the
+     * clause's break now.
+     *
+     * What this moves is the slope sweep, and in the direction that reads backwards until the
+     * mechanism is named: hits go DOWN, 209 of 220 to 172. A thing beyond the wall being accepted
+     * means a FARTHER monster absorbs the bullet, so the monster under test is not the one that
+     * was hurt. "Hit something" and "hit the thing aimed at" are two readings and only the second
+     * sees this. */
+    mustMove: ["slopeAimFound", "slopeLevelHitLevel", "slopeLevelHitAimed", "walkedFromSpawn",
+      "livePixels"],
+    mustHold: ["someRayWasShortened", "raysHitAWall", "ignoresBehind", "green", "pullsToKill",
+      "hiddenSurvived", "shootEyeAbove", "slopeOffHitLevel"],
   },
+  /* The tree as it shipped: a hitscan with no `z`. The thing tests in `PTR_ShootTraverse` are what
+   * make a bullet have a height at all, and without them the shot is level and the aim pass is
+   * decoration -- `offHitLevel` and `offHitAimed` both go to every monster on the ray. */
+  "no-thing-slope": {
+    why: "`PTR_ShootTraverse`'s two slope tests on a thing removed (`p_map.c:984-990`), which is "
+      + "the tree as it shipped: a bullet is level, so a monster on a ledge above the player is "
+      + "hit by a shot aimed at the wall beneath it and one in a pit is hit through the floor "
+      + "(412)",
+    find: "    if ((th.z + th.height - sz) / dist < slope) continue;  // shot over the thing",
+    with: "    if (false) continue;",
+    mustMove: ["slopeOffHitLevel", "slopeOffHitAimed"],
+    mustHold: ["slopeAtLevel", "slopeOffLevel", "slopePlaced", "shootEyeAbove",
+      "slopeLevelHitLevel", "pullsToKill", "someRayWasShortened"],
+  },
+
+  /* The aim pass reaching no thing, which is the other half. The shot still has a height -- a
+   * level bullet still clears a step -- so this is NOT `no-thing-slope` written twice: a player
+   * aiming at a monster above them gets slope 0 and misses, where the control above gets a hit
+   * from any slope at all. */
+  "aim-finds-no-thing": {
+    why: "`P_AimLineAttack` never sets `linetarget`, so there is no auto-aim: every shot goes out "
+      + "level and a monster above or below the shooter cannot be shot at all",
+    find: "    return { slope: (tTop + tBottom) / 2, target: th };",
+    with: "    continue;",
+    mustMove: ["slopeAimFound", "slopeOffHitAimed"],
+    mustHold: ["slopeOffHitLevel", "slopeLevelHitLevel", "slopeLevelHitAimed",
+      "slopeAtLevel", "slopeOffLevel", "shootEyeAbove"],
+  },
+
+  /* The eye at the renderer's height. Declared as moving `shootEyeAbove` ALONE on the reasoning
+   * that 5 units of muzzle height cannot change which monsters are hit, and the gate refused it:
+   * three of 243 monsters cross between the two partitions, since the test is whether the eye is
+   * inside the body and a body's top edge is exactly where 5 units matters. The measurement is
+   * better than the reasoning was -- the figure is what makes the control precise, and the three
+   * reclassified monsters are what makes it reach. */
+  "eye-at-the-view-height": {
+    why: "`shootz` taken as `VIEW_HEIGHT` rather than `(height>>1) + 8`, which is the plausible "
+      + "wrong reading: the renderer's eye is 41 units up and the muzzle is 36. Over three maps it "
+      + "moves 3 of 243 monsters across the level/off-level line, which is why a clause reading "
+      + "only hit counts could not see it",
+    find: "  return mo.z + Math.floor((mo.height || PLAYER_HEIGHT) / 2) + 8;",
+    with: "  return mo.z + VIEW_HEIGHT;",
+    mustMove: ["shootEyeAbove", "slopeAtLevel", "slopeOffLevel", "slopeLevelHitLevel",
+      "slopeLevelHitAimed", "slopeOffHitAimed"],
+    mustHold: ["slopeOffHitLevel", "slopePlaced", "slopeAimFound", "pullsToKill",
+      "someRayWasShortened"],
+  },
+
+  /* The clause about a wall SHORTENING a shot needs its own break, and `wall-after-thing` turned
+   * out not to be it: with the trace sorted by distance, no ray of the 64-ray sweep has a thing
+   * on it at slope 0, so reordering moves nothing there. This removes the one-sided-line test
+   * instead, which is what makes a wall a wall. */
+  "every-line-passes": {
+    why: "`PTR_ShootTraverse`'s `!(li->flags & ML_TWOSIDED)` test removed, so no line is ever a "
+      + "wall: a bullet crosses the map and hits whatever is on the ray, through every door and "
+      + "every outside face",
+    /* Aimed at the DECISION and not at the one-sided test, and the first attempt is the lesson:
+     * breaking `(L.flags & ML_TWOSIDED) === 0` alone was shadowed by the malformed-line guard
+     * that same run added -- `openingOf` answers a zero range for a line with no back side, so
+     * every one-sided line was still a wall and the control reached nothing while reporting
+     * green. That is `CLAUDE.md`'s fifth species: an earlier gate refusing the input before the
+     * gate under test can run. */
+    find: "      if (!wall) continue;",
+    with: "      continue;",
+    /* `hiddenSurvived` was declared here and holds, for the reason `wall-after-thing` already
+     * records: a NEARER monster on the same ray absorbs the shot, so the hidden one survives in
+     * both worlds. A reading that holds for an unrelated reason is not a control's subject. */
+    mustMove: ["someRayWasShortened", "raysHitAWall"],
+    mustHold: ["shootEyeAbove", "slopeOffHitLevel", "slopeAtLevel", "slopeOffLevel",
+      "hiddenFound", "hiddenSurvived", "pullsToKill"],
+  },
+
   "corpse-stays-solid": {
     why: "`A_Fall` never clears the blocking, so every corpse goes on blocking the corridor it "
       + "died in. The picture is correct -- the death animation plays -- and the level slowly "
