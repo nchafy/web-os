@@ -2538,6 +2538,11 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
        * and not the same event (416). */
       teleports: 0,
       teleportStomps: 0,
+      /* The two thinkers that give way to something standing in them. A door that reopened and a
+       * lift that retreated are both "the plane answered crushed", and both are a reader who is
+       * still alive -- counted apart because only one of them is reachable on a given map (417). */
+      doorsReopened: 0,
+      liftsRetreated: 0,
     },
   };
 }
@@ -2547,6 +2552,153 @@ function approach(from, to, speed) {
   if (from < to) return { v: Math.min(to, from + speed), done: from + speed >= to };
   if (from > to) return { v: Math.max(to, from - speed), done: from - speed <= to };
   return { v: to, done: true };
+}
+
+/** `result_e` (`p_spec.h`): what one tic of a moving plane did. */
+export const PLANE = Object.freeze({ OK: 0, CRUSHED: 1, PASTDEST: 2 });
+
+/**
+ * The bounding box of a sector's own boundary lines, cached per world.
+ *
+ * Doom keeps `sector->blockbox`, built at load, and `P_ChangeSector` walks the blockmap cells
+ * inside it. There is no blockmap of things here, so the box is the selection: a thing whose own
+ * box overlaps it is re-clipped and nothing else is. The granularity differs from the original's
+ * -- a blockmap cell is 128 units, so Doom over-selects and this does not -- and the answer cannot:
+ * `P_ThingHeightClip` re-reads a thing's own position, so a thing the sector does not touch is
+ * clipped to the same heights it already had.
+ */
+function sectorBox(world, secIndex) {
+  if (!world.secBoxes) world.secBoxes = new Map();
+  const had = world.secBoxes.get(secIndex);
+  if (had) return had;
+  const { level } = world;
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  /* `.get` and not `[secIndex]`: `secLines` is a Map, and bracket-indexing one answers `undefined`
+   * for every key. The box was then four Infinities, which selects NOTHING -- `nofit` was false on
+   * every tic, the door closed through the reader, and the mechanism reported the same green as a
+   * working one. Measured before any clause was written, which is the only reason it was seen. */
+  for (const li of world.secLines.get(secIndex) || []) {
+    const L = level.lines[li];
+    for (const v of [L.v1, L.v2]) {
+      const x = level.vertX[v], y = level.vertY[v];
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < bottom) bottom = y;
+      if (y > top) top = y;
+    }
+  }
+  const box = { left, right, bottom, top };
+  world.secBoxes.set(secIndex, box);
+  return box;
+}
+
+/**
+ * `P_ThingHeightClip` (`p_map.c:530-556`): re-read a thing's floor and ceiling after a plane moved,
+ * and say whether it still fits.
+ *
+ * **`onfloor` is taken BEFORE the re-read**, and that is the whole function: a thing standing on
+ * the floor rides it up and down, and one in the air is only pushed when the ceiling comes for it.
+ * Deciding afterwards makes every thing a walker, so a floating monster is dragged to the floor by
+ * any door in the room.
+ */
+function thingHeightClip(world, thing) {
+  const onfloor = thing.z === thing.floorZ;
+  const pos = checkPosition(world.level, thing, thing.x, thing.y, world);
+  // Off the map there is nothing to clip against, and `P_CheckPosition` cannot fail there.
+  if (!pos) return true;
+  thing.floorZ = pos.floorZ;
+  thing.ceilZ = pos.ceilZ;
+  if (onfloor) thing.z = thing.floorZ;
+  else if (thing.z + thing.height > thing.ceilZ) thing.z = thing.ceilZ - thing.height;
+  return thing.ceilZ - thing.floorZ >= thing.height;
+}
+
+/**
+ * `P_ChangeSector` and `PIT_ChangeSector` (`p_map.c:1255-1337`): re-clip everything the sector
+ * touches, and report whether anything no longer fits.
+ *
+ * The return value is the one thing a plane needs: `nofit` is what `T_MovePlane` turns into
+ * `crushed`, which is what makes a door reopen on the player standing under it. Without it a
+ * closing door passes through a reader and seals them into the floor, and nothing is raised
+ * anywhere -- the sector's heights are perfectly consistent and the player's are not.
+ *
+ * **A corpse is flattened rather than counted.** `PIT_ChangeSector` puts it on `S_GIBS` and clears
+ * `MF_SOLID`, `height` and `radius`, so a body under a door stops being an obstruction instead of
+ * holding the door open for ever. There is no gib sprite in the shipped WAD, so the three field
+ * writes happen and the state does not.
+ *
+ * **`crushchange` is not a parameter here, and that is a measurement and not a shortcut.** The flag
+ * makes `PIT_ChangeSector` damage 10 every fourth tic, and `EV_DoFloor` passes it true for exactly
+ * one row -- `raiseFloorCrush` -- while the ceiling crushers that use it are `EV_DoCeiling`'s 6,
+ * 25, 73 and 77. Episode one uses NONE of those: the ten line specials its nine maps use and this
+ * engine lacks are 97, 48, 126, 125, 46, 20, 138, 107, 53 and 133. So a `crush` argument would be
+ * a parameter every caller fills with `false`. Restoring it is part of adding a crusher, and the
+ * figure to restore it with is 10 every fourth tic -- `!(leveltime&3)` -- not 10 a tic, which
+ * kills a 100-health player in 40 tics instead of 160.
+ */
+function changeSector(world, secIndex) {
+  const box = sectorBox(world, secIndex);
+  let nofit = false;
+  const things = world.player ? [world.player, ...world.mobjs] : world.mobjs;
+  for (const th of things) {
+    if (th.phase === MOBJ.GONE) continue;
+    const r = th.radius || 0;
+    if (th.x + r < box.left || th.x - r > box.right) continue;
+    if (th.y + r < box.bottom || th.y - r > box.top) continue;
+    if (thingHeightClip(world, th)) continue;
+    if (th.health <= 0) {
+      // "crunch bodies to giblets"
+      th.solid = false;
+      th.height = 0;
+      th.radius = 0;
+      continue;
+    }
+    /* `if (!(thing->flags & MF_SHOOTABLE)) return true;` -- "assume it is bloody gibs or
+     * something". Everything still here has health, which is this port's spelling of shootable,
+     * so the test is the branch above and not a second one. */
+    nofit = true;
+  }
+  return nofit;
+}
+
+/**
+ * `T_MovePlane` (`p_floor.c:46-199`): one tic of a floor or ceiling, with the crush test.
+ *
+ * The four arms are NOT the same function with a sign, which is why they are spelled out:
+ *
+ * - **The ceiling going up cannot be refused at all.** Its crush block is inside `#if 0`
+ *   (`p_floor.c:178-186`), so a door opening never answers `crushed` however little room there is.
+ * - **At the destination the plane reverts and still answers `pastdest`.** `//return crushed;` is
+ *   commented out in all four arms, so a thinker that has arrived is removed even though its plane
+ *   went back. This is how Doom leaves a closed door's sector at its OPEN height with no thinker on
+ *   it when something was standing in the way on the last tic.
+ * - **A blocked plane REVERTS and then says `crushed`.** The one arm that keeps its new height is
+ *   `if (crush == true) return crushed;` on the floor rising and the ceiling falling, and `crush`
+ *   is false for every thinker this table builds -- see `changeSector`, which carries the
+ *   measurement. So the revert is unconditional here, and restoring that arm is part of adding a
+ *   crusher.
+ *
+ * `dir` is derived from the heights rather than carried: the original's thinkers hold a direction
+ * and pass it, and the two can only disagree at the exact destination, where `approach` has already
+ * answered `done`.
+ */
+function movePlane(world, secIndex, speed, dest, ceiling) {
+  const sec = world.level.sectors[secIndex];
+  const key = ceiling ? "ceil" : "floor";
+  const lastpos = sec[key];
+  const dir = dest > lastpos ? 1 : -1;
+  const r = approach(lastpos, dest, speed);
+  sec[key] = r.v;
+  if (ceiling && dir > 0 && !r.done) {
+    changeSector(world, secIndex);
+    return PLANE.OK;
+  }
+  if (!changeSector(world, secIndex)) return r.done ? PLANE.PASTDEST : PLANE.OK;
+  sec[key] = lastpos;
+  changeSector(world, secIndex);
+  // `//return crushed;` is commented out at the destination, so an arrival reverts and still ends
+  // the thinker. Only a plane still on its way answers `crushed`.
+  return r.done ? PLANE.PASTDEST : PLANE.CRUSHED;
 }
 
 /**
@@ -2569,9 +2721,23 @@ function doorThinker(world, secIndex, row) {
         return false;
       }
       const target = this.state === "opening" ? this.top : this.bottom;
-      const r = approach(sec.ceil, target, this.speed);
-      sec.ceil = r.v;
-      if (!r.done) return false;
+      const res = movePlane(world, secIndex, this.speed, target, true);
+      /* `T_VerticalDoor`'s `else if (res == crushed)` (`p_doors.c:151-165`): a door that came down
+       * on something GOES BACK UP, and only `close` and `blazeClose` refuse to -- those are the
+       * doors a map closes deliberately. `closeWaitOpen` is the original's `close30ThenOpen` and
+       * takes the default branch, so it reopens.
+       *
+       * Without this a closing door passes straight through the reader standing under it and seals
+       * them into the floor, with every height in the sector perfectly consistent and nothing
+       * raised anywhere (417). */
+      if (res === PLANE.CRUSHED) {
+        if (this.kind !== "close") {
+          this.state = "opening";
+          world.stats.doorsReopened += 1;
+        }
+        return false;
+      }
+      if (res !== PLANE.PASTDEST) return false;
       if (this.kind === "openWaitClose" && this.state === "opening") {
         this.state = "waiting"; this.wait = VDOORWAIT; return false;
       }
@@ -2597,9 +2763,20 @@ function platThinker(world, secIndex, row) {
         if (this.wait <= 0) this.state = "up";
         return false;
       }
-      const r = approach(sec.floor, this.state === "down" ? this.low : this.high, this.speed);
-      sec.floor = r.v;
-      if (!r.done) return false;
+      const up = this.state === "up";
+      const res = movePlane(world, secIndex, this.speed, up ? this.high : this.low, false);
+      /* `T_PlatRaise`'s `if (res == crushed && (!plat->crush))` (`p_plats.c:73-79`): a lift rising
+       * into something RETREATS -- it waits and goes back down -- and only a `raiseFloorCrush` plat
+       * ignores that, which `downWaitUpStay` is not. The descent passes `crush = false` and the
+       * thinker tests only `pastdest`, so a lift going down is stopped by nothing: `T_MovePlane`
+       * reverts it and it tries again next tic. */
+      if (up && res === PLANE.CRUSHED) {
+        this.wait = PLATWAIT;
+        this.state = "down";
+        world.stats.liftsRetreated += 1;
+        return false;
+      }
+      if (res !== PLANE.PASTDEST) return false;
       if (this.state === "down") { this.state = "waiting"; this.wait = PLATWAIT; return false; }
       return true;
     },
@@ -2623,9 +2800,11 @@ function floorThinker(world, secIndex, row) {
   return {
     verb: "floor", sector: secIndex, speed: row.speed, target,
     tick() {
-      const r = approach(sec.floor, this.target, this.speed);
-      sec.floor = r.v;
-      return r.done;
+      /* `T_MoveFloor` reads only `pastdest` (`p_floor.c:216`), so a blocked floor is not a case:
+       * `T_MovePlane` has already put it back and it tries again next tic. `floor->crush` is false
+       * for every row `EV_DoFloor` builds except `raiseFloorCrush`, which this table has no row
+       * for, so there is no crush argument at all -- `changeSector` carries that measurement. */
+      return movePlane(world, secIndex, this.speed, this.target, false) === PLANE.PASTDEST;
     },
   };
 }

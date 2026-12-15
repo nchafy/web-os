@@ -696,6 +696,178 @@ function readingsOf(mod) {
     out.monsterStepRefused = refusedTheStep;
   }
 
+  /**
+   * `T_MovePlane`'s `crushed` result, which this engine did not have (417). A closing door passed
+   * straight through the reader standing under it and sealed them into the floor, with every height
+   * in the sector perfectly consistent and nothing raised anywhere -- the shape no screenshot and
+   * no sector reading can tell from a correct one.
+   *
+   * The subject is a REAL door on a REAL map with the player in the doorway, and the monsters are
+   * taken out of the world first: 400 tics of E1M1 kills a stationary player, and a dead one is
+   * flattened by `PIT_ChangeSector` rather than counted, so the clause would read 0 reopens over a
+   * correct engine.
+   */
+  const doorwayOf = (lv, w, p, L) => {
+    const mx = (lv.vertX[L.v1] + lv.vertX[L.v2]) / 2;
+    const my = (lv.vertY[L.v1] + lv.vertY[L.v2]) / 2;
+    const pos = mod.checkPosition(lv, p, mx, my, w);
+    if (!pos) return null;
+    p.x = mx; p.y = my; p.sector = pos.sector;
+    p.floorZ = pos.floorZ; p.ceilZ = pos.ceilZ; p.z = pos.floorZ;
+    return pos;
+  };
+  {
+    const lv = mod.readLevel(wad, "E1M1");
+    const li = lv.lines.findIndex((L) => L.special === 1);
+    const L = lv.lines[li];
+    const sec = lv.sides[L.left].sector;
+    const w = mod.makeWorld(lv);
+    const p = mod.spawnPlayer(lv);
+    w.player = p;
+    w.mobjs.length = 0;
+    mod.fireLine(w, li, TRIG.USE, p, 0);
+    for (let i = 0; i < 70; i += 1) mod.runTic(w);
+    out.doorOpenBeforeTheBlock = lv.sectors[sec].ceil;
+    doorwayOf(lv, w, p, L);
+    let lowest = Infinity;
+    for (let i = 0; i < 400 && w.stats.doorsReopened < 2; i += 1) {
+      mod.runTic(w);
+      if (lv.sectors[sec].ceil < lowest) lowest = lv.sectors[sec].ceil;
+    }
+    /* The door comes down to exactly the player's own height above the floor and then gives way,
+     * because `P_ThingHeightClip` refuses the tic that would leave less. A number and not a
+     * boolean: "it reopened" holds for a door that reopened 4 units down. */
+    out.doorLowestGapOverAPlayer = lowest - lv.sectors[sec].floor;
+    out.doorsReopenedOverAPlayer = w.stats.doorsReopened;
+    out.playerSurvivedTheDoor = p.health === 100 ? 1 : 0;
+  }
+
+  /* ...and a `close` door does NOT give way. `T_VerticalDoor`'s crushed arm has `close` and
+   * `blazeClose` fall through with the comment "DO NOT GO BACK UP!" (`p_doors.c:153-156`), so the
+   * door stops on the reader and keeps trying for ever. Episode one has exactly one such line --
+   * special 75 on E1M7 -- in a sector with no standable spot, so the row is exercised here by
+   * retagging E1M1's manual door in the probe's own level, which is the only way to reach it. */
+  {
+    const lv = mod.readLevel(wad, "E1M1");
+    const li = lv.lines.findIndex((L) => L.special === 1);
+    const L = lv.lines[li];
+    const sec = lv.sides[L.left].sector;
+    const w = mod.makeWorld(lv);
+    const p = mod.spawnPlayer(lv);
+    w.player = p;
+    w.mobjs.length = 0;
+    mod.fireLine(w, li, TRIG.USE, p, 0);
+    for (let i = 0; i < 70; i += 1) mod.runTic(w);
+    w.thinkers.length = 0;
+    w.active.clear();
+    doorwayOf(lv, w, p, L);
+    lv.sectors[sec].tag = 30001;
+    L.tag = 30001;
+    L.special = 75;
+    out.closeDoorFired = mod.fireLine(w, li, TRIG.WALK, p, 0).fired ? 1 : 0;
+    for (let i = 0; i < 300; i += 1) mod.runTic(w);
+    out.closeDoorGapOverAPlayer = lv.sectors[sec].ceil - lv.sectors[sec].floor;
+    out.closeDoorReopened = w.stats.doorsReopened;
+    out.closeDoorStillTrying = w.thinkers.length;
+    out.playerSurvivedTheCloseDoor = p.health === 100 ? 1 : 0;
+  }
+
+  /**
+   * `T_PlatRaise`'s own half: a lift rising into something RETREATS -- it waits and goes back down
+   * (`p_plats.c:73-79`). Two thinkers, two behaviours, and a door's reopen holds over a lift that
+   * does not.
+   *
+   * A `downWaitUpStay` lift returns to its OWN floor, so a reader riding it up always fits and the
+   * retreat is unreachable on an unmodified map. The probe lowers the shaft's ceiling to 32 above
+   * the raised floor, which leaves the player fitting at the bottom and not at the top -- the
+   * geometry Doom's crushing lifts have, made out of a real E1M1 lift rather than invented.
+   */
+  {
+    const lv = mod.readLevel(wad, "E1M1");
+    const li = lv.lines.findIndex((L) => L.special === 88);
+    const L = lv.lines[li];
+    let s0 = -1;
+    for (let s = 0; s < lv.sectors.length && s0 < 0; s += 1) {
+      if (lv.sectors[s].tag === L.tag) s0 = s;
+    }
+    const sec = lv.sectors[s0];
+    const high = sec.floor;
+    sec.ceil = high + 32;
+    const w = mod.makeWorld(lv);
+    const p = mod.spawnPlayer(lv);
+    w.player = p;
+    w.mobjs.length = 0;
+    mod.fireLine(w, li, TRIG.WALK, p, 0);
+    for (let i = 0; i < 80; i += 1) mod.runTic(w);
+    out.liftWaitingAtTheBottom = w.thinkers[0] && w.thinkers[0].state === "waiting" ? 1 : 0;
+    let placed = null;
+    for (const l2 of w.secLines.get(s0) || []) {
+      const L2 = lv.lines[l2];
+      const mx = (lv.vertX[L2.v1] + lv.vertX[L2.v2]) / 2;
+      const my = (lv.vertY[L2.v1] + lv.vertY[L2.v2]) / 2;
+      const nx = -(lv.vertY[L2.v2] - lv.vertY[L2.v1]);
+      const ny = lv.vertX[L2.v2] - lv.vertX[L2.v1];
+      const nl = Math.hypot(nx, ny) || 1;
+      for (const d of [20, 28, 40, 56]) {
+        for (const sg of [1, -1]) {
+          const x = mx + (nx / nl) * d * sg, y = my + (ny / nl) * d * sg;
+          const pos = mod.checkPosition(lv, p, x, y, w);
+          if (!pos || pos.blockedBy >= 0 || pos.sector !== s0) continue;
+          if (pos.ceilZ - pos.floorZ < p.height) continue;
+          placed = { x, y, pos };
+          break;
+        }
+        if (placed) break;
+      }
+      if (placed) break;
+    }
+    if (placed) {
+      p.x = placed.x; p.y = placed.y; p.sector = s0;
+      p.floorZ = placed.pos.floorZ; p.ceilZ = placed.pos.ceilZ; p.z = placed.pos.floorZ;
+      let peak = sec.floor;
+      for (let i = 0; i < 400 && w.stats.liftsRetreated < 2; i += 1) {
+        mod.runTic(w);
+        if (sec.floor > peak) peak = sec.floor;
+      }
+      out.liftPeakGapUnderTheCeiling = sec.ceil - peak;
+      out.liftsRetreated = w.stats.liftsRetreated;
+      out.playerSurvivedTheLift = p.health === 100 ? 1 : 0;
+    } else {
+      out.liftPeakGapUnderTheCeiling = -1;
+      out.liftsRetreated = -1;
+      out.playerSurvivedTheLift = -1;
+    }
+  }
+
+  /* "crunch bodies to giblets": a corpse under a door is FLATTENED and stops being an obstruction
+   * (`p_map.c:1268-1277`). Without it a dead monster in a doorway holds the door open for ever,
+   * which is a level that cannot be closed behind the reader -- and it is the same `nofit` that
+   * saves a live one, so the two cannot be checked by one clause. */
+  {
+    const lv = mod.readLevel(wad, "E1M1");
+    const li = lv.lines.findIndex((L) => L.special === 1);
+    const L = lv.lines[li];
+    const sec = lv.sides[L.left].sector;
+    const w = mod.makeWorld(lv);
+    const p = mod.spawnPlayer(lv);
+    w.player = p;
+    const victim = w.mobjs.find((x) => x.monster && x.health > 0);
+    mod.fireLine(w, li, TRIG.USE, p, 0);
+    for (let i = 0; i < 70; i += 1) mod.runTic(w);
+    const mx = (lv.vertX[L.v1] + lv.vertX[L.v2]) / 2;
+    const my = (lv.vertY[L.v1] + lv.vertY[L.v2]) / 2;
+    const pos = mod.checkPosition(lv, victim, mx, my, w);
+    victim.x = mx; victim.y = my; victim.sector = pos.sector;
+    victim.floorZ = pos.floorZ; victim.ceilZ = pos.ceilZ; victim.z = pos.floorZ;
+    // The player stands clear, so the only thing in the doorway is the body.
+    mod.damageMobj(w, victim, 10000);
+    out.corpseInTheDoorway = victim.health <= 0 ? 1 : 0;
+    for (let i = 0; i < 400; i += 1) mod.runTic(w);
+    out.corpseFlattened = victim.height === 0 && victim.radius === 0 ? 1 : 0;
+    out.doorShutOverACorpse = lv.sectors[sec].ceil === lv.sectors[sec].floor ? 1 : 0;
+    out.doorsReopenedOverACorpse = w.stats.doorsReopened;
+  }
+
   return out;
 }
 
@@ -796,6 +968,27 @@ ok("a monster that walks onto a teleporter goes through it, every time its step 
   && BASE.monsterSteppedThrough + BASE.monsterStepRefused === BASE.monsterStepsOntoATeleporter,
   { tried: BASE.monsterStepsOntoATeleporter, through: BASE.monsterSteppedThrough,
     stepRefused: BASE.monsterStepRefused });
+ok("a door closing on a player stops at the player's own height and goes back up",
+  BASE.doorOpenBeforeTheBlock === -4 && BASE.doorLowestGapOverAPlayer === 56
+  && BASE.doorsReopenedOverAPlayer === 2 && BASE.playerSurvivedTheDoor === 1,
+  { openWas: BASE.doorOpenBeforeTheBlock, lowestGap: BASE.doorLowestGapOverAPlayer,
+    reopened: BASE.doorsReopenedOverAPlayer, survived: BASE.playerSurvivedTheDoor });
+ok("...and a `close` door stops on them and keeps trying, because it may not go back up",
+  BASE.closeDoorFired === 1 && BASE.closeDoorGapOverAPlayer === 56
+  && BASE.closeDoorReopened === 0 && BASE.closeDoorStillTrying === 1
+  && BASE.playerSurvivedTheCloseDoor === 1,
+  { fired: BASE.closeDoorFired, gap: BASE.closeDoorGapOverAPlayer,
+    reopened: BASE.closeDoorReopened, thinkers: BASE.closeDoorStillTrying });
+ok("a lift rising into a player retreats instead, and the lift is the other thinker",
+  BASE.liftWaitingAtTheBottom === 1 && BASE.liftPeakGapUnderTheCeiling === 56
+  && BASE.liftsRetreated === 2 && BASE.playerSurvivedTheLift === 1,
+  { waited: BASE.liftWaitingAtTheBottom, peakGap: BASE.liftPeakGapUnderTheCeiling,
+    retreated: BASE.liftsRetreated, survived: BASE.playerSurvivedTheLift });
+ok("a corpse in a doorway is flattened, so the door shuts over it rather than on it for ever",
+  BASE.corpseInTheDoorway === 1 && BASE.corpseFlattened === 1
+  && BASE.doorShutOverACorpse === 1 && BASE.doorsReopenedOverACorpse === 0,
+  { dead: BASE.corpseInTheDoorway, flattened: BASE.corpseFlattened,
+    shut: BASE.doorShutOverACorpse, reopened: BASE.doorsReopenedOverACorpse });
 ok("a shut door is a sector no player can stand in, and opening it makes one they can",
   BASE.doorSectorStandableShut === 0 && BASE.doorSectorStandableOpen === 1
   && BASE.doorSectorHeadroomOpen > BASE.doorSectorHeadroomShut + 56,
@@ -1042,6 +1235,64 @@ const BREAKS = {
     mustHold: ["w1TeleportFailedWithNoDestination", "w1TeleportSpentOnFailure", "teleportLines",
       "teleportDestinationsFound", "teleportBackSideFired", "teleportReaction", "teleportsFired",
       "doorPeak"],
+  },
+  /* ---- the crush result (417) ---- */
+  "no-crush-test": {
+    why: "the tree before 417: `T_MovePlane` has no `crushed` result, so a plane never asks "
+      + "whether "
+      + "anything is standing in it. A closing door passes through the reader and seals them into "
+      + "the floor at full health, with every height in the sector consistent and nothing raised "
+      + "anywhere -- which is why no clause in this file caught it for the whole milestone",
+    find: "  if (!changeSector(world, secIndex)) return r.done ? PLANE.PASTDEST : PLANE.OK;",
+    with: "  if (true) return r.done ? PLANE.PASTDEST : PLANE.OK;",
+    mustMove: ["doorLowestGapOverAPlayer", "doorsReopenedOverAPlayer", "closeDoorGapOverAPlayer",
+      "liftPeakGapUnderTheCeiling", "liftsRetreated", "corpseFlattened"],
+    /* `playerSurvivedTheDoor` HOLDS, and that is the finding rather than an omission: without a
+     * crusher there is no crush damage anywhere in this engine, so the reader is not hurt -- they
+     * are sealed. A clause reading health alone would be green in both worlds. */
+    mustHold: ["playerSurvivedTheDoor", "playerSurvivedTheCloseDoor", "playerSurvivedTheLift",
+      "doorOpenBeforeTheBlock", "closeDoorFired", "doorPeak", "liftBottom", "teleportsFired"],
+  },
+  "box-selects-nothing": {
+    why: "the defect this shipped with for one measurement: `secLines` is a Map and the sector box "
+      + "read it with brackets, so every bound was Infinity and the selection was EMPTY. `nofit` "
+      + "was false on every tic and the whole mechanism reported the same green as a working one. "
+      + "Caught by measuring the door before a clause existed, and by nothing else",
+    /* The needle carries the line after it, because `floodSound` has the identical loop header
+     * (`src/bin/doom.mjs:4207`) and the gate refuses a needle that matches twice. */
+    find: "  for (const li of world.secLines.get(secIndex) || []) {\n"
+      + "    const L = level.lines[li];\n    for (const v of [L.v1, L.v2]) {",
+    with: "  for (const li of world.secLines[secIndex] || []) {\n"
+      + "    const L = level.lines[li];\n    for (const v of [L.v1, L.v2]) {",
+    mustMove: ["doorLowestGapOverAPlayer", "doorsReopenedOverAPlayer", "closeDoorGapOverAPlayer",
+      "liftPeakGapUnderTheCeiling", "liftsRetreated", "corpseFlattened"],
+    mustHold: ["playerSurvivedTheDoor", "doorOpenBeforeTheBlock", "closeDoorFired", "doorPeak",
+      "liftBottom", "teleportsFired"],
+  },
+  "close-doors-reopen-too": {
+    why: "`T_VerticalDoor`'s \"DO NOT GO BACK UP!\" dropped (`p_doors.c:153-156`), so a door a map "
+      + "closes deliberately bounces off the reader instead. The two kinds are one line apart and "
+      + "the behaviour is opposite, which is why the reopen is asserted on one and refused on the "
+      + "other rather than once",
+    find: "        if (this.kind !== \"close\") {",
+    with: "        if (true) {",
+    mustMove: ["closeDoorReopened", "closeDoorStillTrying"],
+    mustHold: ["doorsReopenedOverAPlayer", "doorLowestGapOverAPlayer",
+      "liftsRetreated", "corpseFlattened", "doorPeak"],
+  },
+  "corpse-holds-the-door": {
+    why: "\"crunch bodies to giblets\" dropped (`p_map.c:1268-1277`), so a dead monster in a "
+      + "doorway is counted as an obstruction and holds the door open for ever. The same `nofit` "
+      + "saves a live reader, so one clause cannot check both: a tree that flattens nothing is "
+      + "indistinguishable from a correct one wherever nothing has died",
+    /* The needle is the WHOLE branch and not the three field writes inside it: leaving the
+     * `continue` in place skips the corpse anyway, so `nofit` stays false, the door still shuts,
+     * and the control moved one reading over a world it had not built. */
+    find: "    if (th.health <= 0) {",
+    with: "    if (false) {",
+    mustMove: ["corpseFlattened", "doorShutOverACorpse", "doorsReopenedOverACorpse"],
+    mustHold: ["doorsReopenedOverAPlayer", "doorLowestGapOverAPlayer", "closeDoorReopened",
+      "liftsRetreated", "corpseInTheDoorway", "doorPeak"],
   },
 };
 

@@ -5700,3 +5700,66 @@ and
     SHORTER than the monster's step, because a crossing is tested on the centre's path: a zombie
     moves 8 units a tic, so a spot 22 units out leaves the centre 14 short of the line. 13 of 16
     step through and the other 3 had their step refused; none crossed without teleporting.
+
+417. **A closing door passed straight through the player standing under it, and nothing was raised
+    anywhere.** `T_MovePlane` (`p_floor.c:46-199`) returns one of three results and this engine's
+    plane movers returned only "arrived"; the `crushed` result is what makes a door reopen on a
+    reader and a lift retreat. Without it the door's ceiling reaches the door's floor with the
+    reader between them, every height in the sector perfectly consistent, and the reader sealed into
+    the floor at full health. No screenshot and no sector reading can tell that from a correct
+    engine, which is why 23 clauses in `bench/m37-doom/specials.mjs` held over it.
+
+    Measured on E1M1's first manual door with the player in the doorway: the ceiling comes down to
+    exactly **56 above the floor — the player's own height — and goes back up**, twice in 400 tics,
+    and the player keeps all 100 health. `P_ThingHeightClip` (`p_map.c:530-556`) is what refuses the
+    tic that would leave less.
+
+    **The four arms of `T_MovePlane` are not one function with a sign.** The ceiling going UP cannot
+    be refused at all — its crush block is inside `#if 0` (`p_floor.c:178-186`) — so an opening door
+    never answers `crushed`. At the destination the plane REVERTS and still answers `pastdest`,
+    because `//return crushed;` is commented out in all four arms; that is how Doom leaves a blocked
+    door's sector at its open height with no thinker on it.
+
+    **A door reopens and a lift retreats, and the two are separate transcriptions.**
+    `T_VerticalDoor`'s crushed arm sends the door back up unless its type is `close` or `blazeClose`
+    — "DO NOT GO BACK UP!" (`p_doors.c:151-165`) — and `T_PlatRaise` waits and descends
+    (`p_plats.c:73-79`). Measured: a `close` door stops at the same 56 and keeps trying for ever,
+    with a live thinker and the reader unhurt; a lift rising into the reader peaks 56 under the
+    ceiling and retreats twice. `T_MoveFloor` reads only `pastdest` (`p_floor.c:216`), so a blocked
+    floor is not a case there — `T_MovePlane` has already put it back.
+
+    **A corpse is flattened rather than counted.** `PIT_ChangeSector` puts a dead thing on `S_GIBS`
+    and clears `MF_SOLID`, `height` and `radius` (`p_map.c:1268-1277`), so a body in a doorway stops
+    being an obstruction instead of holding the door open for ever. The same `nofit` saves a live
+    reader, so one clause cannot check both: a tree that flattens nothing is indistinguishable from
+    a correct one wherever nothing has died. There is no gib sprite in the shipped WAD, so the three
+    field writes happen and the state does not.
+
+    **`crushchange` is not a parameter here, and that is a measurement.** It makes
+    `PIT_ChangeSector` damage 10 every FOURTH tic — `!(leveltime&3)`, not every tic, which would
+    kill a 100-health player in 40 tics instead of 160. `EV_DoFloor` passes it true for one row
+    (`raiseFloorCrush`) and the ceiling crushers that use it are `EV_DoCeiling`'s 6, 25, 73 and 77.
+    Episode one uses none of them: the ten line specials its nine maps use and this engine lacks are
+    97, 48, 126, 125, 46, 20, 138, 107, 53 and 133. A `crush` argument would be a parameter every
+    caller fills with `false`, so there is none, and restoring it is part of adding a crusher. The
+    consequence is visible in `--control no-crush-test`: `playerSurvivedTheDoor` HOLDS, because
+    without a crusher the reader is not hurt — they are sealed. A clause reading health alone would
+    be green in both worlds.
+
+    **`P_ChangeSector` walks the sector's `blockbox` and this walks a box built from its own
+    boundary lines.** The granularity differs — a blockmap cell is 128 units, so Doom over-selects — and the
+    answer cannot: `P_ThingHeightClip` re-reads a thing's own position, so a thing the sector does
+    not touch is clipped to the heights it already had.
+
+    **The box read a Map with brackets, and the whole mechanism reached nothing.** `world.secLines`
+    is a `Map`, so `world.secLines[secIndex]` answered `undefined`, the box was four Infinities, and
+    the selection was EMPTY: `nofit` was false on every tic, the door closed through the reader, and
+    the new code reported the same green as a working one. It was caught by measuring the door
+    before any clause existed, and by nothing else — `--control box-selects-nothing` is that world,
+    kept as the control because it is the defect that shipped for one measurement.
+
+    **`onfloor` is read BEFORE the re-read, and that is the whole of `P_ThingHeightClip`.** A thing
+    standing on the floor rides it; one in the air is only pushed when the ceiling comes for it.
+    Deciding afterwards makes every thing a walker, so a floating monster is dragged down by any
+    door in the room. Not given a control: episode one places no floating monster, so a control over
+    it would move nothing and report PASS.
