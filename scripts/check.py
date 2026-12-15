@@ -162,10 +162,11 @@ ABI_MODULE_PATH = "/src/abi.mjs"
 #: absolute `/www/favicon-*.png`, which is the path the deployed origin serves — the page lands at
 #: the root there and the mark does not — so under `www/` they 404 exactly as the shell does.
 #:
-#: TWO PATHS AND NOT THREE, measured rather than reasoned. Chrome fetches both `rel="icon"` sizes
-#: and does NOT fetch the `apple-touch-icon`, so a row for `favicon-192.png` would be an allowance
-#: nothing requests and `allowance_notes` would report it dead on every run.
-ICON_PATHS = ("/www/favicon-16.png", "/www/favicon-32.png")
+#: ONE PATH, measured rather than reasoned. Chrome fetches every `rel="icon"` the page declares and
+#: does NOT fetch the `apple-touch-icon`, so a row for `favicon-192.png` would be an allowance
+#: nothing requests and `allowance_notes` would report it dead on every run. The page declared two
+#: icon rows and this held both; it declares one now.
+ICON_PATHS = ("/www/favicon-16.png",)
 ALLOWED_404_BY_ROOT: Dict[str, Tuple[str, ...]] = {
     Root.WWW: (SHELL_MODULE_PATH, ABI_MODULE_PATH) + ICON_PATHS,
 }

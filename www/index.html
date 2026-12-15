@@ -6,11 +6,15 @@
 <title>Nick Chafy</title>
 <!-- The mark is `scripts/mkfavicon.py`'s output, and the paths are absolute `/www/` for
      `/www/shell.mjs`'s reason: the page is served from the root and these files are not, so a
-     relative href would resolve against `/` and 404 on the deployed origin. One size per grid and
-     no `.svg`: `scripts/publish.py`'s `REF` scan reads `.png`, so a vector here would be named by
-     the product and published by nothing. -->
+     relative href would resolve against `/` and 404 on the deployed origin. No `.svg`:
+     `scripts/publish.py`'s `REF` scan reads `.png`, so a vector here would be named by the product
+     and published by nothing.
+
+     ONE ICON AND NOT A SET, by instruction. A second `rel="icon"` lets the browser pick, and at
+     dpr 2 it picked the 32 — a different pixel density from the one chosen, on the same tab. The
+     16 doubled is the 16, so declaring it alone is what makes the density the page's decision
+     rather than the display's. The tile is a separate purpose and keeps its own row. -->
 <link rel="icon" type="image/png" sizes="16x16" href="/www/favicon-16.png">
-<link rel="icon" type="image/png" sizes="32x32" href="/www/favicon-32.png">
 <link rel="apple-touch-icon" href="/www/favicon-192.png">
 <style>
   :root { color-scheme: dark; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }

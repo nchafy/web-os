@@ -103,9 +103,14 @@ GAP_FRAC = 1.5 / 16
 
 #: One row per output: the grid's edge, how many device px a grid cell becomes, and whether the
 #: corners are the bezel's black or transparent.
+#:
+#: TWO OUTPUTS AND THREE WERE WRITTEN. A standalone `favicon-32.png` was emitted while the page
+#: declared two `rel="icon"` rows; the page now declares one, so that file was published by
+#: nothing, and `scripts/check.py`'s allowance for its 404 would have been reported dead on every
+#: run. The 32 GRID is still here — the tile is it at scale 6 — so dropping the row dropped an
+#: output and not a drawing.
 SIZES = (
     {"leaf": "favicon-16", "grid": 16, "scale": 1, "opaque": False},
-    {"leaf": "favicon-32", "grid": 32, "scale": 1, "opaque": False},
     {"leaf": "favicon-192", "grid": 32, "scale": 6, "opaque": True},
 )
 
