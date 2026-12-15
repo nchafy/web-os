@@ -5215,3 +5215,47 @@ and
     The flag is read off the WAD's own bit in the rig and never through `thingAppears`, because
     that function is the subject: a reading derived from the code under test agrees with it in
     every world.
+
+408. **There was no thing-vs-thing collision anywhere, so a player walked through every monster,
+    barrel and column — and so did every monster.** `P_CheckPosition` walks the blockmap's THING
+    lists before its line lists (`p_map.c:398-432`), and `PIT_CheckThing` (`p_map.c:252-343`) is a
+    box of the two radii summed:
+
+        blockdist = thing->radius + tmthing->radius;
+        if ( abs(thing->x - tmx) >= blockdist || abs(thing->y - tmy) >= blockdist )
+            return true;                       // didn't hit it
+        if (thing == tmthing) return true;     // don't clip against self
+        ...
+        return !(thing->flags & MF_SOLID);
+
+    This port had no thing pass at all, so a corridor of imps was empty floor.
+
+    **`MF_SOLID` was a column nothing in the table carried.** All ten monsters and the barrel were
+    missing it. **And 33 other rows disagreed with `info.c` about radius or height** — every corpse
+    was 16 where `info.c` says 20, every floor decoration 48, 64 or 108 tall where `info.c` says
+    16, and the big tree 108 against 16. The table is now compared row by row against `info.c`'s
+    own `mobjinfo` and **0 of 90 rows differ**, by a script that reads the released source rather
+    than by eye.
+
+    **A corpse is not solid.** `P_KillMobj` clears `MF_SOLID` (`p_inter.c:694`), so the thing that
+    was holding a doorway stops holding it the moment it dies.
+
+    **Three controls, because the pass is wrong in three separable ways.** `--control no-thing-clip`
+    is the tree as it shipped and moves the two "does it block" readings; `--control
+    a-corpse-stays-solid` lives in `bench/m37-doom/fight.mjs`, which kills a monster for real;
+    `--control furniture-without-a-radius` is the fourth species of inert lever, caught here as a
+    **live defect in the first draft of this very change**: the solid furniture list held raw
+    `level.things` rows, which carry no `radius`, so `blockdist` was `NaN`, every `>=` against it
+    was false, and the function fell through to "blocked" **for every position on the map**. An
+    engine that refuses everywhere answers a "does it block" clause exactly as a correct one does.
+    What separates them is the clause asserting the step BESIDE the thing is still allowed, and
+    that is why it is there.
+
+    **Two fixture errors, both of which read as a broken engine.** The subject must stand in clear
+    space: E1M1's first column is in a row of them and its first monster is in a squad, so both
+    "beside" probes were refused by the neighbour. And the probe must stand on the subject's OWN
+    floor — left at the spawn's floor the step rule refuses it with `why: "step"`, a refusal
+    nothing to do with the thing test and one a clause reading only `ok` cannot tell apart. In the
+    fight rig the probe IS the player, saved and restored, because a separate probe object is
+    blocked by the player standing beside the corpse: the player is in Doom's blockmap like
+    anything else, which is also why a monster cannot walk through one.

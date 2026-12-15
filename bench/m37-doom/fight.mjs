@@ -224,6 +224,30 @@ function readingsOf(mod) {
       mod.runPsprite(w, p);
     }
     out.pullsToKill = pulls;
+
+    /* **A corpse is walked over.** `P_KillMobj` clears `MF_SOLID` (`p_inter.c:694`), so the thing
+     * that was blocking the doorway stops blocking it the moment it dies. This is asserted after a
+     * REAL kill rather than by setting the flag: the fact is that DEATH clears it, and a rig that
+     * writes `solid = false` itself tests `blockingThing`'s reading and not the death (408). */
+    out.killedThingSolid = m.solid === true ? 1 : 0;
+    /* **The probe IS the player**, with its position saved and restored. A separate probe object
+     * is refused by the player standing beside the corpse -- the player is in Doom's blockmap like
+     * anything else -- so the clause read 0 over a correct engine. Walking the real player is also
+     * the question the clause is about: can the person who made the corpse step onto it. */
+    {
+      const reach = m.radius + p.radius;
+      const [sx, sy, sz, sf, sc, ss] = [p.x, p.y, p.z, p.floorZ, p.ceilZ, p.sector];
+      const [sfl, sdr] = [p.float, p.dropoff];
+      p.x = m.x - reach - 64; p.y = m.y;
+      /* The player stands on the corpse's OWN floor. Left at the spawn's floor the step rule
+       * refuses the probe with `why: "step"` -- a refusal that has nothing to do with the thing
+       * test, and one a clause reading only `ok` cannot tell from the refusal it is about. */
+      p.float = true; p.dropoff = true; p.z = m.z; p.floorZ = m.z; p.ceilZ = 32768;
+      out.corpseStopsBlocking = mod.tryMove(w.level, p, m.x - reach + 4, m.y, w).ok === true
+        ? 1 : 0;
+      p.x = sx; p.y = sy; p.z = sz; p.floorZ = sf; p.ceilZ = sc; p.sector = ss;
+      p.float = sfl; p.dropoff = sdr;
+    }
     out.ammoSpent = ammo0 - p.ammo.bull;
     out.targetDiedInDeathPhase = m.phase === mod.MOBJ.DEATH ? 1 : 0;
     out.killCounted = w.stats.killed;
@@ -781,6 +805,9 @@ ok("and spends one bullet a pull", BASE.ammoSpent === BASE.pullsToKill,
   { spent: BASE.ammoSpent, pulls: BASE.pullsToKill });
 ok("and what it kills enters its death run", BASE.targetDiedInDeathPhase === 1,
   { phase: BASE.targetDiedInDeathPhase });
+ok("and its corpse can be walked over", BASE.killedThingSolid === 0
+  && BASE.corpseStopsBlocking === 1,
+  { stillSolid: BASE.killedThingSolid, walkable: BASE.corpseStopsBlocking });
 ok("an empty gun refuses and spends nothing",
   BASE.dryRefused === 1 && BASE.dryWhy === "out of ammo" && BASE.dryAmmo === 0,
   { refused: BASE.dryRefused, why: BASE.dryWhy });
@@ -1037,6 +1064,18 @@ const BREAKS = {
     with: "    saved = Math.floor(took / 3);",
     mustMove: ["blue"],
     mustHold: ["green", "unarmoredTook", "classAfterRunningOut", "pullsToKill"],
+  },
+
+  /* The death site, which is the one place `MF_SOLID` is cleared. This control lives here and not
+   * in `bench/m37-doom/move.mjs`, because that rig sets the flag by hand and a patch here would
+   * reach nothing it reads -- a control that moves no reading while reporting PASS. */
+  "a-corpse-stays-solid": {
+    why: "`P_KillMobj` never clears `MF_SOLID`, so a dead monster goes on holding the doorway it "
+      + "died in and a player is walled in by the bodies they made (408)",
+    find: "    mo.solid = false;\n    mo.float = false;",
+    with: "    mo.float = false;",
+    mustMove: ["killedThingSolid", "corpseStopsBlocking"],
+    mustHold: ["pullsToKill", "targetDiedInDeathPhase", "killCounted", "deadFrame"],
   },
 };
 

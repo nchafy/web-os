@@ -1527,16 +1527,16 @@ export function spriteRotation(thingAngleRad, viewToThingRad) {
  */
 export const THING_SPRITES = Object.freeze({
   // Monsters. `radius`/`height` are the collision box the game logic will want.
-  3004: { s: "POSS", f: "A", r: 20, h: 56, hp: 20, mon: true },
-  9:    { s: "SPOS", f: "A", r: 20, h: 56, hp: 30, mon: true },
-  3001: { s: "TROO", f: "A", r: 20, h: 56, hp: 60, mon: true },
-  3002: { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true },
-  58:   { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, shadow: true },
-  3005: { s: "HEAD", f: "A", r: 31, h: 56, hp: 400, mon: true, float: true },
-  3003: { s: "BOSS", f: "A", r: 24, h: 64, hp: 1000, mon: true },
-  3006: { s: "SKUL", f: "A", r: 16, h: 56, hp: 100, mon: true, float: true },
-  7:    { s: "SPID", f: "A", r: 128, h: 100, hp: 3000, mon: true },
-  16:   { s: "CYBR", f: "A", r: 40, h: 110, hp: 4000, mon: true },
+  3004: { s: "POSS", f: "A", r: 20, h: 56, hp: 20, mon: true, solid: true },
+  9:    { s: "SPOS", f: "A", r: 20, h: 56, hp: 30, mon: true, solid: true },
+  3001: { s: "TROO", f: "A", r: 20, h: 56, hp: 60, mon: true, solid: true },
+  3002: { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, solid: true },
+  58:   { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, shadow: true, solid: true },
+  3005: { s: "HEAD", f: "A", r: 31, h: 56, hp: 400, mon: true, float: true, solid: true },
+  3003: { s: "BOSS", f: "A", r: 24, h: 64, hp: 1000, mon: true, solid: true },
+  3006: { s: "SKUL", f: "A", r: 16, h: 56, hp: 100, mon: true, float: true, solid: true },
+  7:    { s: "SPID", f: "A", r: 128, h: 100, hp: 3000, mon: true, solid: true },
+  16:   { s: "CYBR", f: "A", r: 40, h: 110, hp: 4000, mon: true, solid: true },
   // Keys.
   5:  { s: "BKEY", f: "A", r: 20, h: 16, pickup: true },
   6:  { s: "YKEY", f: "A", r: 20, h: 16, pickup: true },
@@ -1577,54 +1577,54 @@ export const THING_SPRITES = Object.freeze({
   // The barrel, which is the one decoration the game logic can destroy.
   2035: { s: "BAR1", f: "A", r: 10, h: 42, hp: 20, solid: true },
   // Lights and columns. `solid` is `MF_SOLID`: it blocks a walk.
-  2028: { s: "COLU", f: "A", r: 16, h: 48, solid: true },
-  30: { s: "COL1", f: "A", r: 16, h: 48, solid: true },
-  31: { s: "COL2", f: "A", r: 16, h: 48, solid: true },
-  32: { s: "COL3", f: "A", r: 16, h: 48, solid: true },
-  33: { s: "COL4", f: "A", r: 16, h: 48, solid: true },
-  36: { s: "COL5", f: "A", r: 16, h: 48, solid: true },
-  37: { s: "COL6", f: "A", r: 16, h: 48, solid: true },
+  2028: { s: "COLU", f: "A", r: 16, h: 16, solid: true },
+  30: { s: "COL1", f: "A", r: 16, h: 16, solid: true },
+  31: { s: "COL2", f: "A", r: 16, h: 16, solid: true },
+  32: { s: "COL3", f: "A", r: 16, h: 16, solid: true },
+  33: { s: "COL4", f: "A", r: 16, h: 16, solid: true },
+  36: { s: "COL5", f: "A", r: 16, h: 16, solid: true },
+  37: { s: "COL6", f: "A", r: 16, h: 16, solid: true },
   34: { s: "CAND", f: "A", r: 20, h: 16 },
-  35: { s: "CBRA", f: "A", r: 16, h: 48, solid: true },
-  41: { s: "CEYE", f: "A", r: 16, h: 48, solid: true },
-  42: { s: "FSKU", f: "A", r: 16, h: 48, solid: true },
-  43: { s: "TRE1", f: "A", r: 16, h: 48, solid: true },
-  44: { s: "TBLU", f: "A", r: 16, h: 48, solid: true },
-  45: { s: "TGRN", f: "A", r: 16, h: 48, solid: true },
-  46: { s: "TRED", f: "A", r: 16, h: 48, solid: true },
-  47: { s: "SMIT", f: "A", r: 16, h: 48, solid: true },
-  48: { s: "ELEC", f: "A", r: 16, h: 48, solid: true },
-  54: { s: "TRE2", f: "A", r: 32, h: 108, solid: true },
-  55: { s: "SMBT", f: "A", r: 16, h: 48, solid: true },
-  56: { s: "SMGT", f: "A", r: 16, h: 48, solid: true },
-  57: { s: "SMRT", f: "A", r: 16, h: 48, solid: true },
+  35: { s: "CBRA", f: "A", r: 16, h: 16, solid: true },
+  41: { s: "CEYE", f: "A", r: 16, h: 16, solid: true },
+  42: { s: "FSKU", f: "A", r: 16, h: 16, solid: true },
+  43: { s: "TRE1", f: "A", r: 16, h: 16, solid: true },
+  44: { s: "TBLU", f: "A", r: 16, h: 16, solid: true },
+  45: { s: "TGRN", f: "A", r: 16, h: 16, solid: true },
+  46: { s: "TRED", f: "A", r: 16, h: 16, solid: true },
+  47: { s: "SMIT", f: "A", r: 16, h: 16, solid: true },
+  48: { s: "ELEC", f: "A", r: 16, h: 16, solid: true },
+  54: { s: "TRE2", f: "A", r: 32, h: 16, solid: true },
+  55: { s: "SMBT", f: "A", r: 16, h: 16, solid: true },
+  56: { s: "SMGT", f: "A", r: 16, h: 16, solid: true },
+  57: { s: "SMRT", f: "A", r: 16, h: 16, solid: true },
   // Gore hanging from a ceiling. The blocking and non-blocking copies share art.
   49: { s: "GOR1", f: "A", r: 16, h: 68, solid: true, ceiling: true },
   50: { s: "GOR2", f: "A", r: 16, h: 84, solid: true, ceiling: true },
   51: { s: "GOR3", f: "A", r: 16, h: 84, solid: true, ceiling: true },
   52: { s: "GOR4", f: "A", r: 16, h: 68, solid: true, ceiling: true },
   53: { s: "GOR5", f: "A", r: 16, h: 52, solid: true, ceiling: true },
-  59: { s: "GOR2", f: "A", r: 16, h: 84, ceiling: true },
-  60: { s: "GOR4", f: "A", r: 16, h: 68, ceiling: true },
-  61: { s: "GOR3", f: "A", r: 16, h: 52, ceiling: true },
-  62: { s: "GOR5", f: "A", r: 16, h: 52, ceiling: true },
-  63: { s: "GOR1", f: "A", r: 16, h: 68, ceiling: true },
+  59: { s: "GOR2", f: "A", r: 20, h: 84, ceiling: true },
+  60: { s: "GOR4", f: "A", r: 20, h: 68, ceiling: true },
+  61: { s: "GOR3", f: "A", r: 20, h: 52, ceiling: true },
+  62: { s: "GOR5", f: "A", r: 20, h: 52, ceiling: true },
+  63: { s: "GOR1", f: "A", r: 20, h: 68, ceiling: true },
   // Corpses: the last frame of a death sequence, left on the floor.
-  15: { s: "PLAY", f: "N", r: 16, h: 16 },
-  18: { s: "POSS", f: "L", r: 16, h: 16 },
-  19: { s: "SPOS", f: "L", r: 16, h: 16 },
-  20: { s: "TROO", f: "M", r: 16, h: 16 },
-  21: { s: "SARG", f: "N", r: 16, h: 16 },
-  22: { s: "HEAD", f: "L", r: 16, h: 16 },
-  10: { s: "PLAY", f: "W", r: 16, h: 16 },
-  12: { s: "PLAY", f: "W", r: 16, h: 16 },
+  15: { s: "PLAY", f: "N", r: 20, h: 16 },
+  18: { s: "POSS", f: "L", r: 20, h: 16 },
+  19: { s: "SPOS", f: "L", r: 20, h: 16 },
+  20: { s: "TROO", f: "M", r: 20, h: 16 },
+  21: { s: "SARG", f: "N", r: 20, h: 16 },
+  22: { s: "HEAD", f: "L", r: 20, h: 16 },
+  10: { s: "PLAY", f: "W", r: 20, h: 16 },
+  12: { s: "PLAY", f: "W", r: 20, h: 16 },
   // Impaled and piled remains.
-  24: { s: "POL5", f: "A", r: 16, h: 16 },
-  25: { s: "POL1", f: "A", r: 16, h: 64, solid: true },
-  26: { s: "POL6", f: "A", r: 16, h: 64, solid: true },
-  27: { s: "POL4", f: "A", r: 16, h: 64, solid: true },
-  28: { s: "POL2", f: "A", r: 16, h: 64, solid: true },
-  29: { s: "POL3", f: "A", r: 16, h: 64, solid: true },
+  24: { s: "POL5", f: "A", r: 20, h: 16 },
+  25: { s: "POL1", f: "A", r: 16, h: 16, solid: true },
+  26: { s: "POL6", f: "A", r: 16, h: 16, solid: true },
+  27: { s: "POL4", f: "A", r: 16, h: 16, solid: true },
+  28: { s: "POL2", f: "A", r: 16, h: 16, solid: true },
+  29: { s: "POL3", f: "A", r: 16, h: 16, solid: true },
 });
 
 /** The doomednums that are not things in the world: starts and teleport destinations. */
@@ -1894,10 +1894,53 @@ export function lineOpening(level, line) {
 }
 
 /**
+ * `PIT_CheckThing`'s solid case: which thing, if any, stops a thing of this size standing here?
+ *
+ *     blockdist = thing->radius + tmthing->radius;
+ *     if ( abs(thing->x - tmx) >= blockdist || abs(thing->y - tmy) >= blockdist )
+ *         return true;                      // didn't hit it
+ *     if (thing == tmthing) return true;    // don't clip against self
+ *     ...
+ *     return !(thing->flags & MF_SOLID);
+ *
+ * A BOX of the two radii summed and not a circle, which is Doom's own test everywhere -- the same
+ * shape `touchThings` already uses for a pickup.
+ *
+ * **An item is not solid and must never refuse a step.** `MF_SPECIAL` without `MF_SOLID` returns
+ * `!solid`, so a clip on the floor is walked over. **A corpse is not solid either**: `P_KillMobj`
+ * clears `MF_SOLID` (`p_inter.c:694`), so a dead monster stops blocking the moment it dies and a
+ * player can walk over the bodies.
+ *
+ * The three sources are the blockmap's one list split by where this port keeps them: the monsters,
+ * the solid map decorations, and the player. The player is in Doom's blockmap like anything else,
+ * which is why a monster cannot walk through one.
+ */
+export function blockingThing(world, thing, x, y) {
+  const lists = [world.mobjs, world.solids];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const other of list) {
+      if (other === thing || !other) continue;
+      if (!other.solid) continue;
+      const blockdist = other.radius + thing.radius;
+      if (Math.abs(other.x - x) >= blockdist) continue;
+      if (Math.abs(other.y - y) >= blockdist) continue;
+      return other;
+    }
+  }
+  const p = world.player;
+  if (p && p !== thing && p.health > 0) {
+    const blockdist = p.radius + thing.radius;
+    if (Math.abs(p.x - x) < blockdist && Math.abs(p.y - y) < blockdist) return p;
+  }
+  return null;
+}
+
+/**
  * `P_CheckPosition`: may a thing of this size stand here, and what are the floor and ceiling it
  * would stand between? It answers the geometry, never the move -- `tryMove` holds the step rule.
  */
-export function checkPosition(level, thing, x, y) {
+export function checkPosition(level, thing, x, y, world = null) {
   const sec = sectorAt(level, x, y);
   if (sec < 0) return null;
   const res = {
@@ -1906,7 +1949,19 @@ export function checkPosition(level, thing, x, y) {
     dropoffZ: level.sectors[sec].floor,
     sector: sec,
     blockedBy: -1,
+    blockedByThing: null,
   };
+  /* `P_CheckPosition` walks the blockmap's THING lists before its line lists, and this port had no
+   * thing pass at all: a player walked through every monster, every barrel and every column, and a
+   * monster walked through another monster, so a corridor full of imps was empty floor (408).
+   *
+   * `world` is optional and `null` means no thing clipping, which is what a rig measuring pure
+   * line geometry wants. It is a separate argument rather than read off `thing` because the
+   * mover is one of the things in the list and must not clip against itself. */
+  if (world) {
+    const hit = blockingThing(world, thing, x, y);
+    if (hit) { res.blockedByThing = hit; return res; }
+  }
   const r = thing.radius;
   const seen = new Set();
   for (const li of linesNear(level, x - r, x + r, y - r, y + r, seen)) {
@@ -1945,9 +2000,10 @@ export function checkPosition(level, thing, x, y) {
  * `why` names which one fired, so a probe can assert that a 25-unit ledge refuses for its HEIGHT
  * and not because a line happened to be marked impassable.
  */
-export function tryMove(level, thing, x, y) {
-  const pos = checkPosition(level, thing, x, y);
+export function tryMove(level, thing, x, y, world = null) {
+  const pos = checkPosition(level, thing, x, y, world);
   if (!pos) return { ok: false, why: "void" };
+  if (pos.blockedByThing) return { ok: false, why: "thing", thing: pos.blockedByThing };
   if (pos.blockedBy >= 0) return { ok: false, why: "line", line: pos.blockedBy };
   if (pos.ceilZ - pos.floorZ < thing.height) return { ok: false, why: "too-low", pos };
   if (pos.ceilZ - thing.z < thing.height) return { ok: false, why: "headroom", pos };
@@ -1972,10 +2028,10 @@ export function tryMove(level, thing, x, y) {
  * Without it a wall taken at an angle stops a player dead, which is the single most noticeable
  * difference between a Doom that feels right and one that does not.
  */
-export function slideMove(level, thing, dx, dy) {
-  if (tryMove(level, thing, thing.x + dx, thing.y + dy).ok) return "full";
-  if (dx !== 0 && tryMove(level, thing, thing.x + dx, thing.y).ok) return "x";
-  if (dy !== 0 && tryMove(level, thing, thing.x, thing.y + dy).ok) return "y";
+export function slideMove(level, thing, dx, dy, world = null) {
+  if (tryMove(level, thing, thing.x + dx, thing.y + dy, world).ok) return "full";
+  if (dx !== 0 && tryMove(level, thing, thing.x + dx, thing.y, world).ok) return "x";
+  if (dy !== 0 && tryMove(level, thing, thing.x, thing.y + dy, world).ok) return "y";
   return "none";
 }
 
@@ -2284,6 +2340,25 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
     /* The level's monsters, spawned once. `spawnMobjs` hangs each mobj off its own thing, so this
      * is a walk order and not a second identity -- the renderer still reads `level.things`. */
     mobjs: spawnMobjs(level, skill),
+    /* The map's own solid furniture -- barrels, columns, trees, lamps, the gore posts -- which is
+     * the other half of the blockmap's thing list. These never move and are never spawned as
+     * mobjs, so they are collected once and read by `blockingThing` (408).
+     *
+     * **After `spawnMobjs` and not before it**: the filter writes `th.absent` in that pass, and a
+     * barrel that does not appear at this skill must not block. */
+    solids: level.things.filter((th) => !th.absent && !th.taken
+      && THING_SPRITES[th.type] && THING_SPRITES[th.type].solid === true
+      && !THING_SPRITES[th.type].mon)
+      /* Each carries its OWN radius and height, because `blockingThing` reads those fields and a
+       * `level.things` row has neither. Without this `blockdist` is `NaN`, every `>=` against it
+       * is false, and the function falls through to "blocked" for every position on the map --
+       * found by asking what the probe would place the player next to, before the probe existed.
+       * `thing` is the back-reference, so a barrel that is shot still has one identity. */
+      .map((th) => ({
+        thing: th, type: th.type, x: th.x, y: th.y, solid: true,
+        radius: THING_SPRITES[th.type].r, height: THING_SPRITES[th.type].h,
+        z: 0, floorZ: 0, ceilZ: 0,
+      })),
     /* The missiles in flight. A separate list from `mobjs` because a missile is spawned at run
      * time and has no thing in `level.things` to hang off -- the renderer is handed it per frame
      * rather than finding it in `thingsBySector`. */
@@ -2912,6 +2987,9 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
       angle: (th.angle || 0) * Math.PI / 180,
       radius: sprite ? sprite.r : 20,
       height: sprite ? sprite.h : 56,
+      /* `MF_SOLID`, from the row `info.c` fills in. `P_KillMobj` clears it, so this is written
+       * rather than derived from the type (408). */
+      solid: sprite ? sprite.solid === true : true,
       health: sprite && sprite.hp ? sprite.hp : 100,
       /* The floor it stands on, read from the map rather than defaulted. Without these a
        * monster's own step test compares `undefined` and every opening looks passable, so it
@@ -3195,7 +3273,7 @@ export function stepDir(world, mo, dir) {
    * animating
    * and not advancing. It is also what makes Doom's monsters stick in doorways, so removing it
    * would be smoothing the game rather than porting it. */
-  return tryMove(world.level, mo, mo.x + dx, mo.y + dy).ok === true;
+  return tryMove(world.level, mo, mo.x + dx, mo.y + dy, world).ok === true;
 }
 
 /**
@@ -3740,6 +3818,11 @@ export function damageMobj(world, mo, damage) {
   if (mo.phase === MOBJ.STAND) { setPhase(mo, MOBJ.WALK); world.stats.woke += 1; }
   if (mo.health <= 0) {
     world.stats.killed += 1;
+    /* `P_KillMobj`: "target->flags &= ~(MF_SHOOTABLE|MF_FLOAT|MF_SKULLFLY);" and then
+     * "target->flags &= ~MF_SOLID;" (`p_inter.c:686-694`). A corpse is walked over, not walked
+     * into, so clearing this is what stops a dead imp holding a doorway shut (408). */
+    mo.solid = false;
+    mo.float = false;
     const act = setPhase(mo, MOBJ.DEATH);
     if (act) doAction(world, mo, act);
     return { hit: true, killed: true };
@@ -5053,7 +5136,7 @@ export function moveWithMomentum(world, player) {
     return { moved: 0, slid: 0, refused: 0, crossed: 0 };
   }
   const ox = player.x, oy = player.y;
-  const how = slideMove(lvl, player, mx, my);
+  const how = slideMove(lvl, player, mx, my, world);
   if (how === "none") {
     player.momx = 0; player.momy = 0;
     return { moved: 0, slid: 0, refused: 1, crossed: 0 };
@@ -5177,7 +5260,7 @@ export function applyMotion(world, player, motion) {
     const dx = cos * fwd + sin * side;
     const dy = sin * fwd - cos * side;
     const ox = player.x, oy = player.y;
-    const how = slideMove(lvl, player, dx, dy);
+    const how = slideMove(lvl, player, dx, dy, world);
     if (how === "none") refused = 1;
     else {
       moved = 1;

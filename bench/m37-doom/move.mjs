@@ -150,7 +150,92 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- a thing is solid -----------------------------------------------------------------------
+   *
+   * `PIT_CheckThing`'s box of the two radii summed. Four separate questions, because "it refused"
+   * passes for an engine that refuses everywhere: the two SIDES of the threshold, a monster, and
+   * the two things that must NOT block -- an item on the floor and a corpse.
+   *
+   * The radius-is-`NaN` defect this found is invisible to a "does it block" clause: with
+   * `blockdist` undefined every comparison is false and the function falls through to "blocked",
+   * so a tree that refuses every position on the map answers the same as a correct one. It is
+   * `thingStepBesideOk` that separates them.
+   */
+  const things = {};
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    things.solidFurniture = w.solids.length;
+    things.liveMonsters = w.mobjs.length;
+
+    const probeAt = (ox, oy, tx, ty, extra = {}) => mod.tryMove(lvl,
+      { x: ox, y: oy, z: 0, radius: PLAYER_RADIUS, height: PLAYER_HEIGHT,
+        floorZ: -32768, ceilZ: 32768, sector: 0, monster: false, float: true, dropoff: true,
+        ...extra },
+      tx, ty, w);
+
+    /* `float` and `dropoff` are set and the floor is opened right out, so the ONLY refusal this
+     * probe can collect is the thing test. A probe that could also be refused for its step would
+     * score a tree with no thing pass at all as correct. */
+    /* The subject must stand in CLEAR SPACE, or the clause reads its neighbour. E1M1's first
+     * column is in a row of them and its first monster is in a squad, so both "beside" probes were
+     * refused by the thing next door -- the clause went red over a correct engine, twice.
+     *
+     * So a candidate is accepted only when the beside point is clear WITH THE SUBJECT WITHDRAWN.
+     * That uses the engine's own test for fixture selection, which is sound here: in a tree with no
+     * thing pass nothing is ever withdrawn, every candidate is accepted at once, and the `into`
+     * half of the clause then fails. The selection cannot manufacture a pass. */
+    const clearCandidate = (list) => {
+      for (const t of list) {
+        if (!t.solid) continue;
+        const reach = t.radius + PLAYER_RADIUS;
+        const was = t.solid;
+        t.solid = false;
+        const clear = probeAt(t.x - reach - 64, t.y, t.x - reach - 4, t.y).ok === true
+          && probeAt(t.x - reach - 64, t.y, t.x - reach + 4, t.y).ok === true;
+        t.solid = was;
+        if (clear) return t;
+      }
+      return null;
+    };
+
+    const furn = clearCandidate(w.solids);
+    things.furnitureFound = furn ? 1 : 0;
+    if (furn) {
+      const reach = furn.radius + PLAYER_RADIUS;
+      const start = furn.x - reach - 64;
+      const into = probeAt(start, furn.y, furn.x - reach + 4, furn.y);
+      things.furnitureBlocks = into.ok === false ? 1 : 0;
+      things.furnitureWhy = into.why || "none";
+      const beside = probeAt(start, furn.y, furn.x - reach - 4, furn.y);
+      things.stepBesideFurnitureOk = beside.ok === true ? 1 : 0;
+    }
+
+    const mo = clearCandidate(w.mobjs);
+    things.monsterFound = mo ? 1 : 0;
+    if (mo) {
+      const reach = mo.radius + PLAYER_RADIUS;
+      const start = mo.x - reach - 64;
+      things.monsterBlocks = probeAt(start, mo.y, mo.x - reach + 4, mo.y).ok === false ? 1 : 0;
+      // ...and a corpse does not. `P_KillMobj` clears `MF_SOLID`.
+      mo.solid = false;
+      things.corpseBlocks = probeAt(start, mo.y, mo.x - reach + 4, mo.y).ok === false ? 1 : 0;
+      mo.solid = true;
+    }
+
+    // An item is `MF_SPECIAL` without `MF_SOLID` and must never refuse the step that reaches it.
+    const clipAt = lvl.things.find((t) => t.type === 2007 && !t.absent);
+    things.clipFound = clipAt ? 1 : 0;
+    if (clipAt) {
+      things.clipBlocks = probeAt(clipAt.x - 80, clipAt.y, clipAt.x, clipAt.y).ok === false
+        ? 1 : 0;
+    }
+  }
+
   return {
+    ...things,
     acceptedMoves: accepted,
     slides: slid,
     blockedMoves: blocked,
@@ -216,6 +301,17 @@ ok("no ledge over 24 units is climbed, over every such ledge in five maps",
 ok("and the step rule is the operative refusal, not a side effect of something else refusing",
   BASE.tallLedgesRefusedForStep > BASE.tallLedgesRefusedForOther,
   { forStep: BASE.tallLedgesRefusedForStep, forOther: BASE.tallLedgesRefusedForOther });
+ok("a solid thing blocks a step into it, and does not block the step beside it",
+  BASE.furnitureFound === 1 && BASE.furnitureBlocks === 1 && BASE.furnitureWhy === "thing"
+    && BASE.stepBesideFurnitureOk === 1,
+  { found: BASE.furnitureFound, blocks: BASE.furnitureBlocks, why: BASE.furnitureWhy,
+    besideOk: BASE.stepBesideFurnitureOk, furniture: BASE.solidFurniture });
+ok("a monster blocks and its corpse does not",
+  BASE.monsterFound === 1 && BASE.monsterBlocks === 1 && BASE.corpseBlocks === 0,
+  { blocks: BASE.monsterBlocks, corpse: BASE.corpseBlocks, monsters: BASE.liveMonsters });
+ok("an item on the floor is walked over and never refuses the step",
+  BASE.clipFound === 1 && BASE.clipBlocks === 0,
+  { found: BASE.clipFound, blocks: BASE.clipBlocks });
 ok("a ledge of 24 or under is climbed, so the rule is a threshold and not a wall",
   BASE.lowLedges > 50 && BASE.lowLedgesClimbed > BASE.lowLedges / 2,
   { low: BASE.lowLedges, climbed: BASE.lowLedgesClimbed });
@@ -243,6 +339,43 @@ const BREAKS = {
     with: "  if (false) return { ok: false, why: \"step\", pos };",
     mustMove: ["tallLedgesRefusedForStep", "tallLedgesClimbed"],
     mustHold: ["wallsPierced"],
+  },
+
+  /* THREE controls on the thing pass, because it is wrong in three separable ways and one reading
+   * cannot see them apart. `no-thing-clip` is the tree as it shipped. */
+  "no-thing-clip": {
+    why: "no thing-vs-thing collision at all, which is how this port shipped: a player walks "
+      + "through every monster, every barrel and every column, and so does a monster (408)",
+    find: "    const hit = blockingThing(world, thing, x, y);",
+    with: "    const hit = null; void blockingThing;",
+    mustMove: ["furnitureBlocks", "furnitureWhy", "monsterBlocks"],
+    /* The two that must NOT move are the informative half: an item and a corpse are already
+     * walked over in the broken tree, so a clause about either passes over it. */
+    mustHold: ["clipBlocks", "corpseBlocks", "wallsPierced", "acceptedMoves",
+      "stepBesideFurnitureOk", "tallLedgesClimbed"],
+  },
+  /* There is deliberately no control here for "death clears `MF_SOLID`". This rig sets the flag
+   * by hand, so a patch at the death site reaches nothing it reads and the control would have
+   * moved zero readings while reporting PASS -- the inert-lever class. The clause that owns the
+   * death is `bench/m37-doom/fight.mjs`' `corpseStopsBlocking`, which kills a monster for real,
+   * and `--control a-corpse-stays-solid` lives there with it. */
+  "furniture-without-a-radius": {
+    why: "the solid furniture list carries the raw `level.things` row, which has no `radius`, so "
+      + "`blockdist` is NaN, every comparison against it is false and the function falls through "
+      + "to \"blocked\" for every position on the map (408)",
+    find: "      .map((th) => ({\n        thing: th, type: th.type, x: th.x, y: th.y, solid: true,"
+      + "\n        radius: THING_SPRITES[th.type].r, height: THING_SPRITES[th.type].h,",
+    with: "      .map((th) => ({\n        thing: th, type: th.type, x: th.x, y: th.y, solid: true,"
+      + "\n        height: THING_SPRITES[th.type].h,",
+    /* EVERY thing reading moves, including the item's, and that reach is the finding rather than
+     * a sloppy declaration: a `NaN` blockdist refuses every position on the map, so no candidate
+     * stands in clear space, no subject is found, and a clip on the floor becomes a wall. The
+     * first declaration here named only the furniture's four readings and the gate refused the
+     * run, which is the control-on-the-control working. */
+    mustMove: ["furnitureFound", "furnitureBlocks", "furnitureWhy", "stepBesideFurnitureOk",
+      "monsterFound", "monsterBlocks", "corpseBlocks", "clipBlocks"],
+    mustHold: ["wallsPierced", "acceptedMoves", "tallLedgesClimbed", "clipFound",
+      "solidFurniture", "liveMonsters"],
   },
 };
 
