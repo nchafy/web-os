@@ -1339,9 +1339,8 @@ export function renderFrame(r, view) {
       const x1 = Math.round(cx - patch.leftOffset * scale);
       const x2 = Math.round(x1 + patch.w * scale) - 1;
       if (x2 < 0 || x1 > W - 1 || x2 < x1) continue;
-      // A thing stands on its floor unless `MF_SPAWNCEILING` hangs it from the ceiling, and the
-      // patch's `topOffset` is where its own origin sits relative to the art.
-      const base = info.ceiling ? sec.ceil - info.h : sec.floor;
+      // The patch's `topOffset` is where its own origin sits relative to the art.
+      const base = spawnZ(sec, info);
       const gzt = base + patch.topOffset;
       const yTop = HALF_H - (gzt - view.z) * scale;
       r.vissprites.push({
@@ -1713,6 +1712,19 @@ export const THING_SPRITES = Object.freeze({
 
 /** The doomednums that are not things in the world: starts and teleport destinations. */
 export const THING_MARKERS = Object.freeze(new Set([1, 2, 3, 4, 11, 14]));
+
+/**
+ * Where a map thing stands, as `P_SpawnMapThing` and `P_SpawnMobj` between them decide it.
+ *
+ * `P_SpawnMapThing` writes one of two sentinels -- `ONCEILINGZ` for an `MF_SPAWNCEILING` row and
+ * `ONFLOORZ` for every other (`p_mobj.c:1056-1062`) -- and `P_SpawnMobj` resolves them against the
+ * sector the thing is in, to `ceilingz - height` and `floorz` (`p_mobj.c:813-820`).
+ *
+ * One definition and two readers: the renderer puts a sprite's bottom here, and `makeWorld` puts
+ * the solid-furniture record's `z` here. The second was a literal 0 until a missile gained a height
+ * to compare it against (420).
+ */
+export const spawnZ = (sec, info) => (info.ceiling ? sec.ceil - info.h : sec.floor);
 
 /**
  * What collecting a thing does, from `p_inter.c`'s `P_TouchSpecialThing`, as data.
@@ -2595,11 +2607,22 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
        * is false, and the function falls through to "blocked" for every position on the map --
        * found by asking what the probe would place the player next to, before the probe existed.
        * `thing` is the back-reference, so a barrel that is shot still has one identity. */
-      .map((th) => ({
-        thing: th, type: th.type, x: th.x, y: th.y, solid: true,
-        radius: THING_SPRITES[th.type].r, height: THING_SPRITES[th.type].h,
-        z: 0, floorZ: 0, ceilZ: 0,
-      })),
+      /* The `z` is the thing's OWN, from `P_SpawnMapThing`'s two sentinels: `ONCEILINGZ` for an
+       * `MF_SPAWNCEILING` row and `ONFLOORZ` for every other, which `P_SpawnMobj` resolves to
+       * `ceilingz - height` and `floorz` (`p_mobj.c:1056-1062`, `p_mobj.c:813-820`). It was a
+       * literal 0, so a hanging corpse in a room whose floor is at 104 stood 104 units below its
+       * own sprite as far as any height test was concerned -- harmless while nothing tested a
+       * height, and wrong the moment a missile gained one (420). */
+      .map((th) => {
+        const spr = THING_SPRITES[th.type];
+        const si = sectorAt(level, th.x, th.y);
+        const sec = si >= 0 ? level.sectors[si] : { floor: 0, ceil: 0 };
+        return {
+          thing: th, type: th.type, x: th.x, y: th.y, solid: true,
+          radius: spr.r, height: spr.h,
+          z: spawnZ(sec, spr), floorZ: sec.floor, ceilZ: sec.ceil,
+        };
+      }),
     /* The missiles in flight. A separate list from `mobjs` because a missile is spawned at run
      * time and has no thing in `level.things` to hang off -- the renderer is handed it per frame
      * rather than finding it in `thingsBySector`. */
@@ -2614,6 +2637,11 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       // `heard` is a subset of `woke`: the monsters that woke to a gunshot rather than a sighting.
       woke: 0, heard: 0, chased: 0, attacked: 0, flinched: 0, died: 0, hits: 0, damage: 0,
       shots: 0, shotHits: 0, killed: 0, missed: 0, missiles: 0, missileHits: 0,
+      /* What a missile's own height did, counted apart because each is a separate clause of
+       * `PIT_CheckThing` and `P_ZMovement` and a single "it exploded" cannot tell them apart (420).
+       * `missilesOnKin` is a detonation that deals NO damage, so it is not a hit. */
+      missilesOnFloor: 0, missilesOnCeiling: 0, missilesOverhead: 0, missilesUnderneath: 0,
+      missilesOnKin: 0, missilesOnFurniture: 0,
       /* `P_Move`'s spechit loop firing: a monster that walked into a door and opened it. Counted
        * rather than inferred from the door's own thinker, because a door a PLAYER opened is the
        * same thinker and the two are not the same event (411). */
@@ -5776,6 +5804,23 @@ export const WEAPON_MISSILE = Object.freeze({
 export const MISSILE_Z_OFFSET = 32;
 
 /**
+ * `PIT_CheckThing`'s same-species test, verbatim as three clauses (`p_map.c:303-306`): the same
+ * type, or the Hell Knight and the Baron, which are one species in both directions.
+ *
+ * The pair is transcribed although episode one contains no Hell Knight, because the row costs
+ * nothing and leaving it out would make this a test of what this WAD happens to hold rather than
+ * of what Doom does. 69 is `MT_KNIGHT`'s doomednum and 3003 `MT_BRUISER`'s.
+ */
+export const KNIGHT = 69;
+export const BRUISER = 3003;
+export function sameSpecies(a, b) {
+  if (a === b) return true;
+  if (a === KNIGHT && b === BRUISER) return true;
+  if (a === BRUISER && b === KNIGHT) return true;
+  return false;
+}
+
+/**
  * `P_SpawnMissile`: a mobj aimed from one thing at another.
  *
  * The vertical momentum is the height difference over the TRAVEL TIME rather than an angle, which
@@ -5882,21 +5927,84 @@ export function runMissiles(world) {
         m.z += m.momz;
         m.sector = sectorAt(world.level, m.x, m.y);
 
+        /* `P_ZMovement`'s two missile branches (`p_mobj.c:283-290` and `p_mobj.c:330-347`): a
+         * missile that reaches the floor or the ceiling explodes THERE, at the plane, and
+         * `P_ZMovement` then returns without looking at anything else.
+         *
+         * `momz` was integrated and never read against a plane, so the whole vertical half of a
+         * missile's flight had no consequence: a rocket fired down a stairwell went on through the
+         * floor to the edge of the map, and the `momz` a fireball carries to reach a target on a
+         * lower floor kept it descending past the target for the rest of its life. */
+        if (m.sector >= 0) {
+          const sec = world.level.sectors[m.sector];
+          m.floorZ = sec.floor;
+          m.ceilZ = sec.ceil;
+          if (m.z <= m.floorZ) {
+            m.z = m.floorZ;
+            world.stats.missilesOnFloor += 1;
+            explodeMissile(world, m);
+          } else if (m.z + m.height > m.ceilZ) {
+            m.z = m.ceilZ - m.height;
+            world.stats.missilesOnCeiling += 1;
+            explodeMissile(world, m);
+          }
+        }
+
         /* A thing. `PIT_CheckThing` refuses the owner and every other missile, which is why a
-         * baron's fireball does not detonate on the baron's own face as it leaves. */
+         * baron's fireball does not detonate on the baron's own face as it leaves.
+         *
+         * `stopped` is the outcome the port had no room for: `PIT_CheckThing` returns false for a
+         * thing it does no damage to, and the caller explodes the missile on it anyway. Two of its
+         * clauses end that way, and folding either into `struck` would make a harmless detonation
+         * deal a rocket's damage. */
         let struck = null;
-        for (const mo of world.mobjs) {
-          if (mo === m.owner || mo.health <= 0 || mo.phase === MOBJ.GONE) continue;
-          const reach = mo.radius + m.radius;
-          if (Math.abs(mo.x - m.x) >= reach || Math.abs(mo.y - m.y) >= reach) continue;
-          struck = mo;
-          break;
+        let stopped = null;
+        if (!m.exploding) {
+          for (const mo of world.mobjs) {
+            if (mo === m.owner || mo.health <= 0 || mo.phase === MOBJ.GONE) continue;
+            const reach = mo.radius + m.radius;
+            if (Math.abs(mo.x - m.x) >= reach || Math.abs(mo.y - m.y) >= reach) continue;
+            /* `see if it went over / under` (`p_map.c:291-297`). This is the clause that makes a
+             * missile's `z` mean anything to a thing, and without it a fireball aimed along a
+             * corridor detonated on a monster standing in a pit 200 units below it. */
+            if (m.z > mo.z + mo.height) { world.stats.missilesOverhead += 1; continue; }
+            if (m.z + m.height < mo.z) { world.stats.missilesUnderneath += 1; continue; }
+            /* The same-species clause (`p_map.c:299-315`). A monster's missile explodes on another
+             * of its own kind and does NO damage, which is most of why a crowd of imps does not
+             * wipe itself out in a crossfire. The shooter itself is passed through, and that half
+             * is the `mo === m.owner` test above. A player is excepted by name: "Let players
+             * missile other players." */
+            if (m.owner && mo !== world.player && sameSpecies(m.owner.type, mo.type)) {
+              stopped = mo;
+              world.stats.missilesOnKin += 1;
+              break;
+            }
+            struck = mo;
+            break;
+          }
         }
         const p = world.player;
-        if (!struck && p && p !== m.owner && p.health > 0) {
+        if (!struck && !stopped && !m.exploding && p && p !== m.owner && p.health > 0) {
           const reach = p.radius + m.radius;
-          if (Math.abs(p.x - m.x) < reach && Math.abs(p.y - m.y) < reach) struck = p;
+          if (Math.abs(p.x - m.x) < reach && Math.abs(p.y - m.y) < reach
+            && m.z <= p.z + p.height && m.z + m.height >= p.z) struck = p;
         }
+        /* `return !(thing->flags & MF_SOLID)` for a thing that is not shootable
+         * (`p_map.c:317-321`).
+         * Every mobj in `world.mobjs` has a `MONSTERS` row and so is shootable; the unshootable
+         * solid things are the map's own furniture, which lives in `world.solids`. A rocket passed
+         * through every column, tree and lamp in the game. */
+        if (!struck && !stopped && !m.exploding) {
+          for (const f of world.solids) {
+            const reach = f.radius + m.radius;
+            if (Math.abs(f.x - m.x) >= reach || Math.abs(f.y - m.y) >= reach) continue;
+            if (m.z > f.z + f.height || m.z + m.height < f.z) continue;
+            stopped = f;
+            world.stats.missilesOnFurniture += 1;
+            break;
+          }
+        }
+        if (stopped) explodeMissile(world, m);
         if (struck) {
           // `(P_Random()%8+1)*damage`, which is `PIT_CheckThing`'s own roll.
           const dmg = ((pRandom(world.rnd) % 8) + 1) * m.info.damage;

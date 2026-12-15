@@ -886,21 +886,16 @@ function readingsOf(mod) {
     out.firesAtTheClamp = rolls(2000, false);
   }
 
-  /* ---- a fireball travels, and can be stepped out of -----------------------------------------
+  /* A monster that can throw a projectile, and a spot to stand in that it has a clear shot to.
    *
-   * Doom's imp, cacodemon and baron throw a real mobj, and so do the rocket launcher, the plasma
-   * gun and the BFG. This port traced all six as instant rays, which is the difference between a
-   * fireball a player dodges and one that has already hit them -- and nothing in the picture said
-   * so, because a hitscan from an imp looks like a fireball that arrived very fast.
-   *
-   * The clause is the DODGE and not the flight. That a missile moves is visible from its own
-   * position; that stepping aside avoids it is the property a hitscan cannot have, and it is the
-   * one a reader would notice missing.
+   * One search and two readers: the dodge block drives it, and so does the height block below. The
+   * search is the expensive part of either fixture and both need the SAME geometry -- a clause
+   * about a missile's height asserted over a different pair would not be comparable with the
+   * clause about its flight.
    */
-  {
+  const missileSpot = () => {
     const ctx = fresh();
     ctx.p.health = 1000;
-    // A shooter and a spot with a verified clear line, rather than a guessed offset.
     let shooter = null;
     for (const mo of monstersOf(ctx.w)) {
       // It must be a monster that HAS a projectile: a demon is melee-only and the first monster
@@ -933,6 +928,22 @@ function readingsOf(mod) {
       }
       if (shooter) break;
     }
+    return { ctx, shooter };
+  };
+
+  /* ---- a fireball travels, and can be stepped out of -----------------------------------------
+   *
+   * Doom's imp, cacodemon and baron throw a real mobj, and so do the rocket launcher, the plasma
+   * gun and the BFG. This port traced all six as instant rays, which is the difference between a
+   * fireball a player dodges and one that has already hit them -- and nothing in the picture said
+   * so, because a hitscan from an imp looks like a fireball that arrived very fast.
+   *
+   * The clause is the DODGE and not the flight. That a missile moves is visible from its own
+   * position; that stepping aside avoids it is the property a hitscan cannot have, and it is the
+   * one a reader would notice missing.
+   */
+  {
+    const { ctx, shooter } = missileSpot();
     out.missileFixtureFound = shooter ? 1 : 0;
 
     if (shooter) {
@@ -973,6 +984,121 @@ function readingsOf(mod) {
       while (dodge.w.missiles.length && t2 < 120) { mod.runMissiles(dodge.w); t2 += 1; }
       out.dodgedDamage = dodge.w.stats.damage;
       }
+    }
+  }
+
+  /* ---- a missile has a height ----------------------------------------------------------------
+   *
+   * `momz` was integrated and never compared with anything, so the vertical half of a missile's
+   * flight had no consequence at all: it passed through floors and ceilings, and it detonated on a
+   * monster standing in a pit 200 units under the ray. Four clauses of `PIT_CheckThing` and
+   * `P_ZMovement` were missing and each is measured apart, because one "it exploded" cannot say
+   * which of them fired.
+   *
+   * The BYSTANDER is the instrument. A target's own `z` is what `P_SpawnMissile` aims at, so a
+   * shot at a target in a pit is correctly a descending shot and says nothing about the over/under
+   * test. A third thing beside the ray, at a height the ray does not reach, is the only way to ask.
+   */
+  {
+    const bystander = (dz, type) => {
+      const { ctx, shooter } = missileSpot();
+      if (!shooter) return null;
+      const mid = { x: (shooter.x + ctx.p.x) / 2, y: (shooter.y + ctx.p.y) / 2 };
+      /* Built from a real `MONSTERS` row rather than invented, so its radius, height and health
+       * are the game's. `z` is moved and `floorZ` with it -- a thing standing 200 below with its
+       * own floor still at the shooter's height is a thing in a state no map can produce. */
+      const spr = mod.THING_SPRITES[type];
+      const b = {
+        index: -1, type, info: mod.MONSTERS[type], monster: true,
+        x: mid.x, y: mid.y, z: shooter.z + dz, floorZ: shooter.z + dz,
+        ceilZ: shooter.z + dz + 200, radius: spr.r, height: spr.h, health: spr.hp,
+        solid: true, phase: mod.MOBJ.STAND, step: 0, tics: 10, frame: spr.f,
+        target: null, sector: mod.sectorAt(ctx.lvl, mid.x, mid.y), momx: 0, momy: 0, momz: 0,
+      };
+      ctx.w.mobjs.push(b);
+      shooter.target = ctx.p;
+      mod.attackPlayer(ctx.w, shooter);
+      let t = 0;
+      while (ctx.w.missiles.length && t < 200) { mod.runMissiles(ctx.w); t += 1; }
+      return { s: ctx.w.stats, hp: b.health, full: spr.hp };
+    };
+
+    /* The pair, and the pair is the clause. A bystander IN THE RAY is hit; the same bystander 200
+     * units below it is flown over. One of the two alone passes over an engine with no height test
+     * at all, and the other over an engine that hits nothing. */
+    const level = bystander(0, 3002);
+    const under = bystander(-200, 3002);
+    out.bystanderAtLevelHurt = level && level.hp < level.full ? 1 : 0;
+    out.bystanderInPitHurt = under && under.hp < under.full ? 1 : 0;
+    out.flewOverTheBystander = under ? under.s.missilesOverhead : -1;
+
+    /* The same pair for the species clause: a shooter's own kind takes a detonation and NO damage,
+     * and a different kind takes the damage. `missilesOnKin` is counted apart from `missileHits`
+     * for that reason -- a harmless detonation is not a hit. */
+    const kin = bystander(0, 3001);
+    out.kinWasHurt = kin && kin.hp < kin.full ? 1 : 0;
+    out.kinStoppedTheShot = kin ? kin.s.missilesOnKin : -1;
+    out.foeWasHurt = out.bystanderAtLevelHurt;
+
+    /* A missile given downward momentum reaches the floor and explodes THERE. Driven by setting
+     * `momz` on the spawned mobj, because no monster in episode one has a target low enough to
+     * produce a steep enough shot inside one room. */
+    {
+      const { ctx, shooter } = missileSpot();
+      out.floorFixtureFound = shooter ? 1 : 0;
+      if (shooter) {
+        shooter.target = ctx.p;
+        mod.attackPlayer(ctx.w, shooter);
+        const m = ctx.w.missiles[0];
+        if (m) {
+          m.momz = -8;
+          let t = 0;
+          while (ctx.w.missiles.length && t < 200) { mod.runMissiles(ctx.w); t += 1; }
+          out.missileReachedTheFloor = ctx.w.stats.missilesOnFloor;
+          out.missileRestedOnTheFloor = m.z === m.floorZ ? 1 : 0;
+        } else {
+          out.missileReachedTheFloor = -1; out.missileRestedOnTheFloor = -1;
+        }
+      } else {
+        out.missileReachedTheFloor = -1; out.missileRestedOnTheFloor = -1;
+      }
+    }
+
+    /* Solid furniture stops a missile, which is `PIT_CheckThing`'s `return !(flags & MF_SOLID)` for
+     * a thing with no `MF_SHOOTABLE`. Every column, tree and lamp in the game was transparent to a
+     * rocket. The furniture is moved into the ray rather than a ray found to a column, for the
+     * reason the bystander is: the geometry must be the one the other clauses used. */
+    {
+      const { ctx, shooter } = missileSpot();
+      if (shooter && ctx.w.solids.length) {
+        const f = ctx.w.solids[0];
+        f.x = (shooter.x + ctx.p.x) / 2;
+        f.y = (shooter.y + ctx.p.y) / 2;
+        f.z = shooter.z;
+        shooter.target = ctx.p;
+        mod.attackPlayer(ctx.w, shooter);
+        let t = 0;
+        while (ctx.w.missiles.length && t < 200) { mod.runMissiles(ctx.w); t += 1; }
+        out.furnitureStoppedTheShot = ctx.w.stats.missilesOnFurniture;
+        out.furnitureTookNoDamage = ctx.w.stats.damage === 0 ? 1 : 0;
+      } else {
+        out.furnitureStoppedTheShot = -1; out.furnitureTookNoDamage = -1;
+      }
+    }
+
+    /* Every solid thing's `z` is its own, and not a literal 0. The reading is the COUNT of records
+     * whose `z` is the sector floor the thing stands in, over the count of records, so a tree in a
+     * room at 104 is only right when the record says 104. */
+    {
+      const { ctx } = missileSpot();
+      let agree = 0;
+      for (const f of ctx.w.solids) {
+        const si = mod.sectorAt(ctx.lvl, f.x, f.y);
+        const sec = si >= 0 ? ctx.lvl.sectors[si] : null;
+        if (sec && f.z === mod.spawnZ(sec, mod.THING_SPRITES[f.type])) agree += 1;
+      }
+      out.solidsPlacedAtTheirOwnZ = `${agree} of ${ctx.w.solids.length}`;
+      out.solidsOffTheGround = ctx.w.solids.filter((f) => f.z !== 0).length;
     }
   }
 
@@ -1223,6 +1349,23 @@ ok("a fireball travels at its own speed rather than arriving",
 ok("and it hurts the player it reaches", BASE.missileHurt === 1, { hurt: BASE.missileHurt });
 ok("but stepping out of its way avoids it entirely", BASE.dodgedDamage === 0,
   { damageWhenDodged: BASE.dodgedDamage });
+ok("a bystander in the ray is hit, and the same bystander in a pit is flown over",
+  BASE.bystanderAtLevelHurt === 1 && BASE.bystanderInPitHurt === 0
+  && BASE.flewOverTheBystander > 0,
+  { atLevel: BASE.bystanderAtLevelHurt, inPit: BASE.bystanderInPitHurt,
+    overhead: BASE.flewOverTheBystander });
+ok("a monster's missile detonates on its own kind and does it no damage at all",
+  BASE.kinWasHurt === 0 && BASE.kinStoppedTheShot === 1 && BASE.foeWasHurt === 1,
+  { kinHurt: BASE.kinWasHurt, stopped: BASE.kinStoppedTheShot, foeHurt: BASE.foeWasHurt });
+ok("a missile carrying downward momentum explodes at the floor and rests on it",
+  BASE.missileReachedTheFloor === 1 && BASE.missileRestedOnTheFloor === 1,
+  { reached: BASE.missileReachedTheFloor, rested: BASE.missileRestedOnTheFloor });
+ok("solid furniture stops a missile, and takes no damage doing it",
+  BASE.furnitureStoppedTheShot === 1 && BASE.furnitureTookNoDamage === 1,
+  { stopped: BASE.furnitureStoppedTheShot, unharmed: BASE.furnitureTookNoDamage });
+ok("and every solid thing stands at its own z, most of them off the ground",
+  BASE.solidsPlacedAtTheirOwnZ === "57 of 57" && BASE.solidsOffTheGround > 0,
+  { placed: BASE.solidsPlacedAtTheirOwnZ, offTheGround: BASE.solidsOffTheGround });
 ok("a corpse stops blocking the corridor", BASE.corpseStoppedBlocking === 1,
   { cleared: BASE.corpseStoppedBlocking });
 ok("a dead player cannot shoot or walk, and the view drops",
@@ -1627,7 +1770,69 @@ const BREAKS = {
     mustMove: ["painFirstFrames"],
     mustHold: ["painRuns", "painTypes", "deadFrame", "mobjsSpawned", "walkedFromSpawn"],
   },
+  /* The tree before a missile had a height: `momz` integrated and compared with nothing. */
+  "no-missile-height": {
+    why: "`PIT_CheckThing`'s over/under tests removed (`p_map.c:291-297`), so a fireball "
+      + "detonates on a monster standing in a pit 200 units below the ray it is travelling along",
+    find: [
+      "            if (m.z > mo.z + mo.height) { world.stats.missilesOverhead += 1; continue; }",
+      "            if (m.z + m.height < mo.z) { world.stats.missilesUnderneath += 1; continue; }",
+    ],
+    with: ["            if (false) continue;", "            if (false) continue;"],
+    mustMove: ["bystanderInPitHurt", "flewOverTheBystander"],
+    mustHold: ["bystanderAtLevelHurt", "kinWasHurt", "kinStoppedTheShot", "foeWasHurt",
+      "missileReachedTheFloor", "furnitureStoppedTheShot", "solidsPlacedAtTheirOwnZ"],
+  },
+  "missiles-ignore-the-floor": {
+    why: "`P_ZMovement`'s floor branch removed (`p_mobj.c:283-290`), so a missile with downward "
+      + "momentum goes on through the floor to the edge of the map",
+    find: "          if (m.z <= m.floorZ) {",
+    with: "          if (false) {",
+    mustMove: ["missileReachedTheFloor", "missileRestedOnTheFloor"],
+    mustHold: ["bystanderAtLevelHurt", "bystanderInPitHurt", "kinStoppedTheShot",
+      "solidsPlacedAtTheirOwnZ"],
+  },
+  "kin-takes-the-damage": {
+    why: "`PIT_CheckThing`'s same-species clause removed (`p_map.c:299-315`), so a monster's "
+      + "missile damages another of its own kind and a crowd wipes itself out in a crossfire",
+    find: "            if (m.owner && mo !== world.player && sameSpecies(m.owner.type, mo.type)) {",
+    with: "            if (false) {",
+    mustMove: ["kinWasHurt", "kinStoppedTheShot"],
+    mustHold: ["bystanderAtLevelHurt", "bystanderInPitHurt", "foeWasHurt",
+      "missileReachedTheFloor", "solidsPlacedAtTheirOwnZ"],
+  },
+  "furniture-is-transparent": {
+    why: "`PIT_CheckThing`'s `return !(flags & MF_SOLID)` for an unshootable thing removed "
+      + "(`p_map.c:317-321`), so a rocket passes through every column, tree and lamp in the game",
+    find: "            if (m.z > f.z + f.height || m.z + m.height < f.z) continue;",
+    with: "            if (true) continue;",
+    /* `furnitureTookNoDamage` moves too, and only measurement says so: a missile that passes
+     * through the column goes on to reach the PLAYER, so the shot that did no damage starts doing
+     * some. Declared on the strength of the run and not of the sentence above it. */
+    mustMove: ["furnitureStoppedTheShot", "furnitureTookNoDamage"],
+    mustHold: ["bystanderAtLevelHurt", "bystanderInPitHurt", "kinStoppedTheShot",
+      "missileReachedTheFloor", "solidsPlacedAtTheirOwnZ"],
+  },
+  /* The literal this port carried: a solid thing's record said its z was 0 whatever floor it
+   * stood on. The furniture clause's own fixture overwrites that field, so this control does NOT
+   * move it -- which is the honest reading and the reason the placement has a clause of its own. */
+  "solids-at-zero": {
+    why: "every solid thing's record says `z: 0` again, as it did before a missile had a height "
+      + "to compare it against, so a hanging corpse in a room whose floor is at 104 is recorded "
+      + "104 units below its own sprite",
+    find: "          z: spawnZ(sec, spr), floorZ: sec.floor, ceilZ: sec.ceil,",
+    with: "          z: 0, floorZ: sec.floor, ceilZ: sec.ceil,",
+    mustMove: ["solidsPlacedAtTheirOwnZ", "solidsOffTheGround"],
+    mustHold: ["bystanderAtLevelHurt", "bystanderInPitHurt", "kinStoppedTheShot",
+      "missileReachedTheFloor", "furnitureStoppedTheShot"],
+  },
 };
+
+
+if (process.argv.includes("--readings")) {
+  for (const [k, v] of Object.entries(BASE)) console.log(`  ${k} = ${v}`);
+  process.exit(0);
+}
 
 if (process.argv.includes("--controls")) {
   for (const [tag, b] of Object.entries(BREAKS)) {

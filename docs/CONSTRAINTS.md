@@ -5836,3 +5836,48 @@ and
     shape of the defect; and with the tic count forced undefined the fall-through sets the clock to
     1, which 20 tics later is 0 and therefore falsy, so the second sphere is accepted for the wrong
     reason. The defect shows in the counts and never in the acceptance.
+
+420. **A missile has a height, and four separate clauses read it.** The port integrated `momz` and
+    compared it with nothing, so the whole vertical half of a projectile's flight had no
+    consequence. Each of the four is a different function in the original and each is counted
+    apart, because one "it exploded" cannot say which fired.
+
+    **The over/under test** (`PIT_CheckThing`, `p_map.c:291-297`) is what makes a missile's `z` mean
+    anything to a thing. Measured on a bystander planted beside the ray at the midpoint: at the
+    shooter's own height it is hurt, 200 units below it is flown over for 7 tics and takes nothing.
+    **The pair is the clause.** One alone passes over an engine with no height test, the other over
+    an engine that hits nothing.
+
+    **The bystander is the instrument, and a target is not.** `P_SpawnMissile` aims `momz` at the
+    TARGET's z, so a shot at something in a pit is correctly a descending shot and says nothing
+    about the test. A third thing beside the ray is the only way to ask.
+
+    **`P_ZMovement`'s two missile branches** (`p_mobj.c:283-290`, `p_mobj.c:330-347`): a missile
+    reaching the floor or the ceiling explodes AT the plane and `P_ZMovement` returns. Without them
+    a rocket fired down a stairwell went on through the floor to the edge of the map, and the `momz`
+    a fireball carries to reach a lower target kept it descending past that target for life.
+
+    **The same-species clause** (`p_map.c:299-315`): a monster's missile detonates on another of its
+    own kind and does it NO damage, while the monster that fired it is passed through. Measured: an
+    imp's fireball on an imp leaves 60 of 60 health and counts `missilesOnKin`; on a demon it does
+    damage. `missilesOnKin` is counted apart from `missileHits` for that reason — a harmless
+    detonation is not a hit, and folding the two would make it deal a rocket's damage. The
+    Hell Knight/Baron pair is transcribed although episode one has no Hell Knight: leaving it out
+    would make `sameSpecies` a test of what this WAD holds rather than of what Doom does.
+
+    **`return !(thing->flags & MF_SOLID)` for an unshootable thing** (`p_map.c:317-321`). Every mobj
+    in `world.mobjs` has a `MONSTERS` row and so is shootable, which is why this clause had nothing
+    to act on and was never noticed: the unshootable solid things are the map's own furniture, in
+    `world.solids`. A rocket passed through every column, tree and lamp in the game.
+
+    **A solid thing's record said `z: 0`.** `P_SpawnMapThing` writes `ONCEILINGZ` or `ONFLOORZ`
+    (`p_mobj.c:1056-1062`) and `P_SpawnMobj` resolves them (`p_mobj.c:813-820`); `spawnZ` is the one
+    expression and the renderer was already its other reader. Measured: 57 of 57 records now stand
+    at their own z and 51 of them are off the ground, against 6 of 57 agreeing by coincidence when
+    the literal is put back. Harmless while nothing tested a height, and wrong the moment a missile
+    gained one.
+
+    **`--control furniture-is-transparent` moves `furnitureTookNoDamage` as well, and only the run
+    said so.** A missile that passes through the column goes on to reach the player, so the shot
+    that did no damage starts doing some. The declaration was written from the sentence first and
+    corrected from the measurement.
