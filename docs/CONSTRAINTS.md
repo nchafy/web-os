@@ -6086,3 +6086,61 @@ and
     **Adding special 20 moved the switch census of constraint 423 from 59/49 to 61/51.** A USE
     special with a tag is a switch, so the census tracked the table — which is the census being
     coupled to its subject rather than to a constant.
+
+426. **An animated light is a thinker, and eighty sectors in episode one have one.** `p_lights.c`
+    carries four of them and `P_SpawnSpecials` (`p_spec.c:1300-1330`) says which sector gets which.
+    Measured over Freedoom's episode one: special 1 nineteen times, 2 three times, 3 twice, 8
+    thirty-eight times, 12 ten times and 17 eight times. Every one of them was a static light until
+    this, which is the largest single visual gap the port had left.
+
+    **A light spawner CONSUMES the sector's special**, with the comment "nothing special about it
+    during gameplay" (`p_lights.c:74`, `:130`, `:201`, `:354`). Special 4 is the one exception and
+    writes its own back, being a strobe and a damaging floor at once. That clearing is why
+    `P_PlayerInSpecialSector`'s `default: I_Error` is unreachable in the original, and constraint
+    413 rests on it; after the spawn the only specials left on any sector in the episode are
+    5, 7, 9 and 16, measured.
+
+    **The clearing cannot be the only record of the spawn here.** Doom loads a level once and owns
+    its `sector_t`; the parsed level in this port is shared with the renderer and several worlds are
+    built from one copy. So `spawnSectorSpecials` writes `sec.lightKind` and `sec.baseLight` — the
+    special as the WAD spelled it, and the light the WAD gave the sector — and a later `makeWorld`
+    reads those instead. Without `lightKind` the first world gets its lights and every later one
+    gets none; without `baseLight` a second world starts wherever the first world's flicker
+    stopped. `--control lights-recorded-by-clearing-alone` and
+    `--control lights-start-where-the-last-world-left-them` are those two worlds.
+
+    **The lights live in `world.lights` and NOT in `world.thinkers`, and the split is this port's
+    rather than Doom's.** Doom runs both in one thinker list and `P_RunThinkers` returns nothing;
+    `runTic` here returns how many thinkers are left, and the rigs read `w.thinkers.length` as "is
+    this special still running". A light never retires, so eighty permanent entries turn every such
+    loop into one that runs to its own cap — measured as a door taking 3,000 tics to open and a
+    `raiseToNearestAndChange` reporting 3,000 where it takes 52.
+
+    **A strobe's two halves are 5 bright and 15 or 35 dark**, `STROBEBRIGHT` with `FASTDARK` or
+    `SLOWDARK` (`p_spec.h:176-179`), measured exactly on E1M1's special 12 and E1M2's special 2. The
+    dark time is the whole difference between a fast strobe and a slow one, which is why the two
+    periods are asserted together: one constant passed to both spawners gives two correct-looking
+    strobes with one period.
+
+    **Specials 12 and 13 start with `count = 1` and every other light starts on a random count.**
+    All six of E1M1's in-sync strobes change on the same tics — one distinct edge set, measured. A
+    corridor of lamps meant to pulse as one scatters without it, and each lamp stays individually
+    correct.
+
+    **`maxtime` 64 and `mintime` 7 are MASKS and not durations.** `(P_Random() & 64) + 1` is 1 or 65
+    and nothing between, so a broken light holds its bright half for two seconds or for a single
+    tic; the dark half is 1 to 8. A port writing `% 64` produces every length up to 64 and never one
+    of 65, which is a steady flicker where the original stutters. `--control flash-uses-a-modulus`.
+
+    **`T_Glow` reverts the step that crossed a bound before it turns, so a glow never holds either
+    end of its range.** Measured on E1M2 sector 323: bounds 176..224, visited 184..216, steps -8, 0
+    and 8. **19 of the episode's 38 glows cannot move at all**, their range being 16 or less — the
+    step down is reverted and so is the step up. That is the original's behaviour and is asserted
+    with a figure so a reader meeting a static glow has one.
+
+    **Firelight's floor is the darkest neighbour PLUS 16, which lands ABOVE the sector's own light
+    where the sector is the darkest thing next to itself.** 3 of the episode's 8, measured. Clamping
+    it to `maxlight` is the obvious repair and is wrong: `T_FireFlicker` tests the current light
+    against that floor and assigns off `maxlight`, which are different numbers, so the sector
+    alternates between the two and brightens rather than dims.
+    `--control firelight-floors-at-the-room`.

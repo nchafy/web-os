@@ -2545,6 +2545,22 @@ export function lowestCeilingSurrounding(level, secLines, secIndex) {
   return v === Infinity ? level.sectors[secIndex].ceil : v;
 }
 
+/**
+ * `P_FindMinSurroundingLight` (`p_spec.c:392-414`): the darkest neighbour, floored at `max`.
+ *
+ * Every light thinker's dark end is this, and `max` is the sector's OWN light -- so a sector
+ * surrounded by brighter rooms has no range at all and `P_SpawnStrobeFlash` is the one spawner that
+ * notices, substituting 0.
+ */
+export function minSurroundingLight(level, secLines, secIndex, max) {
+  let min = max;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].light < min) min = level.sectors[o].light;
+  }
+  return min;
+}
+
 export function highestFloorSurrounding(level, secLines, secIndex) {
   let v = -Infinity;
   for (const li of secLines.get(secIndex) || []) {
@@ -2606,9 +2622,32 @@ export function nextHighestFloor(level, secLines, secIndex) {
  */
 export const LIGHT_SECTOR_SPECIALS = Object.freeze([1, 2, 3, 8, 12, 13, 17]);
 
+/**
+ * Special 4 is a strobe AND a damage floor, so it is the one kind that is not in the cleared list.
+ * The two sets are written separately because a reader of either one asks a different question:
+ * "which specials does a light spawner consume" and "which sectors get a light thinker".
+ */
+export const LIGHT_SPAWNING_SPECIALS = Object.freeze([...LIGHT_SECTOR_SPECIALS, 4]);
+
+/**
+ * `P_SpawnSpecials`' sector loop. Doom runs it ONCE per level load, against a `sector_t` it then
+ * owns; here the parsed level is read-only data several worlds are built from, and the renderer
+ * holds the same object -- so the clearing cannot be the only record that a light was spawned.
+ *
+ * `lightKind` and `baseLight` are that record: the special as the WAD spelled it, and the light the
+ * WAD gave the sector. Written once and re-read on every later call, so a second `makeWorld` over
+ * one level gets the same eighty light thinkers as the first and gets them at the same brightness.
+ * Without `baseLight` a second world inherits wherever the first world's flicker stopped, which is
+ * the floor-height drift this level object already has and the one place it would be measured as a
+ * light level rather than as a geometry.
+ */
 export function spawnSectorSpecials(level) {
   let secrets = 0;
   for (const sec of level.sectors) {
+    if (sec.lightKind === undefined && LIGHT_SPAWNING_SPECIALS.includes(sec.special)) {
+      sec.lightKind = sec.special;
+      sec.baseLight = sec.light;
+    }
     if (!sec.special) continue;
     if (sec.special === 9) { secrets += 1; continue; }
     if (LIGHT_SECTOR_SPECIALS.includes(sec.special)) sec.special = 0;
@@ -2618,11 +2657,13 @@ export function spawnSectorSpecials(level) {
 
 /** The world's mutable half: what a level is DOING, kept beside the level and never inside it. */
 export function makeWorld(level, skill = SKILL_DEFAULT) {
-  return {
+  const world = {
     skill,
     level,
     secLines: sectorLines(level),
     thinkers: [],
+    // The animated lights, apart from the thinkers for the reason given where they are spawned.
+    lights: [],
     // One active thinker per sector, by sector index, so a second trigger is refused rather than
     // stacked. Doom's `P_SectorActive`.
     active: new Map(),
@@ -2731,8 +2772,22 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
        * still alive -- counted apart because only one of them is reachable on a given map (417). */
       doorsReopened: 0,
       liftsRetreated: 0,
+      /* How many times a light thinker wrote a sector's light. Counted because the picture cannot
+       * be read for it: a static light and a flicker caught mid-bright are the same frame (426). */
+      lightChanges: 0,
     },
   };
+  /* `P_SpawnSpecials`' light half, which needs the world's own random number generator and its stat
+   * block -- so it runs here and not in `spawnSectorSpecials`, which has only the level.
+   *
+   * **`world.lights` and not `world.thinkers`, and the split is this port's and not Doom's.**
+   * Doom runs both in one thinker list and its loop returns nothing; `runTic` here returns how many
+   * thinkers are left, which is the one instrument that answers "has this special finished" -- and
+   * a light NEVER finishes. Eighty permanent entries in that list turn every `while (runTic(w))`
+   * into a loop that runs to its own cap, which is what three clauses in
+   * `bench/m37-doom/specials.mjs` measured as a door taking 3,000 tics to open. */
+  world.lights = lightThinkers(world);
+  return world;
 }
 
 /** Move a height towards a target at a speed, and say whether it arrived. */
@@ -3075,6 +3130,144 @@ export function shootSpecialLine(world, lineIndex, actor) {
   const r = fireLine(world, lineIndex, TRIG.SHOOT, actor, 0);
   if (r.fired) world.stats.shootLinesFired += 1;
   return r;
+}
+
+/* `p_spec.h:176-179`. `STROBEBRIGHT` is how long a strobe's BRIGHT half lasts, and the two dark
+ * figures are the whole of the difference between a fast strobe and a slow one. */
+const GLOWSPEED = 8;
+const STROBEBRIGHT = 5;
+const FASTDARK = 15;
+const SLOWDARK = 35;
+
+/**
+ * `p_lights.c`: the four light thinkers, and `P_SpawnSpecials`' table of which sector gets which.
+ *
+ * Eighty sectors across episode one carry one of these specials -- 1 nineteen times, 2 three times,
+ * 3 twice, 8 thirty-eight times, 12 ten times and 17 eight times -- and every one of them was a
+ * static light for the whole milestone. Doom's rooms breathe; these made them stop.
+ *
+ * **`sector->special = 0` on every spawn** (`p_lights.c:74`, `:130`, `:201`, `:354`). The special
+ * is consumed by the spawner, which is why a light sector is not also a sector `P_PlayerInSpecial`
+ * has a case for -- and why 4, STROBE FAST + DEATH SLIME, writes its special BACK afterwards
+ * (`p_spec.c:1295`). That restore is the one exception and it is transcribed as one.
+ *
+ * **`if (--count) return;`** is the shape of three of the four: the counter is decremented first
+ * and the action runs on the tic it reaches zero. Written as a pre-decrement test rather than
+ * `count <= 0`, because the two differ by a tic on the first pass.
+ *
+ * **A light thinker does NOT take the sector's `world.active` slot.** Doom's lights do not use
+ * `specialdata`, so a door and a flicker in one sector both run -- and taking the slot would make
+ * every lit sector refuse the next special a player triggers on it.
+ */
+function lightThinkers(world) {
+  const { level, secLines } = world;
+  const out = [];
+  const minLight = (i, max) => minSurroundingLight(level, secLines, i, max);
+
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    const sec = level.sectors[i];
+    const { lightKind } = sec;
+    if (lightKind === undefined) continue;
+    const kind = lightKind;
+    // The light the WAD gave this sector, not wherever a previous world's flicker left it.
+    sec.light = sec.baseLight;
+    if (kind === 1) {
+      /* `P_SpawnLightFlash`: a broken light. `maxtime` 64 and `mintime` 7 are MASKS and not
+       * durations -- `(P_Random() & 64) + 1` is 1 or 65 and never anything between, so the bright
+       * half is a long hold or a single tic and the dark half is 1 to 8 tics. */
+      const maxlight = sec.light;
+      const th = {
+        verb: "light", sector: i, maxlight, minlight: minLight(i, maxlight),
+        maxtime: 64, mintime: 7, count: (pRandom(world.rnd) & 64) + 1,
+        tick() {
+          this.count -= 1;
+          if (this.count) return false;
+          if (level.sectors[i].light === this.maxlight) {
+            level.sectors[i].light = this.minlight;
+            this.count = (pRandom(world.rnd) & this.mintime) + 1;
+          } else {
+            level.sectors[i].light = this.maxlight;
+            this.count = (pRandom(world.rnd) & this.maxtime) + 1;
+          }
+          world.stats.lightChanges += 1;
+          return false;
+        },
+      };
+      out.push(th);
+    } else if (kind === 2 || kind === 3 || kind === 4 || kind === 12 || kind === 13) {
+      /* `P_SpawnStrobeFlash(sector, fastOrSlow, inSync)`. 2 and 13 are fast, 3 and 12 slow; 12 and
+       * 13 start IN SYNC, which is what makes a corridor of them pulse together instead of
+       * scattering. 4 is a fast strobe that keeps its special, being also death slime. */
+      const fast = kind === 2 || kind === 4 || kind === 13;
+      const inSync = kind === 12 || kind === 13;
+      const maxlight = sec.light;
+      let minlight = minLight(i, maxlight);
+      // `if (flash->minlight == flash->maxlight) flash->minlight = 0;` -- a sector with no darker
+      // neighbour would otherwise strobe between one value and itself, which is a static light.
+      if (minlight === maxlight) minlight = 0;
+      const th = {
+        verb: "light", sector: i, maxlight, minlight,
+        darktime: fast ? FASTDARK : SLOWDARK, brighttime: STROBEBRIGHT,
+        count: inSync ? 1 : (pRandom(world.rnd) & 7) + 1,
+        tick() {
+          this.count -= 1;
+          if (this.count) return false;
+          if (level.sectors[i].light === this.minlight) {
+            level.sectors[i].light = this.maxlight;
+            this.count = this.brighttime;
+          } else {
+            level.sectors[i].light = this.minlight;
+            this.count = this.darktime;
+          }
+          world.stats.lightChanges += 1;
+          return false;
+        },
+      };
+      out.push(th);
+    } else if (kind === 8) {
+      /* `P_SpawnGlowingLight`: a slow ramp, `GLOWSPEED` a tic, starting DOWNWARD. The reversal
+       * un-does the step that crossed the bound and then turns, so the light never actually
+       * reaches `minlight` or `maxlight` unless the range is a multiple of 8. */
+      const maxlight = sec.light;
+      const th = {
+        verb: "light", sector: i, maxlight, minlight: minLight(i, maxlight), dir: -1,
+        tick() {
+          const sc = level.sectors[i];
+          if (this.dir === -1) {
+            sc.light -= GLOWSPEED;
+            if (sc.light <= this.minlight) { sc.light += GLOWSPEED; this.dir = 1; }
+          } else {
+            sc.light += GLOWSPEED;
+            if (sc.light >= this.maxlight) { sc.light -= GLOWSPEED; this.dir = -1; }
+          }
+          world.stats.lightChanges += 1;
+          return false;
+        },
+      };
+      out.push(th);
+    } else if (kind === 17) {
+      /* `P_SpawnFireFlicker`: firelight. The dark end is the darkest neighbour PLUS 16, and the
+       * test reads the CURRENT light while the assignment is off `maxlight` -- transcribed as
+       * written, because a flicker that tested `maxlight` on both sides would never hit its
+       * floor. */
+      const maxlight = sec.light;
+      const th = {
+        verb: "light", sector: i, maxlight, minlight: minLight(i, maxlight) + 16, count: 4,
+        tick() {
+          this.count -= 1;
+          if (this.count) return false;
+          const sc = level.sectors[i];
+          const amount = (pRandom(world.rnd) & 3) * 16;
+          sc.light = sc.light - amount < this.minlight ? this.minlight : this.maxlight - amount;
+          this.count = 4;
+          world.stats.lightChanges += 1;
+          return false;
+        },
+      };
+      out.push(th);
+    }
+  }
+  return out;
 }
 
 /**
@@ -3478,6 +3671,8 @@ export function runTic(world) {
     else keep.push(th);
   }
   world.thinkers = keep;
+  // The lights, which retire for nothing and so are never in `keep`.
+  for (const li of world.lights) li.tick();
   /* The monsters, after the sectors. Doom runs its mobj thinkers in the same list as its sector
    * thinkers; the order matters only where a lift carries a monster, which this port does not
    * do -- stated rather than implied, because a reader looking for it will not find it. */

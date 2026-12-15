@@ -1154,6 +1154,207 @@ function readingsOf(mod) {
     out.rtncDisarmed = disarm;
   }
 
+  /* The animated lights, over the whole episode (426).
+   *
+   * A light is the one thing in this file with no height to assert, so every reading here is a
+   * PERIOD or a CENSUS: how many tics a strobe holds each half, how many sectors got a thinker,
+   * and what the light values visited were. A picture cannot settle any of it -- a static sector
+   * and a flicker sampled on a bright tic are the same frame. */
+  {
+    const kinds = new Map();
+    let thinkers = 0;
+    for (const name of EPISODE) {
+      const lv = mod.readLevel(wad, name);
+      const w = mod.makeWorld(lv);
+      thinkers += w.lights.length;
+      for (const sec of lv.sectors) {
+        if (sec.lightKind === undefined) continue;
+        kinds.set(sec.lightKind, (kinds.get(sec.lightKind) || 0) + 1);
+      }
+    }
+    out.lightThinkers = thinkers;
+    out.lightKindCensus = [...kinds.keys()].sort((x, y) => x - y)
+      .map((k) => `${k}x${kinds.get(k)}`).join(" ");
+
+    /* Which specials are still on a sector once the spawn has run. The light kinds MUST all be
+     * gone: `P_PlayerInSpecialSector`'s `default: I_Error` is unreachable in the original only
+     * because the light spawners consumed them (413). */
+    const left = new Map();
+    for (const name of EPISODE) {
+      const lv = mod.readLevel(wad, name);
+      mod.makeWorld(lv);
+      for (const sec of lv.sectors) {
+        if (sec.special) left.set(sec.special, (left.get(sec.special) || 0) + 1);
+      }
+    }
+    out.specialsLeftAfterSpawn = [...left.keys()].sort((x, y) => x - y).join("+");
+
+    /* One sector of each kind, run long enough to see its whole period. `runsOf` collapses a
+     * series into [value, length] pairs, which is what makes a strobe's two halves readable as
+     * two numbers instead of a string of 120 lights. */
+    const runsOf = (series) => {
+      const runs = [];
+      let cur = series[0];
+      let n = 0;
+      for (const v of series) {
+        if (v === cur) { n += 1; } else { runs.push([cur, n]); cur = v; n = 1; }
+      }
+      runs.push([cur, n]);
+      return runs;
+    };
+    const seriesFor = (name, kind, tics, pick = () => true) => {
+      const lv = mod.readLevel(wad, name);
+      const w = mod.makeWorld(lv);
+      const th = w.lights.find((t) => lv.sectors[t.sector].lightKind === kind && pick(t));
+      if (!th) return null;
+      const series = [];
+      for (let t = 0; t < tics; t += 1) { mod.runTic(w); series.push(lv.sectors[th.sector].light); }
+      return { th, series, lv, w };
+    };
+
+    // A slow strobe (special 12) and a fast one (2). The two differ ONLY in the dark half.
+    const slow = seriesFor("E1M1", 12, 120);
+    const fast = seriesFor("E1M2", 2, 120);
+    // The first run is the one the random start count truncates, so the period is read off the
+    // SECOND and third -- a clause on `runs[0]` would be asserting `P_Random`.
+    const period = (r) => (r ? runsOf(r.series).slice(1, 3).map(([, n]) => n).join("/") : "none");
+    out.slowStrobePeriod = period(slow);
+    out.fastStrobePeriod = period(fast);
+    out.slowStrobeSwing = slow ? `${slow.th.minlight}..${slow.th.maxlight}` : "none";
+
+    /* Do the in-sync strobes change together? Specials 12 and 13 start with `count = 1` and every
+     * other light starts on a random count, so this is the one reading that would move if the
+     * `inSync` argument were dropped -- and it is the whole visible difference between a corridor
+     * of lamps pulsing as one and the same corridor scattering. */
+    {
+      const lv = mod.readLevel(wad, "E1M1");
+      const w = mod.makeWorld(lv);
+      const idx = w.lights.filter((t) => lv.sectors[t.sector].lightKind === 12)
+        .map((t) => t.sector);
+      const per = idx.map(() => []);
+      for (let t = 0; t < 120; t += 1) {
+        mod.runTic(w);
+        idx.forEach((sec, j) => per[j].push(lv.sectors[sec].light));
+      }
+      const edges = per.map((ss) => {
+        const o = [];
+        for (let i = 1; i < ss.length; i += 1) if (ss[i] !== ss[i - 1]) o.push(i);
+        return o.slice(0, 3).join(",");
+      });
+      out.inSyncStrobes = idx.length;
+      out.inSyncEdgeSets = new Set(edges).size;
+    }
+
+    // A broken light (special 1). `maxtime` 64 and `mintime` 7 are MASKS, so the bright half is
+    // 1 or 65 tics and never anything between, and the dark half is 1 to 8.
+    {
+      const flash = seriesFor("E1M1", 1, 400);
+      const runs = flash ? runsOf(flash.series).slice(1, -1) : [];
+      const lens = [...new Set(runs.map(([, n]) => n))].sort((x, y) => x - y);
+      out.flashRunLengths = lens.join(",");
+      out.flashLongestRun = lens.length ? lens[lens.length - 1] : 0;
+      out.flashValues = flash ? new Set(flash.series).size : 0;
+    }
+
+    /* A glow (special 8). `T_Glow` REVERTS the step that crossed a bound before it turns, so the
+     * sector never holds `minlight` or `maxlight` -- the visited range is inset by `GLOWSPEED` at
+     * both ends, and a port that turned without reverting would hold them. */
+    {
+      const glow = seriesFor("E1M2", 8, 200, (t) => t.maxlight - t.minlight >= 48);
+      out.glowSteps = glow
+        ? [...new Set(glow.series.map((v, i) => (i ? v - glow.series[i - 1] : 0)))]
+          .sort((x, y) => x - y).join(",") : "none";
+      out.glowBounds = glow ? `${glow.th.minlight}..${glow.th.maxlight}` : "none";
+      out.glowVisited = glow
+        ? `${Math.min(...glow.series)}..${Math.max(...glow.series)}` : "none";
+      /* A glow whose range is 16 or less is STATIC, in the original too: the step down crosses
+       * the floor, is reverted, and the step up crosses the ceiling and is reverted. 18 of the
+       * episode's 38 glows have no range at all and a 19th has exactly 16. */
+      let flat = 0;
+      let ranged = 0;
+      for (const name of EPISODE) {
+        const lv = mod.readLevel(wad, name);
+        const w = mod.makeWorld(lv);
+        for (const t of w.lights) {
+          if (lv.sectors[t.sector].lightKind !== 8) continue;
+          if (t.maxlight - t.minlight > 16) ranged += 1; else flat += 1;
+        }
+      }
+      out.glowsWithARange = ranged;
+      out.glowsThatCannotMove = flat;
+    }
+
+    /* Firelight (special 17). Its floor is the darkest neighbour PLUS 16, which for a sector that
+     * is already the darkest is ABOVE its own light -- so the flicker brightens it rather than
+     * dimming it. Transcribed rather than clamped, because `T_FireFlicker` tests the CURRENT
+     * light against that floor and assigns off `maxlight`, and those are two different numbers. */
+    {
+      const fl = seriesFor("E1M2", 17, 200);
+      out.flickerFloor = fl ? fl.th.minlight : -1;
+      out.flickerCeiling = fl ? fl.th.maxlight : -1;
+      out.flickerBelowItsFloor = fl ? fl.series.filter((v) => v < fl.th.minlight).length : -1;
+      let inverted = 0;
+      for (const name of EPISODE) {
+        const lv = mod.readLevel(wad, name);
+        const w = mod.makeWorld(lv);
+        for (const t of w.lights) {
+          if (lv.sectors[t.sector].lightKind !== 17) continue;
+          if (t.minlight > t.maxlight) inverted += 1;
+        }
+      }
+      out.flickersBrighterThanTheirRoom = inverted;
+    }
+
+    /* A second world off ONE level. The parsed level is shared with the renderer and mutated in
+     * place, so the spawn cannot be recorded by clearing the special alone -- `lightKind` and
+     * `baseLight` are what make a second world get the same lights at the same brightness. */
+    {
+      const lv = mod.readLevel(wad, "E1M1");
+      const w1 = mod.makeWorld(lv);
+      const watched = w1.lights.map((t) => t.sector);
+      const base = watched.map((sec) => lv.sectors[sec].baseLight).join("+");
+      /* ANY tic that differed, and not the state at tic 40: the lights happen to be back at base
+       * on that tic, so a single late sample reports a world where nothing ever moved. */
+      let differed = 0;
+      let away = false;
+      for (let t = 0; t < 120; t += 1) {
+        mod.runTic(w1);
+        away = watched.map((sec) => lv.sectors[sec].light).join("+") !== base;
+        if (away) differed += 1;
+      }
+      /* The second world must be built from a state that is NOT already the base, or the restore
+       * is unobservable -- 11 of the first 120 tics have every watched sector back at its own base
+       * light, and tic 120 is one of them. */
+      /* Bounded, and -1 where the bound is reached. A world whose lights never move has no
+       * away-from-base tic at all, so an unbounded search there hangs the rig -- which is a worse
+       * failure than any reading, because a hung control reports nothing in either world. */
+      for (let t = 0; t < 400 && !away; t += 1) {
+        mod.runTic(w1);
+        away = watched.map((sec) => lv.sectors[sec].light).join("+") !== base;
+        differed += away ? 1 : 0;
+      }
+      if (!away) differed = -1;
+      const w2 = mod.makeWorld(lv);
+      out.firstWorldLights = w1.lights.length;
+      out.secondWorldLights = w2.lights.length;
+      out.secondWorldStartedFromBase = watched
+        .every((sec) => lv.sectors[sec].light === lv.sectors[sec].baseLight) ? 1 : 0;
+      out.ticsAwayFromBase = differed;
+    }
+
+    // How much work the lights are, episode-wide: one figure a reader can price the tic loop by.
+    {
+      let changes = 0;
+      for (const name of EPISODE) {
+        const lv = mod.readLevel(wad, name);
+        const w = mod.makeWorld(lv);
+        for (let t = 0; t < 200; t += 1) mod.runTic(w);
+        changes += w.stats.lightChanges;
+      }
+      out.lightChangesIn200Tics = changes;
+    }
+  }
+
   return out;
 }
 
@@ -1384,7 +1585,199 @@ ok("...at half a lift's speed, and it is removed where it arrives rather than co
   BASE.rtncTics === "52,64,1",
   { tics: BASE.rtncTics });
 
+/* The animated lights (426).
+ *
+ * Eighty sectors across episode one carry one, and until this they were eighty static rooms. The
+ * census is asserted against the table rather than against 80, so adding a kind moves the figure
+ * and fails this clause on purpose -- the number is a reading of `LIGHT_SPAWNING_SPECIALS` and not
+ * a constant about the WAD. */
+ok("every sector the WAD gave an animated light has a thinker",
+  BASE.lightThinkers === 80 && BASE.lightKindCensus === "1x19 2x3 3x2 8x38 12x10 17x8",
+  { thinkers: BASE.lightThinkers, census: BASE.lightKindCensus });
+
+/* `specialsLeftAfterSpawn` is the integration half of constraint 413: once the lights are spawned,
+ * the only specials left on any sector in the episode are the four a player can stand on. A light
+ * kind surviving the spawn is a sector `P_PlayerInSpecialSector` has no case for. */
+ok("...and no light special survives its own spawner",
+  BASE.specialsLeftAfterSpawn === "5+7+9+16" && BASE.unknownSpecialsAfterSpawn === 0,
+  { left: BASE.specialsLeftAfterSpawn, unknown: BASE.unknownSpecialsAfterSpawn });
+
+/* A strobe's two halves, read off the second and third runs so the random start count is not in
+ * the figure. The bright half is `STROBEBRIGHT` for both; the dark half is the whole difference
+ * between special 2 and special 12, which is why the two periods are asserted TOGETHER -- a port
+ * passing one constant to both spawners gives two correct-looking strobes with one period. */
+ok("a slow strobe holds 35 dark tics and a fast one 15, both bright for 5",
+  BASE.slowStrobePeriod === "5/35" && BASE.fastStrobePeriod === "15/5"
+  && BASE.slowStrobeSwing === "160..192",
+  { slow: BASE.slowStrobePeriod, fast: BASE.fastStrobePeriod, swing: BASE.slowStrobeSwing });
+
+/* `inSyncEdgeSets` is the number of DISTINCT change-tic sequences among the six sectors, so 1
+ * means all six turned on the same tics. Asserted as a set size and not as a shared string,
+ * because six sectors that all changed on no tic at all would also share a string. */
+ok("...and the in-sync strobes all change on the same tic",
+  BASE.inSyncStrobes === 6 && BASE.inSyncEdgeSets === 1,
+  { sectors: BASE.inSyncStrobes, distinctEdgeSets: BASE.inSyncEdgeSets });
+
+/* A broken light. `(P_Random() & 64) + 1` is 1 or 65 and nothing between, so a 65-tic run is the
+ * signature of the MASK and not of a duration: a port writing `P_Random() % 64` would produce runs
+ * of every length up to 64 and never one of 65. The dark half is `& 7`, so 1 to 8. */
+ok("a broken light holds its bright half for 65 tics or for one, never between",
+  BASE.flashLongestRun === 65 && BASE.flashValues === 2
+  && BASE.flashRunLengths.split(",").filter((n) => Number(n) > 8 && Number(n) < 65).length === 0,
+  { lengths: BASE.flashRunLengths, longest: BASE.flashLongestRun, values: BASE.flashValues });
+
+/* A glow steps by `GLOWSPEED` and REVERTS the step that crossed a bound before turning, so the
+ * visited range is inset by 8 at both ends. `glowVisited` strictly inside `glowBounds` is the
+ * assertion; a port that turned without reverting would visit the bounds themselves. */
+ok("a glow ramps by 8 and never holds either end of its range",
+  BASE.glowSteps === "-8,0,8" && BASE.glowBounds === "176..224"
+  && BASE.glowVisited === "184..216",
+  { steps: BASE.glowSteps, bounds: BASE.glowBounds, visited: BASE.glowVisited });
+
+/* 19 of the episode's 38 glows cannot move, because their range is 16 or less and both steps are
+ * reverted. That is the original's behaviour and not a defect, and it is asserted so that a
+ * future reader meeting a static glow has a figure rather than a suspicion. */
+ok("...and half the episode's glows have no room to move, as in the original",
+  BASE.glowsWithARange === 19 && BASE.glowsThatCannotMove === 19,
+  { ranged: BASE.glowsWithARange, flat: BASE.glowsThatCannotMove });
+
+/* Firelight's floor is the darkest neighbour plus 16. For 3 of the episode's 8 the sector IS the
+ * darkest, so the floor lands above the ceiling and the flicker BRIGHTENS the room. `T_FireFlicker`
+ * tests the current light and assigns off `maxlight`, which are different numbers, so the sector
+ * alternates between the two rather than sticking -- `flickerBelowItsFloor` is that alternation
+ * counted, and a port that clamped the floor to `maxlight` would report 0. */
+ok("firelight's floor is the darkest neighbour plus 16, above its own light where it is darkest",
+  BASE.flickerFloor === 112 && BASE.flickerCeiling === 96
+  && BASE.flickerBelowItsFloor === 51 && BASE.flickersBrighterThanTheirRoom === 3,
+  { floor: BASE.flickerFloor, ceiling: BASE.flickerCeiling,
+    belowFloor: BASE.flickerBelowItsFloor, inverted: BASE.flickersBrighterThanTheirRoom });
+
+/* A second world off one level. The parsed level is shared with the renderer and mutated in place,
+ * so clearing the special would have been the only record of the spawn and a second world would
+ * get no lights at all. `ticsAwayFromBase` is what stops this clause passing over a port
+ * where the lights never moved: if nothing changed, the restore is unobservable. */
+ok("a second world off one level gets the same lights, at the light the WAD gave them",
+  BASE.firstWorldLights === 9 && BASE.secondWorldLights === 9
+  && BASE.secondWorldStartedFromBase === 1 && BASE.ticsAwayFromBase === 110,
+  { first: BASE.firstWorldLights, second: BASE.secondWorldLights,
+    fromBase: BASE.secondWorldStartedFromBase, ticsAwayFromBase: BASE.ticsAwayFromBase });
+
 const BREAKS = {
+  "strobe-shares-one-dark-time": {
+    why: "one dark time passed to both strobe spawners. A fast strobe and a slow one are the same "
+      + "code with `FASTDARK` against `SLOWDARK`, so a port that reaches for one constant gets two "
+      + "strobes that both look right and pulse at one speed.",
+    find: "darktime: fast ? FASTDARK : SLOWDARK,",
+    with: "darktime: FASTDARK,",
+    mustMove: ["slowStrobePeriod"],
+    mustHold: ["fastStrobePeriod", "slowStrobeSwing", "inSyncEdgeSets", "lightThinkers"],
+  },
+  "strobes-start-scattered": {
+    why: "the `inSync` argument dropped, so specials 12 and 13 start on a random count like every "
+      + "other light. A corridor of lamps meant to pulse as one scatters, and nothing throws -- "
+      + "each lamp is individually correct.",
+    find: "count: inSync ? 1 : (pRandom(world.rnd) & 7) + 1,",
+    with: "count: (pRandom(world.rnd) & 7) + 1,",
+    mustMove: ["inSyncEdgeSets"],
+    mustHold: ["inSyncStrobes", "fastStrobePeriod", "lightThinkers"],
+  },
+  "flash-uses-a-modulus": {
+    why: "`P_Random() % maxtime` where the original masks. A modulus produces every length up to "
+      + "64 and never one of 65, which is a broken light that flickers steadily instead of holding "
+      + "for two seconds and then stuttering.",
+    find: "this.count = (pRandom(world.rnd) & this.maxtime) + 1;",
+    with: "this.count = (pRandom(world.rnd) % this.maxtime) + 1;",
+    mustMove: ["flashRunLengths", "flashLongestRun", "lightChangesIn200Tics"],
+    mustHold: ["flashValues", "lightThinkers", "glowVisited"],
+  },
+  "glow-turns-without-reverting": {
+    why: "`T_Glow` turning at its floor without putting back the step that crossed it. The glow "
+      + "then HOLDS `minlight`, which is one light level of difference and the reason 19 of the "
+      + "episode's 38 glows are static in the original.",
+    find: "if (sc.light <= this.minlight) { sc.light += GLOWSPEED; this.dir = 1; }",
+    with: "if (sc.light <= this.minlight) { this.dir = 1; }",
+    mustMove: ["glowVisited"],
+    /* `glowsWithARange` and `glowsThatCannotMove` HOLD, measured, and the reason is worth keeping:
+     * both are a census of the SPAWNER's min and max, which the revert does not touch. The clause
+     * they carry is guarded by `glow-floors-at-zero` instead. */
+    mustHold: ["glowBounds", "glowSteps", "lightThinkers", "glowsWithARange",
+      "glowsThatCannotMove"],
+  },
+  "glow-floors-at-zero": {
+    why: "a glow's dark end taken as 0 rather than from the darkest neighbour. Every glow then has "
+      + "a range and every one of them sweeps the whole way to black, which looks like a working "
+      + "glow in a room that should barely breathe -- and the 19 the original leaves static start "
+      + "moving.",
+    find: "verb: \"light\", sector: i, maxlight, minlight: minLight(i, maxlight), dir: -1,",
+    with: "verb: \"light\", sector: i, maxlight, minlight: 0, dir: -1,",
+    mustMove: ["glowBounds", "glowVisited", "glowsWithARange", "glowsThatCannotMove"],
+    mustHold: ["glowSteps", "lightThinkers", "flickerFloor", "slowStrobePeriod"],
+  },
+  "firelight-floors-at-the-room": {
+    why: "firelight's floor clamped to the sector's own light, which is the obvious repair for a "
+      + "floor that lands above its ceiling. It is wrong: `P_SpawnFireFlicker` adds 16 to the "
+      + "darkest neighbour unconditionally, and three of the episode's eight sectors are the "
+      + "darkest thing next to themselves.",
+    find: "minlight: minLight(i, maxlight) + 16, count: 4,",
+    with: "minlight: Math.min(maxlight, minLight(i, maxlight) + 16), count: 4,",
+    mustMove: ["flickerFloor", "flickerBelowItsFloor", "flickersBrighterThanTheirRoom"],
+    mustHold: ["flickerCeiling", "lightThinkers", "glowVisited"],
+  },
+  "lights-recorded-by-clearing-alone": {
+    why: "the spawn recorded by clearing the sector's special and nothing else, which is what the "
+      + "original does and what this port cannot do -- the parsed level is shared between worlds "
+      + "and with the renderer, and `spawnSectorSpecials` has already cleared every light special "
+      + "by the time the spawner runs. Not one light in any world, and nothing raised.",
+    find: "    const { lightKind } = sec;",
+    with: "    const lightKind = LIGHT_SPAWNING_SPECIALS.includes(sec.special)\n"
+      + "      ? sec.special : undefined;",
+    mustMove: ["firstWorldLights", "secondWorldLights", "lightThinkers", "slowStrobePeriod",
+      "fastStrobePeriod", "slowStrobeSwing", "inSyncStrobes", "inSyncEdgeSets", "flashRunLengths",
+      "flashLongestRun", "flashValues", "glowSteps", "glowBounds", "glowVisited",
+      "glowsWithARange", "glowsThatCannotMove", "flickerFloor", "flickerCeiling",
+      "flickerBelowItsFloor", "flickersBrighterThanTheirRoom", "lightChangesIn200Tics",
+      "ticsAwayFromBase"],
+    /* `lightKindCensus` HOLDS, and that is the informative half: the census reads `lightKind` off
+     * the sector, which `spawnSectorSpecials` still records. So the WAD's eighty light sectors are
+     * all still identified and not one of them gets a thinker -- which is what makes this the
+     * quietest of the nine. `secondWorldStartedFromBase` holds for the same reason inverted: with
+     * no lights at all nothing ever moves a sector off its base, so the restore is unobservable
+     * and the reading is 1 in both worlds. */
+    mustHold: ["lightKindCensus", "specialsLeftAfterSpawn", "unknownSpecialsAfterSpawn",
+      "secondWorldStartedFromBase"],
+  },
+  "lights-start-where-the-last-world-left-them": {
+    why: "the base light not restored at spawn, so a second world off one level inherits wherever "
+      + "the first world's flicker stopped. Every room is individually plausible and no two runs "
+      + "of the same map agree.",
+    find: "    sec.light = sec.baseLight;",
+    with: "",
+    mustMove: ["secondWorldStartedFromBase"],
+    mustHold: ["lightThinkers", "firstWorldLights", "secondWorldLights", "ticsAwayFromBase"],
+  },
+  "lights-in-the-thinker-list": {
+    why: "the lights counted in `runTic`'s return, as they would be if they sat in Doom's one "
+      + "thinker list. That return is the only instrument that answers \"has this special "
+      + "finished\", and a light never finishes -- so every loop asking it runs to its own cap "
+      + "and a stair reports 3,000 tics to build rather than 160. Nothing throws and every light "
+      + "is still correct.",
+    find: "  world.lights = lightThinkers(world);",
+    with: "  world.thinkers.push(...lightThinkers(world));",
+    /* The first four are the defect; the twenty-one after them are the patch's side effect, since
+     * every light reading is taken off `world.lights` and this leaves it empty. Declared anyway,
+     * because a control that moves a reading it did not name is a control nobody can price. */
+    mustMove: ["doorThinkersLeft", "liftWaitingAtTheBottom", "stairTics", "rtncTics",
+      "lightThinkers", "slowStrobePeriod", "fastStrobePeriod", "slowStrobeSwing",
+      "inSyncStrobes", "inSyncEdgeSets", "flashRunLengths", "flashLongestRun", "flashValues",
+      "glowSteps", "glowBounds", "glowVisited", "glowsWithARange", "glowsThatCannotMove",
+      "flickerFloor", "flickerCeiling", "flickerBelowItsFloor", "flickersBrighterThanTheirRoom",
+      "firstWorldLights", "secondWorldLights", "ticsAwayFromBase"],
+    /* `doorOpenTics` HOLDS and `lightChangesIn200Tics` holds at 8,404 -- the door clause reads a
+     * HEIGHT and the lights still tick, in the thinkers loop. So the damage is confined to the
+     * clauses that ask whether a special has finished, which is the informative half. */
+    mustHold: ["doorOpenTics", "lightChangesIn200Tics", "specialsLeftAfterSpawn",
+      "lightKindCensus"],
+  },
   "use-stops-at-the-first-line": {
     why: "`useLines` as it shipped: the nearest crossed line, and nothing behind it. A line with "
       + "no special ends the press instead of being traced past, so a door a player is standing "
