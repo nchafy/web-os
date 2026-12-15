@@ -4962,3 +4962,33 @@ and
     worlds. `bench/m37-doom/fight.mjs` asserts point blank against across-the-level as a factor of
     four, that Doom's clamp makes 200 units and 2,000 the same roll, and
     `--control missile-range-shifted` moves all three.
+
+396. **A map's REJECT table is part of what the map means, and the engine did not read it — but
+    reading it changed no reading on E1M1, and that is the honest half.**
+    `P_CheckSight` consults REJECT before it looks at a single line: one bit per ordered pair of
+    sectors, `looker * numsectors + target`, and a set bit answers no with no geometry at all. The
+    table is not required to be symmetric and a builder may set a bit the geometry alone would not
+    justify, which is why it is the map's data and not an optimisation a port may skip.
+    Freedoom's E1M1 ships 4,141 B for 182 sectors — exactly `ceil(n*n/8)`, a complete table —
+    refusing 23,490 of 33,124 pairs, and `readLevel` discarded the lump.
+    **It fixed nothing, measured.** From the spawn, 43 of 46 monsters are now rejected outright
+    where before each cost a full sight test — but there is NO pair REJECT refuses while the
+    geometry permits, sampled over every sector a monster stands in, so the verdicts agree
+    everywhere and a standing player takes the same 21 health over 200 tics with the table and
+    without it. The three monsters that shoot a player at the spawn are permitted by the table, by
+    the geometry and by the field-of-view test, and are drawn at 6x8 px at 1,200 units: that is
+    Freedoom's map, not a defect. The table is read because `P_CheckSight` reads it.
+    **The clause with teeth is the length guard, and it needed a world the WAD does not supply.**
+    A short lump read anyway indexes past the end, where the byte is `undefined` and
+    `undefined >> k & 1` is 0 — so the table is honoured for the pairs its bytes cover and silently
+    permissive for every pair after them, making a monster's sight depend on where its sector falls
+    in an array order no reader can see. Measured: half a real table rejects 11,424 pairs rather
+    than refusing to be used. `rejectTableFor` is the one place the test lives and
+    `--control reject-read-short` patches that function, because a probe re-applying the test
+    locally would assert against its own copy and pass over an engine whose guard was deleted.
+    **It exposed a latent fixture defect, which is the second finding.** Sight did not read a
+    sector before this, so three fixtures in `bench/m37-doom/fight.mjs` teleported the player
+    without updating `sector` and no clause could see it. With the table in, those fixtures asked
+    about the room the player had left and six clauses went red over correct code. The engine was
+    never wrong — `tryMove` sets `sector` on every move and the frame loop re-reads it — so a
+    fixture that moves a thing owes what `tryMove` does.

@@ -323,6 +323,27 @@ function mapLumpsOf(wad, mapName) {
 
 const rec = (bytes, width) => Math.floor(bytes.length / width);
 
+/** How many bytes a REJECT table needs: one bit per ordered pair of sectors. */
+export function rejectBytesNeeded(nSec) {
+  return Math.ceil((nSec * nSec) / 8);
+}
+
+/**
+ * The REJECT lump a level may use, or `null` (396).
+ *
+ * **The length test lives here and nowhere else.** A table for `n` sectors needs
+ * `ceil(n*n/8)` bytes and some WADs ship an empty or stub REJECT deliberately. Reading a short one
+ * anyway indexes past the end, where the byte is `undefined` and `undefined >> k & 1` is 0 — so the
+ * table would be honoured for the pairs its bytes cover and silently permissive for every pair
+ * after them. That is a half-honoured table which raises nothing, reports nothing, and makes a
+ * monster's sight depend on where its sector falls in an array order no reader can see.
+ * `null` permits every pair, which is the conservative direction and the one a port can explain.
+ */
+export function rejectTableFor(bytes, nSec) {
+  if (!bytes) return null;
+  return bytes.length >= rejectBytesNeeded(nSec) ? bytes : null;
+}
+
 export function readLevel(wad, mapName) {
   const lumps = mapLumpsOf(wad, mapName);
   const need = (n) => {
@@ -503,11 +524,31 @@ export function readLevel(wad, mapName) {
     };
   })() : null;
 
+  /* REJECT: which pairs of sectors cannot possibly see each other, as one bit per ordered pair.
+   *
+   * `P_CheckSight` consults it BEFORE any geometry and answers no on a set bit, so it is not only
+   * an optimisation -- a map's REJECT is part of what the map means, and a builder may set a bit
+   * that the geometry alone would not justify. Freedoom's E1M1 rejects 23,490 of its 33,124 pairs,
+   * so an engine that skips it runs a different map (396).
+   *
+   * **A short lump is ignored whole rather than read partially.** A table for `n` sectors needs
+   * `ceil(n*n/8)` bytes, and some WADs ship an empty REJECT deliberately; reading past the end
+   * yields `undefined`, whose bitwise AND is 0, which would answer "may see" for the tail and
+   * reject-as-written for the head -- a half-honoured table nothing reports. `null` means no table
+   * and every pair is permitted, which is the conservative direction.
+   */
+  const rjb = lumps.has("REJECT") ? need("REJECT") : null;
+  const rejectNeeds = rejectBytesNeeded(nSec);
+  const reject = rejectTableFor(rjb, nSec);
+
   const spawnThing = things.find((t) => t.type === 1) || null;
 
   return {
     name: mapName,
     vertX, vertY, sectors, sides, lines, segs, subs, nodes, things, subSector, blockmap,
+    reject,
+    rejectBytes: rjb ? rjb.length : 0,
+    rejectNeeds,
     // The BSP root is the LAST node, always. Doom's builder emits children before parents.
     root: nNode - 1,
     spawn: spawnThing,
@@ -2886,7 +2927,28 @@ export const MISSILE_RANGE = 2048;
  */
 export const SIGHT_EYE_FRACTION = 0.75;
 
+/**
+ * `P_CheckSight`'s own first test: the map's REJECT table (396).
+ *
+ * A set bit means the two sectors cannot possibly be connected, and Doom returns false without
+ * looking at a single line. The index is `looker * numsectors + target`, and the order is the
+ * looker's first -- the table is not required to be symmetric.
+ *
+ * A sector index outside the table, or no table at all, permits the pair. Refusing on an unknown
+ * sector would make a thing with no sector blind rather than merely unplaced.
+ */
+export function rejectsSight(level, fromSector, toSector) {
+  const rj = level.reject;
+  if (!rj) return false;
+  const n = level.sectors.length;
+  if (!(fromSector >= 0 && fromSector < n && toSector >= 0 && toSector < n)) return false;
+  const pnum = fromSector * n + toSector;
+  return ((rj[pnum >> 3] >> (pnum & 7)) & 1) !== 0;
+}
+
 export function sightBetween3D(level, from, to) {
+  // The map's own verdict comes first, as it does in `P_CheckSight`.
+  if (rejectsSight(level, from.sector, to.sector)) return false;
   if (!sightBetween(level, from.x, from.y, to.x, to.y)) return false;
   const zStart = from.z + from.height * SIGHT_EYE_FRACTION;
   let topSlope = (to.z + to.height) - zStart;

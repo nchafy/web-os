@@ -63,6 +63,8 @@ function readingsOf(mod) {
         if (!mod.sightBetween(ctx.lvl, mo.x, mo.y, x, y)) continue;
         ctx.p.x = x;
         ctx.p.y = y;
+        // `tryMove` sets `sector` on every move, so a teleporting fixture owes the same (396).
+        ctx.p.sector = mod.sectorAt(ctx.lvl, x, y);
         ctx.p.angle = Math.atan2(mo.y - y, mo.x - x);
         return mo;
       }
@@ -267,6 +269,67 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- the map's own REJECT table -------------------------------------------------------------
+   *
+   * `P_CheckSight` consults REJECT before it looks at a single line, so a port that skips it runs
+   * a different map. E1M1's table is 4,141 B for 182 sectors -- exactly `ceil(n*n/8)`, a complete
+   * table -- and it refuses 23,490 of 33,124 ordered pairs.
+   *
+   * **It changed no reading on this map, and that is recorded rather than dressed up.** Measured
+   * over every sector a monster stands in: there is NO pair REJECT refuses while the geometry
+   * permits, so on E1M1 the table is an optimisation and not a second opinion, and the damage a
+   * standing player takes at the spawn is identical with it and without it. It is here because it
+   * is the map's own data and `P_CheckSight` reads it, not because it fixed a defect.
+   *
+   * The clause with teeth is therefore the LENGTH GUARD. A table for `n` sectors needs
+   * `ceil(n*n/8)` bytes and some WADs ship an empty REJECT deliberately; indexing past the end
+   * yields `undefined`, whose shift-and-mask is 0, so a short lump read without the guard is
+   * honoured for its head and silently permissive for its tail -- a half-honoured table that
+   * reports nothing. A truncated table is ignored whole.
+   */
+  {
+    const ctx = fresh();
+    out.rejectBytes = ctx.lvl.rejectBytes;
+    out.rejectNeeds = ctx.lvl.rejectNeeds;
+    out.rejectInUse = ctx.lvl.reject ? 1 : 0;
+    const n = ctx.lvl.sectors.length;
+    let set = 0;
+    for (let i = 0; i < n; i += 1) {
+      for (let j = 0; j < n; j += 1) if (mod.rejectsSight(ctx.lvl, i, j)) set += 1;
+    }
+    out.rejectedPairs = set;
+
+    // Does it ever contradict the geometry? One representative point per occupied sector.
+    const bySec = new Map();
+    for (const mo of ctx.w.mobjs) if (!bySec.has(mo.sector)) bySec.set(mo.sector, mo);
+    const pts = [...bySec.values()];
+    let contradictions = 0;
+    for (const a of pts) {
+      for (const c of pts) {
+        if (a === c) continue;
+        if (!mod.rejectsSight(ctx.lvl, a.sector, c.sector)) continue;
+        if (mod.sightBetween(ctx.lvl, a.x, a.y, c.x, c.y)) contradictions += 1;
+      }
+    }
+    out.rejectContradictions = contradictions;
+    out.rejectSectorsSampled = pts.length;
+
+    /* A TRUNCATED table, built here rather than hoped for: the shipped lump is full size, so the
+     * guard's own world does not occur naturally and has to be constructed. Half the bytes, over a
+     * level object that is otherwise the real one. */
+    const halved = ctx.lvl.reject
+      ? ctx.lvl.reject.subarray(0, ctx.lvl.rejectNeeds >> 1) : null;
+    /* THE ENGINE'S OWN GUARD, called rather than re-implemented. A probe that re-applied the
+     * length test here would assert against its own copy and pass over an engine whose guard had
+     * been deleted -- the "attached to nothing" species in CLAUDE.md's lever list. */
+    const guarded = { ...ctx.lvl, reject: mod.rejectTableFor(halved, n) };
+    let shortRejects = 0;
+    for (let i = 0; i < n; i += 1) {
+      for (let j = 0; j < n; j += 1) if (mod.rejectsSight(guarded, i, j)) shortRejects += 1;
+    }
+    out.shortTableRejects = shortRejects;
+  }
+
   /* ---- how readily a monster fires, by distance ------------------------------------------------
    *
    * `P_CheckMissileRange` is the whole of it: subtract 64, subtract another 128 with no melee
@@ -340,6 +403,7 @@ function readingsOf(mod) {
           });
           if (blocked) continue;
           ctx.p.x = x; ctx.p.y = y; ctx.p.z = mo.z;
+          ctx.p.sector = mod.sectorAt(ctx.lvl, x, y);
           shooter = mo;
           break;
         }
@@ -379,6 +443,7 @@ function readingsOf(mod) {
       dodge.p.health = 1000;
       const other = dodge.w.mobjs.find((q) => q.index === shooter.index);
       dodge.p.x = ctx.p.x; dodge.p.y = ctx.p.y; dodge.p.z = ctx.p.z;
+      dodge.p.sector = ctx.p.sector;
       other.target = dodge.p;
       mod.attackPlayer(dodge.w, other);
       dodge.p.y += 120;
@@ -480,6 +545,16 @@ ok("a wall shortens a shot", BASE.someRayWasShortened === 1,
 ok("and a monster behind one is not hit through it",
   BASE.hiddenFound === 1 && BASE.hiddenSurvived === 1,
   { found: BASE.hiddenFound, survived: BASE.hiddenSurvived });
+ok("the map's REJECT table is read at its full size", BASE.rejectInUse === 1
+  && BASE.rejectBytes === BASE.rejectNeeds,
+  { bytes: BASE.rejectBytes, needs: BASE.rejectNeeds, inUse: BASE.rejectInUse });
+ok("and it refuses most of the map's sector pairs", BASE.rejectedPairs === 23490,
+  { rejected: BASE.rejectedPairs, ofPairs: 182 * 182 });
+ok("...contradicting the geometry nowhere, so on this map it is an optimisation",
+  BASE.rejectContradictions === 0,
+  { contradictions: BASE.rejectContradictions, sectorsSampled: BASE.rejectSectorsSampled });
+ok("a truncated REJECT is ignored whole rather than honoured for its head",
+  BASE.shortTableRejects === 0, { rejectsUnderAShortTable: BASE.shortTableRejects });
 ok("a monster at point blank fires on every opportunity", BASE.firesPointBlank === 100,
   { percent: BASE.firesPointBlank });
 ok("and one across the level fires on about a fifth of them",
@@ -527,6 +602,19 @@ const BREAKS = {
       "cyclingTypes"],
     mustHold: ["skillRises", "mpThingsInMap", "mpNeverAppears", "green",
       "corpseStoppedBlocking"],
+  },
+  "reject-read-short": {
+    why: "the length guard removed, so a REJECT shorter than `ceil(n*n/8)` is read anyway. "
+      + "Indexing past the end yields `undefined` and `undefined >> k & 1` is 0, so the table is "
+      + "honoured for the pairs its bytes cover and silently permissive for every pair after "
+      + "them -- a half-honoured table that raises nothing and reports nothing. The shipped lump "
+      + "is full size, so this world does not occur naturally and the probe builds it by halving "
+      + "a real table.",
+    find: "  return bytes.length >= rejectBytesNeeded(nSec) ? bytes : null;",
+    with: "  return bytes;",
+    mustMove: ["shortTableRejects"],
+    mustHold: ["rejectBytes", "rejectNeeds", "rejectInUse", "rejectedPairs",
+      "rejectContradictions", "firesPointBlank", "firesAcrossTheLevel"],
   },
   "missile-range-shifted": {
     why: "the shift that shipped (395): `dist >>= FRACBITS` transcribed as `>> 6` over a port "
