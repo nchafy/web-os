@@ -17,9 +17,22 @@ each is its OWN grid at scale 1 rather than one grid resampled. 192 is the 32 gr
 exact, for a home-screen tile.
 
 THE 192 IS OPAQUE AND THE OTHER TWO ARE NOT. iOS composites a home-screen tile onto its own
-background and a transparent corner comes back white, so the tile carries `K` — its own bezel
-black, out of this palette — behind the lens. A tab draws on chrome whose colour this file cannot
-know, so there the corners stay transparent.
+background and a transparent corner comes back white, so the tile carries the bezel's own black
+behind the lens. A tab draws on chrome whose colour this file cannot know, so there the corners
+stay transparent.
+
+THE COLOUR IS SAMPLED FROM STOPS AND IS NOT A FIXED PALETTE, which is a correction. The first
+version held eleven colours and stepped the glow through six of them, which at a lens radius of
+twelve cells draws a visible ring every two cells — banding coarse enough to read as a defect
+rather than as a choice, and the reference photograph's falloff is continuous. The aesthetic is
+carried by the SQUARE PIXEL and not by a small colour count, so the ramp is continuous and the grid
+stays hard-edged.
+
+THE RING'S RANGE IS NARROW ON PURPOSE, and that is the same correction. A specular of `#f2f5f8`
+against a `#59636f` shadow put a white wedge across the upper left that read as a blown highlight
+rather than as metal: the ring in the reference is bright nearly all the way round and varies
+little. So the stops span a sixth of the brightness they did, and `SPECULAR_POWER` keeps the
+brightest arc thin instead of letting it cover a quarter of the ring.
 """
 
 import argparse
@@ -38,34 +51,35 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 #: scan reads `.png` and not `.svg`, which is why the mark is pixels on disk and not a vector.
 OUT_DIR = REPO / "www"
 
-#: The palette, as RGBA. Eleven entries and no gradient: two yellows for the pinpoint, four reds
-#: for the glow, two blacks for the bezel and three greys for the bevelled ring.
-PAL = {
-    ".": (0, 0, 0, 0),
-    "K": (7, 9, 12, 255),
-    "k": (20, 24, 30, 255),
-    "d": (46, 0, 5, 255),
-    "r": (125, 1, 9, 255),
-    "R": (201, 4, 19, 255),
-    "H": (255, 59, 34, 255),
-    "y": (255, 179, 0, 255),
-    "Y": (255, 242, 122, 255),
-    "S": (242, 245, 248, 255),
-    "s": (170, 180, 192, 255),
-    "g": (89, 99, 111, 255),
-}
+#: The glow, as control stops along the lens radius: 0.0 is the pinpoint and 1.0 the lens rim. The
+#: shape is the reference's — a near-white core, a tight amber halo, a WIDE field of red, and a rim
+#: that falls almost to black — so most of the stops crowd into the first quarter of the radius.
+LENS_STOPS = ((0.00, "fff6c2"), (0.05, "ffe25c"), (0.12, "ffa41b"), (0.22, "ff4a1c"),
+              (0.38, "e0101a"), (0.56, "a50010"), (0.76, "58000a"), (1.00, "190003"))
 
-#: The glow, as bands of the lens radius. Read in order, so each entry is an outer edge. Six bands
-#: because that is what the palette has; a seventh would need a colour that is not in it.
-BANDS = ((0.10, "Y"), (0.17, "y"), (0.32, "H"), (0.52, "R"), (0.76, "r"), (1.01, "d"))
+#: ...and the exponent the radius is raised to before it is sampled. Below 1 it pushes the stops
+#: outward, widening the red field against the core. 0.92 and not 1.0 because a linear sample puts
+#: the amber halo wide enough to read as orange rather than as a point of light.
+LENS_GAMMA = 0.92
+
+#: The ring, from its lit edge to its shadow. FOUR STOPS ACROSS A NARROW RANGE: the lightest and
+#: the darkest are 126 of 255 apart where the first version's were 185, which is what stops the
+#: upper left reading as a blown highlight instead of as polished metal.
+RING_STOPS = ((0.00, "e9eff5"), (0.30, "c2ccd6"), (0.68, "949ea9"), (1.00, "6b747e"))
+
+#: The bezel between the ring and the lens: its lit inner edge, then its black. The second doubles
+#: as the opaque tile's background, so a home-screen corner is the bezel and not a second colour.
+BEZEL_LIT = "0b0d11"
+BEZEL_DARK = "05060a"
 
 #: Where the ring's light comes from, in degrees of `atan2(dy, dx)` — so 225 is up and to the left,
-#: the direction the reference still has its specular in. The two cosine thresholds are what make
-#: the ring a bevel rather than an outline: above the first is the specular, below the second the
-#: shadow, and the arc between them is the ring's own grey.
+#: the direction the reference still has its specular in.
 LIGHT_DEG = 225
-SPECULAR_AT = 0.55
-SHADOW_AT = -0.35
+
+#: ...and how tightly the bright arc is held to that direction. The lit term is normalised to 0..1
+#: and raised to this power, so a higher number keeps the specular thin: at 1.0 the bright half of
+#: the ring is a full quarter of it, which is the wedge this replaced.
+SPECULAR_POWER = 3.5
 
 #: One row per output: the grid's edge, how many device px a grid cell becomes, the ring's width
 #: and the bezel gap between the ring and the lens, both in grid cells.
@@ -81,19 +95,31 @@ SIZES = (
 )
 
 
-def lens_key(t):
-    """The palette key for a normalised lens radius."""
-    for edge, key in BANDS:
-        if t < edge:
-            return key
-    # Unreachable while `BANDS`' last edge exceeds 1: the one caller passes `d / lens` from the
-    # branch where `d <= lens`. A plausible colour returned here would paint an edited band table's
-    # gap in silence, so the gap says so instead.
-    raise ValueError("lens_key: BANDS covers no radius %r; its last edge must exceed 1" % t)
+def rgb_of(text):
+    """`"rrggbb"` as a triple."""
+    return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
 
 
-def eye(grid, ring, gap):
-    """A `grid` x `grid` list of rows of palette keys.
+def sample(stops, t):
+    """The colour at `t` along `stops`, linearly between the two it falls between.
+
+    `t` is clamped rather than extrapolated. The callers pass a normalised radius and a normalised
+    lit term, both of which can land a hair outside 0..1 on the cell at a boundary, and a colour
+    extrapolated past a stop leaves the ramp — a red that continues past the rim goes NEGATIVE and
+    wraps to a bright channel.
+    """
+    t = min(1.0, max(0.0, t))
+    for (lo, lo_hex), (hi, hi_hex) in zip(stops, stops[1:]):
+        if t <= hi:
+            span = hi - lo
+            k = 0.0 if span <= 0 else (t - lo) / span
+            a, b = rgb_of(lo_hex), rgb_of(hi_hex)
+            return tuple(round(a[i] + (b[i] - a[i]) * k) for i in range(3))
+    return rgb_of(stops[-1][1])
+
+
+def eye(grid, ring, gap, opaque):
+    """A `grid` x `grid` list of rows of RGBA tuples.
 
     The centre is the grid's own centre, which is a half-cell for an even edge — so the pinpoint is
     the four cells around it rather than one cell beside it. THE LENS IS SYMMETRIC UNDER BOTH FLIPS
@@ -112,28 +138,26 @@ def eye(grid, ring, gap):
             dx, dy = x - centre, y - centre
             d = math.hypot(dx, dy)
             if d > outer:
-                row.append(".")
+                row.append(rgb_of(BEZEL_DARK) + (255,) if opaque else (0, 0, 0, 0))
             elif d > inner:
                 lit = math.cos(math.atan2(dy, dx) - math.radians(LIGHT_DEG))
-                row.append("S" if lit > SPECULAR_AT else ("s" if lit > SHADOW_AT else "g"))
+                row.append(sample(RING_STOPS, 1.0 - ((lit + 1.0) / 2.0) ** SPECULAR_POWER) + (255,))
             elif d > lens:
-                row.append("k" if d <= lens + gap * 0.45 else "K")
+                row.append(rgb_of(BEZEL_LIT if d <= lens + gap * 0.5 else BEZEL_DARK) + (255,))
             else:
-                row.append(lens_key(d / lens))
+                row.append(sample(LENS_STOPS, (d / lens) ** LENS_GAMMA) + (255,))
         rows.append(row)
     return rows
 
 
 def render(size):
     """One size's PNG bytes."""
-    grid = eye(size["grid"], size["ring"], size["gap"])
+    grid = eye(size["grid"], size["ring"], size["gap"], size["opaque"])
     scale = size["scale"]
-    back = PAL["K"] if size["opaque"] else PAL["."]
     out = []
     for row in grid:
         line = bytearray()
-        for key in row:
-            rgba = PAL[key] if key != "." else back
+        for rgba in row:
             line += bytes(rgba) * scale
         out.extend([bytes(line)] * scale)
     return mkicons.png_bytes(out, side=size["grid"] * scale)
