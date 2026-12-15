@@ -6319,3 +6319,60 @@ and
     sweeping EVERY control after any change to the file they patch, not only the ones the change
     is about.
 
+431. **`P_TryMove` does not own `thing->z`, and this port's did — so nothing in the game ever
+    fell.** `P_TryMove` (`p_map.c:450-517`) writes `floorz`, `ceilingz`, the position and the
+    sector links, and leaves the height to `P_ZMovement` (`p_mobj.c:246-349`), which runs once a
+    tic under `P_MobjThinker`'s own gate: `if (mo->z != mo->floorz || mo->momz)`. Assigning the new
+    floor inside the move made every step a teleport. Three symptoms, which look unrelated: a player
+    walked off a 128-unit ledge and ARRIVED at the bottom in the same tic, a monster whose step took
+    it over a pit stood in the air above it, and the Lost Soul — whose whole behaviour is to rise to
+    the player's eye — sat on the floor. Nothing raises an error in any of the three.
+    `--control a-step-is-a-teleport` is the tree as it shipped.
+
+    **The first tic of a fall is `-GRAVITY * 2` and not `-GRAVITY`.** The floor test is `<=` and
+    the gravity branch is its `else`, so a thing resting on the floor takes no gravity and `momz`
+    stays 0; the original special-cases exactly that case. Measured from 64 units: the heights
+    visited are `64,64,62,59,55,50,44,37,29,20,10,0`, eleven tics. Dropping the special case gives
+    `64,64,63,61,58,54,49,43,36,28,19,9,0` and twelve — one tic slower on every fall in the game,
+    with no picture and no error to show for it. `--control gravity-has-no-first-tic`.
+
+    **A player one radius past a ledge is STANDING, not falling, and both populations are
+    asserted.** `checkPosition` answers with the higher of two floors while the box straddles the
+    line, which is Doom's hanging-at-the-edge behaviour. Over 535 ledges with a drop across five
+    maps, 486 steps are accepted: 257 are still on the high floor and 229 fall, with 2,949 tics of
+    falling and a longest fall of 46 tics. All 486 end standing on a floor — which is why
+    `ledgesLandedOnTheirFloor` is the reading `a-step-is-a-teleport` must NOT move: a teleporting
+    step ends with the thing on its floor too, and what separates the two worlds is whether a tic
+    was spent getting there.
+
+    **`MF_FLOAT` and `MF_NOGRAVITY` are two flags doing two jobs, and the controls are two.**
+    Floating is the target-seeking branch; no-gravity is what the else-branch skips. Episode one has
+    no Cacodemon, but the Lost Soul carries the same pair and appears on E1M6 and E1M7. Measured: it
+    rises from -64 to -4 in 15 steps against a target eye of 28, which is exactly where
+    `dist < delta * 3` stops being true at 96 units — and with no target it does not move at all,
+    floating being a chase and not a buoyancy. `--control nothing-floats` and
+    `--control a-floater-has-gravity`; the second moves the rise as well as the fall, because a
+    floater with gravity climbs `FLOATSPEED` and is pulled back the same tic, so it never settles.
+
+    **`P_AproxDistance` is cited here and is not Doom's distance everywhere else.** The float
+    branch compares a distance against `delta * 3`, and the comparison is only Doom's if the
+    distance is `dx + dy - (min >> 1)` rather than a hypotenuse. The port's other distances are
+    still `Math.hypot` — `P_CheckMissileRange` rolls against one, so converting those sites changes
+    how often a monster fires and owes its own measurement. Stated rather than left to look like an
+    omission.
+
+    **A player in the air cannot steer.** `P_MovePlayer` (`p_user.c:156-163`) computes
+    `onground = (mo->z <= mo->floorz)` and gates both thrusts on it; the TURN is not gated, Doom
+    letting a player look around in mid-air. Before this there was no air, so the gate was
+    unreachable and its absence invisible. `--control thrust-in-the-air`.
+
+    **Missiles are deliberately not run through `zMovement`.** `P_ZMovement` explodes an
+    `MF_MISSILE` that reaches a plane, and this port integrates missiles in `runMissiles` with
+    their own `P_ExplodeMissile` call. A second explosion path here would be a second definition of
+    what hitting a floor means.
+
+    **What the view owes is not built here.** `P_ZMovement` reports the smooth step-up and the hard
+    landing rather than applying them — `P_CalcHeight`'s `viewheight`, `deltaviewheight` and the
+    16-unit walk bob are a separate piece of work, and the eye currently rides at a constant 41
+    units above `z`.
+

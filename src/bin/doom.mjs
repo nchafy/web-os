@@ -1662,9 +1662,11 @@ export const THING_SPRITES = Object.freeze({
   3001: { s: "TROO", f: "A", r: 20, h: 56, hp: 60, mon: true, solid: true },
   3002: { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, solid: true },
   58:   { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, shadow: true, solid: true },
-  3005: { s: "HEAD", f: "A", r: 31, h: 56, hp: 400, mon: true, float: true, solid: true },
+  3005: { s: "HEAD", f: "A", r: 31, h: 56, hp: 400, mon: true, float: true, noGrav: true,
+    solid: true },
   3003: { s: "BOSS", f: "A", r: 24, h: 64, hp: 1000, mon: true, solid: true },
-  3006: { s: "SKUL", f: "A", r: 16, h: 56, hp: 100, mon: true, float: true, solid: true },
+  3006: { s: "SKUL", f: "A", r: 16, h: 56, hp: 100, mon: true, float: true, noGrav: true,
+    solid: true },
   7:    { s: "SPID", f: "A", r: 128, h: 100, hp: 3000, mon: true, solid: true },
   16:   { s: "CYBR", f: "A", r: 40, h: 110, hp: 4000, mon: true, solid: true },
   // Keys.
@@ -2071,6 +2073,10 @@ export const STEP_HEIGHT = 24;
 export const PLAYER_RADIUS = 16;
 export const PLAYER_HEIGHT = 56;
 export const VIEW_HEIGHT = 41;
+/** `GRAVITY` (`p_local.h:53`), one unit of downward velocity per tic, per tic. */
+export const GRAVITY = 1;
+/** `FLOATSPEED` (`p_local.h:30`): what a floating monster climbs or sinks in one tic. */
+export const FLOATSPEED = 4;
 const ML_BLOCKING = 0x0001;
 const ML_BLOCKMONSTERS = 0x0002;
 /* `doomdata.h:126`. Read only by `fireLine`'s monster gate: `P_UseSpecialLine`
@@ -2287,7 +2293,11 @@ export function tryMove(level, thing, x, y, world = null) {
   }
   thing.x = x;
   thing.y = y;
-  thing.z = pos.floorZ;
+  /* **`P_TryMove` does not touch `thing->z`** (`p_map.c:450-517`): it writes the floor and the
+   * ceiling it found and leaves the height to `P_ZMovement`, which runs once a tic. Assigning the
+   * new floor here is what made every step a teleport -- a player walking off a ledge arrived at
+   * the bottom in the same tic, a monster over a pit stood on the air above it, and nothing in the
+   * game ever fell (431). */
   thing.floorZ = pos.floorZ;
   thing.ceilZ = pos.ceilZ;
   thing.sector = pos.sector;
@@ -2324,6 +2334,9 @@ export function spawnPlayer(level) {
     sector: sec,
     monster: false,
     float: false,
+    // The vertical velocity `P_ZMovement` integrates. Zero and not absent: the thinker's gate is
+    // `z !== floorZ || momz`, and `undefined` is falsy there but arithmetic on it is NaN (431).
+    momz: 0,
     /**
      * `MF_DROPOFF`, which `MT_PLAYER` carries and a monster does not. The dropoff rule is what
      * stops a monster walking off a ledge; applying it to the player stops the player too, and the
@@ -2901,6 +2914,12 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       platsRestarted: 0,
       // `P_KillMobj`'s drop switch. Four monster types leave anything at all (430).
       itemsDropped: 0,
+      // The vertical half: tics spent falling, and the steps a floating monster took (431).
+      fallTics: 0,
+      floatSteps: 0,
+      playerFallTics: 0,
+      playerLandings: 0,
+      thrustsRefusedInTheAir: 0,
     },
   };
   /* `P_SpawnSpecials`' light half, which needs the world's own random number generator and its stat
@@ -4017,6 +4036,85 @@ function teleportThing(world, lineIndex, thing, side) {
   return { fired: false, why: "no-destination" };
 }
 
+/**
+ * `P_AproxDistance` (`p_maputl.c:48-58`): Doom's distance, which is not a hypotenuse.
+ *
+ * `dx + dy - (min(dx, dy) >> 1)` -- an octagonal approximation, cheaper than a square root on a
+ * 386 and up to about 12% wide of the true distance. It is cited here because `P_ZMovement`'s
+ * float branch compares a distance against `delta * 3` and the comparison is only Doom's if the
+ * distance is.
+ *
+ * **The port's other distances are still `Math.hypot`**, which is a separate departure with its
+ * own consequences -- `P_CheckMissileRange` rolls against one, so converting those sites changes
+ * how often a monster fires and owes its own measurement. Stated rather than left to look like an
+ * omission.
+ */
+export function aproxDistance(dx, dy) {
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  return ax + ay - (Math.min(ax, ay) / 2);
+}
+
+/**
+ * `P_ZMovement` (`p_mobj.c:246-349`): the whole of a thing's vertical life, once a tic.
+ *
+ * Before this existed, `tryMove` wrote `thing.z = pos.floorZ` and nothing fell. The symptoms were
+ * three and looked unrelated: a player walked off a ledge and ARRIVED at the bottom in the same
+ * tic with no fall, a monster whose step took it over a pit stood in the air over it, and the
+ * Cacodemon -- whose whole behaviour is to float up to the player's eye level -- sat on the floor.
+ *
+ * **The floor test is `<=` and the gravity branch is its `else`**, so a thing resting on the floor
+ * takes no gravity at all and `momz` stays 0. The first tic of a fall is therefore
+ * `momz = -GRAVITY * 2` and not `-GRAVITY`: a thing that has just left the floor has `momz === 0`,
+ * and the original special-cases exactly that.
+ *
+ * **Missiles are not run here.** `P_ZMovement` explodes an `MF_MISSILE` that reaches a plane, and
+ * this port runs missiles in `runMissiles` with their own integration and their own
+ * `P_ExplodeMissile` call. One subject, one place: a second explosion path here would be a second
+ * definition of what hitting a floor means.
+ *
+ * The player's smooth step-up and the squat on a hard landing are the VIEW's half and are reported
+ * rather than applied -- `stepUp` and `hardLanding` are what `P_CalcHeight` reads.
+ */
+export function zMovement(world, mo) {
+  const out = { stepUp: 0, hardLanding: 0, landed: 0, fell: 0, floated: 0, hitCeiling: 0 };
+  const isPlayer = mo === world.player;
+  // "check for smooth step up": the floor came up under a player who has not risen to meet it yet.
+  if (isPlayer && mo.z < mo.floorZ) out.stepUp = mo.floorZ - mo.z;
+
+  mo.z += mo.momz || 0;
+
+  /* "float down towards target if too close". The target's EYE is `target->z + height/2`, and the
+   * `dist < delta * 3` test is why a Cacodemon rises steeply when it is near and barely at all
+   * across a room. `MF_INFLOAT` is set by `A_Chase` while a monster is deliberately changing
+   * height, and nothing in this port sets it, so the guard is written and its absence stated. */
+  if (mo.float && mo.target && !mo.inFloat) {
+    const dist = aproxDistance(mo.x - mo.target.x, mo.y - mo.target.y);
+    const delta = (mo.target.z + mo.height / 2) - mo.z;
+    if (delta < 0 && dist < -(delta * 3)) { mo.z -= FLOATSPEED; out.floated = -1; }
+    else if (delta > 0 && dist < delta * 3) { mo.z += FLOATSPEED; out.floated = 1; }
+  }
+
+  if (mo.z <= mo.floorZ) {
+    if ((mo.momz || 0) < 0) {
+      // "Squat down ... after hitting the ground (hard)" -- eight tics of gravity is the threshold.
+      if (isPlayer && mo.momz < -GRAVITY * 8) out.hardLanding = -mo.momz;
+      mo.momz = 0;
+    }
+    mo.z = mo.floorZ;
+    out.landed = 1;
+  } else if (!mo.noGravity) {
+    mo.momz = (mo.momz || 0) === 0 ? -GRAVITY * 2 : mo.momz - GRAVITY;
+    out.fell = 1;
+  }
+
+  if (mo.z + mo.height > mo.ceilZ) {
+    if ((mo.momz || 0) > 0) mo.momz = 0;
+    mo.z = mo.ceilZ - mo.height;
+    out.hitCeiling = 1;
+  }
+  return out;
+}
+
 /** One tic. Thinkers that report done are removed, and their sector freed for the next trigger. */
 export function runTic(world) {
   world.tics += 1;
@@ -4035,6 +4133,14 @@ export function runTic(world) {
    * do -- stated rather than implied, because a reader looking for it will not find it. */
   for (const mo of world.mobjs) {
     if (mo.phase === MOBJ.GONE) continue;
+    /* `P_MobjThinker`'s own gate: `if (mo->z != mo->floorz || mo->momz) P_ZMovement (mobj);`
+     * (`p_mobj.c:426-435`). A thing standing still on the floor is not integrated at all, which
+     * is why a level of idle monsters costs nothing here. */
+    if (mo.z !== mo.floorZ || mo.momz) {
+      const fell = zMovement(world, mo);
+      if (fell.fell) world.stats.fallTics += 1;
+      if (fell.floated) world.stats.floatSteps += 1;
+    }
     const act = runMobjTic(mo);
     if (act) doAction(world, mo, act);
   }
@@ -4570,6 +4676,11 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
       // `mon` is the row's own: a barrel is a mobj with no AI (415).
       monster: info.mon !== false,
       float: Boolean(sprite && sprite.float),
+      /* `MF_NOGRAVITY`, from `info.c`: the Cacodemon and the Lost Soul have it and nothing else in
+       * episode one does. Separate from `float` because the two do separate work -- gravity is
+       * what the else-branch skips, floating is what the target-seeking branch does. */
+      noGravity: Boolean(sprite && sprite.noGrav),
+      momz: 0,
       dropoff: false,
     };
     th.mo = mo;
@@ -7173,6 +7284,16 @@ export function applyAction(world, player, action, run = false) {
     const r = useLines(world, player);
     return { used: 1, fired: r.fired ? 1 : 0, why: r.why || "" };
   }
+  /* `P_MovePlayer`: "Do not let the player control movement if not onground."
+   *     onground = (player->mo->z <= player->mo->floorz);
+   *     if (cmd->forwardmove && onground) P_Thrust (...);
+   * A falling player keeps the momentum they left with and gains none, so a step off a ledge is
+   * committed the moment it is taken. The turn is NOT gated -- Doom lets a player look around in
+   * mid-air, and the gate is on the two thrusts only (431). */
+  if (MOVE_VECTORS[action] && player.z > player.floorZ) {
+    world.stats.thrustsRefusedInTheAir += 1;
+    return { refused: 1, airborne: 1 };
+  }
   let dx = 0, dy = 0;
   /* The four directions as DATA: `[forward, strafe]` in the player's own frame, scaled by the
    * distance that direction travels. Written as four branches it was four copies of one rotation,
@@ -7497,6 +7618,10 @@ export async function run(env) {
     startX: 0, startY: 0, startAng: 0, camX: 0, camY: 0, camAng: 0,
     keys: 0, unknownKeys: 0, moves: 0, slides: 0, refusedMoves: 0, uses: 0, usesFired: 0,
     crossed: 0, tics: 0, thinkersPeak: 0, resizes: 0, refusals: 0,
+    /* The vertical half (431). `playerFallTics` is the one figure that separates a player who
+     * FELL off a ledge from one who was put at the bottom of it: before `P_ZMovement` existed both
+     * read the same on every other count, the arrival being instantaneous. */
+    playerFallTics: 0, playerLandings: 0, thrustsRefusedInTheAir: 0,
     /* The controls, counted apart from each other so a dead one is visible as a zero. `runSteps`
      * and `strafeSteps` are the two modifiers constraint 393 is about, and `pointers` against
      * `mouseTurns` separates "the mouse reaches this program" from "the mouse moves the player":
@@ -7721,9 +7846,20 @@ export async function run(env) {
     if (stand && stand.blockedBy < 0) {
       player.floorZ = stand.floorZ;
       player.ceilZ = stand.ceilZ;
-      player.z = stand.floorZ;
       player.sector = stand.sector;
     }
+    /* ...and then the player FALLS the rest of the way, rather than being put on the floor. This
+     * assignment was `player.z = stand.floorZ` and was the player's half of the teleporting step
+     * (431). `P_PlayerThink` runs `P_MobjThinker` on the player's own mobj, so the gate is the
+     * same one the monsters get. */
+    if (player.z !== player.floorZ || player.momz) {
+      const fell = zMovement(world, player);
+      if (fell.fell) account.playerFallTics += 1;
+      if (fell.landed && fell.hardLanding) account.playerLandings += 1;
+    }
+    // `applyAction` is the one place a thrust is refused, so the count is read off the world's
+    // own tally rather than summed from every call site.
+    account.thrustsRefusedInTheAir = world.stats.thrustsRefusedInTheAir;
     /* `P_PlayerThink`'s own order: the move, then `P_CalcHeight`, then the special sector
      * (`p_user.c:272-275`). AFTER the re-read above and not before it, because the function's first
      * test is `player->mo->z != sector->floorheight` -- asking it against last tic's floor answers

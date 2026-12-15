@@ -238,8 +238,203 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- the vertical half (431) -----------------------------------------------------------
+   *
+   * `P_TryMove` does not own `thing->z`, and this port's did: every step wrote the new floor
+   * straight onto the thing, so nothing in the game ever fell. The symptom is not an error -- a
+   * player walking off a 128-unit ledge ARRIVES at the bottom in the same tic, which reads as a
+   * fast game rather than a broken one.
+   *
+   * The subject is the map's own ledges, swept the same way the step rule above is swept but in
+   * the other direction: stand on the HIGH side and step down. `tryMove` leaves `z` where it was
+   * and `floorZ` at the new floor, which is exactly the state `P_ZMovement` is written for.
+   */
+  const fall = {
+    drops: 0, stepped: 0, high: 0, fell: 0, landed: 0, tics: 0, longest: 0,
+  };
+  for (const name of MAPS) {
+    const lvl = mod.readLevel(wad, name);
+    const w = mod.makeWorld(lvl);
+    for (let li = 0; li < lvl.lines.length; li += 1) {
+      const L = lvl.lines[li];
+      if (L.left < 0) continue;
+      const open = mod.lineOpening(lvl, L);
+      if (!open || open.top - open.bottom < PLAYER_HEIGHT) continue;
+      const fs2 = lvl.sectors[lvl.sides[L.right].sector];
+      const bs = lvl.sectors[lvl.sides[L.left].sector];
+      // The BACK side is the high one here, so crossing to the front is a drop.
+      if (bs.floor - fs2.floor <= STEP_HEIGHT) continue;
+      const mx = (lvl.vertX[L.v1] + lvl.vertX[L.v2]) / 2;
+      const my = (lvl.vertY[L.v1] + lvl.vertY[L.v2]) / 2;
+      const ex = lvl.vertX[L.v2] - lvl.vertX[L.v1], ey = lvl.vertY[L.v2] - lvl.vertY[L.v1];
+      const len = Math.hypot(ex, ey) || 1;
+      const nx = ey / len, ny = -ex / len;
+      const from = { x: mx - nx * (PLAYER_RADIUS + 2), y: my - ny * (PLAYER_RADIUS + 2) };
+      const stand = mod.checkPosition(lvl,
+        { radius: PLAYER_RADIUS, height: PLAYER_HEIGHT, monster: false }, from.x, from.y);
+      if (!stand || stand.blockedBy >= 0 || stand.floorZ !== bs.floor) continue;
+      fall.drops += 1;
+      const pl = {
+        x: from.x, y: from.y, z: bs.floor, radius: PLAYER_RADIUS, height: PLAYER_HEIGHT,
+        floorZ: bs.floor, ceilZ: bs.ceil, sector: stand.sector,
+        monster: false, float: false, dropoff: true, momz: 0,
+      };
+      w.player = pl;
+      if (!mod.tryMove(lvl, pl, mx + nx * (PLAYER_RADIUS + 2),
+        my + ny * (PLAYER_RADIUS + 2), w).ok) continue;
+      fall.stepped += 1;
+      /* A player one radius past the line still STRADDLES it, so `checkPosition` answers with the
+       * higher of the two floors and the player is still standing. The fall begins when the box
+       * clears the edge, which is Doom's own hanging-at-the-edge behaviour and not a miss. */
+      if (pl.z === pl.floorZ) fall.high += 1;
+      let tics = 0;
+      while ((pl.z !== pl.floorZ || pl.momz) && tics < 200) { mod.zMovement(w, pl); tics += 1; }
+      if (tics > 0) fall.fell += 1;
+      if (pl.z === pl.floorZ) fall.landed += 1;
+      fall.tics += tics;
+      if (tics > fall.longest) fall.longest = tics;
+    }
+  }
+
+  /* The arithmetic itself, off a known height. `momz` is 0 on the floor and the original
+   * special-cases exactly that -- the first tic of a fall is `-GRAVITY * 2`, so the velocities run
+   * 2, 3, 4 and the drop is not a straight line. Read as a STRING of the heights visited, because
+   * a tic count alone holds for any acceleration that covers 64 units in the same time. */
+  const dropFrom = (height) => {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    p.z = p.floorZ + height;
+    p.momz = 0;
+    const path = [p.z - p.floorZ];
+    let first = 0;
+    for (let t = 0; t < 200 && (p.z !== p.floorZ || p.momz); t += 1) {
+      mod.zMovement(w, p);
+      if (t === 0) first = p.momz;
+      path.push(p.z - p.floorZ);
+    }
+    return { tics: path.length - 1, path: path.join(","), first };
+  };
+  const fell64 = dropFrom(64);
+
+  /* A thrust in the air is refused and the same thrust on the floor is not. Both halves, because
+   * "it refused" passes for a mover that refuses everything. */
+  let airRefused = 0, groundAccepted = 0;
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    p.z = p.floorZ + 32;
+    p.momz = -2;
+    airRefused = mod.applyAction(w, p, "forward", false).airborne === 1 ? 1 : 0;
+    p.z = p.floorZ;
+    p.momz = 0;
+    groundAccepted = mod.applyAction(w, p, "forward", false).thrust === 1 ? 1 : 0;
+  }
+
+  /* The floating monster. Episode one has no Cacodemon; the Lost Soul carries the same
+   * `MF_FLOAT|MF_NOGRAVITY` pair and appears on E1M6 and E1M7. It rises until the distance test
+   * fails, which is `dist < delta * 3` against the target's EYE -- `target.z + height/2`. */
+  const soul = {
+    found: 0, from: 0, to: 0, steps: 0, eye: 0, withoutATargetMoved: 0, inTheAirFell: 0,
+  };
+  {
+    const lvl = mod.readLevel(wad, "E1M6");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    const mo = w.mobjs.find((m) => m.float) || null;
+    soul.found = mo ? 1 : 0;
+    if (mo) {
+      // A floater with no target holds its height: the branch is gated on having one.
+      const was = mo.z;
+      for (let t = 0; t < 40; t += 1) mod.zMovement(w, mo);
+      soul.withoutATargetMoved = mo.z === was ? 0 : 1;
+      mo.z = was;
+
+      p.x = mo.x + 96;
+      p.y = mo.y;
+      p.z = mo.floorZ + 64;
+      p.floorZ = mo.floorZ + 64;
+      mo.target = p;
+      soul.from = mo.z;
+      soul.eye = p.z + mo.height / 2;
+      for (let t = 0; t < 40; t += 1) {
+        if (mod.zMovement(w, mo).floated) soul.steps += 1;
+      }
+      soul.to = mo.z;
+
+      // ...and MF_NOGRAVITY: put it in the air with no target and it stays there.
+      mo.target = null;
+      mo.z = mo.floorZ + 48;
+      mo.momz = 0;
+      for (let t = 0; t < 20; t += 1) mod.zMovement(w, mo);
+      soul.inTheAirFell = mo.z < mo.floorZ + 48 ? 1 : 0;
+    }
+  }
+
+  /* A monster WITH gravity, over the same 48 units, which is the other half of `noGravity`: the
+   * same placement must end on the floor. */
+  let walkerFellTo = 0, walkerTics = 0;
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    w.player = mod.spawnPlayer(lvl);
+    const mo = w.mobjs.find((m) => m.monster && !m.float) || null;
+    if (mo) {
+      mo.z = mo.floorZ + 48;
+      mo.momz = 0;
+      while ((mo.z !== mo.floorZ || mo.momz) && walkerTics < 200) {
+        mod.zMovement(w, mo);
+        walkerTics += 1;
+      }
+      walkerFellTo = mo.z - mo.floorZ;
+    }
+  }
+
+  /* The ceiling clip: a thing whose head is through the ceiling is put under it, and its upward
+   * velocity is spent. Driven by writing `z` rather than by a lift, since a lift is `p_plats.c`'s
+   * subject and this is `P_ZMovement`'s. */
+  let ceilingClipped = 0, ceilingMomz = -1;
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    p.z = p.ceilZ - p.height + 16;
+    p.momz = 4;
+    mod.zMovement(w, p);
+    ceilingClipped = p.z === p.ceilZ - p.height ? 1 : 0;
+    ceilingMomz = p.momz;
+  }
+
   return {
     ...things,
+    ledgesWithADrop: fall.drops,
+    ledgesSteppedOff: fall.stepped,
+    ledgesStillOnTheHighFloor: fall.high,
+    ledgesThatFell: fall.fell,
+    ledgesLandedOnTheirFloor: fall.landed,
+    fallTicsOverEveryLedge: fall.tics,
+    longestFall: fall.longest,
+    fallFrom64Tics: fell64.tics,
+    fallFrom64Path: fell64.path,
+    firstFallVelocity: fell64.first,
+    airborneThrustRefused: airRefused,
+    groundedThrustAccepted: groundAccepted,
+    floaterFound: soul.found,
+    floaterRoseFrom: soul.from,
+    floaterRoseTo: soul.to,
+    floaterFloatSteps: soul.steps,
+    floaterTargetEye: soul.eye,
+    floaterWithoutATargetMoved: soul.withoutATargetMoved,
+    floaterInTheAirFell: soul.inTheAirFell,
+    walkerFellTo: walkerFellTo,
+    walkerFallTics: walkerTics,
+    ceilingClipped,
+    ceilingMomz,
     acceptedMoves: accepted,
     slides: slid,
     blockedMoves: blocked,
@@ -320,9 +515,115 @@ ok("a ledge of 24 or under is climbed, so the rule is a threshold and not a wall
   BASE.lowLedges > 50 && BASE.lowLedgesClimbed > BASE.lowLedges / 2,
   { low: BASE.lowLedges, climbed: BASE.lowLedgesClimbed });
 
+/* ---- the vertical half (431) ----------------------------------------------------------------- */
+
+ok("a player who steps off a ledge falls rather than arriving",
+  BASE.ledgesSteppedOff > 200 && BASE.ledgesThatFell > 100
+  && BASE.ledgesLandedOnTheirFloor === BASE.ledgesSteppedOff,
+  { drops: BASE.ledgesWithADrop, stepped: BASE.ledgesSteppedOff, fell: BASE.ledgesThatFell,
+    landed: BASE.ledgesLandedOnTheirFloor, tics: BASE.fallTicsOverEveryLedge,
+    longest: BASE.longestFall });
+/* The other outcome, asserted rather than left as a remainder: a player one radius past the line
+ * still straddles it, so the higher floor is still theirs and they are STANDING, not falling. Both
+ * populations are non-empty, which is what separates "the fall works" from "every step falls". */
+ok("...and one still hanging over the edge is standing, not falling",
+  BASE.ledgesStillOnTheHighFloor > 0
+  && BASE.ledgesStillOnTheHighFloor + BASE.ledgesThatFell === BASE.ledgesSteppedOff,
+  { hanging: BASE.ledgesStillOnTheHighFloor, falling: BASE.ledgesThatFell,
+    stepped: BASE.ledgesSteppedOff });
+ok("the fall is Doom's acceleration and not a constant rate",
+  BASE.fallFrom64Tics === 11 && BASE.firstFallVelocity === -2
+  && BASE.fallFrom64Path === "64,64,62,59,55,50,44,37,29,20,10,0",
+  { tics: BASE.fallFrom64Tics, firstVelocity: BASE.firstFallVelocity,
+    path: BASE.fallFrom64Path });
+ok("a thrust in the air is refused and the same thrust on the floor is not",
+  BASE.airborneThrustRefused === 1 && BASE.groundedThrustAccepted === 1,
+  { inTheAir: BASE.airborneThrustRefused, onTheFloor: BASE.groundedThrustAccepted });
+ok("a floating monster rises to its target's eye and stops there",
+  BASE.floaterFound === 1 && BASE.floaterRoseFrom === -64 && BASE.floaterRoseTo === -4
+  && BASE.floaterFloatSteps === 15 && BASE.floaterTargetEye === 28,
+  { from: BASE.floaterRoseFrom, to: BASE.floaterRoseTo, steps: BASE.floaterFloatSteps,
+    eye: BASE.floaterTargetEye });
+ok("...and with no target it holds its height, floating being a chase and not a buoyancy",
+  BASE.floaterWithoutATargetMoved === 0,
+  { moved: BASE.floaterWithoutATargetMoved });
+ok("MF_NOGRAVITY holds a floater up where a monster with gravity falls",
+  BASE.floaterInTheAirFell === 0 && BASE.walkerFellTo === 0 && BASE.walkerFallTics === 10,
+  { floaterFell: BASE.floaterInTheAirFell, walkerEndedAt: BASE.walkerFellTo,
+    walkerTics: BASE.walkerFallTics });
+ok("a thing whose head is through the ceiling is put under it and loses its climb",
+  BASE.ceilingClipped === 1 && BASE.ceilingMomz === 0,
+  { clipped: BASE.ceilingClipped, momz: BASE.ceilingMomz });
+
 /* ---- the controls ---------------------------------------------------------------------------- */
 
 const BREAKS = {
+  "a-step-is-a-teleport": {
+    why: "`P_TryMove` assigns the new floor straight onto the thing, which is the tree as it "
+      + "shipped: nothing in the game ever fell. A player walks off a 128-unit ledge and ARRIVES "
+      + "at the bottom in the same tic, a monster stepping over a pit stands in the air above it, "
+      + "and no error is raised anywhere -- it reads as a fast game rather than a broken one "
+      + "(`p_map.c:450-517`, 431).",
+    find: "  thing.floorZ = pos.floorZ;\n  thing.ceilZ = pos.ceilZ;\n  thing.sector = pos.sector;",
+    with: "  thing.z = pos.floorZ;\n  thing.floorZ = pos.floorZ;\n  thing.ceilZ = pos.ceilZ;"
+      + "\n  thing.sector = pos.sector;",
+    mustMove: ["ledgesStillOnTheHighFloor", "ledgesThatFell", "fallTicsOverEveryLedge",
+      "longestFall", "acceptedMoves", "slides", "distanceCovered"],
+    /* `ledgesLandedOnTheirFloor` HOLDS, and that is the informative half: a teleporting step ends
+     * with the thing on its floor too. A clause asking only "did it end up standing" passes over
+     * the world this control builds; what separates them is whether any tic was spent getting
+     * there. */
+    mustHold: ["ledgesLandedOnTheirFloor", "ledgesSteppedOff", "ledgesWithADrop",
+      "fallFrom64Tics", "fallFrom64Path", "firstFallVelocity", "wallsPierced",
+      "tallLedgesClimbed", "floaterRoseTo", "ceilingClipped"],
+  },
+  "gravity-has-no-first-tic": {
+    why: "`momz -= GRAVITY` unconditionally, dropping the original's `momz == 0` case. A thing "
+      + "that has just left the floor has no velocity, so the first tic of every fall is half as "
+      + "fast as Doom's and the whole descent is one tic behind -- a difference no picture shows "
+      + "and no error reports (`p_mobj.c:320-326`).",
+    find: "    mo.momz = (mo.momz || 0) === 0 ? -GRAVITY * 2 : mo.momz - GRAVITY;",
+    with: "    mo.momz = (mo.momz || 0) - GRAVITY;",
+    mustMove: ["fallFrom64Tics", "fallFrom64Path", "firstFallVelocity",
+      "fallTicsOverEveryLedge", "longestFall", "walkerFallTics"],
+    mustHold: ["ledgesThatFell", "ledgesLandedOnTheirFloor", "ledgesSteppedOff",
+      "floaterRoseTo", "airborneThrustRefused", "walkerFellTo"],
+  },
+  "nothing-floats": {
+    why: "`P_ZMovement`'s `MF_FLOAT` branch removed. A Lost Soul sits on the floor of the room "
+      + "instead of rising to the player's eye -- it still chases, still attacks and still dies, "
+      + "so every other reading about it holds and the only symptom is a monster at the wrong "
+      + "height (`p_mobj.c:263-281`).",
+    find: "  if (mo.float && mo.target && !mo.inFloat) {",
+    with: "  if (false) {",
+    mustMove: ["floaterRoseTo", "floaterFloatSteps"],
+    mustHold: ["floaterFound", "floaterRoseFrom", "floaterTargetEye",
+      "floaterWithoutATargetMoved", "floaterInTheAirFell", "walkerFellTo", "ledgesThatFell"],
+  },
+  "a-floater-has-gravity": {
+    why: "`MF_NOGRAVITY` ignored, so a Lost Soul left in the air sinks to the floor. It is the "
+      + "half of a floater that the float branch cannot cover: with a target it would rise again, "
+      + "so the defect is invisible for exactly as long as the monster is chasing somebody "
+      + "(`p_mobj.c:320`).",
+    find: "  } else if (!mo.noGravity) {",
+    with: "  } else if (true) {",
+    /* The rise moves too, and the mechanism is worth the two extra names: with gravity applied,
+     * the floater climbs FLOATSPEED and is pulled back the same tic, so it never settles at the
+     * eye -- 40 float steps against 15 and it ends on the floor it started on. A reading that
+     * held here would mean the two mechanisms do not interact, and they do. */
+    mustMove: ["floaterInTheAirFell", "floaterRoseTo", "floaterFloatSteps"],
+    mustHold: ["walkerFellTo", "walkerFallTics", "fallFrom64Path", "ledgesThatFell",
+      "floaterWithoutATargetMoved"],
+  },
+  "thrust-in-the-air": {
+    why: "`P_MovePlayer`'s \"do not let the player control movement if not onground\" dropped. A "
+      + "player steers in mid-air, which is not Doom and is invisible until something makes the "
+      + "player airborne -- which, before 431, nothing did (`p_user.c:156-163`).",
+    find: "  if (MOVE_VECTORS[action] && player.z > player.floorZ) {",
+    with: "  if (false) {",
+    mustMove: ["airborneThrustRefused"],
+    mustHold: ["groundedThrustAccepted", "acceptedMoves", "ledgesThatFell", "fallFrom64Path"],
+  },
   "walk-through-walls": {
     why: "the box/line test never reports a crossing, so no wall is ever a candidate",
     find: "  return p1 === p2 ? p1 : -1;",
@@ -388,6 +689,11 @@ const BREAKS = {
       "solidFurniture", "liveMonsters"],
   },
 };
+
+if (process.argv.includes("--readings")) {
+  for (const [k, v] of Object.entries(BASE)) console.log(`  ${k} = ${v}`);
+  process.exit(0);
+}
 
 if (process.argv.includes("--controls")) {
   for (const [tag, b] of Object.entries(BREAKS)) {
