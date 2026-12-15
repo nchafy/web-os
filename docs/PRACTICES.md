@@ -820,6 +820,59 @@ first."*
 
 **Added:** 2026-12-14.
 
+## P22 — A server put up for review is named for the branch it serves
+
+A server started for a human to look at MUST be started with `scripts/serve.py --name <branch>`, and
+the URL reported MUST be the named one. A review URL that names no branch MUST NOT be handed over.
+
+**Why:** measured 2026-12-15, before this rule existed: eight review servers were live on this
+machine across six worktrees — `teaching-tier0` and `style-guidelines` holding two each — every one
+of them answering `http://127.0.0.1:<port>/` and serving a page whose `<title>` is the product's. The
+owner's screenshot of the tab list showed three tabs reading `web-os`, in that order, with nothing
+distinguishing them. So a reviewer looking at a change had no way to establish *which tree* they were
+looking at, and the agent handing over the URL had no way to tell them: the port was the only
+discriminator and it was chosen by hand. `--name` derives the port from the branch (`review_port`,
+`scripts/serve.py`), answers on `<branch>.localhost`, and rewrites the served `<title>` so the tab
+carries the branch. The rewrite is the server's and never an edit to `www/` — `scripts/publish.py`
+copies the page verbatim, so a branch name written into the file would ship as the product's title.
+
+The rename costs nothing the kernel needs, and that was measured rather than assumed:
+`http://<branch>.localhost:<port>/www/` is `isSecureContext`, `crossOriginIsolated`, and boots the
+desktop in **both** engines — Chrome and Firefox, 3 windows each (`bench/review-server/probe.py`,
+and `bench/review-server/firefox-review.py` for the second engine). An un-isolated origin would have
+left `SharedArrayBuffer` undefined and the desktop dead with every text clause green, which is why
+the gate asserts the window count and not only the header.
+
+**Stale when:** `scripts/serve.py` names every server it starts without being asked, or the project
+stops running more than one worktree at a time.
+
+**Added:** 2026-12-15.
+
+## P23 — An ask with two readings is settled with the human before either is built
+
+Where an ask admits two readings that lead to materially different work, the reading MUST be put to
+the human before code is written against one of them. Where it admits one, it MUST NOT be: a question
+with an obvious answer spends a round trip and teaches the reader that questions here are noise.
+
+**Why:** measured 2026-12-15, on the change that added P22. The ask was *"this webserver's name
+should be the name of the feature branch, NOT the existing webpage name"*, and `name` had two
+readings — the URL's host, and the browser tab's label. Both were put to the owner, who chose the
+host; the host half was then built and verified in Chrome. The tab half arrived only afterwards, as a
+screenshot of three identical `web-os` tabs, and it was the half the owner had meant all along. It
+needed a different mechanism — a `<title>` rewrite over the served bytes, not a hostname — and it
+moved `send_head`'s hook, which had tested `isfile` and so missed the `index.html` a directory URL
+resolves to. The first measurement of the "finished" feature read `title: Nick Chafy` on the one page
+a reviewer opens. The cost of the missing question was a verified-and-wrong implementation, which is
+more expensive than an unbuilt one.
+
+The test for which kind of ask it is: write down both readings and what each would make you build. If
+the two builds differ in their mechanism, it is a question. If they differ only in wording, it is not.
+
+**Stale when:** the project stops taking asks in prose, or a requirements artifact is agreed before
+work starts as a matter of course.
+
+**Added:** 2026-12-15.
+
 ## Retired
 
 None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.

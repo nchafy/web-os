@@ -64,6 +64,7 @@ README.md         orientation and the one-command start
 docs/
   CONSTRAINTS.md  the numbered constraints  ← cite these
   PRACTICES.md    how the work is done, each rule with its incident and its expiry
+  PROCEDURES.md   what to do and in what order, per thing added; procedure 9 is the lifecycle
   ABI.md          the syscall table: specified against realised, reconciled in §Two counts
   DECISIONS.md    decision log with evidence class per decision
   GLOSSARY.md     terms
@@ -71,7 +72,8 @@ docs/
   designs/        candidate architectures + REVIEW-FINDINGS.md
   research/       raw cited evidence, append-only
 scripts/
-  serve.py        COOP/COEP static server. --no-isolation to prove a check fails
+  serve.py        COOP/COEP static server. --no-isolation to prove a check fails; --name <branch>
+                  for a server a human reviews, named for the branch in the host AND the tab
   cdp.py          Chrome DevTools Protocol driver, carried from webxp
   bidi.py         WebDriver BiDi driver: Firefox with real trusted input
   check.py        the harness: one registry, --prove-failure, the negative controls
@@ -954,6 +956,21 @@ python3 bench/m31-bin/probe.py --prove-failure  # ...and `yes` writing a LINE pe
 
 
 scripts/serve.py                     # then http://127.0.0.1:8000/www/ is the desktop
+scripts/serve.py --name "$(git branch --show-current | sed 's/^worktree-//')"
+                                     # A SERVER PUT UP FOR A HUMAN TO REVIEW. Answers on
+                                     # http://<branch>.localhost:<port>/www/, derives the port from
+                                     # the branch so two reviews cannot collide, and rewrites the
+                                     # served <title> so the TAB names the branch. Measured
+                                     # 2026-12-15: eight anonymous servers across six worktrees and
+                                     # three tabs all reading `web-os`. docs/PRACTICES.md P22,
+                                     # docs/PROCEDURES.md procedure 9 step 6
+python3 bench/review-server/probe.py # does the rename cost isolation or the boot? 7 clauses: the
+                                     # derived port is stable across processes, the tab and the
+                                     # listing name the branch, the loopback spelling 307s to the
+                                     # named one, and the desktop actually comes up on it
+python3 bench/review-server/probe.py --prove-failure   # ...three worlds: the tree without --name,
+                                     # named-but-not-isolated, and the port derived with `hash()`.
+                                     # Each declares the clauses it moves and the run scores it
 scripts/serve.py --no-isolation      # omit the headers, to prove a check fails without them
 scripts/serve.py --no-csp            # omit the process realm's policy, same purpose
 scripts/serve.py --cacheable         # send no `Cache-Control` on assets, as the deployed origin
@@ -1267,6 +1284,14 @@ python3 bench/shell-landing/firefox-storage-mode.py --control ram-forced  # ...A
                                                  # PAGE and the kernel probes the handle itself
                                                  # (364). Each control declares the subset it
                                                  # moves, including the clauses that MUST stay red
+python3 bench/review-server/firefox-review.py    # IS `<branch>.localhost` A TRUSTWORTHY ORIGIN IN
+                                                 # THE SECOND ENGINE? Whether a host name is
+                                                 # potentially trustworthy is a per-engine
+                                                 # judgement, so Chrome's answer is not evidence
+                                                 # about it — and an un-isolated origin leaves
+                                                 # `SharedArrayBuffer` undefined and the desktop
+                                                 # dead with every text clause green. Measured:
+                                                 # isolated, 3 windows, tab named. P22
 python3 bench/m14-shell/firefox-drive.py         # can a reader open anything? the launchers
 python3 bench/m14-shell/firefox-hover.py         # can the pointer reach a thumbnail?
 python3 bench/m17-wheel/firefox-scroll.py        # does the list scroll?
@@ -1381,6 +1406,26 @@ is working in. It does NOT make a reader's page current — `scripts/serve.py` a
 **The practices are reviewed at the same moment**: a review with its own schedule is a review that
 does not happen. The review deletes the rules whose `Stale when:` has come true, in that change,
 and records what it deleted.
+
+## The development lifecycle
+
+**`docs/PROCEDURES.md` procedure 9 is the order a change travels in, from an ask to `origin/main`,
+and it is the one procedure every other one sits inside.** Eight steps; the two that are a person's
+are named as such. The three an agent most often skips:
+
+- **Settle an ambiguous ask before building either reading of it** (P23). An ask with two readings
+  gets a question; an ask with one does not. The test is whether the two readings would make you
+  build different mechanisms.
+- **Branch off `origin/main`, never off local `main`.** Measured 2026-12-15: local `main` was 7
+  commits behind, and 142 behind the day before. Every worktree pushes its own branch and nothing
+  pulls.
+- **Put the review server up named for the branch** —
+  `scripts/serve.py --name "$(git branch --show-current | sed 's/^worktree-//')"` — and hand over
+  the `<branch>.localhost` URL (P22). A URL that names no branch tells a reviewer nothing about
+  which of the open worktrees they are looking at, and the tab says `web-os` for all of them.
+
+**An agent does not pass its own review.** Step 7 ends when the human says so, and "it was observed
+to work" is what the agent owes them, never "it should work".
 
 ## Path conventions in the docs
 
