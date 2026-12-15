@@ -81,18 +81,39 @@ LIGHT_DEG = 225
 #: the ring is a full quarter of it, which is the wedge this replaced.
 SPECULAR_POWER = 3.5
 
-#: One row per output: the grid's edge, how many device px a grid cell becomes, the ring's width
-#: and the bezel gap between the ring and the lens, both in grid cells.
+#: The ring's width and the bezel gap, as fractions of the grid's RADIUS rather than as per-size
+#: constants. Both sizes therefore carry the same proportions, and the 32's are the ones they are
+#: read from: 2.5 cells of ring and 1.5 of gap over a radius of 16.
 #:
-#: THE WIDTHS ARE PER SIZE AND NOT A RATIO OF THE EDGE. A 16 grid has eight cells of radius to
-#: spend: a ring of 1.33 cells there lands a bevel's three tones on a band that is one cell wide in
-#: places and two in others, which reads as noise and not as metal. So 16 spends exactly one cell on
-#: the ring and one on the bezel, and 32 — with twice the radius — can afford the bevel.
+#: THEY WERE PER-SIZE CONSTANTS AND THE REASON FOR THAT HAS EXPIRED. The 16 spent exactly one cell
+#: on each because the ring was three discrete tones, and a 1.25-cell band put a three-tone bevel
+#: one cell wide in places and two in others, which read as noise. The ring is now sampled from
+#: `RING_STOPS` as a continuous ramp, so there are no tone boundaries left to land badly and the
+#: proportion is free to be the same at both sizes. What surfaced it was rendering this `eye` at
+#: thirteen grid edges from 8 to 96 and comparing them: the 16 at the shared proportion was
+#: preferred over the shipped one, whose rim was a quarter-cell thinner. The sweep was a scratch
+#: render and is deliberately not cited as a path — it is reproducible from this file, and a
+#: directory outside the repository is not an address a later reader can resolve.
+#:
+#: THE FLOOR IS ONE CELL EACH and it binds nothing here — a 16 grid gets 1.25 and 1.00 — but a
+#: smaller grid would land both on the same cell, leaving the lens touching the rim. The sweep's 8,
+#: 10 and 12 are that world.
+RING_FRAC = 2.5 / 16
+GAP_FRAC = 1.5 / 16
+
+#: One row per output: the grid's edge, how many device px a grid cell becomes, and whether the
+#: corners are the bezel's black or transparent.
 SIZES = (
-    {"leaf": "favicon-16", "grid": 16, "scale": 1, "ring": 1.0, "gap": 1.0, "opaque": False},
-    {"leaf": "favicon-32", "grid": 32, "scale": 1, "ring": 2.5, "gap": 1.5, "opaque": False},
-    {"leaf": "favicon-192", "grid": 32, "scale": 6, "ring": 2.5, "gap": 1.5, "opaque": True},
+    {"leaf": "favicon-16", "grid": 16, "scale": 1, "opaque": False},
+    {"leaf": "favicon-32", "grid": 32, "scale": 1, "opaque": False},
+    {"leaf": "favicon-192", "grid": 32, "scale": 6, "opaque": True},
 )
+
+
+def ring_and_gap(grid):
+    """The ring's width and the bezel gap for a grid, in cells. One cell is the floor for each."""
+    radius = grid / 2.0
+    return max(1.0, radius * RING_FRAC), max(1.0, radius * GAP_FRAC)
 
 
 def rgb_of(text):
@@ -152,7 +173,8 @@ def eye(grid, ring, gap, opaque):
 
 def render(size):
     """One size's PNG bytes."""
-    grid = eye(size["grid"], size["ring"], size["gap"], size["opaque"])
+    ring, gap = ring_and_gap(size["grid"])
+    grid = eye(size["grid"], ring, gap, size["opaque"])
     scale = size["scale"]
     out = []
     for row in grid:
