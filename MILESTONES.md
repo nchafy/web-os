@@ -4496,7 +4496,8 @@ are opaque and no call takes one.
 **Three defects the work found in the tree rather than in itself.** `statfs` per mount was
 unreachable from userland — `HANDLERS.statfs` accepted an optional path and the `src/libos/`
 stub sent none, so `df` could only ever describe `/`. No program could make a hard link, so
-`debugfs`' NAMES view had nothing to show and the headline filesystem lesson was untypeable; `ln`
+`debugfs`' directory-entries view had nothing to show and the headline filesystem lesson was
+untypeable; `ln`
 closes it. And `syscount`'s own table had no row for a call still **in flight**, so a process
 parked in `poll` was invisible in the program whose subject is parked processes.
 

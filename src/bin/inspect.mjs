@@ -65,7 +65,6 @@ const INK_OFF = XRAY.VIEW_INK.INK_DIM;
 const STRIP_H = 26;
 const TAB_PAD = 10;
 const TAB_GAP = 2;
-const LABEL_MAX = 10;
 const LABEL_PX = 11;
 /* The label's own top, derived and never a nudge from the strip's bottom edge. `DL_TEXT`'s `y` is
  * the TOP of the glyph box and not its baseline (`textBaseline = "top"` in src/wm/surface.mjs), so
@@ -80,7 +79,12 @@ const LABEL_DY = Math.round((STRIP_H - LABEL_PX) / 2);
  * batch one op over the limit draws nothing at all rather than clipping (constraint 293). The
  * reserve is passed to each view's `rowsCapWith`, so the table gives these ops up instead.
  */
-const STRIP_OPS = 2 + 4 * (1 + textOpCount(LABEL_MAX));
+/* A tab label is clipped to `LABEL_MAX` glyphs however wide the window is, so the cap is DERIVED
+ * from the labels rather than set beside them: 10 was hand-written and happened to be the length of
+ * the longest label at the time, which made it invisible until a label grew. The declaration sits
+ * here and not in the geometry block above because `TABS` is what it reads, and `STRIP_OPS` must be
+ * recomputed from it -- a text run packs 20 code points per record, so a label under that costs the
+ * same ops as a one-glyph one and the budget does not move. */
 
 /**
  * The tabs, as data. Adding one is a row here plus a view module, never a branch below.
@@ -93,7 +97,7 @@ const STRIP_OPS = 2 + 4 * (1 + textOpCount(LABEL_MAX));
 const TABS = Object.freeze([
   Object.freeze({
     id: "syscount",
-    label: "syscalls",
+    label: "syscall counts",
     view: SYSCOUNT,
     metrics: SYSCOUNT.SYSCOUNT_METRICS,
     /* The module constant this view's own width floors at. Named per row because it is not one
@@ -107,7 +111,7 @@ const TABS = Object.freeze([
   }),
   Object.freeze({
     id: "debugfs",
-    label: "filesystem",
+    label: "filesystem metadata",
     view: DEBUGFS,
     metrics: DEBUGFS.DEBUGFS_METRICS,
     minW: DEBUGFS.TABLE_W,
@@ -115,7 +119,7 @@ const TABS = Object.freeze([
   }),
   Object.freeze({
     id: "wchan",
-    label: "blocking",
+    label: "wait channels",
     view: WCHAN,
     metrics: WCHAN.WCHAN_METRICS,
     minW: WCHAN.TABLE_W,
@@ -123,7 +127,7 @@ const TABS = Object.freeze([
   }),
   Object.freeze({
     id: "xray",
-    label: "trace",
+    label: "syscall trace",
     view: XRAY,
     metrics: XRAY.XRAY_METRICS,
     minW: XRAY.TABLE_W,
@@ -132,6 +136,9 @@ const TABS = Object.freeze([
     }),
   }),
 ]);
+
+const LABEL_MAX = Math.max(...TABS.map((t) => t.label.length));
+const STRIP_OPS = 2 + 4 * (1 + textOpCount(LABEL_MAX));
 
 /** Where each tab button sits, in CSS px, given the strip's width. One definition, two readers:
  *  the drawing and the hit test, which is `tabAt`'s declared inverse. */

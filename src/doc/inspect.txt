@@ -6,22 +6,26 @@ drawn by that view's own renderer, so a subject has exactly one definition and
 this program owns only the window, the loop and the cursor.
 
 The four commands stay runnable. This is a second front door, not a
-replacement: `wchan` at a prompt and the blocking tab here are the same reading
+replacement: `wchan` at a prompt and the wait channels tab here are one reading
 through the same code, and if they ever disagreed one of them would be a second
 answer to a question that has one.
 
 
 THE TABS
 
-  syscalls    which calls the system is making, how often, and what they cost
-              -- the same window `syscount` opens
-  filesystem  the filesystem's own structure from inside it: inodes, the names
-              that reach them, the blobs their bytes live in, the mounts as
-              boundaries -- `debugfs`
-  blocking    who is parked, in which call, and on whom, with both ends of a
-              blocking relationship joined -- `wchan`
-  trace       a frozen view of a growing trace history, stepped one record at a
-              time -- `xray`
+  syscall counts        which calls the system is making, how often, and
+                        what they cost -- the same window `syscount` opens
+  filesystem metadata   the filesystem's own structure from inside it: inodes,
+                        the names that reach them, the blobs their bytes live
+                        in, the mounts as boundaries -- `debugfs`
+  wait channels         who is parked, in which call, and on whom, with both
+                        ends of a blocking relationship joined -- `wchan`
+  syscall trace         a frozen view of a growing trace history, stepped one
+                        record at a time -- `xray`
+
+A tab is named for the thing it observes and not for the program behind it.
+The programs keep their own names, which are the Unix ones a reader may
+already know, and each tab's line above says which.
 
 Each tab keeps its own scroll position. Switching away and back is the same
 window, so a reader expects to find their place, and that is what it does.
@@ -64,8 +68,8 @@ The strip keeps two and hands back everything else. Tab walks the tabs and q
 closes the window; every other key goes to the view that is up, and so does
 every press above the strip.
 
-It kept more once, and a bare digit was the one that mattered: the filesystem
-tab draws `1 MOUNTS 2 NAMES 3 BLOBS 4 SUPER 5 JOURNAL` as its own tab row, so a
+It kept more once, and a bare digit was the one that mattered: the metadata
+tab draws its own row of five views, each with a digit a reader presses, so a
 strip holding the digits one layer out left five drawn buttons answering
 nothing. A window that draws a legend it does not honour is the defect, so the
 host now keeps the smallest set it can.
@@ -86,12 +90,12 @@ KEYS
 Everything below belongs to a tab, and the tab decides. The four happen to
 agree about the arrows and about r.
 
-  syscalls     Up Down Home End move the cursor; s cycles the sort order,
+  counts       Up Down Home End move the cursor; s cycles the sort order,
                m excludes this window's own calls, z clears the table, r
                samples now
-  filesystem   1..5 pick a view and n/p walk them; Up Down or j/u move the
+  metadata     1..5 pick a view and n/p walk them; Up Down or j/u move the
                cursor; PgUp PgDn by a screen; Home End its ends; r re-reads
-  blocking     Up Down Home End move the cursor; Space freezes the sampling,
+  channels     Up Down Home End move the cursor; Space freezes the sampling,
                p shows only what is parked, r samples now
   trace        Left Right step one record, PgUp PgDn a screen, Home End the
                ends; Up Down move the process mark; Enter goes into the marked
@@ -106,7 +110,7 @@ reader sees and the button a press finds cannot come apart.
 WHAT IT DOES NOT DO YET
 
 The trace tab draws the plain band rather than the lesson band: `--learn` is
-xray's own flag and this window has no switch for it. The filesystem tab walks
+xray's own flag and this window has no switch for it. The metadata tab walks
 from `/` with the standalone's default bound, and neither `--root` nor
 `--walk-max` is reachable here. A reader who wants either runs the command,
 which is why the commands were kept.
@@ -122,10 +126,10 @@ OPTIONS
 
 SEE ALSO
 
-  /usr/doc/syscount.txt   the syscalls tab, as a command
-  /usr/doc/debugfs.txt    the filesystem tab
-  /usr/doc/wchan.txt      the blocking tab
-  /usr/doc/xray.txt       the trace tab
+  /usr/doc/syscount.txt   the syscall counts tab, as a command
+  /usr/doc/debugfs.txt    the filesystem metadata tab
+  /usr/doc/wchan.txt      the wait channels tab
+  /usr/doc/xray.txt       the syscall trace tab
   /usr/doc/top.txt        what this family refuses to show, and why
 
 This window holds no privilege any of those four lacks. It opens one window and

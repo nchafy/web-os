@@ -45,6 +45,26 @@ LABEL = next(l.split("=", 1)[1].strip() for l in ENTRY.splitlines() if l.startsw
 EXEC = next(l.split("=", 1)[1].strip() for l in ENTRY.splitlines() if l.startswith("Exec="))
 ICON = next(l.split("=", 1)[1].strip() for l in ENTRY.splitlines() if l.startswith("Icon="))
 
+#: The mono advance, read out of the ABI. A second copy of 0.603 here would agree with a renderer
+#: that had stopped using it (302).
+MONO_ADVANCE_PER_PX = float(
+    next(l.split("=")[1].strip().rstrip(";")
+         for l in (REPO / "src" / "abi.mjs").read_text().splitlines()
+         if l.startswith("export const MONO_ADVANCE_PER_PX")))
+
+#: The filesystem tab's five view heads, read out of the view module for `WANT_TABS`' reason. They
+#: are the names a reader presses, and `src/views/debugfs.mjs` derives its tab pitch from the
+#: longest of them -- so a head that grows past the pitch is drawn clipped AND answers a press for
+#: the tab beside it, and a probe carrying its own copy of the list would agree with the clip.
+VIEW_FILE = (REPO / "src" / "views" / "debugfs.mjs").read_text()
+#: `"<digit> <head>"`, which is the run the strip draws -- the digit and the name are ONE text run
+#: (`${row.digit} ${row.head}`), so a clause looking for the bare name finds nothing and reports a
+#: correct strip as five clipped heads. That is what it did first.
+WANT_VIEWS = [f"""{line.split('digit: "')[1].split('"')[0]} """
+              f"""{line.split('head: "')[1].split('"')[0]}"""
+              for line in VIEW_FILE.splitlines()
+              if 'head: "' in line and 'digit: "' in line]
+
 #: The tab labels, read out of the program so this file holds no second copy of them.
 PROGRAM = (REPO / "src" / "bin" / "inspect.mjs").read_text()
 WANT_TABS = [line.split('"')[1] for line in PROGRAM.splitlines()
@@ -210,6 +230,13 @@ def run_texts(page, title: str):
     return [r["text"] for r in (win.get("runs") or [])]
 
 
+def run_records(page, title: str):
+    """What the window has drawn, with each run's `x` and `size`. `run_texts`' partner, for a clause
+    that needs where a run sits and not only that it exists."""
+    win = page.evaluate(f"({WINDOW_RUNS})({json.dumps(title)})") or {}
+    return list(win.get("runs") or [])
+
+
 def focus_window(page, title: str) -> None:
     """Press the window's own CANVAS, which is what puts the keyboard in it.
 
@@ -302,6 +329,7 @@ CONTROLS = {
                   b"[Desktop Entry]\nType=Application\nName=Inspector\n"
                   b"Icon=system-search\nExec=nosuchprogram\n"),
         "moves": {"aDoubleClickOpensAWindow", "everyTabLabelIsDrawnInIt",
+                  "andTheFiveViewNamesFitSideBySide",
                   "andTheViewBehindItDrewAsWell", "andNoLabelSpillsItsStrip",
                   "theSyscallsTabDrawsNoColumnItCannotFill",
                   "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt",
@@ -323,6 +351,31 @@ CONTROLS = {
     #: whether either is coupled to its own subject -- a clause asserting a constant would move the
     #: same way. These two are the couplings: each replaces ONE expression in the REAL
     #: `src/bin/inspect.mjs` and must move ONE clause.
+    #: The world this rename came from, twice over. Both caps were hand-set numbers that happened to
+    #: fit the names of the day, so neither could fail until a name grew -- which is the whole class
+    #: `CLAUDE.md` calls a lever that cannot move.
+    "label-cap-ten": {
+        "why": "a tab label is clipped to ten glyphs, as it was before the labels were renamed",
+        "replace": ("/src/bin/inspect.mjs",
+                    "const LABEL_MAX = Math.max(...TABS.map((t) => t.label.length));",
+                    "const LABEL_MAX = 10;", 1),
+        #: TWO clauses and not one, and the second is a consequence rather than an over-reach:
+        #: `andNoLabelSpillsItsStrip` measures the runs whose text IS a label, and a clipped label
+        #: is not one -- so it has nothing left to measure and goes red beside the clause about the
+        #: clipping itself.
+        "moves": {"everyTabLabelIsDrawnInIt", "andNoLabelSpillsItsStrip"},
+    },
+    "tab-pitch-ninetysix": {
+        "why": "the filesystem tab's pitch is the hand-set 96 the longest view name outgrew",
+        "replace": ("/src/views/debugfs.mjs",
+                    #: `Math.ceil(` is KEPT on the dead binding. Replacing it with a bare `(`
+                    #: leaves the real argument list's trailing comma inside plain parentheses,
+                    #: which is a syntax error -- the module then publishes nothing and the boot
+                    #: never reaches `live`, so the control refuses instead of moving a clause.
+                    "const TAB_W = Math.ceil(",
+                    "const TAB_W = 96; const TAB_W_DERIVED = Math.ceil(", 1),
+        "moves": {"andTheFiveViewNamesFitSideBySide"},
+    },
     "strip-label-nudge": {
         "why": "the tab label's y is measured up from the strip's bottom edge, as it shipped",
         "replace": ("/src/bin/inspect.mjs",
@@ -484,6 +537,7 @@ def run(headed: bool, control: str = "") -> dict:
                 # window, so nothing was drawn into one: these are measurable, and false.
                 out["readings"]["openWindows"] = win.get("open")
                 out["clauses"]["everyTabLabelIsDrawnInIt"] = False
+                out["clauses"]["andTheFiveViewNamesFitSideBySide"] = False
                 out["clauses"]["andTheViewBehindItDrewAsWell"] = False
                 out["clauses"]["andNoLabelSpillsItsStrip"] = False
                 out["clauses"]["theSyscallsTabDrawsNoColumnItCannotFill"] = False
@@ -610,6 +664,7 @@ def run(headed: bool, control: str = "") -> dict:
                 # apart and MUST NOT report a pass. A probe that cannot host its own subject
                 # refuses rather than reporting green over a world it never built.
                 out["clauses"]["aDigitReachesTheViewAndNotTheStrip"] = False
+                out["clauses"]["andTheFiveViewNamesFitSideBySide"] = False
                 out["readings"]["keyClauseRefused"] = "mounts and names share all column heads"
             else:
                 #: THE WINDOW MUST BE FOCUSED FIRST, and this is not a detail of the rig: a key
@@ -637,6 +692,38 @@ def run(headed: bool, control: str = "") -> dict:
                     all(h in before for h in only_mounts)
                     and all(h in after for h in only_names)
                     and not any(h in after for h in only_mounts))
+
+                #: All five view names are drawn, AND none of them runs into the next one. The
+                #: strip is still up, so this reads the same frame the clause above did.
+                #:
+                #: The second half is the one the PITCH is about, and the first half alone was the
+                #: wrong property: nothing clips a view head -- `DLT_ELLIPSIS` is declared and
+                #: implemented by nothing (355), and the head is drawn with no `clipTo` -- so a
+                #: pitch too small for its names does not truncate them, it OVERLAPS them and
+                #: sends a press on a drawn name to the tab beside it. The first version of this
+                #: clause asserted the names were drawn whole, which stayed green at the hand-set
+                #: 96 the rename outgrew, and `--control tab-pitch-ninetysix` refusing to move is
+                #: what said so.
+                #:
+                #: The ink is measured with the ABI's own advance against the run's own size, both
+                #: in device px, so the figure needs no ratio of the probe's own.
+                head_runs = sorted(
+                    (r for r in run_records(page, LABEL) if r["text"] in WANT_VIEWS),
+                    key=lambda r: r["x"])
+                overlaps = [
+                    {"left": a["text"], "right": b["text"],
+                     "inkEnd": round(a["x"] + len(a["text"]) * MONO_ADVANCE_PER_PX * a["size"], 1),
+                     "nextAt": b["x"]}
+                    for a, b in zip(head_runs, head_runs[1:])
+                    if a["x"] + len(a["text"]) * MONO_ADVANCE_PER_PX * a["size"] > b["x"]
+                ]
+                out["readings"]["viewHeads"] = {
+                    "wanted": WANT_VIEWS,
+                    "missing": [h for h in WANT_VIEWS if h not in after],
+                    "drawn": len(head_runs), "overlaps": overlaps,
+                }
+                out["clauses"]["andTheFiveViewNamesFitSideBySide"] = (
+                    bool(WANT_VIEWS) and len(head_runs) == len(WANT_VIEWS) and not overlaps)
 
             #: A press on a drawn button hits the button that was drawn. The blocking tab's
             #: transport is positioned from the view's `tableW`, and the window passed its hit test

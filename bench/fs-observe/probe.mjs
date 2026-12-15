@@ -916,7 +916,7 @@ const built = tree();
     R.keyCell(facts, "generation"), M.UNKNOWN_CELL);
   // A measured zero is still a zero. The pair is the whole point: `mounted: 0` is a reading.
   clause("a measured zero is drawn as a zero", R.keyCell(facts, "mounted"), "0");
-  clauseThat("every SUPER row names a key and a tense",
+  clauseThat("every FS header block row names a key and a tense",
     R.SUPER_ROWS.every((r) => r.key && r.fact && (r.when === M.NOW || r.when === M.AT_MOUNT)),
     JSON.stringify(R.SUPER_ROWS.find((r) => !r.key || !r.fact || !r.when)));
   clauseThat("the two tenses both appear in the SUPER view",

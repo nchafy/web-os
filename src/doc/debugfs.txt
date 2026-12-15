@@ -50,35 +50,40 @@ KEYS
 THE FIVE VIEWS
 
 Each view stands for a command of ext2's own interactive debugger, debugfs(8)
-(<https://man7.org/linux/man-pages/man8/debugfs.8.html>). The names are its;
-the subjects are this filesystem's.
+(<https://man7.org/linux/man-pages/man8/debugfs.8.html>). The subjects are its;
+the names are not -- each view is named for the structure it shows, and the
+debugfs(8) command that shows the same structure is named beside it below.
 
-MOUNTS is `findmnt`'s subject and debugfs(8) has no command for it, because
-debugfs opens one device and this system has five filesystems. One row per
-mount: its device number, its type, where it is mounted, whether it is
+`Mount table` is `findmnt`'s subject and debugfs(8) has no command for it,
+because debugfs opens one device and this system has five filesystems. One row
+per mount: its device number, its type, where it is mounted, whether it is
 read-only, whether it has a journal, and its `statfs` figures.
 
-NAMES is `ncheck`, which turns inode numbers into the names that reach them.
-One row per inode and not per name -- which is the whole claim, because a table
-keyed by path can only show a hard link as two unrelated rows that happen to
-agree about a number.
+`Directory entries` is `ncheck`, which turns inode numbers into the names that
+reach them. One row per inode and not per name -- which is the whole claim,
+because a table keyed by path can only show a hard link as two unrelated rows
+that happen to agree about a number.
 
-BLOBS is `blocks`, which prints where a file's bytes are. On this filesystem a
-file's bytes are an OPFS blob named `<inode>.<generation>` in one flat
-directory, and a write makes a new generation rather than editing the old one.
-So a row whose generation is above 1 is a file that has been rewritten, and the
-number is how many times.
+`Data blob map` is `blocks`, which prints where a file's bytes are. On this
+filesystem a file's bytes are an OPFS blob named `<inode>.<generation>` in one
+flat directory, and a write makes a new generation rather than editing the old
+one. So a row whose generation is above 1 is a file that has been rewritten,
+and the number is how many times.
 
-SUPER is `show_super_stats`. The superblock's generation, which slot it is in,
-how many of the three slots are usable, and the inode counts.
+`FS header block` is `show_super_stats`. The block ext2 calls the superblock:
+its generation, which slot it is in, how many of the three slots are usable,
+and the inode counts.
 
-JOURNAL is `logdump`. What the journal holds now, what the last mount found in
-it, and whether a tail was discarded.
+`Write-ahead log` is `logdump`. The journal: what it holds now, what the last
+mount found in it, and whether a tail was discarded. Every metadata change is
+written here before it is applied, which is what the name says and what makes a
+torn write recoverable.
 
 
 TWO TENSES, AND THE WHEN COLUMN IS NOT DECORATION
 
-Every fact in SUPER and JOURNAL is marked `now` or `at mount`.
+Every fact in `FS header block` and `Write-ahead log` is marked `now` or
+`at mount`.
 
 `now` is read off the live kernel at the moment you pressed `r`. `at mount` is
 what this boot found on disk, which cannot change while the kernel runs.
@@ -119,8 +124,8 @@ declare none. That is what stops `df` making a claim about them.
 
 FOUND IS A LOWER BOUND AND LINKS IS NOT
 
-In NAMES, LINKS is the inode's own link count -- how many names the filesystem
-says reach it. FOUND is how many names this walk saw.
+In `Directory entries`, LINKS is the inode's own link count -- how many names
+the filesystem says reach it. FOUND is how many names this walk saw.
 
 When FOUND is below LINKS it is drawn with a `<`, because a bounded walk of a
 subtree can only ever report a lower bound. Walking a subtree that holds one of
@@ -161,8 +166,9 @@ published: a desktop on either is the same desktop and you are not asked to care
 which you got.
 
 There is no fsck problem text. Each one is a paragraph and the file these
-figures come from is one line per fact. SUPER shows how many problems the last
-mount reported and what they were about; the paragraphs are in the boot report.
+figures come from is one line per fact. `FS header block` shows how many
+problems the last mount reported and what they were about; the paragraphs are
+in the boot report.
 
 There is no write. Every view is a read.
 
@@ -183,17 +189,18 @@ The walk does not follow symlinks. A symlink is a NAME whose content is a path,
 so following it would list the target's names under the link's and the two
 would stop being distinguishable. Its row shows `name -> target` instead.
 
-The walk crosses MOUNTS, because the namespace does. `/proc` and `/usr` are
-different filesystems with their own inode numbers, so the DEV column is what
+The walk crosses the mount table, because the namespace does. `/proc` and
+`/usr` are different filesystems with their own inode numbers, so the DEV
+column is what
 keeps them apart -- and an inode number is only unique within its device.
 
 
 THE TEXT UNDERNEATH
 
-`cat /proc/fsstat` prints everything SUPER, JOURNAL and BLOBS draw, as
+`cat /proc/fsstat` prints everything the last three views draw, as
 `key: value` lines and one tab-separated table. It is a file, so `grep` works
 on it and this window is not the only way to read it. The window exists because
 joining the blob table to the names that reach a blob is work, not because the
 figures are unreachable.
 
-`cat /proc/mounts` prints what MOUNTS draws, minus the `statfs` figures.
+`cat /proc/mounts` prints what `Mount table` draws, minus the `statfs` figures.

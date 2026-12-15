@@ -91,6 +91,10 @@ body.live #desktop { flex:1 1 auto; height:auto }
 
 import { stageDesktop, requireIsolation, DESKTOP_HELP } from '/www/shell.mjs'
 import { spawnProgram, until } from '/www/pagekernel.mjs'
+/* `debugfs`' first view head, so this page holds no copy of a name the view owns. It was spelled
+ * `MOUNTS` here and the view renamed its five views to what each one observes, which took this
+ * page red with the product correct -- the one failure mode a hand-written fixture token has. */
+import { VIEWS as DEBUGFS_VIEWS } from '/src/views/debugfs.mjs'
 
 const out = document.getElementById('log')
 const desktop = document.getElementById('desktop')
@@ -126,7 +130,7 @@ const PROGRAMS = Object.freeze([
     why: 'which syscalls the system is spending itself on, and who is inside one now',
   }),
   Object.freeze({
-    name: 'debugfs', title: 'debugfs /', band: 'MOUNTS',
+    name: 'debugfs', title: 'debugfs /', band: DEBUGFS_VIEWS[0].head,
     why: 'the filesystem from inside: inode, the names that reach it, the blob holding its bytes',
   }),
   Object.freeze({

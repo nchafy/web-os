@@ -26,7 +26,7 @@ import {
   keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
-  DL_MAX_OPS, rowsCapFor, textOpCount, NAME_MAX,
+  DL_MAX_OPS, rowsCapFor, textOpCount, NAME_MAX, MONO_ADVANCE_PER_PX,
   S_IFMT, S_IFDIR, S_IFREG, S_IFLNK,
 } from "/src/abi.mjs";
 
@@ -69,9 +69,6 @@ const FOOT_H = 32;
 const PAD = 8;
 const TEXT_PX = 12;
 const TEXT_DY = 3;
-/** One tab's width. Wide enough for the longest view head plus its digit. */
-const TAB_W = 96;
-
 /** The grid's designed width and the floor it is laid out at: a narrower client area clips the
  *  right of the table rather than squeezing it, because the glyphs do not shrink with the box. */
 export const TABLE_W = 820;
@@ -307,7 +304,7 @@ export const JOURNAL_ROWS = Object.freeze([
 
 export const VIEWS = Object.freeze([
   Object.freeze({
-    id: "mounts", head: "MOUNTS", digit: "1", columns: MOUNT_COLUMNS,
+    id: "mounts", head: "Mount table", digit: "1", columns: MOUNT_COLUMNS,
     // A mount that is read-only. On this system `/proc`, `/dev`, `/usr`, `/etc` and `/bench` all
     // are by construction, so the mark is only a finding on the durable volume — which is exactly
     // the row a reader needs to notice, because constraint 28 makes a failed validation mount
@@ -315,28 +312,47 @@ export const VIEWS = Object.freeze([
     mark: (r) => r.mode === "ro" && r.journal === "yes",
   }),
   Object.freeze({
-    id: "names", head: "NAMES", digit: "2", columns: NAME_COLUMNS,
+    id: "names", head: "Directory entries", digit: "2", columns: NAME_COLUMNS,
     // One inode reached by more than one name: the hard link, which is the thing this view exists
     // to make visible.
     mark: (r) => r.foundCount > 1,
   }),
   Object.freeze({
-    id: "blobs", head: "BLOBS", digit: "3", columns: BLOB_COLUMNS,
+    id: "blobs", head: "Data blob map", digit: "3", columns: BLOB_COLUMNS,
     // A generation past the first. The blob is named `ino.gen`, so a row with `gen` above 1 is a
     // file that has been rewritten — copy-on-write, visible as a number.
     mark: (r) => r.genCount > 1,
   }),
   Object.freeze({
-    id: "super", head: "SUPER", digit: "4", columns: FACT_COLUMNS,
+    id: "super", head: "FS header block", digit: "4", columns: FACT_COLUMNS,
     mark: (r) => r.value === UNKNOWN_CELL,
   }),
   Object.freeze({
-    id: "journal", head: "JOURNAL", digit: "5", columns: FACT_COLUMNS,
+    id: "journal", head: "Write-ahead log", digit: "5", columns: FACT_COLUMNS,
     // Replay stopped somewhere other than the end of the journal, which is a discarded tail.
     mark: (r) => r.key === "bootstopped" && r.value !== JOURNAL_RAN_CLEAN
       && r.value !== UNKNOWN_CELL,
   }),
 ]);
+
+/**
+ * One tab's width, derived from the longest head and never chosen. It is the pitch, the hit test's
+ * divisor and the drawn fill's width, so a tab too narrow for its own head draws a clipped name and
+ * answers a press for the tab beside it. 96 was hand-set with a comment claiming it was wide enough
+ * for the longest view head, which was true of `JOURNAL` and false the moment a head grew: a
+ * reader pressing `Write-ahead log` would have selected the tab to its right.
+ *
+ * The heads are sentence case where every COLUMN head is caps, which is deliberate: a tab is a
+ * control a reader presses and a column head is a label over figures, and shouting a five-word
+ * control name reads as emphasis it does not have.
+ *
+ * `PAD * 2` is the text's own inset at each end -- the run is drawn at `x + 8` and the figure must
+ * leave the same room on the right, or the last glyph sits against the next tab's fill.
+ */
+const TAB_W = Math.ceil(
+  PAD * 2 + Math.max(...VIEWS.map((v) => `${v.digit} ${v.head}`.length))
+    * MONO_ADVANCE_PER_PX * (TEXT_PX - 1),
+);
 
 /** The digit to view map, derived from `VIEWS` so a view cannot be addressable by a key no tab
  *  draws, or drawn with a key nothing answers. */

@@ -133,7 +133,8 @@ src/
                   for ext2's `debugfs(8)`. It reads `/proc/fsstat` and `/proc/mounts` and nothing
                   else, so it holds no privilege `cat` does not
     ln.mjs        a second name for an inode, or a symlink. `SYS_link` had no caller, so every
-                  inode had exactly one name and `debugfs`' NAMES view had nothing to show
+                  inode had exactly one name and `debugfs`' directory-entries view had nothing
+                  to show
     wchan.mjs     who is parked, in which call, and on whom, live. `top` prices cost and `xray`
                   steps a frozen trace; this is the one view that joins both ends of a blocking
                   relationship, through the `pipe:`/`pty:` field `src/kernel/procfs.mjs` publishes
