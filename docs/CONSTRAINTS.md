@@ -3267,15 +3267,18 @@ are quoted only as ratios at equal area — see 266.
     `cat ~/note.txt` reading `old-note` — `vfs.rename` has no `RENAME_NOREPLACE` and over a plain
     file refuses NOTHING (311), so the reader's current file is destroyed with no errno and nothing
     on screen. A move from `/Users` to `/home` does NOT answer -EXDEV (same mount, so 329 does not
-    apply), which is what makes the hazard reachable at all. The command is `src/bin/oldhome.mjs`:
-    a RECURSIVE walk, because the old tree is a copy of the base and a top-level-only move refuses
-    every name and moves nothing a reader made; a userland pre-check per destination, in `apply` as
-    well as in `plan` because a plan trusted at the rename is a TOCTOU window as wide as the report
-    a reader was reading; and `rmdir` as the ONLY cleanup guard, because it answers ENOTEMPTY where
-    `rename` refuses nothing and a recursive delete would destroy the files the same run had just
-    refused to overwrite. `bench/legacy-home/probe.py` is the gate — 16 clauses over three loads of
-    the bare URL, six controls, and `--control merge-clobbers` is the world where the bytes are
-    gone.
+    apply), which is what makes the hazard reachable at all.
+    **WITHDRAWN 2026-12-14, by the owner's instruction, and the measurement above still stands.**
+    The command was `oldhome` and the boot notice was `www/shell.mjs`'s `legacyNotice`; both are
+    deleted, with the kernel's `legacyTree` read, `LEGACY_DEST`, `LEGACY_HOME_DIR` and the
+    16-clause gate that proved them. A deleted file is cited by sha and never by a path that no
+    longer resolves: `git show 0b08992:src/bin/oldhome.mjs` and
+    `git show 0b08992:bench/legacy-home/probe.py`.
+    So the publish-the-old-name requirement in this constraint's first paragraph is no longer met,
+    and a reader whose volume carries `/Users/Default` is now told nothing. The hazard the second
+    paragraph measured is unchanged: `vfs.rename` still clobbers, so the `mv` a reader reaches for
+    unaided still destroys the file they have now. What was removed is the safe route, not the
+    trap.
 
 340. **The root is FHS-shaped, `/bin` is a symlink that really loads a program, and `/etc` is
     read-only.** The root was `bench dev home proc tmp usr` and is now

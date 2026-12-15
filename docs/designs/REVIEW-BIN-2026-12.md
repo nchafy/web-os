@@ -154,7 +154,7 @@ slow and why it is not a registered check.
 ## F3. `oldhome` has no registered check, and is NOT a removal candidate
 
 - Verdict: **REJECTED** as a cut
-- Disposition: **OPEN**, with a stated retirement condition
+- Disposition: **OVERRULED and CLOSED 2026-12-14**
 
 `oldhome` is the only program no registered check names. It is still live: `www/shell.mjs:259`
 prints a boot notice that tells a returning reader to run it, so deleting it would leave the
@@ -165,6 +165,13 @@ purpose).
 It retires when no volume can still carry that tree, which is **not knowable from here** — a
 reader's OPFS is not this project's to survey. So it stays, and the honest statement is that its expiry is
 unobservable rather than unmet.
+
+**The owner overruled this finding and asked for the program to be removed.** The cut was taken on
+2026-12-14: the program, its page, the boot notice, the kernel's `legacyTree` read and the
+`bench/legacy-home/probe.py` gate went together, so the product no longer names a command that
+does not exist. The retirement condition above was **not** met and was not claimed to be — the
+expiry is still unobservable, and the tree a reader may carry is now unreported rather than
+reported. Constraint 339 records the withdrawal beside the measurement that motivated the program.
 
 ## F4. `sort`'s one explanatory comment cited an identifier that did not exist
 

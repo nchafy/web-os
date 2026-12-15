@@ -76,90 +76,13 @@ export function maySeed(store) {
 }
 
 /**
- * THE NAME A SESSION TREE OLDER THAN `SEED_DEST` CARRIES, on a volume that still has one.
- *
- * NOTHING HERE CREATES IT, MOVES IT OR REMOVES IT. The seed runs once per volume and constraint 28
- * forbids installing over a tree a reader has edited, so such a volume is never migrated — and a
- * boot that silently moved it would be that constraint facing the other way, with `rename`'s clobber
- * (311) destroying the file the reader has now. `legacyTree` below only LOOKS, which is why it is
- * synchronous: a function that takes no `store.journal` cannot write.
- */
-export const LEGACY_DEST = "/Users/Default";
-
-/**
- * How many of the tree's top-level names the boot report carries. A boot notice is read on a page
- * and a volume's old home can hold any number of entries; the COUNT is always exact and `more` says
- * how many names were not listed, so the notice is never a wall and never silently partial.
- */
-export const LEGACY_NAMES_MAX = 24;
-
-/**
- * IS THERE STILL A TREE AT THE OLD NAME, AND IS ANY OF IT WORTH KEEPING? `{dir, present, kind,
- * entries, names, more, why}`.
- *
- * `present: false` WITH AN EMPTY `why` IS THE COMMON CASE AND MUST STAY SILENT. A fresh volume has
- * no `/Users` at all, so ENOENT is not a problem to report; `why` is set only when the question
- * could not be ASKED (no read-write mount) or when the answer was something other than a directory.
- *
- * IT DOES NOT CALL `note`. The kernel's note channel is asserted at zero on workloads where nothing
- * may be refused (`fsState().notes`), and a legacy tree is a fact rather than a refusal. The field
- * is the channel; the sentence a reader reads is `www/shell.mjs`'s.
- */
-/**
- * Why this volume cannot be read or written, or "" for one that can. ONE SENTENCE, because two
- * callers report it in the same field and a reader comparing two volumes must not be told the same
- * refusal in two wordings.
+ * Why this volume cannot be read or written, or "" for one that can. ONE SENTENCE, so a reader
+ * comparing two volumes is never told the same refusal in two wordings.
  */
 function notWritable(store) {
   if (store && store.vfs && store.mode === MOUNT_RW) return "";
   return "this is not a read-write mount "
     + `(mode=${store && store.mode}, vfs=${!!(store && store.vfs)})`;
-}
-
-export function legacyTree({ store }) {
-  const report = {
-    dir: LEGACY_DEST, present: false, kind: "", entries: 0, names: [], more: 0, why: "",
-  };
-  const refused = notWritable(store);
-  if (refused) {
-    report.why = refused;
-    return report;
-  }
-  // `lstat` AND NOT `exists`. A `/Users/Default` that is a FILE or a BROKEN SYMLINK is still a name
-  // in the way and still something a reader has to be told about; `exists` resolves, so it answers
-  // false for the second of those and loses the one case where the old name is occupied by
-  // something a merge cannot walk.
-  let st;
-  try {
-    st = store.vfs.lstat(CRED, LEGACY_DEST);
-  } catch (error) {
-    const code = error && error.code;
-    // ABSENCE IS NOT A PROBLEM. ENOTDIR means a component above it is a file, which is the same
-    // answer: there is no tree at that name.
-    if (code === "ENOENT" || code === "ENOTDIR") return report;
-    report.why = `${LEGACY_DEST} could not be read: ${String((error && error.message) || error)}`;
-    return report;
-  }
-  report.present = true;
-  report.kind = st.modeString || "";
-  if (st.type !== DIR) {
-    report.why = `${LEGACY_DEST} is not a directory (${report.kind})`;
-    return report;
-  }
-  let rows;
-  try {
-    rows = store.vfs.list(CRED, LEGACY_DEST);
-  } catch (error) {
-    report.why = `${LEGACY_DEST} could not be listed: ${String((error && error.message) || error)}`;
-    return report;
-  }
-  // SORTED, because a listing is in insertion order (`VFS.list`) and a notice whose names change
-  // position between two boots of the same volume reads as a tree that changed.
-  const names = rows.map((r) => r.name).sort();
-  report.entries = names.length;
-  report.names = names.slice(0, LEGACY_NAMES_MAX);
-  report.more = Math.max(0, names.length - report.names.length);
-  return report;
 }
 
 /**
