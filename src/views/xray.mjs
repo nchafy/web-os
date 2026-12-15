@@ -1497,10 +1497,24 @@ export function render(state) {
     a3: Math.max(1, px(maxRows * ROW_H)),
   });
 
+  /* The process name is drawn where it changes, and the change is the subject. A trace is mostly
+   * runs of one process, so the column was the same sixteen glyphs repeated down thirty rows —
+   * and the rows where it differs are exactly the context switches, which is the one thing a trace
+   * show that no other view in this system can. Repeating the name hides them inside a wall of
+   * their own text; drawing it only where it changes makes each switch a mark a reader sees
+   * without reading anything.
+   *
+   * The topmost visible row always carries its name, whatever the row above it held. A scroll that
+   * suppressed it would leave a reader looking at rows belonging to a process the view does not
+   * name anywhere, which is worse than the repetition. So the mark means "this row begins a run in
+   * view", and the top row begins one by construction. */
+  let prevPid = -1;
   shown.forEach((recordIndex, n) => {
     const i = first + n;
     const top = XRAY_METRICS.rowTopAt(i, scroll);
     const r = records[recordIndex];
+    const switched = n === 0 || r.pid !== prevPid;
+    prevPid = r.pid;
     const say = sentenceFor(r, tookAt[recordIndex]);
     const cell = {
       step: recordIndex + 1, seq: r.seq, pid: r.pid, prog: progOf(r.pid),
@@ -1523,6 +1537,7 @@ export function render(state) {
       ? SELF_INK
       : (say.failed ? FAIL_INK : (say.entering ? INSIDE_INK : INK));
     for (const col of COLUMNS) {
+      if (col.head === "PROCESS" && !switched) continue;
       ops.push(...encodeTextRun(clipTo(col.of(cell), col.max), {
         x: px(colX(col, listRight)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "OPERATION" ? rowInk : (rowInk === INK ? INK_DIM : rowInk),

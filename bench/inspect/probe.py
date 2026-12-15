@@ -211,6 +211,7 @@ CONTROLS = {
                   b"Icon=application-x-executable\nExec=nosuchprogram\n"),
         "moves": {"aDoubleClickOpensAWindow", "everyTabLabelIsDrawnInIt",
                   "andTheViewBehindItDrewAsWell", "andNoLabelSpillsItsStrip",
+                  "theSyscallsTabDropsAColumnItCannotFill",
                   "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt"},
     },
     #: `bad-exec` moves the two newest clauses by taking the WINDOW away, so it says nothing about
@@ -238,6 +239,19 @@ CONTROLS = {
                     "        const verb = tab.spec.view.pressVerb("
                     "{ ...tab, tableW: undefined }, at.x, at.y);", 1),
         "moves": {"aPressOnTheTransportHitsIt"},
+    },
+    #: The world before the empty columns were dropped, patched at the RENDER CALL SITE and not at
+    #: `columnsFor`: `selfTest` asserts the drop happens, so a control that stopped `columnsFor`
+    #: dropping would throw at module load, the window would never open, and every clause would go
+    #: red -- a control that over-reaches, which is a species `CLAUDE.md` names. This replaces one
+    #: expression, leaves `selfTest` satisfied, and reproduces the shipped picture exactly: the four
+    #: heads are drawn, every cell under them is the unknown mark, and `bar` is null.
+    "timed-columns-never-dropped": {
+        "why": "the four timed columns are drawn whether or not any call carries a duration",
+        "replace": ("/src/views/syscount.mjs",
+                    "  const cols = columnsFor(table);",
+                    "  const cols = COLUMNS;", 1),
+        "moves": {"theSyscallsTabDropsAColumnItCannotFill"},
     },
     "digits-eat-the-view": {
         "why": "the strip takes every bare digit for its own tab switch, as it shipped",
@@ -349,6 +363,7 @@ def run(headed: bool, control: str = "") -> dict:
                 out["clauses"]["everyTabLabelIsDrawnInIt"] = False
                 out["clauses"]["andTheViewBehindItDrewAsWell"] = False
                 out["clauses"]["andNoLabelSpillsItsStrip"] = False
+                out["clauses"]["theSyscallsTabDropsAColumnItCannotFill"] = False
                 out["clauses"]["aDigitReachesTheViewAndNotTheStrip"] = False
                 out["clauses"]["aPressOnTheTransportHitsIt"] = False
                 return out
@@ -383,6 +398,53 @@ def run(headed: bool, control: str = "") -> dict:
             out["readings"]["labelsSpilling"] = [r["text"] for r in spills]
             out["clauses"]["andNoLabelSpillsItsStrip"] = bool(tab_runs) and not spills
 
+            #: A column with no reading in any row is not drawn, and the room it held carries a
+            #: magnitude bar instead. On this kernel `reply` stamps an exit with its call's own
+            #: entry time, so four of the eight columns hold the unknown mark in every row -- 286
+            #: of the table's 434 CSS px of figures spent saying nothing, next to a caveat line
+            #: that already states the count. The heads and the `timedOnly` flag are read out of
+            #: the view module in the page, so this probe holds no second copy of either list.
+            #:
+            #: The clause REFUSES rather than passing where its world does not exist. A kernel that
+            #: stamped a real exit would bring all four columns back correctly, and a clause
+            #: asserting their absence would then be red over a better system -- so the drawn
+            #: caveat is the gate, and it is the view's own statement of the condition.
+            sc = page.evaluate(
+                "import('/src/views/syscount.mjs').then(m => ({"
+                " all: m.SYSCOUNT_METRICS.COLUMNS.map(c => c.head),"
+                " dropped: m.SYSCOUNT_METRICS.COLUMNS.filter(c => c.timedOnly)"
+                ".map(c => c.head) }))", await_promise=True) or {}
+            sc_all = sc.get("all") or []
+            sc_dropped = sc.get("dropped") or []
+            sc_kept = [h for h in sc_all if h not in sc_dropped]
+            #: The gate is waited for and not read off the opening frame. The caveat appears once a
+            #: sample has counted an exit against its enter, which is a `SAMPLE_MS` after the window
+            #: opens -- so the first reading this clause took said the kernel stamps durations, over
+            #: a window that had simply not sampled yet, and the clause refused on a world it was
+            #: looking at. The tab is not touched: re-reading `Surface.runs` is passive.
+            untimed = False
+            sc_texts = texts
+            deadline = time.time() + 8
+            while time.time() < deadline:
+                sc_texts = run_texts(page, LABEL)
+                untimed = any("carry no duration" in t for t in sc_texts)
+                if untimed:
+                    break
+                settle(page, 500)
+            out["readings"]["syscallColumns"] = {
+                "kept": sc_kept, "droppable": sc_dropped, "kernelStampsNothing": untimed,
+                "drawn": sorted(set(sc_texts) & set(sc_all)),
+            }
+            if not (sc_dropped and sc_kept and untimed):
+                out["clauses"]["theSyscallsTabDropsAColumnItCannotFill"] = False
+                out["readings"]["dropClauseRefused"] = (
+                    "no timedOnly column is declared, or this kernel stamps durations, so there "
+                    "is no empty column for this clause to be about")
+            else:
+                out["clauses"]["theSyscallsTabDropsAColumnItCannotFill"] = (
+                    all(h in sc_texts for h in sc_kept)
+                    and not any(h in sc_texts for h in sc_dropped))
+
             #: THE ACTIVE VIEW ANSWERS ITS OWN KEYS. A press of `2` on the filesystem tab asks
             #: `debugfs` for its NAMES view, which is the button the recording showed doing
             #: nothing: the window's strip had taken every bare digit for its own tab switch one
@@ -390,9 +452,16 @@ def run(headed: bool, control: str = "") -> dict:
             #: the view draws, which is what a reader sees -- an account field would have agreed
             #: with a view that never redrew. The heads are read out of the view module in the
             #: page, so this probe holds no second copy of them.
+            #: `dropWhenUniform` columns are EXCLUDED, and the exclusion is the clause's own
+            #: honesty: such a column is drawn only where two rows disagree about it, so a head a
+            #: view may legitimately withhold cannot be the evidence that the view redrew. Reading
+            #: the raw `v.columns` made this clause red over a window that was correct -- `NAMEMAX`
+            #: is one ABI constant on every mount here, so the view drops it and the probe asked
+            #: for it anyway.
             heads = page.evaluate(
                 "import('/src/views/debugfs.mjs').then(m => Object.fromEntries("
-                "m.VIEWS.map(v => [v.id, v.columns.map(c => c.head)])))",
+                "m.VIEWS.map(v => [v.id, v.columns.filter(c => !c.dropWhenUniform)"
+                ".map(c => c.head)])))",
                 await_promise=True) or {}
             only_mounts = [h for h in heads.get("mounts", []) if h not in heads.get("names", [])]
             only_names = [h for h in heads.get("names", []) if h not in heads.get("mounts", [])]

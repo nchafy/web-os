@@ -175,6 +175,26 @@ export const keyCell = (facts, key) => {
 /** A row's cell for a column, as a string. Every `of` here answers a string already. */
 const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
 
+/**
+ * A view's columns that carry a reading, given its rows.
+ *
+ * A column marked `dropWhenUniform` is drawn only where two rows disagree about it. The flag is
+ * declared per column and is NOT a rule over the table, because uniformity is a reading for most
+ * columns and noise for only a few: `MODE` reading `ro` on every row says every filesystem here is
+ * read-only, and that is a finding.
+ *
+ * A column uniformly holding the unknown mark is never dropped, whatever it declares. Every cell
+ * reading the mark means every `statfs` was refused, which is the loudest thing this table can
+ * say; dropping it there would hide the refusal and would also take its cells out of
+ * `account.unknownCells`, so the figure a reader checks the table's own honesty with would fall
+ * as the problem got worse.
+ */
+export const columnsFor = (v, list) => v.columns.filter((c) => {
+  if (!c.dropWhenUniform || list.length < 2) return true;
+  const first = c.of(list[0]);
+  return first === UNKNOWN_CELL || list.some((r) => c.of(r) !== first);
+});
+
 const MOUNT_COLUMNS = [
   { head: "DEV", x: 30, right: true, of: (r) => r.dev },
   { head: "TYPE", x: 44, right: false, of: (r) => r.type },
@@ -182,7 +202,14 @@ const MOUNT_COLUMNS = [
   { head: "MODE", x: 300, right: false, of: (r) => r.mode },
   { head: "JOURNAL", x: 356, right: false, of: (r) => r.journal },
   { head: "BSIZE", fromRight: 250, right: true, of: (r) => r.bsize },
-  { head: "NAMEMAX", fromRight: 180, right: true, of: (r) => r.namemax },
+  /* `dropWhenUniform`: the only information this column can carry is a disagreement. `namemax` is
+   * `NAME_MAX` from `src/abi.mjs`, published by every `statfs` and restated by none, so on a tree
+   * whose filesystems all come from this ABI the column is one compile-time constant drawn once a
+   * row — seven cells reading 255, next to the figures that do vary. Drawn the moment two mounts
+   * disagree, which is the one state a reader would need it for, and `bsize` beside it is why the
+   * flag is per column and not a rule over the table: it reads 4096 on five rows and 1 on two, and
+   * that split is a reading. */
+  { head: "NAMEMAX", fromRight: 180, right: true, dropWhenUniform: true, of: (r) => r.namemax },
   { head: "BLOCKS", fromRight: 90, right: true, of: (r) => r.blocks },
   { head: "FILES", fromRight: 0, right: true, of: (r) => r.files },
 ];
@@ -973,7 +1000,10 @@ export function render(state) {
     }));
   });
 
-  for (const col of v.columns) {
+  /* The columns that carry a reading, read once by the heads and once by the cells, so a head
+   * cannot be drawn over a column the rows do not fill. */
+  const tableCols = columnsFor(v, list);
+  for (const col of tableCols) {
     ops.push(...encodeTextRun(col.head, {
       x: px(colX(col, right)), y: px(STEPS_TOP - 15), size: px(TEXT_PX - 1), rgba: HEAD_INK,
       flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
@@ -1006,7 +1036,7 @@ export function render(state) {
     }
     // The mark is the view's own predicate, resolved here and nowhere else.
     const marked = v.mark(row);
-    for (const col of v.columns) {
+    for (const col of tableCols) {
       const cell = col.of(row);
       if (cell === UNKNOWN_CELL) unknown += 1;
       ops.push(...encodeTextRun(cell, {

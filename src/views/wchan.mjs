@@ -87,6 +87,10 @@ const DETAIL_H = 2 * LEAD + 6;
 const REND_LINES = 6;
 const REND_H = (REND_LINES + 1) * LEAD + 6;
 const BAND_H = DETAIL_H + REND_H;
+/** The clear space between the last row and the band, where the band has followed the rows up
+ *  rather than sitting on its bottom anchor. One row's worth, so the gap reads as a break in the
+ *  list and not as a missing row. */
+const BAND_GAP = ROW_H;
 /** The key-line strip at the very bottom. */
 const FOOT_H = 16;
 const PAD = 8;
@@ -242,6 +246,30 @@ const COLUMNS = [
 /** A column's x in CSS px given the list's right anchor. The one resolver, so a header and the
  *  cells under it cannot resolve the same entry two ways. */
 const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
+
+/** What the `ON` cell says for a row. The one expression, so the predicate that decides whether
+ *  the column holds a reading cannot read a different rule from the cell it decides about. */
+const onCellOf = (row) => row.resourceKey
+  || (row.acct.object && row.acct.object.means === "pid" ? `pid ${row.acct.object.a0}` : "")
+  || (row.acct.kind === "parked" ? UNKNOWN_CELL : "-");
+
+/**
+ * The columns that have a datum, given the list.
+ *
+ * `ON` names the pipe, the pty or the pid a parked process is waiting on, and it is empty whenever
+ * nothing in view is joined to a named resource — which on a quiet desktop is always. A column
+ * holding the unknown mark in every row is not a reading: it is 26 characters of width spent
+ * saying what the census line above already says, in a count, with the reason.
+ *
+ * `ON` is the only column this applies to. `WAITED/ms` holds the mark for a park with no enter
+ * record and a real figure for every other, so dropping it would take a reading away; the pid, the
+ * group and the session are always known. Nothing re-anchors: `ON` is a middle column and the one
+ * after it is right-anchored, so its room becomes clear space between `WCHAN` and the figure.
+ */
+export const columnsFor = (list) =>
+  (list.some((r) => { const t = onCellOf(r); return t !== UNKNOWN_CELL && t !== "-"; })
+    ? COLUMNS
+    : COLUMNS.filter((c) => c.head !== "ON"));
 
 /* How many rows one draw can carry, derived rather than chosen — `src/bin/top.mjs`' derivation for
    its reason: `winDraw` splits a batch at `DL_MAX_OPS` and the kernel refuses a batch whose
@@ -787,9 +815,27 @@ export const WCHAN_METRICS = Object.freeze({
   firstRowAt: (scroll = 0) => Math.max(0, Math.floor(scroll / ROW_H)),
   maxRows: maxRowsFor,
   maxScroll: (n, hCss) => maxScrollFor(n, maxRowsFor(hCss)),
-  /** Where the bottom band starts, given the live client height: the boundary a press is tested
-   *  against to decide whether it is aimed at the list. */
-  bandTopFor: (hCss) => hCss - FOOT_H - BAND_H,
+  /**
+   * Where the band starts, given the live client height and how many rows are drawn under the
+   * headers.
+   *
+   * The band is about the cursor's row, so it follows the rows and is pinned to the bottom only
+   * when they reach it. A desktop holds a handful of processes and a maximized window is most of a
+   * screen tall, so the bottom anchor alone put the panel describing the selected process about
+   * 700 CSS px below it, with nothing in between — a reader has to hold the row in their head
+   * while they travel to the sentence about it, which is the one thing a small working memory
+   * cannot do.
+   *
+   * `Math.min` is what makes the bottom position a ceiling rather than the answer: a list long
+   * enough to scroll fills to `maxRows` and the band is where it always was, so nothing about a
+   * full window changes. The boundary a press is tested against is this same figure, which is why
+   * `rowsShown` has to be passed rather than guessed — a band drawn in one place and
+   * hit-tested in another is the live-looking button `transportBoxFor` exists to avoid.
+   */
+  bandTopFor: (hCss, rowsShown = Infinity) => Math.min(
+    hCss - FOOT_H - BAND_H,
+    ROWS_TOP + rowsShown * ROW_H + BAND_GAP,
+  ),
   /** Which column a text run at `xCss` belongs to, by its resolved anchor, or `null`. The declared
    *  inverse of `colX`: a right-aligned cell's x is its anchor, so the match is exact. */
   columnOfX: (xCss, right) => COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5) || null,
@@ -1059,7 +1105,7 @@ export function render(state) {
   const shown = list.slice(first, first + maxRows + 1);
   const right = tableW - PAD;
   const hair = Math.max(1, px(1));
-  const bandTop = WCHAN_METRICS.bandTopFor(viewH);
+  const bandTop = WCHAN_METRICS.bandTopFor(viewH, Math.min(list.length, maxRows));
   const cols = monoFit(tableW - PAD * 2, TEXT_PX - 2);
   const ops = [{ op: DL_CLEAR, a0: PAPER }];
 
@@ -1137,7 +1183,10 @@ export function render(state) {
     }));
   }
 
-  for (const col of COLUMNS) {
+  /* The columns that have a datum, read once by the heads and by the cells, so a head cannot be
+   * drawn over a column the rows leave empty. */
+  const tableCols = columnsFor(list);
+  for (const col of tableCols) {
     ops.push(...encodeTextRun(clipTo(col.head, col.max), {
       x: px(colX(col, right)), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
       flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
@@ -1177,14 +1226,13 @@ export function render(state) {
     const cell = {
       pid: row.pid, prog: row.prog, depth: row.depth, pgid: row.pgid, sid: row.sid,
       wchan: wchanText(row.acct, row.fdRow),
-      on: row.resourceKey || (row.acct.object && row.acct.object.means === "pid"
-        ? `pid ${row.acct.object.a0}` : "") || (row.acct.kind === "parked" ? UNKNOWN_CELL : "-"),
+      on: onCellOf(row),
       /* A park with no enter record carries no duration. Not a zero: `0.0` reads as an
        * instantaneous call, which is exactly the figure constraints 353 and 354 were written
        * about. A measured zero is a real reading and prints as one. */
       waited: row.acct.waited === null ? UNKNOWN_CELL : row.acct.waited.toFixed(1),
     };
-    for (const col of COLUMNS) {
+    for (const col of tableCols) {
       ops.push(...encodeTextRun(clipTo(col.of(cell), col.max), {
         x: px(colX(col, right)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "ON" || col.head === "WCHAN" ? ink : (ink === INK ? INK_DIM : ink),

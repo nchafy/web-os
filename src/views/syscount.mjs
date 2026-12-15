@@ -192,6 +192,7 @@ const COLUMNS = [
     fromRight: 212,
     right: true,
     max: 9,
+    timedOnly: true,
     of: (r, o) => (r.timed ? r.latMs.toFixed(1) : fmtUs(null, o)),
   },
   {
@@ -199,11 +200,35 @@ const COLUMNS = [
     fromRight: 138,
     right: true,
     max: 8,
+    timedOnly: true,
     of: (r, o) => fmtUs(r.timed ? (r.latMs * 1000) / r.timed : null, o),
   },
-  { head: "MAX/us", fromRight: 68, right: true, max: 9, of: (r, o) => fmtUs(r.maxUs, o) },
-  { head: "TIMED", fromRight: 0, right: true, max: 6, of: (r) => fmtCount(r.timed) },
+  {
+    head: "MAX/us",
+    fromRight: 68,
+    right: true,
+    max: 9,
+    timedOnly: true,
+    of: (r, o) => fmtUs(r.maxUs, o),
+  },
+  {
+    head: "TIMED", fromRight: 0, right: true, max: 6, timedOnly: true,
+    of: (r) => fmtCount(r.timed),
+  },
 ];
+
+/** The columns that have a datum, given the table. `timedOnly` marks the four whose every cell is
+ *  `TIMED`'s own denominator or derived from it, so when no call in the table carries a duration
+ *  all four hold the unknown mark in every row and the four heads name four empty columns.
+ *
+ *  A column of the unknown mark is not a reading, and it costs the width a reading would need: on
+ *  this kernel these four are empty always, which is 286 of the table's 434 CSS px of figures
+ *  spent on nothing. The caveat line above the headers already states the count the absence is
+ *  made of, so dropping the columns removes a repetition rather than a fact — and `barBoxFor`
+ *  puts a reading in the room they held. The moment a kernel stamps a real exit the predicate
+ *  flips and all four come back, with nothing here to edit. */
+export const columnsFor = (table) =>
+  (table.some((r) => r.timed > 0) ? COLUMNS : COLUMNS.filter((c) => !c.timedOnly));
 
 /**
  * The first order at or after `from` that the table can actually be put in.
@@ -226,6 +251,27 @@ export function nextAvailableSort(from, table) {
 /** A column's x in CSS px, given the table's right anchor. The one resolver, so a header and the
  *  Cells under it cannot resolve the same entry two ways. */
 const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
+
+/** The clear space between the last figure column and the bar beside it. */
+const BAR_GAP = 14;
+
+/**
+ * Where the magnitude bar goes, in CSS px from the table's left edge, when `columnsFor` has dropped
+ * the four timed columns.
+ *
+ * Derived from the columns' own anchors and never written as a pair of numbers: it is the room the
+ * dropped columns held, less one gap after the last column that is still drawn. A moved column
+ * moves the bar, and `selfTest` asserts the two do not overlap — a bar drawn over a figure is two
+ * marks a reader can read neither of, which is the overlap clause's own subject.
+ *
+ * The last visible column is right-anchored, so `colX` is where its cells end and the bar may start
+ * a gap after that. There is no bar in the full-column mode: the room is the columns'.
+ */
+const barBoxFor = (right) => {
+  const endsAt = COLUMNS.filter((c) => !c.timedOnly)
+    .reduce((m, c) => Math.max(m, colX(c, right)), 0);
+  return { x: endsAt + BAR_GAP, w: Math.max(0, right - endsAt - BAR_GAP) };
+};
 
 /** Every column head, so a lookup of one is a membership test and not a scan written twice. */
 const HEADS = new Set(COLUMNS.map((c) => c.head));
@@ -378,6 +424,32 @@ export function selfTest() {
       fail(`${spans[i - 1].head} ends at ${spans[i - 1].hi.toFixed(1)} and ${spans[i].head} `
         + `starts at ${spans[i].lo.toFixed(1)} CSS px at the design width`);
     }
+  }
+  /* The reduced mode MUST be a strict subset and MUST cost no more per row than the budget. The
+   * bar is one `DL_FILL_RECT` a row where four text columns were, so the reduced row is cheaper
+   * than the one `OPS_PER_ROW` prices — but that is an arithmetic claim about `textOpCount` and
+   * this asserts it rather than assuming it. A reduced row costing MORE would overrun `ROWS_CAP`
+   * and the symptom is a blank window (constraint 293). */
+  const reduced = columnsFor([{ timed: 0 }]);
+  if (!(reduced.length < COLUMNS.length)) {
+    fail(`columnsFor drops nothing over an untimed table; it returned all ${reduced.length}`);
+  }
+  if (columnsFor([{ timed: 0 }, { timed: 3 }]).length !== COLUMNS.length) {
+    fail("columnsFor drops a column over a table where one row IS timed");
+  }
+  const reducedOps = reduced.reduce((n, c) => n + textOpCount(c.max), 0) + 1 + 1;
+  if (reducedOps > OPS_PER_ROW) {
+    fail(`a reduced row costs ${reducedOps} ops against a budget of ${OPS_PER_ROW}`);
+  }
+  /* The bar must not overlap the last figure column it sits beside, at the design width and at the
+   * widest cell that column can hold. The overlap clause above cannot see this: the bar is a rect
+   * and not a column, so it is in no `spans` list. */
+  const bar = barBoxFor(GRID_W - PAD - PANE_W - PANE_GAP);
+  const lastVisible = reduced[reduced.length - 1];
+  const lastEnds = colX(lastVisible, GRID_W - PAD - PANE_W - PANE_GAP);
+  if (bar.x < lastEnds || !(bar.w > 0)) {
+    fail(`the bar starts at ${bar.x.toFixed(1)} and is ${bar.w.toFixed(1)} wide, where `
+      + `${lastVisible.head} ends at ${lastEnds.toFixed(1)} CSS px at the design width`);
   }
   // A row MUST fit the op budget. `ROWS_CAP` below zero would mean one row of the table cannot be
   // drawn at all, and the symptom is a blank window (constraint 293).
@@ -1067,6 +1139,14 @@ export function render(state) {
   const hair = Math.max(1, px(1));
   const ops = [{ op: DL_CLEAR, a0: PAPER }];
 
+  /* The columns that have a datum, and the bar that stands in for the ones that do not. ONE
+   * derivation, read by the column heads, by the cells, by the bar and by where the caveat line
+   * goes — so a head cannot be drawn over a column the rows do not fill, and the sentence
+   * explaining an absence cannot be drawn anywhere but in the room the absence left. */
+  const cols = columnsFor(table);
+  const bar = cols.length < COLUMNS.length ? barBoxFor(right) : null;
+  const barTop = table.reduce((m, r) => Math.max(m, r.calls), 0);
+
   /* ── the title row: What the window is, and which mode the figures are in ───────────────────
    * The sort order and the self-inclusion both change what every cell means, so neither may be
    * invisible: A table ordered by total latency with its top row read as "the commonest call" is
@@ -1157,17 +1237,32 @@ export function render(state) {
      * run at every width this program opens at -- the standalone's own 856 included. The reason the
      * column is empty is four paragraphs in `/usr/doc/syscount.txt`, which is where a reader can
      * read it; what belongs here is the count, and the separation that count is for is carried by
-     * the ink and the baseline rather than by the words. */
+     * the ink and the baseline rather than by the words.
+     *
+     * Where it goes is the column heads' row whenever the columns it explains were dropped, and
+     * the move is a fix and not a preference. Shortening the sentence stopped it overlapping the
+     * `live processes:` run beside it, but the budget left over at a real window is 8 characters:
+     * measured in the Inspector at 888 CSS px, the whole caveat rendered as `526 c...`, a stump
+     * that explains nothing and that no clause about the words could see. The dropped columns'
+     * own room is 272 px with nothing in it, and it is the one place a reader is already looking
+     * when they wonder where those columns went -- so the explanation sits where the absence is.
+     *
+     * The old baseline is kept for the other case. A kernel that stamps some exits and not others
+     * draws all eight columns, which leaves no room on the heads' row, and the caveat belongs with
+     * the census it qualifies. */
+    const room = bar
+      ? { x: right, y: COLHEAD_Y, budget: bar.w }
+      : { x: right, y: LIVE_Y, budget: rightBudget(live, right, TEXT_PX - 1) };
     ops.push(...encodeTextRun(
       clipTo(`${account.unstamped} call(s) carry no duration`,
-        monoFit(rightBudget(live, right, TEXT_PX - 1), TEXT_PX - 1)), {
-        x: px(right), y: px(LIVE_Y), size: px(TEXT_PX - 1), rgba: INK_DIM,
+        monoFit(room.budget, TEXT_PX - 1)), {
+        x: px(room.x), y: px(room.y), size: px(TEXT_PX - 1), rgba: INK_DIM,
         flags: DLT_MONO | DLT_RIGHT,
       },
     ));
   }
 
-  for (const col of COLUMNS) {
+  for (const col of cols) {
     ops.push(...encodeTextRun(col.head, {
       x: px(colX(col, right)), y: px(COLHEAD_Y), size: px(TEXT_PX - 1),
       // The lit column is the sort's own `head`, compared exactly. `selfTest` asserts it names a
@@ -1205,7 +1300,27 @@ export function render(state) {
      * `src/bin/top.mjs`' treatment of its own `PROG` column. */
     const allFailed = row.calls > 0 && row.fails === row.calls;
     const figureInk = allFailed ? LOSS_INK : (row.inflight ? INSIDE_INK : INK_DIM);
-    for (const col of COLUMNS) {
+    /* The count as a LENGTH, in the room the four empty columns held. A column of five-glyph
+     * figures is a column a reader has to read; a bar is a shape they see, and the shape is the
+     * one question this program exists to answer. Scaled against the whole table's own top and
+     * not against the rows in view, so scrolling does not rescale a bar a reader was comparing.
+     *
+     * The ink is the row's own, alpha-reduced — the same derivation and not a fifth colour
+     * constant — so a row whose every call failed has a loss-coloured bar and a row with a call
+     * in flight an amber one. One glyph-width floor, because a bar of zero px for a count of 1
+     * reads as a count of 0, which is the unknown-mark-against-measured-zero confusion in
+     * another unit (constraint 354). */
+    if (bar && row.calls > 0 && barTop > 0) {
+      ops.push({
+        op: DL_FILL_RECT,
+        a0: px(bar.x),
+        a1: px(top + 4),
+        a2: Math.max(px(2), px((bar.w * row.calls) / barTop)),
+        a3: px(ROW_H - 8),
+        a4: (figureInk & 0xffffff00) | 0x59,
+      });
+    }
+    for (const col of cols) {
       ops.push(...encodeTextRun(col.of(row, fmt), {
         x: px(colX(col, right)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "CALL" ? (allFailed ? LOSS_INK : INK) : figureInk,

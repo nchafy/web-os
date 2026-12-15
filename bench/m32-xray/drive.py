@@ -86,8 +86,8 @@ STATE = """(() => {
 #: IT RAISES RATHER THAN PATCHING NOTHING if the anchor has moved, because a control that silently
 #: served the correct bytes would report "proved nothing" and read as a harness fault instead of a
 #: stale rig (`docs/PRACTICES.md` P7).
-_OVERLAP_ANCHOR = """        x: px(PAD), y: px(bottomTop + LESSON_LEAD * 2 + 3), size: px(TEXT_PX - 2),
-        rgba: INK_DIM, flags: DLT_MONO,
+_OVERLAP_ANCHOR = """      x: px(PAD), y: px(bottomTop + LESSON_LEAD * 2 + 3), size: px(TEXT_PX - 2),
+      rgba: INK_DIM, flags: DLT_MONO,
 """
 #:
 #: THE RIGHT ANCHOR IS `tableW - PAD` AND NOT THE LIST'S, because the band spans the whole window
@@ -104,14 +104,21 @@ _OVERLAP_ANCHOR = """        x: px(PAD), y: px(bottomTop + LESSON_LEAD * 2 + 3),
 #: verdict by about nine pixels and the control reported PROVING NOTHING over a tree it had
 #: genuinely broken. A left-anchored run on the verdict's own baseline overlaps it by ~190 px for
 #: every lesson in the corpus, which is a control that cannot pass by luck.
-_OVERLAP_PATCH = """        x: px(PAD), y: px(bottomTop + LESSON_LEAD + 3), size: px(TEXT_PX - 2),
-        rgba: INK_DIM, flags: DLT_MONO,
+_OVERLAP_PATCH = """      x: px(PAD), y: px(bottomTop + LESSON_LEAD + 3), size: px(TEXT_PX - 2),
+      rgba: INK_DIM, flags: DLT_MONO,
 """
 
 
 def overlap_override():
-    """The pre-fix layout, as the bytes `src/bin/xray.mjs` is served as."""
-    rel = "src/bin/xray.mjs"
+    """The pre-fix layout, as the bytes `src/views/xray.mjs` is served as.
+
+    THE ADDRESS IS THE VIEW AND NOT THE PROGRAM, and it used to be the program. The lesson band's
+    renderer moved into `src/views/xray.mjs` when the unified inspector gave the two callers one
+    drawing, and the needle lost two spaces of indentation on the way. The control went on naming
+    `src/bin/xray.mjs`, found its anchor zero times, and refused -- loudly, which is why it is
+    repaired here rather than having scored a patched tree as the broken one.
+    """
+    rel = "src/views/xray.mjs"
     text = (REPO / rel).read_text()
     if text.count(_OVERLAP_ANCHOR) != 1:
         raise SystemExit(
