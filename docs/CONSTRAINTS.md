@@ -5493,3 +5493,54 @@ and
     **Still owed:** `pw_ironfeet`. The radiation suit is collected and inert (`PICKUPS`), so the
     suit branch is transcribed and always false. Wiring it up is one assignment rather than a
     rediscovery of this function, which is why the branch is present rather than dropped.
+
+414. **`splash: 128` sat on the rocket's row and nothing read it, so a rocket was a bullet that
+    took a while to arrive.** `P_RadiusAttack` and `PIT_RadiusAttack` (`p_map.c:1164-1216`) are
+    reached from `A_Explode`, which `info.c` hangs off the FIRST frame of the explosion chain
+    (`S_EXPLODE1`, `info.c:263`) — so the splash lands on the tic the explosion is drawn, not on
+    impact, and a missile whose death chain is skipped does no splash at all.
+
+    Three details are the mechanism and each changes the answer:
+
+    **The distance is Chebyshev, not Euclidean.** `dist = dx>dy ? dx : dy` over the absolute deltas,
+    so the blast is a SQUARE. A thing 90 units out on both axes is 90 away by this measure and 127
+    by Euclid — 38 damage against 1. A circle is the plausible wrong reading and nothing on screen
+    shows the shape of a blast, so only a clause probing the diagonal can see it.
+
+    **The thing's own radius comes off the distance**, so a wide thing is hit harder than a narrow
+    one at the same centre distance.
+
+    **The radius IS the damage.** `if (dist >= bombdamage) return true;` — there is no separate range
+    figure, which is why the falloff is linear with no constant anywhere. Measured against a monster
+    at five Chebyshev distances: 128, 96, 64, 1, 0 at 0, 32, 64, 127 and 128 units from its edge.
+    Five points and not one, because any wrong reading of `damage - dist` is a different straight
+    line and one point cannot tell two lines apart.
+
+    The sight test is `P_CheckSight (thing, bombspot)` with the original's own comment "must be in
+    direct path", so a blast does not go round a corner. Asserted over every pair of live monsters
+    inside the square across episode one: 1,395 pairs, damage taken agrees with the sight line in
+    all 1,395, and 253 are spared for having none. **The episode and not E1M1**, because no pair on
+    E1M1 is both inside 128 units and out of sight of each other — that conjunct could never fire
+    there, and a clause asserting only that sight agrees holds trivially in a map where everything
+    has sight.
+
+    The Cyberdemon and the Spider Mastermind take none of it. Neither appears in episode one, so no
+    clause asserts that branch rather than one being written that reads 0 in every world.
+
+    **Two fixture errors, each reading as an engine defect.** The bomb spot was built with the
+    subject's `z` and sector rather than the bomb's, and since `PIT_RadiusAttack` ends in
+    `P_CheckSight` that is a spot with the wrong sight line — two of eight pairs disagreed with
+    their own sight test, which looks exactly like a blast going round a corner. And the sweep left
+    its damage in place: a blast hurts its neighbours, so monsters died as the sweep measured and
+    `splashInRange` — the rig's OWN count of pairs — moved in all three controls, including one
+    that cannot change a count of pairs. A denominator must be a function of the map and nothing
+    else.
+
+    **Three control needles had gone stale and were only found by sweeping every control after an
+    unrelated change to the same file.** `corpse-stays-solid`'s `mo.solid = false;` became ambiguous
+    when 408 added an identical line in `P_KillMobj`, so it had been refusing its run since then;
+    `spawn-every-thing`'s `continue` stopped existing at 407, when a filtered thing started being
+    MARKED rather than skipped; and `no-step-limit`'s line gained `, spechit` at 411. All three fail
+    loudly rather than quietly, which is the design working — but none of them is exercised by the
+    change that broke it. **Every control in a rig is re-run after any change to its subject file,
+    not only the controls the change is about.**

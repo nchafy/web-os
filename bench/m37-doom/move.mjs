@@ -335,8 +335,10 @@ const BREAKS = {
   },
   "no-step-limit": {
     why: "the 24-unit step rule removed, so a player climbs a ledge of any height",
-    find: "  if (pos.floorZ - thing.z > STEP_HEIGHT) return { ok: false, why: \"step\", pos };",
-    with: "  if (false) return { ok: false, why: \"step\", pos };",
+    /* The needle gained `, spechit` at 411, when a refused move started carrying the special
+     * lines it crossed. A needle matching 0 times refuses the run, which is the right failure. */
+    find: "  if (pos.floorZ - thing.z > STEP_HEIGHT) return { ok: false, why: \"step\", pos, spechit };",
+    with: "  if (false) return { ok: false, why: \"step\", pos, spechit };",
     mustMove: ["tallLedgesRefusedForStep", "tallLedgesClimbed"],
     mustHold: ["wallsPierced"],
   },

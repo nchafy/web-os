@@ -2502,6 +2502,8 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       doorsOpenedByMonsters: 0,
       floorDamage: 0,
       unknownSectorSpecials: 0,
+      splashHits: 0,
+      splashDamage: 0,
     },
   };
 }
@@ -4324,6 +4326,52 @@ export function lineAttack(world, from, angle, range, slope, damage) {
 }
 
 /**
+ * `P_RadiusAttack` and `PIT_RadiusAttack` (`p_map.c:1164-1216`): a splash.
+ *
+ * `splash: 128` sat on the rocket's row and nothing read it, so a rocket was a bullet that took a
+ * while to arrive: a direct hit hurt and a shot into a crowd's feet did nothing (414).
+ *
+ * Three details are the mechanism and all three change the answer:
+ *
+ * 1. **The distance is CHEBYSHEV and not Euclidean.** `dist = dx>dy ? dx : dy` over the absolute
+ *    deltas, so the blast is a SQUARE. A thing 128 units diagonally from a rocket is 128 away by
+ *    this measure and 181 by Euclid -- the difference between taking 0 and taking 53.
+ * 2. **The thing's own radius comes off the distance**, so a wide thing is hit harder than a narrow
+ *    one at the same centre distance.
+ * 3. **The radius IS the damage.** `if (dist >= bombdamage) return true;` -- there is no separate
+ *    range figure, which is why a 128-damage explosion reaches exactly 128 units and why the
+ *    falloff is linear with no constant anywhere.
+ *
+ * The sight test is `P_CheckSight(thing, bombspot)` with the comment "must be in direct path", so a
+ * blast does not go round a corner. The Cyberdemon and the Spider Mastermind take none of it.
+ */
+export function radiusAttack(world, spot, source, damage) {
+  const out = { hit: 0, damage: 0, immune: 0, blind: 0 };
+  const things = world.player ? [world.player, ...world.mobjs] : world.mobjs;
+  for (const th of things) {
+    if (th === spot) continue;
+    if (th.health <= 0 || th.phase === MOBJ.GONE) continue;   // !MF_SHOOTABLE
+    // "Boss spider and cyborg take no damage from concussion." 16 and 7 are their doomednums.
+    if (th.type === 16 || th.type === 7) { out.immune += 1; continue; }
+    const dx = Math.abs(th.x - spot.x), dy = Math.abs(th.y - spot.y);
+    let dist = (dx > dy ? dx : dy) - th.radius;
+    if (dist < 0) dist = 0;
+    if (dist >= damage) continue;
+    if (!sightBetween3D(world.level, th, spot)) { out.blind += 1; continue; }
+    const amount = damage - dist;
+    const r = th === world.player
+      ? damagePlayer(world, th, amount)
+      : damageMobj(world, th, amount);
+    out.hit += 1;
+    out.damage += r.took !== undefined ? r.took : amount;
+  }
+  void source;   // `bombsource` is `P_DamageMobj`'s target switching, which is still owed (412).
+  world.stats.splashHits += out.hit;
+  world.stats.splashDamage += out.damage;
+  return out;
+}
+
+/**
  * Pull the trigger. Returns what happened, so a refusal can be told from a miss.
  *
  * Doom refuses a shot with no ammunition and does not play the animation; a gun that clicks and
@@ -5229,6 +5277,14 @@ export function explodeMissile(world, m) {
   m.frame = m.info.death[0];
   m.tics = m.info.deathTics;
   world.stats.missileHits += 1;
+  /* `A_Explode` on the first frame of the explosion chain -- `S_EXPLODE1` in `info.c:263` -- and
+   * not on impact. The splash therefore lands when the explosion is DRAWN, which is the tic a
+   * player sees it, and a missile whose death chain is skipped does no splash at all (414).
+   *
+   * `A_Explode` passes a flat 128 and never the missile's own field: `P_RadiusAttack(thingy,
+   * thingy->target, 128)`. The row's `splash` is the port's record of WHICH missiles explode, so it
+   * is read as a flag and the figure beside it is the original's constant. */
+  if (m.info.splash) radiusAttack(world, m, m.owner || null, m.info.splash);
 }
 
 /** Which sprite a missile is drawn from this tic: the flight chain, or the explosion's own. */

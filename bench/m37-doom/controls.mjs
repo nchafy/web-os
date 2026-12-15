@@ -663,8 +663,10 @@ const BREAKS = {
       + "never comes up and one press walks for ever. `releaseHold` itself is untouched and passes "
       + "its own clauses -- the defect is the composition, which is why only a clause driving the "
       + "loop's own branch order can see it.",
-    find: "  if (HELD_ACTIONS.includes(action)) {",
-    with: "  if (want.release) return {};\n  if (HELD_ACTIONS.includes(action)) {",
+    /* The needle gained `|| BUTTON_ACTIONS.includes(action)` at 401, when the trigger became a
+     * sampled button like the directions. */
+    find: "  if (HELD_ACTIONS.includes(action) || BUTTON_ACTIONS.includes(action)) {",
+    with: "  if (want.release) return {};\n  if (HELD_ACTIONS.includes(action) || BUTTON_ACTIONS.includes(action)) {",
     mustMove: ["heldAfterLift", "heldLongAfterLift", "releasesCounted"],
     mustHold: ["liftSaysRelease", "liftKeepsItsAction", "heldAfterPress", "tapUnits",
       "facingEast", "barPixels"],

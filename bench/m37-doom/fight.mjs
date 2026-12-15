@@ -318,6 +318,93 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- a splash -------------------------------------------------------------------------------
+   *
+   * `P_RadiusAttack` and `PIT_RadiusAttack` (`p_map.c:1164-1216`). `splash: 128` sat on the
+   * rocket's row and nothing read it, so a rocket was a bullet that took a while to arrive: a
+   * direct hit hurt and a shot into a crowd's feet did nothing (414).
+   *
+   * The falloff is read at five distances rather than asserted at one, because `damage - dist` with
+   * the radius as the range has no constant in it anywhere -- any wrong reading of it is a
+   * different straight line, and one point cannot tell two lines apart.
+   *
+   * The DIAGONAL is the clause that names the mechanism. Doom's distance here is Chebyshev --
+   * `dist = dx>dy ? dx : dy` -- so the blast is a square. A thing 90 units out on both axes is 90
+   * away by that measure and 127 by Euclid, which is 38 damage against 1.
+   */
+  {
+    const { w } = fresh();
+    const t = w.mobjs.find((mo) => mo.health > 0);
+    /* A bomb spot with the rocket's own extent, built from the missile row rather than invented.
+     *
+     * `z` and `sector` are ARGUMENTS and not `t`'s: `PIT_RadiusAttack` ends in `P_CheckSight`, so a
+     * spot carrying the wrong height is a spot with the wrong sight line. Fixed at `t`'s they made
+     * two of eight pairs on E1M1 disagree with their own sight test -- a fixture error that reads
+     * exactly like a blast going round a corner. */
+    const spotAt = (x, y, z = t.z, sector = t.sector) => ({ x, y, z, height: 8, radius: 11,
+      sector, health: 1, phase: 0, type: -1 });
+    const tookAt = (x, y) => {
+      t.health = 10000;
+      const before = t.health;
+      mod.radiusAttack(w, spotAt(x, y), null, 128);
+      return before - t.health;
+    };
+    // Along one axis, at the thing's own edge: the radius comes off the distance, so these are
+    // measured from `t.radius` out.
+    out.splashAt0 = tookAt(t.x + t.radius, t.y);
+    out.splashAt32 = tookAt(t.x + 32 + t.radius, t.y);
+    out.splashAt64 = tookAt(t.x + 64 + t.radius, t.y);
+    out.splashAt127 = tookAt(t.x + 127 + t.radius, t.y);
+    out.splashAt128 = tookAt(t.x + 128 + t.radius, t.y);
+    // Chebyshev against Euclid: 90 on both axes.
+    const diag = 90;
+    out.splashDiagonal = tookAt(t.x + diag + t.radius, t.y + diag + t.radius);
+    out.splashDiagonalEuclid = 128 - Math.round(Math.hypot(diag, diag));
+
+    /* A blast does not go round a corner. Measured over the map rather than with a fixture: a bomb
+     * is detonated beside every live monster in turn, and for each OTHER monster inside the square
+     * the two facts are compared -- was it damaged, and did it have a sight line to the spot. The
+     * assertion is that the two agree, which is a different claim from "something was spared": a
+     * reading of only the spared count holds in an engine that damages nobody. */
+    let inRange = 0, agreed = 0, sparedForNoSight = 0;
+    /* Over the whole episode and not E1M1, and the reason is the clause's other half: no pair of
+     * monsters on E1M1 is both inside 128 units and out of sight of each other, so
+     * `sparedForNoSight` is structurally 0 there and that conjunct could never fire. A clause
+     * asserting only that sight AGREES holds trivially in a map where everything has sight. */
+    for (const name of ["E1M1", "E1M2", "E1M3", "E1M4", "E1M5", "E1M6", "E1M7", "E1M8", "E1M9"]) {
+      const lv = mod.readLevel(wad, name);
+      const w2 = mod.makeWorld(lv);
+      for (const bomb of w2.mobjs) {
+        if (bomb.health <= 0) continue;
+        for (const mo of w2.mobjs) {
+          if (mo === bomb || mo.health <= 0) continue;
+          const d = Math.max(Math.abs(mo.x - bomb.x), Math.abs(mo.y - bomb.y)) - mo.radius;
+          if (d >= 128) continue;
+          inRange += 1;
+          const seen = mod.sightBetween3D(lv, mo, bomb);
+          /* **Every monster's health is restored after each detonation**, not just the subject's.
+           * A blast hurts its neighbours too, so a sweep that leaves the damage in place kills
+           * monsters as it measures -- and then `inRange`, which is the rig's OWN arithmetic over
+           * the live set, depends on how much damage the engine did. It moved in all three
+           * controls that way, including one that cannot change a count of pairs. A denominator
+           * must be a function of the map and nothing else. */
+          const saved = w2.mobjs.map((x) => x.health);
+          mo.health = 10000;
+          const before = mo.health;
+          mod.radiusAttack(w2, { x: bomb.x, y: bomb.y, z: bomb.z, height: 8, radius: 11,
+            sector: bomb.sector, health: 1, phase: 0, type: -1 }, null, 128);
+          const took = before - mo.health;
+          w2.mobjs.forEach((x, i) => { x.health = saved[i]; });
+          if ((took > 0) === seen) agreed += 1;
+          if (took === 0 && !seen) sparedForNoSight += 1;
+        }
+      }
+    }
+    out.splashInRange = inRange;
+    out.splashSightAgrees = agreed;
+    out.splashSparedForNoSight = sparedForNoSight;
+  }
+
   /* ---- a bullet has a height ------------------------------------------------------------------
    *
    * `P_AimLineAttack` and `PTR_ShootTraverse` (`p_map.c:813-1086`). The port's hitscan had no `z`
@@ -912,6 +999,19 @@ ok("a wall shortens a shot", BASE.someRayWasShortened === 1,
 ok("and a monster behind one is not hit through it",
   BASE.hiddenFound === 1 && BASE.hiddenSurvived === 1,
   { found: BASE.hiddenFound, survived: BASE.hiddenSurvived });
+ok("a splash falls off linearly and its radius is its damage",
+  BASE.splashAt0 === 128 && BASE.splashAt32 === 96 && BASE.splashAt64 === 64
+  && BASE.splashAt127 === 1 && BASE.splashAt128 === 0,
+  { at0: BASE.splashAt0, at32: BASE.splashAt32, at64: BASE.splashAt64,
+    at127: BASE.splashAt127, at128: BASE.splashAt128 });
+ok("...and its distance is Chebyshev, so the blast is a square and not a circle",
+  BASE.splashDiagonal === 38 && BASE.splashDiagonal !== BASE.splashDiagonalEuclid,
+  { tookDiagonally: BASE.splashDiagonal, wouldBeByEuclid: BASE.splashDiagonalEuclid });
+ok("...and it does not go round a corner, over every pair in range on the map",
+  BASE.splashInRange > 10 && BASE.splashSightAgrees === BASE.splashInRange
+  && BASE.splashSparedForNoSight > 0,
+  { inRange: BASE.splashInRange, sightAgrees: BASE.splashSightAgrees,
+    sparedForNoSight: BASE.splashSparedForNoSight });
 ok("a bullet leaves the eye `shootz` names, which is not the one the renderer draws from",
   BASE.shootEyeAbove === 36 && BASE.shootEyeAbove !== 41,
   { above: BASE.shootEyeAbove, viewHeight: 41 });
@@ -1009,8 +1109,13 @@ const BREAKS = {
       + "monster the map defines spawns at once. A reader asked whether Doom is really this hard "
       + "-- 53 on E1M1 against the 29 Hurt Me Plenty places. Nothing throws and the level looks "
       + "populated, which is why only a count against the engine's own filter can see it.",
-    find: "    if (!thingAppears(th, skill)) continue;",
-    with: "    if (false) continue;",
+    /* The needle went stale at 407, when `spawnMobjs` stopped skipping a filtered thing and
+     * started MARKING it -- the renderer and `touchThings` both needed to know about a thing that
+     * is not there. A `continue` that no longer exists matches 0 times and the gate refuses the
+     * run, which is the right failure; it was found by sweeping every control after an unrelated
+     * change to the same file rather than only the ones that change was about. */
+    find: "    th.absent = !thingAppears(th, skill);",
+    with: "    th.absent = false;",
     /* `skillRises` HOLDS, and that is the informative half: with the filter gone every skill
      * places 53, and all-equal is still non-decreasing. A monotonic ordering cannot see a world
      * where the ordering is flat -- `defaultIsMiddling` is the clause that can, because a default
@@ -1234,12 +1339,62 @@ const BREAKS = {
       "hiddenFound", "hiddenSurvived", "pullsToKill"],
   },
 
+  /* The distance read as Euclidean. This is the plausible wrong reading -- a blast "should" be a
+   * circle -- and it is drawn identically, because nothing on screen shows the shape of a blast. */
+  "splash-by-euclid": {
+    why: "`PIT_RadiusAttack`'s `dist = dx>dy ? dx : dy` read as `hypot(dx, dy)`, so the blast is a "
+      + "circle where Doom's is a square: a thing 90 units out on both axes takes 1 instead of 38 "
+      + "(414)",
+    find: "    let dist = (dx > dy ? dx : dy) - th.radius;",
+    with: "    let dist = Math.hypot(dx, dy) - th.radius;",
+    /* `splashSightAgrees` moves too and was declared as holding. A circle and a square cover
+     * different pairs, so the agreement between "took damage" and "had a sight line" breaks on the
+     * pairs the two shapes disagree about -- the sight test is unchanged and what it is compared
+     * against is not. */
+    mustMove: ["splashDiagonal", "splashSightAgrees"],
+    mustHold: ["splashAt0", "splashAt32", "splashAt64", "splashAt127", "splashAt128",
+      "splashInRange", "splashSparedForNoSight", "pullsToKill"],
+  },
+
+  /* The thing's own radius not taken off. It shifts the whole falloff by the radius, so every
+   * reading along the axis moves and the shape does not -- which is why the axis readings and the
+   * diagonal are separate and both are asserted. */
+  "splash-ignores-the-radius": {
+    why: "`dist = (dist - thing->radius)` dropped, so a wide thing takes the same as a narrow one "
+      + "at the same centre distance and every figure along the falloff is short by the radius",
+    find: "    let dist = (dx > dy ? dx : dy) - th.radius;",
+    with: "    let dist = dx > dy ? dx : dy;",
+    mustMove: ["splashAt0", "splashAt32", "splashAt64", "splashAt127", "splashDiagonal",
+      "splashSightAgrees"],
+    mustHold: ["splashAt128", "splashInRange", "pullsToKill", "shootEyeAbove"],
+  },
+
+  /* The sight test dropped: a blast goes round a corner and through a shut door. `splashAt*` all
+   * hold, because the axis probe has a sight line in both worlds -- the readings that move are the
+   * pairs that do not, which is what makes this a separate control and not a second shape bug. */
+  "splash-through-walls": {
+    why: "`P_CheckSight (thing, bombspot)` dropped -- the original's own comment is \"must be in "
+      + "direct path\" -- so a rocket in one room hurts a monster in the next",
+    find: "    if (!sightBetween3D(world.level, th, spot)) { out.blind += 1; continue; }",
+    with: "    if (false) { out.blind += 1; continue; }",
+    mustMove: ["splashSightAgrees", "splashSparedForNoSight"],
+    mustHold: ["splashAt0", "splashAt32", "splashAt64", "splashAt127", "splashAt128",
+      "splashDiagonal", "splashInRange", "pullsToKill"],
+  },
+
   "corpse-stays-solid": {
     why: "`A_Fall` never clears the blocking, so every corpse goes on blocking the corridor it "
       + "died in. The picture is correct -- the death animation plays -- and the level slowly "
       + "fills with invisible walls.",
-    find: "    mo.solid = false;",
-    with: "    mo.solid = true;",
+    /* The needle carries its own comment line, and that is not decoration: `P_KillMobj` clears the
+     * same flag on an identical line (408), so a bare `mo.solid = false;` matches twice and the
+     * gate refuses the run. It had been refusing since that line was added -- this control was not
+     * re-run then, which is the argument for running every control after any change to the
+     * subject file and not only the ones the change is about. */
+    find: "    // `A_Fall` clears `MF_SOLID`: a corpse must not go on blocking the corridor it"
+      + " died in.\n    mo.solid = false;",
+    with: "    // `A_Fall` clears `MF_SOLID`: a corpse must not go on blocking the corridor it"
+      + " died in.\n    mo.solid = true;",
     mustMove: ["corpseStoppedBlocking"],
     mustHold: ["deadFrame", "pullsToKill", "ignoresBehind", "green"],
   },
