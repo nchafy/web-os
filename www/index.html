@@ -3,7 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>web-os</title>
+<title>Nick Chafy</title>
+<!-- The mark is `scripts/mkfavicon.py`'s output, and the paths are absolute `/www/` for
+     `/www/shell.mjs`'s reason: the page is served from the root and these files are not, so a
+     relative href would resolve against `/` and 404 on the deployed origin. One size per grid and
+     no `.svg`: `scripts/publish.py`'s `REF` scan reads `.png`, so a vector here would be named by
+     the product and published by nothing. -->
+<link rel="icon" type="image/png" sizes="16x16" href="/www/favicon-16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/www/favicon-32.png">
+<link rel="apple-touch-icon" href="/www/favicon-192.png">
 <style>
   :root { color-scheme: dark; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center;

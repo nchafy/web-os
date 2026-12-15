@@ -337,12 +337,16 @@ DRAWINGS = {
 }
 
 
-def png_bytes(rows):
+def png_bytes(rows, side=SIDE):
     """8-bit RGBA, one IDAT, filter 0 on every scanline.
 
     FILTER 0 AND NOT A SEARCH. A filter heuristic would buy a few hundred bytes on eleven files and
     would make the output depend on the heuristic, which `--check` then has to reproduce exactly.
     Deterministic beats small here: flat art at level 9 is already 1-3 KB.
+
+    `side` is a parameter rather than this module's `SIDE` because `scripts/mkfavicon.py` writes a
+    16, a 32 and a 192 through this same encoder. A second encoder beside it would be a second
+    answer to "how a PNG is written", and the two drift on the field a `--check` compares bytes of.
     """
     raw = bytearray()
     for row in rows:
@@ -353,7 +357,7 @@ def png_bytes(rows):
         out = struct.pack(">I", len(payload)) + tag + payload
         return out + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
 
-    ihdr = struct.pack(">IIBBBBB", SIDE, SIDE, 8, 6, 0, 0, 0)
+    ihdr = struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n"
             + chunk(b"IHDR", ihdr)
             + chunk(b"IDAT", zlib.compress(bytes(raw), 9))

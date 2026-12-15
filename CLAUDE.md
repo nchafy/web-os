@@ -81,6 +81,10 @@ scripts/
   check_practices.py  docs/PRACTICES.md carries an incident and a staleness test per rule
   fsfuzz.py       the fs codecs under node, plus 10k torn journals. No browser
   mkicons.py      the icon artwork; the PNGs are its output. --check is the drift gate
+  mkfavicon.py    the SITE's mark — a HAL 9000 lens as pixel art. One grid per size, the PNGs under
+                  www/ are its output, --check is the drift gate. Separate from mkicons.py because
+                  it answers no WICON_* id and is drawn by filling a grid rather than by filling
+                  polygons; the two share png_bytes and nothing else
   trimwad.mjs     the shipped Doom WAD; it DERIVES src/share/doom/doom1.wad from Freedoom's
                   IWAD of 27.46 MB, keeping episode one. `--check` is the byte drift gate. `.mjs`
                   in an otherwise all-Python scripts/ because it must agree with the engine
