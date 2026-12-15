@@ -5259,3 +5259,37 @@ and
     fight rig the probe IS the player, saved and restored, because a separate probe object is
     blocked by the player standing beside the corpse: the player is in Doom's blockmap like
     anything else, which is also why a monster cannot walk through one.
+
+409. **The Doom launcher was filed as a text file, because the Type cell asked what its bytes are
+    before asking what the thing is.** `FORMAT_BY_EXT` maps `.desktop` to `DOBJ_TEXT` and its own
+    comment says why — *"`DESKTOP_ENTRY_EXT` is the mark and this is what the bytes ARE — two
+    separate facts, and a reader of entries wants the first"* — but `kindOf` in `src/bin/files.mjs`
+    tested `row.format` above `row.exec`, so every launcher on the desktop reported `text`.
+
+    `APP` is freedesktop's own word: a desktop entry's `Type=` key reads `Application`, abbreviated
+    as `DIR`, `PROG` and `LINK` already are. The discriminator is `row.argv`, which `makeRow` sets
+    from the parsed entry, so the cell costs no extra read. It sits above `row.link` too: a
+    shortcut whose entry parsed is an application however it is stored, while a symlink to a
+    location stays a `LINK`.
+
+    **Three clauses, asserted together**, because a cell that answered one word for everything
+    satisfies any one of them alone: `doom.desktop` reads `APP`, `note.txt` reads `text`, and
+    `logo.rgba` reads `bitmap`. They read `cells.type` — what the program DREW — and not `format`.
+
+    **`bench/m21-files/probe.mjs` could not run at all, and had not been able to for some time.**
+    `files.run` is `async`, the rig never awaited it, so every `account` was a Promise and every
+    `account.rows` was `undefined`: it threw on its first clause. **No registered check runs it**,
+    which is how a rig with 90 expectations stayed broken in the tree. Awaiting it — and the four
+    helper arrows that call it — brings all 90 back, and `--prove-failure` inverts all 90 with none
+    already failing.
+
+    **`bench/m20-verbs/probe.mjs` was broken the same way, and its fake was hiding two more
+    things.** Awaiting it reached code that had never run: `env.fs.symlink is not a function`,
+    because the fake filesystem has no link verbs and the Bin's origin record IS a symlink (309) —
+    constraint 98's rule, a double gentler than the thing it stands for. And four of its delete
+    clauses described the PRE-BIN world, asserting `rmdir`'s ENOTEMPTY over a verb that has been a
+    `rename` into the Bin since M21. 99 of 99 now, and all 99 invert.
+
+    **Two rigs, 189 expectations, neither reachable, neither registered.** `audit()` requires a
+    registered check per `MILESTONES.md` row; it says nothing about a bench rig that `CLAUDE.md`
+    lists as a command. A rig nothing runs is a rig nothing notices breaking.
