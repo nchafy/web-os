@@ -1882,6 +1882,10 @@ export const PLAYER_HEIGHT = 56;
 export const VIEW_HEIGHT = 41;
 const ML_BLOCKING = 0x0001;
 const ML_BLOCKMONSTERS = 0x0002;
+/* `doomdata.h:126`. Read only by `fireLine`'s monster gate: `P_UseSpecialLine`
+ * (`p_switch.c:299-302`) refuses a non-player at a line carrying it, so a monster cannot walk a
+ * reader's secret door open from the other side (411). */
+const ML_SECRET = 0x0020;
 
 /** Which side of a line a point is on. Doom's `P_PointOnLineSide`, the 2D form of `pointOnSide`. */
 export function pointOnLineSide(level, line, x, y) {
@@ -2061,6 +2065,12 @@ export function checkPosition(level, thing, x, y, world = null) {
     if (open.top < res.ceilZ) res.ceilZ = open.top;
     if (open.bottom > res.floorZ) res.floorZ = open.bottom;
     if (open.lowFloor < res.dropoffZ) res.dropoffZ = open.lowFloor;
+    /* `PIT_CheckLine`: "if contacted a special line, add it to the list". AFTER the blocking
+     * tests, so a one-sided line and an explicitly blocking one are never on it, and BEFORE the
+     * move is decided -- a shut door is a two-sided line whose opening is zero, so it goes on this
+     * list and is then refused for its height. That is exactly how `P_Move` gets a door to open
+     * (411). */
+    if (line.special) (res.spechit || (res.spechit = [])).push(li);
   }
   return res;
 }
@@ -2075,11 +2085,14 @@ export function tryMove(level, thing, x, y, world = null) {
   if (!pos) return { ok: false, why: "void" };
   if (pos.blockedByThing) return { ok: false, why: "thing", thing: pos.blockedByThing };
   if (pos.blockedBy >= 0) return { ok: false, why: "line", line: pos.blockedBy };
-  if (pos.ceilZ - pos.floorZ < thing.height) return { ok: false, why: "too-low", pos };
-  if (pos.ceilZ - thing.z < thing.height) return { ok: false, why: "headroom", pos };
-  if (pos.floorZ - thing.z > STEP_HEIGHT) return { ok: false, why: "step", pos };
+  /* `spechit` RIDES EVERY REFUSAL, because `P_Move` reads it after `P_TryMove` returns false.
+   * Dropping it on the refusing paths is the same defect as never collecting it. */
+  const spechit = pos.spechit || null;
+  if (pos.ceilZ - pos.floorZ < thing.height) return { ok: false, why: "too-low", pos, spechit };
+  if (pos.ceilZ - thing.z < thing.height) return { ok: false, why: "headroom", pos, spechit };
+  if (pos.floorZ - thing.z > STEP_HEIGHT) return { ok: false, why: "step", pos, spechit };
   if (!thing.float && !thing.dropoff && pos.floorZ - pos.dropoffZ > STEP_HEIGHT) {
-    return { ok: false, why: "dropoff", pos };
+    return { ok: false, why: "dropoff", pos, spechit };
   }
   thing.x = x;
   thing.y = y;
@@ -2443,6 +2456,10 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       // `heard` is a subset of `woke`: the monsters that woke to a gunshot rather than a sighting.
       woke: 0, heard: 0, chased: 0, attacked: 0, flinched: 0, died: 0, hits: 0, damage: 0,
       shots: 0, shotHits: 0, killed: 0, missed: 0, missiles: 0, missileHits: 0,
+      /* `P_Move`'s spechit loop firing: a monster that walked into a door and opened it. Counted
+       * rather than inferred from the door's own thinker, because a door a PLAYER opened is the
+       * same thinker and the two are not the same event (411). */
+      doorsOpenedByMonsters: 0,
     },
   };
 }
@@ -2562,7 +2579,18 @@ export function fireLine(world, lineIndex, trigger, actor) {
   if (!row) return { fired: false, why: "unimplemented", special: L.special };
   if (row.trig !== trigger) return { fired: false, why: "wrong-trigger", want: row.trig };
   if (world.spent.has(lineIndex)) return { fired: false, why: "spent" };
-  if (actor && actor.monster && !row.monster) return { fired: false, why: "monsters-may-not" };
+  /* `P_UseSpecialLine`'s own two tests on a non-player (`p_switch.c:299-316`), in its order: the
+   * secret flag first, then an allowlist of four manual doors. 32/33/34 are the manual KEY doors,
+   * which are in the original's allowlist and then refused by `EV_VerticalDoor`'s `if (!player)`;
+   * here `row.key` refuses them below, so only row 1 carries `monster`. The outcomes agree -- the
+   * door does not open either way -- and the two differ by one tic: the original's
+   * `P_UseSpecialLine` answers true for a monster at a locked manual door, so `P_Move` reports a
+   * successful step and `A_Chase` waits a tic before re-choosing. Not modelled, and said so here
+   * rather than left to be rediscovered. */
+  if (actor && actor.monster) {
+    if (L.flags & ML_SECRET) return { fired: false, why: "secret" };
+    if (!row.monster) return { fired: false, why: "monsters-may-not" };
+  }
   /* The card the player picked up IS the card the door tests. `EV_VerticalDoor`
    * (`p_doors.c:369-410`) reads `player->cards[it_bluecard]`, and `P_GiveCard` (`p_inter.c:281`)
    * writes that same array -- one fact, one place.
@@ -3343,7 +3371,47 @@ export function stepDir(world, mo, dir) {
    * animating
    * and not advancing. It is also what makes Doom's monsters stick in doorways, so removing it
    * would be smoothing the game rather than porting it. */
-  return tryMove(world.level, mo, mo.x + dx, mo.y + dy, world).ok === true;
+  const went = tryMove(world.level, mo, mo.x + dx, mo.y + dy, world);
+  if (went.ok) return true;
+
+  /**
+   * `P_Move`'s tail: **a refused step opens any special it walked into.**
+   *
+   *     if (!numspechit) return false;
+   *     actor->movedir = DI_NODIR;
+   *     good = false;
+   *     while (numspechit--) {
+   *         ld = spechit[numspechit];
+   *         if (P_UseSpecialLine (actor, ld, 0)) good = true;
+   *     }
+   *     return good;
+   *
+   * This is the whole of how a monster gets through a door, and the port had none of it: a monster
+   * behind a shut door ran on the spot for ever, which a reader meets as a level with monsters
+   * that never arrive (411).
+   *
+   * **`moveDir` is cleared whether or not a door opened**, which is in the original and is not an
+   * oversight: the step did not happen, so the direction must be re-chosen rather than retried
+   * against a door that is still shut. Returning `true` here means "something happened", not "the
+   * monster moved".
+   *
+   * **Backwards through the list**, as the `while (numspechit--)` does. The order matters where
+   * two special lines are within eight units of each other, which the original's own comment in
+   * `PIT_CheckLine` calls out.
+   *
+   * The row's `monster` flag is what refuses a switch: `fireLine` answers `monsters-may-not` for
+   * every row that is not a DR door, which is `P_UseSpecialLine`'s own `thing->player` tests.
+   */
+  if (!went.spechit || !went.spechit.length) return false;
+  mo.moveDir = DI_NODIR;
+  let good = false;
+  for (let i = went.spechit.length - 1; i >= 0; i -= 1) {
+    if (fireLine(world, went.spechit[i], TRIG.USE, mo).fired) {
+      good = true;
+      world.stats.doorsOpenedByMonsters += 1;
+    }
+  }
+  return good;
 }
 
 /**

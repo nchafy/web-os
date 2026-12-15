@@ -138,6 +138,108 @@ function readingsOf(mod) {
   }
 
   /**
+   * ...and a monster WALKING into a shut door must open it, which is a different question from
+   * whether `fireLine` accepts a monster. The clause above was green for the whole milestone over a
+   * mover with no `P_Move` tail at all: a monster behind a shut door ran on the spot for ever, and
+   * a reader meets that as a level whose monsters never arrive (411).
+   *
+   * The subject is `stepDir`, so the step is driven and nothing calls `fireLine`. It is driven with
+   * a REAL monster taken out of `world.mobjs` rather than a mobj-shaped literal -- `stepDir` reads
+   * `info.speed`, the radius, the height and the dropoff flag, and a literal is a second definition
+   * of a monster that agrees with the engine until one of them changes.
+   *
+   * The spot is found by asking `checkPosition`, at the NEAREST of three standoffs, because the
+   * step has to reach the line: a zombie's speed is 8 and its radius 20, so a spot 40 units out
+   * leaves the box 12 short of the line after a step and the door is never touched. A clause that
+   * stands too far away holds in both worlds.
+   */
+  {
+    const lvl3 = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl3);
+    const m = w.mobjs.find((x) => x.monster && x.health > 0);
+    // `ML_SECRET` is `doomdata.h:126`, read here rather than imported: a probe asserting the
+    // engine's own constant back at it asserts nothing.
+    let tried = 0, opened = 0, stepped = 0, secretTried = 0;
+    for (let li = 0; li < lvl3.lines.length && m; li += 1) {
+      const L = lvl3.lines[li];
+      if (L.special !== 1 || L.left < 0) continue;
+      const mx = (lvl3.vertX[L.v1] + lvl3.vertX[L.v2]) / 2;
+      const my = (lvl3.vertY[L.v1] + lvl3.vertY[L.v2]) / 2;
+      const nx = -(lvl3.vertY[L.v2] - lvl3.vertY[L.v1]);
+      const ny = lvl3.vertX[L.v2] - lvl3.vertX[L.v1];
+      const nl = Math.hypot(nx, ny) || 1;
+      let from = null;
+      for (const sign of [1, -1]) {
+        for (const away of [m.radius + 6, m.radius + 10, m.radius + 16]) {
+          const x = mx + (nx / nl) * away * sign, y = my + (ny / nl) * away * sign;
+          const pos = mod.checkPosition(lvl3, m, x, y, w);
+          if (!pos || pos.blockedBy >= 0 || pos.blockedByThing) continue;
+          if (pos.ceilZ - pos.floorZ < m.height) continue;
+          from = { x, y, sector: pos.sector, z: pos.floorZ };
+          break;
+        }
+        if (from) break;
+      }
+      if (!from) continue;
+      tried += 1;
+      if (L.flags & 0x20) secretTried += 1;
+      const sideSec = lvl3.sides[L.left].sector;
+      const before = lvl3.sectors[sideSec].ceil;
+      m.x = from.x; m.y = from.y; m.z = from.z; m.floorZ = from.z; m.sector = from.sector;
+      // The of-eight direction nearest the bearing to the door, since `stepDir` takes one of eight
+      // and not an angle. Derived from `DIRS` rather than from a remembered index order.
+      const want = Math.atan2(my - from.y, mx - from.x);
+      let best = 0, bd = Infinity;
+      for (let d = 0; d < 8; d += 1) {
+        const diff = Math.abs(Math.atan2(
+          Math.sin(mod.DIRS[d] - want), Math.cos(mod.DIRS[d] - want)));
+        if (diff < bd) { bd = diff; best = d; }
+      }
+      m.moveDir = best;
+      if (mod.stepDir(w, m, best)) stepped += 1;
+      if (w.active.has(sideSec)) opened += 1;
+      w.thinkers.length = 0; w.active.clear();
+      lvl3.sectors[sideSec].ceil = before;
+    }
+    out.monsterDoorsTried = tried;
+    out.monsterDoorsOpened = opened;
+    out.monsterStepsReported = stepped;
+    out.monsterDoorsCounted = w.stats.doorsOpenedByMonsters;
+    out.monsterSecretDoorsTried = secretTried;
+  }
+
+  /**
+   * The secret flag, over the whole episode and not one map: `P_UseSpecialLine` refuses a non-player
+   * at a line carrying `ML_SECRET` before it looks at the special at all (`p_switch.c:299-302`), so
+   * a monster cannot walk a reader's secret door open from the other side. E1M1 carries one such
+   * line, E1M3 three and E1M6 one -- five in episode one, which is why this is counted across the
+   * nine maps and not asserted on the one.
+   *
+   * Both halves are read, because "a monster is refused" holds in a tree that refuses EVERY manual
+   * door to a monster, which is the tree before 411.
+   */
+  {
+    let monsterRefused = 0, playerAccepted = 0, total = 0;
+    for (const name of ["E1M1", "E1M2", "E1M3", "E1M4", "E1M5", "E1M6", "E1M7", "E1M8", "E1M9"]) {
+      const lv = mod.readLevel(wad, name);
+      for (let li = 0; li < lv.lines.length; li += 1) {
+        const L = lv.lines[li];
+        if (L.special !== 1 || !(L.flags & 0x20)) continue;
+        total += 1;
+        if (mod.fireLine(mod.makeWorld(lv), li, TRIG.USE, { monster: true }).why === "secret") {
+          monsterRefused += 1;
+        }
+        if (mod.fireLine(mod.makeWorld(lv), li, TRIG.USE, { monster: false }).fired) {
+          playerAccepted += 1;
+        }
+      }
+    }
+    out.secretManualDoors = total;
+    out.secretRefusedToMonster = monsterRefused;
+    out.secretOpenToPlayer = playerAccepted;
+  }
+
+  /**
    * The integration proof, stated directly: a door that opens must make a sector a player COULD
    * not stand in into one they can.
    *
@@ -271,6 +373,19 @@ ok("a locked door refuses by naming its key, and opens for the card the player p
 ok("a monster may open a plain door and may not work a switch",
   BASE.monsterMayOpenDR === 1 && BASE.monsterRefusedTurbo === 1,
   { dr: BASE.monsterMayOpenDR, turbo: BASE.monsterRefusedTurbo });
+ok("a monster walking into a shut door opens it, and reports the step as something that happened",
+  BASE.monsterDoorsTried >= 10
+  && BASE.monsterDoorsOpened === BASE.monsterDoorsTried - BASE.monsterSecretDoorsTried
+  && BASE.monsterDoorsCounted === BASE.monsterDoorsOpened
+  && BASE.monsterStepsReported >= BASE.monsterDoorsOpened,
+  { tried: BASE.monsterDoorsTried, opened: BASE.monsterDoorsOpened,
+    secret: BASE.monsterSecretDoorsTried,
+    counted: BASE.monsterDoorsCounted, stepped: BASE.monsterStepsReported });
+ok("...and a secret door is refused to a monster across the episode, and open to a player",
+  BASE.secretManualDoors >= 4 && BASE.secretRefusedToMonster === BASE.secretManualDoors
+  && BASE.secretOpenToPlayer === BASE.secretManualDoors,
+  { doors: BASE.secretManualDoors, refused: BASE.secretRefusedToMonster,
+    openToPlayer: BASE.secretOpenToPlayer });
 ok("a shut door is a sector no player can stand in, and opening it makes one they can",
   BASE.doorSectorStandableShut === 0 && BASE.doorSectorStandableOpen === 1
   && BASE.doorSectorHeadroomOpen > BASE.doorSectorHeadroomShut + 56,
@@ -342,6 +457,34 @@ const BREAKS = {
     mustMove: ["lockedOpensWithKey"],
     mustHold: ["doorPeak", "liftBottom", "onceSecond", "selfDoorsCorrect",
       "blueCardCollected", "lockedRefused"],
+  },
+
+  /* `P_Move`'s tail removed, which is the tree as it shipped for the whole milestone. The
+   * informative half is what HOLDS: `monsterMayOpenDR` stays 1, so the clause asserting a monster
+   * may use a DR door was green over an engine in which no monster ever opened one. */
+  "no-spechit": {
+    why: "`P_Move`'s tail removed: a refused step opens nothing, so a monster behind a shut door "
+      + "runs on the spot for ever and a reader meets a level whose monsters never arrive (411). "
+      + "`monsterMayOpenDR` holds, which is why `fireLine` accepting a monster was never evidence",
+    find: "  if (!went.spechit || !went.spechit.length) return false;",
+    with: "  return false;",
+    mustMove: ["monsterDoorsOpened", "monsterDoorsCounted", "monsterStepsReported"],
+    mustHold: ["monsterMayOpenDR", "monsterRefusedTurbo", "monsterDoorsTried",
+      "secretRefusedToMonster", "doorsOpenedByUse", "doorPeak", "lockedRefused"],
+  },
+
+  /* The secret test removed. It is separate from `no-spechit` because the two are wrong in
+   * opposite directions: one stops a monster opening any door and this one lets it open the five
+   * the episode hides. `monsterDoorsOpened` moves too, by exactly the one secret door on E1M1 --
+   * that coupling is the point, since a clause tolerating it could not see this world. */
+  "monsters-open-secrets": {
+    why: "`P_UseSpecialLine`'s `ML_SECRET` refusal removed (`p_switch.c:299-302`), so a monster "
+      + "walks a reader's secret door open from the other side",
+    find: "    if (L.flags & ML_SECRET) return { fired: false, why: \"secret\" };",
+    with: "    if (false) return { fired: false, why: \"secret\" };",
+    mustMove: ["secretRefusedToMonster", "monsterDoorsOpened", "monsterDoorsCounted"],
+    mustHold: ["secretOpenToPlayer", "secretManualDoors", "monsterMayOpenDR",
+      "monsterRefusedTurbo", "monsterDoorsTried", "doorsOpenedByUse", "lockedRefused"],
   },
 };
 

@@ -5328,3 +5328,57 @@ and
     **Still owed on the same code path:** a masked middle texture tiles vertically here, where
     `R_RenderMaskedSegRange` clips the column to the texture's own height and does not repeat it.
     A tall opening therefore shows a stack of grates where the original shows one.
+
+411. **A monster behind a shut door ran on the spot for ever: `P_Move`'s tail was missing, so a
+    refused step opened nothing.** `P_Move` (`p_enemy.c:272-333`) does not simply report a failed
+    `P_TryMove`. When the step is refused it asks whether the box crossed any special line, and if
+    it did, it clears `movedir` and fires each of them backwards through the list:
+
+        if (!numspechit) return false;
+        actor->movedir = DI_NODIR;
+        good = false;
+        while (numspechit--) {
+            ld = spechit[numspechit];
+            if (P_UseSpecialLine (actor, ld, 0)) good = true;
+        }
+        return good;
+
+    This is the whole of how a monster gets through a door in Doom, and the port had none of it.
+    `checkPosition` discarded the special lines it walked past, so a zombie behind E1M1's first
+    door chose a direction, was refused, chose another, and never arrived. A reader meets that as a
+    level whose monsters stay where they spawned — which is the third of the three reports behind
+    this run, and the one that survived 407 and 408.
+
+    `checkPosition` now collects `spechit`, `tryMove` carries it on every refusal, and `stepDir`
+    carries the tail above. **`moveDir` is cleared whether or not a door opened**, which is the
+    original's own behaviour and not an oversight: the step did not happen, so the direction must be
+    re-chosen rather than retried against a door that is still shut. A `true` return means
+    "something happened", never "the monster moved".
+
+    **`P_UseSpecialLine`'s two non-player tests are the gate, in its order** (`p_switch.c:299-316`).
+    The secret flag first: a line carrying `ML_SECRET` (`doomdata.h:126`) is refused to anything
+    without a player, so a monster cannot walk a reader's secret door open from the other side.
+    Episode one hides five such manual doors — one on E1M1, three on E1M3, one on E1M6 — so this is
+    a live refusal and not a theoretical one. Then an allowlist of four manual doors: 1, 32, 33 and
+    34. Only row 1 carries `monster` here, because 32/33/34 are the manual KEY doors and
+    `fireLine`'s `row.key` test refuses them anyway; the outcomes agree and the two differ by one
+    tic, since the original's `P_UseSpecialLine` answers `true` for a monster at a locked manual
+    door and `A_Chase` therefore waits a tic before re-choosing. Not modelled, and stated here
+    rather than left to be rediscovered.
+
+    **Measured on E1M1 with a real monster out of `world.mobjs`, driven through `stepDir`: 19 of
+    the 20 manual doors reachable, 18 opened, and the one refused is the secret one.** The control
+    `no-spechit` is the tree as it shipped and takes that 18 to 0.
+
+    **The informative half is what the control leaves alone.** `monsterMayOpenDR` — the clause
+    asserting that `fireLine` accepts a monster at a DR door — holds at 1 in both worlds. It was
+    green for the whole milestone over an engine in which no monster had ever opened a door,
+    because it reached `fireLine` directly and the mover was never the subject. The same shape as
+    399: a clause that calls the inner function proves the inner function.
+
+    The probe drives a **real monster** and not a mobj-shaped literal, because `stepDir` reads
+    `info.speed`, the radius, the height and the dropoff flag, and a literal is a second definition
+    of a monster that agrees with the engine until one of them changes. **The standoff is the
+    nearest of three** and that is load-bearing: a zombie's speed is 8 and its radius 20, so a spot
+    40 units out leaves the box 12 short of the line after one step and the door is never touched —
+    a clause standing too far away holds in both worlds.
