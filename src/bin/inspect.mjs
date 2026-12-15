@@ -237,6 +237,12 @@ export function run(env) {
     lastErrno: 0,
   }));
 
+  /* Each block below names the fields that view's OWN `applyVerb` reads and writes, so the tab
+   * object IS the state object the reducer is handed. The alternative -- building a per-tab state
+   * from a mapping here -- would be a second description of what each view's state is, one layer
+   * away from the reducer that defines it.
+   */
+
   /* syscount's own state. */
   const sc = tabs[0];
   sc.counter = SYSCOUNT.makeCounter({ selfPid: env.pid, naiveLatency: false, pairByNr: false });
@@ -246,6 +252,7 @@ export function run(env) {
   sc.traceHead = Object.create(null);
   sc.sortAt = 0;
   sc.cursor = 0;
+  sc.excludeSelf = false;
   sc.mib = (b) => (b / (1024 * 1024)).toFixed(1);
 
   /* debugfs' own state. */
@@ -256,6 +263,7 @@ export function run(env) {
   dbg.cursorByView = Object.create(null);
   dbg.root = "/";
   dbg.walkMax = DEBUGFS.WALK_MAX;
+  for (const v of DEBUGFS.VIEWS) dbg.cursorByView[v.id] = 0;
 
   /* wchan's own state. */
   const wc = tabs[2];
@@ -266,6 +274,10 @@ export function run(env) {
   wc.peersComplete = false;
   wc.cursorPid = 0;
   wc.lastSampleAt = 0;
+  wc.parkedOnly = false;
+  /* The same fact for `wchan`: its header draws `> live` or `|| paused`, and the timed read below
+   * tests this field, so the two cannot disagree. */
+  wc.paused = false;
 
   /* xray's own state. */
   const xr = tabs[3];
@@ -279,6 +291,16 @@ export function run(env) {
   xr.anatomy = { path: "", lines: [], errno: 0 };
   xr.lessonScroll = 0;
   xr.first = true;
+  xr.mode = "steps";
+  xr.intoPid = 0;
+  xr.filterPid = 0;
+  /* NOT `true`. The banner drew `|| paused` while this loop re-read on its timer every second,
+   * which is a window asserting a freeze it is not performing -- the same class of defect the views
+   * exist to prevent. `paused` is now the state the pause verb toggles AND the state the timed read
+   * tests, so the mark and the behaviour are one fact. */
+  xr.paused = false;
+  xr.pinnedSubject = "";
+  xr.subjectOrder = [...xr.lessons.bySubject.keys()].sort();
 
   const active = () => tabs[account.tabIndex];
 
@@ -310,14 +332,26 @@ export function run(env) {
     sc.procRows = ctx.procRows;
     sc.traceHead = ctx.traceHead;
     if (code < 0) return code;
-    sc.table = sc.counter.rows({ excludeSelf: false });
+    rebuildSyscount();
+    return 0;
+  };
+
+  /** The one place syscount's table is built here, for `rebuild`'s reason in
+   *  `src/bin/syscount.mjs`: the row count, the cursor's clamp and the pixels come out of one call
+   *  and cannot disagree. The sort is RE-RESOLVED every time, because what a column can answer is a
+   *  property of the table and changes under a running window -- a sample that first observes a
+   *  timed call makes the latency order available, and a `z` can take it away again. */
+  const rebuildSyscount = () => {
+    sc.table = sc.counter.rows({ excludeSelf: sc.excludeSelf });
     sc.sortAt = SYSCOUNT.nextAvailableSort(sc.sortAt, sc.table);
     sc.table.sort(SYSCOUNT.SORTS[sc.sortAt].cmp);
+    sc.cursor = sc.table.length ? Math.min(Math.max(0, sc.cursor), sc.table.length - 1) : 0;
     sc.account.rows = sc.table.length;
+    sc.account.cursorRow = sc.table.length ? sc.cursor : -1;
+    sc.account.cursorCall = sc.table.length ? sc.table[sc.cursor].name : "";
     sc.account.sort = SYSCOUNT.SORTS[sc.sortAt].id;
     sc.account.sortLabel = SYSCOUNT.SORTS[sc.sortAt].label;
-    sc.account.excludeSelf = 0;
-    return 0;
+    sc.account.excludeSelf = sc.excludeSelf ? 1 : 0;
   };
 
   const readDebugfs = () => {
@@ -355,7 +389,8 @@ export function run(env) {
 
   const readXray = () => {
     const ctx = {
-      env, std, account: xr.account, mode: "steps", intoPid: 0, filterPid: 0,
+      env, std, account: xr.account, mode: xr.mode, intoPid: xr.intoPid,
+      filterPid: xr.filterPid,
       windowCap: 0, naivePairing: false, selfPid: env.pid,
       scrollRow: Math.round(xr.scroll / xr.spec.metrics.ROW_H),
       records: xr.records, seenSeq: xr.seenSeq, step: xr.step, traceHead: xr.traceHead,
@@ -383,12 +418,19 @@ export function run(env) {
       xr.scroll = clampOf(xr, xr.scroll);
     }
     xr.first = false;
-    const anat = {
-      env, std, account: xr.account, record: xr.records[xr.step] || null,
-      lesson: lessonOf(), mode: "steps", intoPid: 0, anatomy: xr.anatomy,
-    };
-    xr.anatomy = XRAY.readAnatomy(anat);
+    readXrayAnatomy();
     return 0;
+  };
+
+  /** The anatomy of the record under the step, re-read. A `/proc` read, which is why
+   *  `src/views/xray.mjs`' reducer hands it back rather than performing it. Called from the capture
+   *  and from every verb that moved the step, so the band below the table describes the row the
+   *  cursor is actually on. */
+  const readXrayAnatomy = () => {
+    xr.anatomy = XRAY.readAnatomy({
+      env, std, account: xr.account, record: xr.records[xr.step] || null,
+      lesson: lessonOf(), mode: xr.mode, intoPid: xr.intoPid, anatomy: xr.anatomy,
+    });
   };
 
   const lessonOf = () => {
@@ -403,7 +445,7 @@ export function run(env) {
     if (tab === sc) return sc.table.length;
     if (tab === dbg) return (dbg.rowsByView[DEBUGFS.VIEWS[dbg.viewAt].id] || []).length;
     if (tab === wc) return wc.rows.length;
-    return XRAY.visibleIn(xr.records, { mode: "steps", intoPid: 0, filterPid: 0 }).length;
+    return XRAY.visibleIn(xr.records, xr).length;
   };
 
   const maxScrollOf = (tab) => tab.spec.view.maxScrollFor(rowCountOf(tab), tab.maxRows);
@@ -433,7 +475,8 @@ export function run(env) {
     };
     if (tab === sc) {
       return {
-        ...shared, counter: sc.counter, cursor: sc.cursor, excludeSelf: false, fmt: sc.fmt,
+        ...shared, counter: sc.counter, cursor: sc.cursor, excludeSelf: sc.excludeSelf,
+        fmt: sc.fmt,
         gridW: Math.max(wCss, SYSCOUNT.GRID_W), mib: sc.mib, noCensus: false,
         procRows: sc.procRows, selfPid: env.pid, sortAt: sc.sortAt, table: sc.table,
       };
@@ -449,26 +492,26 @@ export function run(env) {
     if (tab === wc) {
       return {
         ...shared, assumeEnter: false, cursorPid: wc.cursorPid,
-        cursorRow: () => wc.rows.find((r) => r.pid === wc.cursorPid) || null,
-        edges: wc.edges, noPeers: false, paused: false, rows: wc.rows,
-        tableW: Math.max(wCss, WCHAN.TABLE_W), visible: () => wc.rows,
+        cursorRow: () => WCHAN.visibleRows(wc).find((r) => r.pid === wc.cursorPid) || null,
+        edges: wc.edges, noPeers: false, paused: wc.paused, rows: wc.rows,
+        parkedOnly: wc.parkedOnly,
+        tableW: Math.max(wCss, WCHAN.TABLE_W), visible: () => WCHAN.visibleRows(wc),
       };
     }
     return {
       ...shared, anatomy: xr.anatomy, bandH: XRAY.PLAIN_BAND_H,
       bandTop: () => XRAY.XRAY_METRICS.bottomTopFor(viewHOf(), XRAY.PLAIN_BAND_H),
-      filterPid: 0, intoPid: 0, learn: false, lessonAt: lessonOf,
-      lessonScroll: xr.lessonScroll, lessons: xr.lessons, mode: "steps", noCensus: false,
-      paneCursor: xr.paneCursor, paused: true, pinnedSubject: "",
-      procList: () => [...XRAY.stateAt(xr.records, xr.step).values()]
-        .sort((a, b) => a.pid - b.pid),
+      filterPid: xr.filterPid, intoPid: xr.intoPid, learn: false, lessonAt: lessonOf,
+      lessonScroll: xr.lessonScroll, lessons: xr.lessons, mode: xr.mode, noCensus: false,
+      paneCursor: xr.paneCursor, paused: xr.paused, pinnedSubject: xr.pinnedSubject,
+      procList: () => XRAY.procListAt(xr.records, xr.step),
       procs: xr.procs, progOf: (pid) => {
         const row = xr.procs.get(pid);
         return row ? row.prog : "?";
       },
       records: xr.records, selfPid: env.pid, step: xr.step,
       tableW: Math.max(wCss, XRAY.TABLE_W), tookAt: xr.tookAt,
-      visible: () => XRAY.visibleIn(xr.records, { mode: "steps", intoPid: 0, filterPid: 0 }),
+      visible: () => XRAY.visibleIn(xr.records, xr),
     };
   };
 
@@ -513,6 +556,41 @@ export function run(env) {
     return env.win.draw(made.fd, ops);
   };
 
+  /** When the active tab was last read, which `applyAndSettle` resets when a verb asks for a
+   *  reading now. DECLARED ABOVE ITS FIRST READER and not beside the loop: a `let` read from a
+   *  closure defined earlier is a temporal dead zone, and `node --check` parses that happily
+   *  (constraint 301). */
+  let lastRead = performance.now();
+
+  /**
+   * One verb against a tab, and then the work its reducer HANDED BACK.
+   *
+   * Each view's reducer is pure, so anything costing a syscall or a clock comes back as a flag for
+   * this program to perform: `rebuild` re-reads the counter's table, `anatomy` is a `/proc` read,
+   * `zero` clears the counter, and `snapshot` is a fresh trace read. One place, because a second
+   * caller that forgot one of them would draw a table that had not been rebuilt -- a picture, not an
+   * error, so nothing would throw.
+   *
+   * Answers whether the window needs repainting.
+   */
+  const applyAndSettle = (tab, verb) => {
+    const done = tab.spec.view.applyVerb(tab, verb);
+    account.scrollCss = tab.scroll;
+    if (done.rebuild) rebuildSyscount();
+    if (done.zero) { sc.counter.zero(); readActive(performance.now()); }
+    if (done.anatomy) readXrayAnatomy();
+    if (done.tail || done.snapshot) {
+      /* A transport verb on a tab that has one. `tail` toggles the freeze, which the loop's timed
+       * read tests; `snapshot` asks for a reading now, and resuming asks for one too so a reader
+       * does not wait out the rest of the interval for the picture to catch up. */
+      if (done.tail) tab.paused = !tab.paused;
+      if (done.snapshot || !tab.paused) readActive(performance.now());
+      lastRead = performance.now();
+    }
+    return done.changed || done.rebuild === true || done.zero === true
+      || done.tail === true || done.snapshot === true;
+  };
+
   const switchTo = (i) => {
     if (i < 0 || i >= TABS.length || i === account.tabIndex) return false;
     account.tabIndex = i;
@@ -537,14 +615,16 @@ export function run(env) {
 
   /* ── the loop ──────────────────────────────────────────────────────────────────────────────── */
   let lastWake = performance.now();
-  let lastRead = performance.now();
   let why = "";
   for (;;) {
     if (performance.now() - lastWake > ceiling) {
       why = `idle for ${ceiling} ms`;
       break;
     }
-    if (performance.now() - lastRead >= REFRESH_MS) {
+    /* A PAUSED TAB IS NOT RE-READ, which is what makes its own `|| paused` mark true. `paused` is
+     * absent on the two tabs that have no transport, and `!== true` is deliberate: an absent field
+     * must read as running rather than as frozen. */
+    if (performance.now() - lastRead >= REFRESH_MS && active().paused !== true) {
       const r = readActive(performance.now());
       lastRead = performance.now();
       if (r < 0 && r !== -EINTR) { why = `read: ${std.errnoName(r)}`; break; }
@@ -603,10 +683,7 @@ export function run(env) {
               continue;
             }
             account.verbs += 1;
-            if (tab.spec.view.applyVerb(tab, verb).changed) {
-              account.scrollCss = tab.scroll;
-              paint();
-            }
+            if (applyAndSettle(tab, verb)) paint();
             continue;
           }
         }
@@ -666,10 +743,7 @@ export function run(env) {
         const verb = tab.spec.view.pressVerb(tab, at.x, at.y);
         if (!verb) continue;
         account.viewPresses += 1;
-        if (tab.spec.view.applyVerb(tab, verb).changed) {
-          account.scrollCss = tab.scroll;
-          paint();
-        }
+        if (applyAndSettle(tab, verb)) paint();
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;
         const got2 = std.resurface(env, made.fd, ev);

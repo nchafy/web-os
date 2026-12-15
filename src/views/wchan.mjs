@@ -263,6 +263,124 @@ const maxRowsFor = (hCss) =>
 /** The furthest the list may scroll, in CSS px: the rows that do not fit and not one more. */
 export const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
 
+/* ── what a key does here ───────────────────────────────────────────────────────────────── */
+
+/** The keys this view answers. `src/views/debugfs.mjs` carries why the binding is data: a window
+ *  that draws a legend and routes none of it is a row of live-looking buttons. */
+export const KEYS = Object.freeze([
+  Object.freeze({ sym: WKEY_DOWN, verb: "down" }),
+  Object.freeze({ sym: WKEY_UP, verb: "up" }),
+  Object.freeze({ sym: WKEY_PAGE_DOWN, verb: "pageDown" }),
+  Object.freeze({ sym: WKEY_PAGE_UP, verb: "pageUp" }),
+  Object.freeze({ sym: WKEY_HOME, verb: "first" }),
+  Object.freeze({ sym: WKEY_END, verb: "last" }),
+  Object.freeze({ byte: " ", verb: "pause" }),
+  Object.freeze({ byte: "p", verb: "parkedOnly" }),
+  Object.freeze({ byte: "r", verb: "reread" }),
+]);
+
+/** Which verb an event asks for, or "". A keysym first: the two spaces are disjoint. */
+export function verbOf(ev) {
+  const sym = keysymOf(ev);
+  if (sym) {
+    const row = KEYS.find((k) => k.sym === sym);
+    return row ? row.verb : "";
+  }
+  const text = new TextDecoder().decode(keyBytesOf(ev));
+  const row = KEYS.find((k) => k.byte === text);
+  return row ? row.verb : "";
+}
+
+/** Which verb a press at `xCss`/`yCss` asks for, or "". The transport band first, then a row; the
+ *  row bounds are the viewport band, so a press on the head, the column heads or below the last
+ *  drawn row finds nothing. `st.tableW` is what `inTransport` measures against. */
+export function pressVerb(st, xCss, yCss) {
+  if (WCHAN_METRICS.inTransport(xCss, yCss, st.tableW || TABLE_W)) return "pause";
+  if (yCss < ROWS_TOP || yCss >= ROWS_TOP + st.maxRows * ROW_H) return "";
+  const i = WCHAN_METRICS.rowAt(yCss, st.scroll);
+  const list = visibleRows(st);
+  return i >= 0 && i < list.length ? `cursorTo:${list[i].pid}` : "";
+}
+
+/** The rows a reader can see, which is the whole list or only what is parked. The one definition:
+ *  the cursor indexes THIS list, so a second filter is a cursor pointing into the wrong one. */
+export const visibleRows = (st) =>
+  (st.parkedOnly ? (st.rows || []).filter((r) => r.acct.kind === "parked") : (st.rows || []));
+
+/**
+ * `verb` applied to `st`, the caller's own state object and the only thing mutated.
+ *
+ * `st` carries `{rows, parkedOnly, paused, cursorPid, scroll, maxRows, account}`. The reducer
+ * issues no syscall and reads no clock: `reread` and `resume` come back for the caller to act on.
+ *
+ * `resume` is separate from `changed` because resuming SAMPLES AT ONCE rather than waiting out the
+ * rest of the interval -- a pause costs this reader records the ring never dropped, and paying for
+ * that visibly is the honest behaviour (`src/bin/xray.mjs`' `toggleTail`).
+ */
+export function applyVerb(st, verb) {
+  const none = { changed: false, reread: false, resume: false };
+  const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor(visibleRows(st).length, st.maxRows));
+  const setScroll = (v) => {
+    st.scroll = v;
+    if (st.account) {
+      st.account.scrollCss = v;
+      st.account.firstRow = WCHAN_METRICS.firstRowAt(v);
+    }
+  };
+  const moveTo = (to, list) => {
+    st.cursorPid = list[to].pid;
+    if (st.account) st.account.cursorPid = st.cursorPid;
+    const top = to * ROW_H;
+    if (top < st.scroll) setScroll(clamp(top));
+    else if (top + ROW_H > st.scroll + st.maxRows * ROW_H) {
+      setScroll(clamp(top + ROW_H - st.maxRows * ROW_H));
+    }
+    return { changed: true, reread: false, resume: false };
+  };
+  const moveCursor = (delta) => {
+    const list = visibleRows(st);
+    if (!list.length) return none;
+    let at = list.findIndex((r) => r.pid === st.cursorPid);
+    if (at < 0) at = 0;
+    const to = Math.max(0, Math.min(list.length - 1, at + delta));
+    if (to === at && list[at].pid === st.cursorPid) return none;
+    return moveTo(to, list);
+  };
+  if (verb.startsWith("cursorTo:")) {
+    const pid = Number(verb.slice(9));
+    const list = visibleRows(st);
+    const to = list.findIndex((r) => r.pid === pid);
+    if (to < 0 || list[to].pid === st.cursorPid) return none;
+    return moveTo(to, list);
+  }
+  const list = visibleRows(st);
+  switch (verb) {
+    case "down": return moveCursor(1);
+    case "up": return moveCursor(-1);
+    case "pageDown": return moveCursor(st.maxRows);
+    case "pageUp": return moveCursor(-st.maxRows);
+    case "first": return list.length ? moveCursor(-list.length) : none;
+    case "last": return list.length ? moveCursor(list.length) : none;
+    case "pause":
+      st.paused = !st.paused;
+      if (st.account) {
+        st.account.paused = st.paused ? 1 : 0;
+        st.account.pauses = (st.account.pauses || 0) + 1;
+      }
+      return { changed: true, reread: false, resume: !st.paused };
+    case "parkedOnly":
+      st.parkedOnly = !st.parkedOnly;
+      if (st.account) {
+        st.account.parkedOnly = st.parkedOnly;
+        st.account.rows = visibleRows(st).length;
+      }
+      setScroll(clamp(st.scroll));
+      return { changed: true, reread: false, resume: false };
+    case "reread": return { changed: false, reread: true, resume: false };
+    default: return none;
+  }
+}
+
 /** How many characters of monospace text fit `wCss` CSS px at `sizeCss`. The one wrap arithmetic,
  *  and it is ratio-free because `MONO_ADVANCE_PER_PX` is (see its docstring in `src/abi.mjs`). */
 const monoFit = (wCss, sizeCss) =>

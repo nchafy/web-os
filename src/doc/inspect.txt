@@ -58,33 +58,58 @@ A window that silently lost its text would report nothing anywhere, which is
 the defect this figure exists to refuse.
 
 
-WHAT IT DOES NOT DO YET
+WHOSE KEY IS IT
 
-Each standalone command has keys this window does not forward: syscount cycles
-its sort order, debugfs switches between its five views, xray steps a record at
-a time and drills into a process. Those are the per-tab verbs, and they are not
-wired here.
+The strip keeps two and hands back everything else. Tab walks the tabs and q
+closes the window; every other key goes to the view that is up, and so does
+every press above the strip.
 
-This is stated rather than hidden because a live-looking control that silently
-does nothing is the defect. Nothing in this window pretends to offer them: the
-strip carries four labels and no other affordance, and a reader who wants a
-verb runs the command, which is why the commands were kept.
+It kept more once, and a bare digit was the one that mattered: the filesystem
+tab draws `1 MOUNTS 2 NAMES 3 BLOBS 4 SUPER 5 JOURNAL` as its own tab row, so a
+strip holding the digits one layer out left five drawn buttons answering
+nothing. A window that draws a legend it does not honour is the defect, so the
+host now keeps the smallest set it can.
+
+What a key does to a view is the view's own, in one place: a frozen table of
+bindings and a pure reducer over a state object, in `src/views/<name>.mjs`.
+Both front doors read it -- the standalone command and this window -- so the
+same key cannot mean two things, and a press goes through the same reducer by
+way of the view's own answer to where it landed. No hit testing happens here.
 
 
 KEYS
 
   Tab          the next tab
   Shift+Tab    the previous tab
-  1 2 3 4      that tab directly
-  Up Down      scroll the active tab's list by one row
-  PgUp PgDn    by one screen
-  Home End     its ends
-  r            re-read the active tab now
   q            close the window
+
+Everything below belongs to a tab, and the tab decides. The four happen to
+agree about the arrows and about r.
+
+  syscalls     Up Down Home End move the cursor; s cycles the sort order,
+               m excludes this window's own calls, z clears the table, r
+               samples now
+  filesystem   1..5 pick a view and n/p walk them; Up Down or j/u move the
+               cursor; PgUp PgDn by a screen; Home End its ends; r re-reads
+  blocking     Up Down Home End move the cursor; Space freezes the sampling,
+               p shows only what is parked, r samples now
+  trace        Left Right step one record, PgUp PgDn a screen, Home End the
+               ends; Up Down move the process mark; Enter goes into the marked
+               process and Esc or b comes back; [ ] walk the lessons and \
+               unpins; Space freezes the tail, r captures now
 
 A press on the strip selects the tab under it. The hit test is the declared
 inverse of the drawing -- the same `tabBoxes` produces both -- so the button a
 reader sees and the button a press finds cannot come apart.
+
+
+WHAT IT DOES NOT DO YET
+
+The trace tab draws the plain band rather than the lesson band: `--learn` is
+xray's own flag and this window has no switch for it. The filesystem tab walks
+from `/` with the standalone's default bound, and neither `--root` nor
+`--walk-max` is reachable here. A reader who wants either runs the command,
+which is why the commands were kept.
 
 
 OPTIONS

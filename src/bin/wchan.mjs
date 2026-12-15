@@ -48,7 +48,6 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
   WPTR_DOWN, WPTR_LEAVE, WWHEEL_PAGE, WWHEEL_COALESCED,
-  WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, WKEY_PAGE_UP, WKEY_PAGE_DOWN,
   keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
@@ -60,10 +59,10 @@ import {
 
 import {
   CEILING_MS, DEFAULT_H, FD_KINDS, NAME, readSample,
-  POLL_MS, REFRESH_MS, ROWS_TOP, ROWS_WANTED,
+  POLL_MS, REFRESH_MS, ROWS_WANTED,
   ROW_H, SCAN_SHARE, TABLE_W, TRACE_PATH,
-  WCHAN_METRICS, accountFor, makeLastSeen, maxScrollFor,
-  parseKeyed, parseTrace, rendezvous, treeOrder,
+  WCHAN_METRICS, accountFor, applyVerb, makeLastSeen, maxScrollFor,
+  parseKeyed, parseTrace, pressVerb, rendezvous, treeOrder, verbOf, visibleRows,
   render,
 } from "/src/views/wchan.mjs";
 
@@ -191,7 +190,9 @@ export function run(env) {
   let lastSampleAt = 0;
 
   /** The rows the list shows: every process, or the parked ones under `--parked-only`. */
-  const visible = () => (parkedOnly ? rows.filter((r) => r.acct.kind === "parked") : rows);
+  /** The rows a reader can see. The filter is the view's `visibleRows`, so the cursor and the
+   *  drawing index one list -- two filters is a cursor pointing into the wrong one. */
+  const visible = () => visibleRows({ rows, parkedOnly });
 
   const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor(visible().length, maxRows));
 
@@ -248,21 +249,16 @@ export function run(env) {
   /** The cursor's row, or null when the process it named has gone. */
   const cursorRow = () => visible().find((r) => r.pid === cursorPid) || null;
 
-  const moveCursor = (delta) => {
-    const list = visible();
-    if (!list.length) return false;
-    let at = list.findIndex((r) => r.pid === cursorPid);
-    if (at < 0) at = 0;
-    const to = Math.max(0, Math.min(list.length - 1, at + delta));
-    if (to === at && list[at].pid === cursorPid) return false;
-    cursorPid = list[to].pid;
-    account.cursorPid = cursorPid;
-    const top = to * ROW_H;
-    if (top < scroll) setScroll(clamp(top));
-    else if (top + ROW_H > scroll + maxRows * ROW_H) {
-      setScroll(clamp(top + ROW_H - maxRows * ROW_H));
-    }
-    return true;
+  /** One verb through the view's own reducer, which is the single definition of what a key or a
+   *  press does to this view -- the unified inspector applies the same verbs to its own state.
+   *  The locals are handed over and taken back, because `cursorPid`, `scroll`, `paused` and
+   *  `parkedOnly` are `let` bindings an object cannot alias. */
+  const navigate = (verb) => {
+    const st = { rows, parkedOnly, paused, cursorPid, scroll, maxRows, account };
+    const done = applyVerb(st, verb);
+    ({ parkedOnly, paused, cursorPid, scroll } = st);
+    if (done.resume) lastSampleAt = 0;
+    return done;
   };
 
   /* ── the paint ─────────────────────────────────────────────────────────────────────────────── */
@@ -320,43 +316,23 @@ export function run(env) {
     for (const ev of evs) {
       lastWake = performance.now();
       if (ev.type === WEV_KEY) {
-        // A keysym first, because a keysym and a key's bytes are disjoint and exhaustive
-        // (`keysymOf` in src/abi.mjs), so the byte reader below never sees an arrow.
-        const sym = keysymOf(ev);
-        if (sym) {
-          const list = visible();
-          if (sym === WKEY_DOWN) { if (moveCursor(1)) paint(); }
-          else if (sym === WKEY_UP) { if (moveCursor(-1)) paint(); }
-          else if (sym === WKEY_PAGE_DOWN) { if (moveCursor(maxRows)) paint(); }
-          else if (sym === WKEY_PAGE_UP) { if (moveCursor(-maxRows)) paint(); }
-          else if (sym === WKEY_HOME) { if (list.length && moveCursor(-list.length)) paint(); }
-          else if (sym === WKEY_END) { if (list.length && moveCursor(list.length)) paint(); }
-          continue;
+        /* `q` is this PROGRAM's -- it ends a process, where the unified inspector hosting the same
+         * view has a window to close. A keysym is tested first because a keysym and a key's bytes
+         * are disjoint and exhaustive (`keysymOf` in src/abi.mjs), so the byte reader never sees
+         * an arrow. Every other key is the view's, through its own `verbOf` and `navigate`. */
+        if (!keysymOf(ev)) {
+          const text = new TextDecoder().decode(keyBytesOf(ev));
+          if (text === "q") { why = "the reader asked to quit"; break; }
         }
-        const text = new TextDecoder().decode(keyBytesOf(ev));
-        if (text === "q") { why = "the reader asked to quit"; break; }
-        if (text === " ") {
-          paused = !paused;
-          account.paused = paused ? 1 : 0;
-          account.pauses += 1;
-          /* Resuming samples at once rather than waiting out the rest of the interval. The pause
-           * costs this reader records the ring never dropped, and `missed` is what says so —
-           * paying for it visibly is the honest behaviour (`src/bin/xray.mjs`' `toggleTail`). */
-          if (!paused) lastSampleAt = 0;
-          paint();
-          continue;
-        }
-        if (text === "r") {
+        const verb = verbOf(ev);
+        if (!verb) continue;
+        if (verb === "reread") {
           const r = sample(performance.now());
           if (r < 0 && r !== -EINTR) { why = `sample: ${std.errnoName(r)}`; break; }
           paint();
-        } else if (text === "p") {
-          parkedOnly = !parkedOnly;
-          account.parkedOnly = parkedOnly;
-          account.rows = visible().length;
-          setScroll(clamp(scroll));
-          paint();
+          continue;
         }
+        if (navigate(verb).changed) paint();
       } else if (ev.type === WEV_WHEEL) {
         /* The aim is discarded, because this window has exactly one scrollable region —
          * `src/bin/top.mjs`' note and its reason. The deltas are surface px for a surfaced window,
@@ -384,27 +360,17 @@ export function run(env) {
          * leave out of the press test below, whose `mods` shape it does not match. */
         if (ev.mods & WPTR_LEAVE) continue;
         if (!(ev.mods & WPTR_DOWN)) continue;
-        /* CSS pixels, and `rowAt` has no other unit. A `WEV_POINTER` carries surface px
+        /* CSS pixels, and `pressVerb` has no other unit. A `WEV_POINTER` carries surface px
          * (constraint 223) and this program's rows are CSS px. `std.cssPointAt` is the one
          * converter and it restores the sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
-        if (WCHAN_METRICS.inTransport(at.x, at.y, tableW)) {
-          paused = !paused;
-          account.paused = paused ? 1 : 0;
-          account.pauses += 1;
-          if (!paused) lastSampleAt = 0;
-          paint();
-          continue;
-        }
-        if (at.y < ROWS_TOP || at.y >= ROWS_TOP + maxRows * ROW_H) continue;
-        const list = visible();
-        const hit = WCHAN_METRICS.rowAt(at.y, scroll);
-        if (hit < 0 || hit >= list.length) continue;
-        if (list[hit].pid !== cursorPid) {
-          cursorPid = list[hit].pid;
-          account.cursorPid = cursorPid;
-          paint();
-        }
+        /* The view says what the press hit -- the transport band or a row -- and the same reducer
+         * applies it. This program does no hit testing of its own: a second reading of this view's
+         * geometry is how a press lands on the neighbouring row (constraint 320's shape). */
+        const pressed = pressVerb(
+          { rows, parkedOnly, cursorPid, scroll, maxRows, tableW }, at.x, at.y);
+        if (!pressed) continue;
+        if (navigate(pressed).changed) paint();
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;
         const got2 = std.resurface(env, made.fd, ev);

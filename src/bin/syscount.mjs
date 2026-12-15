@@ -65,17 +65,18 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
   WPTR_DOWN, WPTR_LEAVE, WWHEEL_PAGE, WWHEEL_COALESCED,
-  WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, keyBytesOf, keysymOf, wheelAt,
+  keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME,
 } from "/src/abi.mjs";
 
 import {
-  CEILING_MS, DEFAULT_H, GRID_W, HEAD_H,
+  CEILING_MS, DEFAULT_H, GRID_W,
   NAME, POLL_MS, ROWS_WANTED, ROW_H,
   SAMPLE_MS, SORTS, SYSCOUNT_METRICS, TRACE_PATH,
-  makeCounter, maxScrollFor, nextAvailableSort, parseTrace,
+  applyVerb, makeCounter, maxScrollFor, nextAvailableSort, parseTrace,
+  pressVerb, verbOf,
   render, statusOf, sample as viewSample,
 } from "/src/views/syscount.mjs";
 
@@ -206,14 +207,6 @@ export function run(env) {
     setScroll(clamp(scroll));
   };
 
-  /** The inverse of `rowTopAt`, in CSS px, and the bounds are the viewport band and not the table:
-   *  A press on the census, on the column header or below the last drawn row must find nothing. */
-  const rowAt = (y) => {
-    if (y < HEAD_H || y >= HEAD_H + maxRows * ROW_H) return -1;
-    const i = SYSCOUNT_METRICS.rowAt(y, scroll);
-    return i >= 0 && i < table.length ? i : -1;
-  };
-
   /** Scroll the least that puts row `i` wholly inside the viewport. */
   const ensureVisible = (i) => {
     const top = i * ROW_H;
@@ -231,6 +224,18 @@ export function run(env) {
     cursor = table.length ? Math.min(Math.max(0, cursor), table.length - 1) : 0;
     account.cursorRow = table.length ? cursor : -1;
     account.cursorCall = table.length ? table[cursor].name : "";
+  };
+
+  /** One verb through the view's own reducer, which is the single definition of what a key or a
+   *  press does to this view -- the unified inspector applies the same verbs to its own state.
+   *  The locals are handed over and taken back, because `cursor`, `sortAt`, `excludeSelf` and
+   *  `scroll` are `let` bindings an object cannot alias. `table` is replaced wholesale by
+   *  `rebuild`, so it is read in and never written back. */
+  const navigate = (verb) => {
+    const st = { table, cursor, sortAt, excludeSelf, scroll, maxRows, account };
+    const done = applyVerb(st, verb);
+    ({ cursor, sortAt, excludeSelf, scroll } = st);
+    return done;
   };
 
   /** The one place the table is built, so the account's row count, the cursor's clamp and the
@@ -358,31 +363,17 @@ export function run(env) {
     for (const ev of evs) {
       lastWake = performance.now();
       if (ev.type === WEV_KEY) {
-        /* A keysym first, because a keysym and a key's bytes are disjoint and exhaustive
-         * (`keysymOf` in src/abi.mjs), so the byte reader below never sees an arrow. */
-        const sym = keysymOf(ev);
-        if (sym) {
-          /* The cursor indexes the table and NOT the viewport, so a reader can reach and read a
-           * Row below the fold. `moveCursorTo` answers whether anything moved, so an unmodified
-           * key at either end of the table costs no repaint. */
-          const moveCursorTo = (to) => {
-            if (!table.length) return false;
-            const want = Math.max(0, Math.min(table.length - 1, to));
-            if (want === cursor) return false;
-            cursor = want;
-            publishCursor();
-            ensureVisible(cursor);
-            return true;
-          };
-          if (sym === WKEY_DOWN) { if (moveCursorTo(cursor + 1)) paint(); }
-          else if (sym === WKEY_UP) { if (moveCursorTo(cursor - 1)) paint(); }
-          else if (sym === WKEY_HOME) { if (moveCursorTo(0)) paint(); }
-          else if (sym === WKEY_END) { if (moveCursorTo(table.length - 1)) paint(); }
-          continue;
+        /* `q` is this PROGRAM's -- it ends a process, where the unified inspector hosting the same
+         * view has a window to close. A keysym is tested first because a keysym and a key's bytes
+         * are disjoint and exhaustive (`keysymOf` in src/abi.mjs), so the byte reader never sees
+         * an arrow. Every other key is the view's, through its own `verbOf` and `navigate`. */
+        if (!keysymOf(ev)) {
+          const text = new TextDecoder().decode(keyBytesOf(ev));
+          if (text === "q") { why = "the reader asked to quit"; break; }
         }
-        const text = new TextDecoder().decode(keyBytesOf(ev));
-        if (text === "q") { why = "the reader asked to quit"; break; }
-        if (text === "r") {
+        const verb = verbOf(ev);
+        if (!verb) continue;
+        if (verb === "reread") {
           /* An immediate sample, and the timer is reset with it. Leaving `lastSample` alone would
            * Make the next timed sample arrive a fraction of a second later and publish a
            * `lastSampleMs` that describes neither interval. */
@@ -391,26 +382,23 @@ export function run(env) {
           lastSample = at;
           sample();
           paint();
-        } else if (text === "s") {
-          sortAt = (sortAt + 1) % SORTS.length;
-          account.sorts += 1;
-          rebuild();
-          ensureVisible(cursor);
-          paint();
-        } else if (text === "m") {
-          excludeSelf = !excludeSelf;
-          rebuild();
-          paint();
-        } else if (text === "z") {
-          counter.zero();
-          account.zeros += 1;
+          continue;
+        }
+        if (verb === "zero") {
           /* The ring's own figures are *NOT* zeroed, and that is the point of the key: `written`
            * And `dropped` are the kernel's counters and this program does not own them. What `z`
            * clears is this table. A view that zeroed the ring line too would be claiming the
            * kernel had forgotten something. */
+          counter.zero();
+          navigate(verb);
           sample();
-          setScroll(0);
           paint();
+          continue;
+        }
+        {
+          const done = navigate(verb);
+          if (done.rebuild) { rebuild(); ensureVisible(cursor); }
+          if (done.changed) paint();
         }
       } else if (ev.type === WEV_WHEEL) {
         /* The wheel, in the record's own unit. `wheelAt` restores the sign — a scroll up is a
@@ -446,18 +434,18 @@ export function run(env) {
          * leave (constraint 304). */
         if (ev.mods & WPTR_LEAVE) { account.leaves += 1; continue; }
         if (!(ev.mods & WPTR_DOWN)) { account.hovers += 1; continue; }
-        /* CSS pixels, and `rowAt` has no other unit. A `WEV_POINTER` carries surface pixels
+        /* CSS pixels, and `pressVerb` has no other unit. A `WEV_POINTER` carries surface px
          * (constraint 223) and this program's rows are CSS px, so an undivided y selects the wrong
          * row by a margin that grows down the table. `std.cssPointAt` is the one converter, and it
          * restores the sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
-        const hit = rowAt(at.y);
-        if (hit < 0) continue;
+        /* The view says which row the press landed on, and the same reducer moves the cursor
+         * there. This program does no hit testing of its own: a second reading of this view's
+         * geometry is how a press selects the neighbouring row (constraint 320's shape). */
+        const pressed = pressVerb({ table, cursor, scroll, maxRows }, at.x, at.y);
+        if (!pressed) continue;
         account.presses += 1;
-        if (hit === cursor) continue;
-        cursor = hit;
-        publishCursor();
-        paint();
+        if (navigate(pressed).changed) paint();
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;
         const got2 = std.resurface(env, made.fd, ev);

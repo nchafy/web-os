@@ -375,6 +375,221 @@ const maxRowsFor = (hCss, bandH = LEARN_BAND_H) => Math.max(1, Math.min(ROWS_CAP
 /** The furthest the step list may scroll, in CSS px: the rows that do not fit and not one more. */
 export const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
 
+/* ── what a key does here ───────────────────────────────────────────────────────────────── */
+
+/** The keys this view answers. `src/views/debugfs.mjs` carries why the binding is data. */
+export const KEYS = Object.freeze([
+  Object.freeze({ sym: WKEY_RIGHT, verb: "next" }),
+  Object.freeze({ sym: WKEY_LEFT, verb: "prev" }),
+  Object.freeze({ sym: WKEY_PAGE_DOWN, verb: "pageNext" }),
+  Object.freeze({ sym: WKEY_PAGE_UP, verb: "pagePrev" }),
+  Object.freeze({ sym: WKEY_HOME, verb: "first" }),
+  Object.freeze({ sym: WKEY_END, verb: "last" }),
+  Object.freeze({ sym: WKEY_DOWN, verb: "markDown" }),
+  Object.freeze({ sym: WKEY_UP, verb: "markUp" }),
+  Object.freeze({ byte: " ", verb: "pause" }),
+  Object.freeze({ byte: "r", verb: "reread" }),
+  Object.freeze({ byte: "\r", verb: "into" }),
+  Object.freeze({ byte: "\n", verb: "into" }),
+  Object.freeze({ byte: "\u001b", verb: "back" }),
+  Object.freeze({ byte: "b", verb: "back" }),
+  Object.freeze({ byte: "]", verb: "nextLesson" }),
+  Object.freeze({ byte: "[", verb: "prevLesson" }),
+  Object.freeze({ byte: "\\", verb: "unpinLesson" }),
+]);
+
+/** Which verb an event asks for, or "". A keysym first: the two spaces are disjoint. */
+export function verbOf(ev) {
+  const sym = keysymOf(ev);
+  if (sym) {
+    const row = KEYS.find((k) => k.sym === sym);
+    return row ? row.verb : "";
+  }
+  const text = new TextDecoder().decode(keyBytesOf(ev));
+  const row = KEYS.find((k) => k.byte === text);
+  return row ? row.verb : "";
+}
+
+/** The processes alive at the frozen step, in the order the pane draws them. One definition, so the
+ *  mark the reader sees and the pid a drill-down opens cannot come apart. */
+export const procListAt = (records, step) =>
+  [...stateAt(records, step).values()].sort((a, b) => a.pid - b.pid);
+
+/**
+ * Which verb a press at `xCss`/`yCss` asks for, or "". Four targets in order: the transport button,
+ * the timeline band, the process pane and a table row.
+ *
+ * `down` SEPARATES A PRESS FROM A HELD BUTTON AND IT IS LOAD-BEARING. Every target here accepts a
+ * held button, so a drag goes on working and a timeline can be scrubbed rather than only jumped to
+ * -- except the transport, which must take the DOWN only, or one drag across it toggles the tail on
+ * every motion sample the queue delivers. `ev.c` carries `event.buttons` (`pointerAt` in
+ * src/abi.mjs), so a move with a button still held arrives as a drag with no new event.
+ *
+ * `st.bandTop` is the bottom band's top edge for the band the CALLER is drawing, which is `--learn`'s
+ * taller one or the plain one. It is passed rather than derived because the band's height is the
+ * caller's own mode.
+ */
+export function pressVerb(st, xCss, yCss, down = true) {
+  const tableW = st.tableW || TABLE_W;
+  if (down && XRAY_METRICS.inTransport(xCss, yCss, tableW)) return "pause";
+  if (yCss >= CENSUS_H && yCss < STEPS_TOP - COLHEAD_H
+      && xCss >= PAD - 4 && xCss <= PAD + XRAY_METRICS.trackWidthFor(tableW) + 4) {
+    return `stepTo:${XRAY_METRICS.stepAtX(xCss, st.records.length, tableW)}`;
+  }
+  if (st.mode === "steps" && xCss >= XRAY_METRICS.paneLeftFor(tableW) - PANE_GAP
+      && yCss < (st.bandTop || 0)) {
+    /* The pane's own line stepping -- the first process row sits one line below the heading plus
+     * its 2 px gap -- so a press lands on the line it looks like it lands on. */
+    const n = Math.floor((yCss - (CENSUS_H + 6 + LESSON_LEAD + 2)) / LESSON_LEAD);
+    return n >= 0 && n < procListAt(st.records, st.step).length ? `markTo:${n}` : "";
+  }
+  if (yCss < STEPS_TOP || yCss >= STEPS_TOP + st.maxRows * ROW_H) return "";
+  const rows = visibleIn(st.records, st);
+  const i = XRAY_METRICS.rowAt(yCss, st.scroll);
+  return i >= 0 && i < rows.length ? `stepTo:${rows[i]}` : "";
+}
+
+/**
+ * `verb` applied to `st`, the caller's own state object and the only thing mutated.
+ *
+ * `st` carries `{records, step, mode, intoPid, filterPid, paneCursor, scroll, maxRows,
+ * pinnedSubject, lessonScroll, subjectOrder, account}`.
+ *
+ * THREE THINGS COME BACK FOR THE CALLER AND NONE IS DONE HERE, because each is a capability a view
+ * may not hold: `anatomy` is a `/proc` read, `snapshot` is a trace read, and `tail` toggles a
+ * sampling loop that owns a clock. `changed` is whether the picture moved.
+ */
+export function applyVerb(st, verb) {
+  const none = { changed: false, anatomy: false, snapshot: false, tail: false };
+  const moved = (anatomy = true) => ({ changed: true, anatomy, snapshot: false, tail: false });
+  const rows = () => visibleIn(st.records, st);
+  const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor(rows().length, st.maxRows));
+  const setScroll = (v) => {
+    st.scroll = v;
+    if (st.account) {
+      st.account.scrollCss = v;
+      st.account.firstRow = XRAY_METRICS.firstRowAt(v);
+    }
+  };
+  const setLessonScroll = (v) => {
+    st.lessonScroll = Math.max(0, v);
+    if (st.account) st.account.lessonScroll = st.lessonScroll;
+  };
+  const ensureVisible = (i) => {
+    const top = i * ROW_H;
+    if (top < st.scroll) setScroll(clamp(top));
+    else if (top + ROW_H > st.scroll + st.maxRows * ROW_H) {
+      setScroll(clamp(top + ROW_H - st.maxRows * ROW_H));
+    }
+  };
+  const moveStep = (delta) => {
+    const list = rows();
+    if (!list.length) return none;
+    let at = list.indexOf(st.step);
+    if (at < 0) {
+      /* THE CURSOR IS OUTSIDE THE FILTER, so a step moves it to the first visible record rather
+       * than refusing: entering a drill-down from a record of another process must land
+       * somewhere. */
+      at = 0;
+      st.step = list[0];
+    } else {
+      const to = Math.max(0, Math.min(list.length - 1, at + delta));
+      if (to === at) return none;
+      at = to;
+      st.step = list[at];
+    }
+    ensureVisible(at);
+    setLessonScroll(0);
+    return moved();
+  };
+  const setStepTo = (recordIndex) => {
+    const list = rows();
+    const at = list.indexOf(recordIndex);
+    if (at < 0 || st.step === recordIndex) return none;
+    st.step = recordIndex;
+    ensureVisible(at);
+    setLessonScroll(0);
+    return moved();
+  };
+  const stepLesson = (delta) => {
+    const order = st.subjectOrder || [];
+    if (!order.length) return none;
+    if (!st.pinnedSubject) {
+      st.pinnedSubject = delta > 0 ? order[0] : order[order.length - 1];
+    } else {
+      const at = order.indexOf(st.pinnedSubject);
+      st.pinnedSubject = order[(at + delta + order.length) % order.length];
+    }
+    setLessonScroll(0);
+    return moved();
+  };
+  if (verb.startsWith("stepTo:")) return setStepTo(Number(verb.slice(7)));
+  if (verb.startsWith("markTo:")) {
+    const to = Number(verb.slice(7));
+    if (to === st.paneCursor || to < 0 || to >= procListAt(st.records, st.step).length) return none;
+    st.paneCursor = to;
+    return { changed: true, anatomy: false, snapshot: false, tail: false };
+  }
+  switch (verb) {
+    case "next": return moveStep(1);
+    case "prev": return moveStep(-1);
+    case "pageNext": return moveStep(st.maxRows);
+    case "pagePrev": return moveStep(-st.maxRows);
+    case "first": {
+      const list = rows();
+      return list.length ? setStepTo(list[0]) : none;
+    }
+    case "last": {
+      const list = rows();
+      return list.length ? setStepTo(list[list.length - 1]) : none;
+    }
+    case "markDown":
+    case "markUp": {
+      /* UP AND DOWN MOVE THE **PROCESS** MARK, NOT THE STEP, and that is the drill-down's whole
+       * affordance: left/right walk TIME and up/down walk the processes alive at this moment in it.
+       * In PROCESS mode there is one process, so they step instead. */
+      const d = verb === "markDown" ? 1 : -1;
+      if (st.mode === "process") return moveStep(d);
+      const n = procListAt(st.records, st.step).length;
+      const to = Math.max(0, Math.min(n - 1, st.paneCursor + d));
+      if (to === st.paneCursor) return none;
+      st.paneCursor = to;
+      return { changed: true, anatomy: false, snapshot: false, tail: false };
+    }
+    case "into": {
+      /* GO INTO THE MARKED PROCESS -- the owner's second sentence. `procListAt` is what the pane
+       * drew, so the mark and the pid cannot come apart. */
+      if (st.mode !== "steps") return none;
+      const pick = procListAt(st.records, st.step)[st.paneCursor];
+      if (!pick) return none;
+      st.mode = "process";
+      st.intoPid = pick.pid;
+      const list = rows();
+      if (list.length && !list.includes(st.step)) st.step = list[list.length - 1];
+      setScroll(clamp(maxScrollFor(list.length, st.maxRows)));
+      return moved();
+    }
+    case "back":
+      if (st.mode !== "process") return none;
+      st.mode = "steps";
+      st.intoPid = 0;
+      setScroll(clamp(st.scroll));
+      return moved();
+    case "nextLesson": return stepLesson(1);
+    case "prevLesson": return stepLesson(-1);
+    case "unpinLesson":
+      if (!st.pinnedSubject) return none;
+      st.pinnedSubject = "";
+      setLessonScroll(0);
+      return moved();
+    case "pause":
+      return { changed: false, anatomy: false, snapshot: false, tail: true };
+    case "reread":
+      return { changed: false, anatomy: false, snapshot: true, tail: false };
+    default: return none;
+  }
+}
+
 /** How many characters of MONOSPACE text fit `wCss` CSS px at `sizeCss`. The one wrap arithmetic,
  *  and it is ratio-free because `MONO_ADVANCE_PER_PX` is (see its docstring in `src/abi.mjs`).
  *  Re-exported under the name this program's callers already use; the definition moved to

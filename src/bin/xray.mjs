@@ -61,20 +61,20 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
   WPTR_DOWN, WPTR_LEAVE, WWHEEL_PAGE, WWHEEL_COALESCED,
-  WKEY_UP, WKEY_DOWN, WKEY_LEFT, WKEY_RIGHT, WKEY_HOME, WKEY_END,
-  WKEY_PAGE_UP, WKEY_PAGE_DOWN, keyBytesOf, keysymOf, wheelAt,
+  keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME, errName,
 } from "/src/abi.mjs";
 
 import {
-  CAPTURE_MS, CEILING_MS, CENSUS_H, COLHEAD_H,
+  CAPTURE_MS, CEILING_MS,
   DEFAULT_H, HISTORY_MAX, LEARN_BAND_H, LESSON_LEAD,
-  LESSON_LINES, NAME, PAD, PANE_GAP,
+  LESSON_LINES, NAME, PAD,
   PLAIN_BAND_H, POLL_MS, ROWS_WANTED, ROW_H,
   STEPS_TOP, TABLE_W, TEXT_PX, TRACE_PATH,
-  XRAY_METRICS, maxScrollFor, monoFit, pairCalls,
+  XRAY_METRICS, applyVerb, maxScrollFor, monoFit, pairCalls,
+  pressVerb, procListAt, verbOf,
   parseKeyed, parseTrace, readLessons, render,
   readAnatomy as viewReadAnatomy,
   capture as viewCapture,
@@ -363,18 +363,6 @@ export function run(env) {
    */
   const subjectOrder = [...lessons.bySubject.keys()].sort();
 
-  const stepLesson = (delta) => {
-    if (!subjectOrder.length) return false;
-    if (!pinnedSubject) {
-      pinnedSubject = delta > 0 ? subjectOrder[0] : subjectOrder[subjectOrder.length - 1];
-    } else {
-      const at = subjectOrder.indexOf(pinnedSubject);
-      pinnedSubject = subjectOrder[(at + delta + subjectOrder.length) % subjectOrder.length];
-    }
-    setLessonScroll(0);
-    return true;
-  };
-
   /* ── THE ANATOMY PANE ──────────────────────────────────────────────────────────────────────────
    * The kernel structure the step's call touched, read out of `/proc`. The PATH comes from the
    * lesson's `reads:` field with `<pid>` substituted, so this program holds no map from a syscall to
@@ -449,38 +437,22 @@ export function run(env) {
     paint();
   };
 
-  const moveStep = (delta) => {
-    const rows = visible();
-    if (!rows.length) return false;
-    let at = rows.indexOf(step);
-    if (at < 0) {
-      /* THE CURSOR IS OUTSIDE THE FILTER, so a step moves it to the first visible record rather
-       * than refusing: entering a drill-down from a record of another process must land somewhere. */
-      at = 0;
-      step = rows[0];
-    } else {
-      const to = Math.max(0, Math.min(rows.length - 1, at + delta));
-      if (to === at) return false;
-      at = to;
-      step = rows[at];
-    }
-    ensureVisible(at);
-    setLessonScroll(0);
-    publish();
-    readAnatomy();
-    return true;
-  };
-
-  const setStepTo = (recordIndex) => {
-    const rows = visible();
-    const at = rows.indexOf(recordIndex);
-    if (at < 0 || step === recordIndex) return false;
-    step = recordIndex;
-    ensureVisible(at);
-    setLessonScroll(0);
-    publish();
-    readAnatomy();
-    return true;
+  /** One verb through the view's own reducer, which is the single definition of what a key or a
+   *  press does to this view -- the unified inspector applies the same verbs to its own state.
+   *  The locals are handed over and taken back, because every one of them is a `let` binding an
+   *  object cannot alias. `publish` and `readAnatomy` are performed HERE and not in the reducer:
+   *  the first writes this program's account and the second is a `/proc` read, which is a
+   *  capability `src/views/` may not hold. */
+  const navigate = (verb, { down = true } = {}) => {
+    const st = {
+      records, step, mode, intoPid, filterPid, paneCursor, scroll, maxRows,
+      pinnedSubject, lessonScroll, subjectOrder, tableW, bandTop: bandTop(), account,
+    };
+    const done = typeof verb === "function" ? verb(st, down) : applyVerb(st, verb);
+    ({ step, mode, intoPid, paneCursor, scroll, pinnedSubject, lessonScroll } = st);
+    if (done.changed) publish();
+    if (done.anatomy) readAnatomy();
+    return done;
   };
 
   /* ── THE SNAPSHOT ──────────────────────────────────────────────────────────────────────────── */
@@ -534,7 +506,10 @@ export function run(env) {
 
   /** The process list the pane draws and `enter` indexes — ONE definition, so the mark and the pid
    *  a drill-down takes cannot come apart. */
-  const procList = () => [...stateAt(records, step).values()].sort((a, b) => a.pid - b.pid);
+  /** The processes alive at the frozen step, in the order the pane draws them. The view's own
+   *  `procListAt`, so the mark a reader sees, the pid a drill-down opens and the rows drawn
+   *  are one list. */
+  const procList = () => procListAt(records, step);
 
   /* ── THE PAINT ─────────────────────────────────────────────────────────────────────────────── */
 
@@ -606,77 +581,29 @@ export function run(env) {
     for (const ev of evs) {
       lastWake = performance.now();
       if (ev.type === WEV_KEY) {
-        // A KEYSYM FIRST, because a keysym and a key's bytes are disjoint and exhaustive
-        // (`keysymOf` in src/abi.mjs), so the byte reader below never sees an arrow.
-        const sym = keysymOf(ev);
-        if (sym) {
-          const rows = visible();
-          if (sym === WKEY_RIGHT) { if (moveStep(1)) paint(); }
-          else if (sym === WKEY_LEFT) { if (moveStep(-1)) paint(); }
-          else if (sym === WKEY_PAGE_DOWN) { if (moveStep(maxRows)) paint(); }
-          else if (sym === WKEY_PAGE_UP) { if (moveStep(-maxRows)) paint(); }
-          else if (sym === WKEY_HOME) { if (rows.length && setStepTo(rows[0])) paint(); }
-          else if (sym === WKEY_END) {
-            if (rows.length && setStepTo(rows[rows.length - 1])) paint();
-          } else if (sym === WKEY_DOWN || sym === WKEY_UP) {
-            /* UP AND DOWN MOVE THE **PROCESS** MARK, NOT THE STEP, and that is the drill-down's
-             * whole affordance: left/right walk TIME and up/down walk the processes alive at this
-             * moment in it. In PROCESS mode there is one process, so they step instead. */
-            if (mode === "process") {
-              if (moveStep(sym === WKEY_DOWN ? 1 : -1)) paint();
-            } else {
-              const n = procList().length;
-              const to = Math.max(0, Math.min(n - 1, paneCursor + (sym === WKEY_DOWN ? 1 : -1)));
-              if (to !== paneCursor) { paneCursor = to; publish(); paint(); }
-            }
-          }
-          continue;
+        /* `q` is this PROGRAM's -- it ends a process, where the unified inspector hosting the same
+         * view has a window to close. A keysym is tested first because a keysym and a key's bytes
+         * are disjoint and exhaustive (`keysymOf` in src/abi.mjs), so the byte reader never sees
+         * an arrow. Every other key is the view's, through its own `verbOf` and `navigate`. */
+        if (!keysymOf(ev)) {
+          const text = new TextDecoder().decode(keyBytesOf(ev));
+          if (text === "q") { why = "the reader asked to quit"; break; }
         }
-        const text = new TextDecoder().decode(keyBytesOf(ev));
-        if (text === "q") { why = "the reader asked to quit"; break; }
-        if (text === " ") { toggleTail(); continue; }
-        if (text === "r") {
-          /* A NEW SNAPSHOT, WHICH IS THE ONLY THING IN THIS WINDOW THAT COSTS SYSCALLS. `missed`
-           * will move if more than a window went by since the last one, which is the honest record
-           * of a reader's own gap in history. */
-          const r = snapshot();
-          if (r < 0 && r !== -EINTR) { why = `${TRACE_PATH}: ${std.errnoName(r)}`; break; }
-          paint();
-        } else if (text === "\r" || text === "\n") {
-          /* GO INTO THE MARKED PROCESS — the owner's second sentence. `procList` is what the pane
-           * drew, so the mark and the pid cannot come apart. */
-          if (mode === "steps") {
-            const pick = procList()[paneCursor];
-            if (pick) {
-              mode = "process";
-              intoPid = pick.pid;
-              const rows = visible();
-              if (rows.length && !rows.includes(step)) step = rows[rows.length - 1];
-              setScroll(clamp(maxScrollFor(rows.length, maxRows)));
-              publish();
-              readAnatomy();
-              paint();
-            }
-          }
-        } else if (text === "\u001b" || text === "b") {
-          if (mode === "process") {
-            mode = "steps";
-            intoPid = 0;
-            setScroll(clamp(scroll));
-            publish();
-            readAnatomy();
+        const verb = verbOf(ev);
+        if (!verb) continue;
+        {
+          const done = navigate(verb);
+          if (done.tail) { toggleTail(); continue; }
+          if (done.snapshot) {
+            /* A NEW SNAPSHOT, WHICH IS THE ONLY THING IN THIS WINDOW THAT COSTS SYSCALLS. `missed`
+             * will move if more than a window went by since the last one, which is the honest
+             * record of a reader's own gap in history. */
+            const r = snapshot();
+            if (r < 0 && r !== -EINTR) { why = `${TRACE_PATH}: ${std.errnoName(r)}`; break; }
             paint();
+            continue;
           }
-        } else if (text === "]" || text === "[") {
-          if (stepLesson(text === "]" ? 1 : -1)) { publish(); readAnatomy(); paint(); }
-        } else if (text === "\\") {
-          if (pinnedSubject) {
-            pinnedSubject = "";
-            setLessonScroll(0);
-            publish();
-            readAnatomy();
-            paint();
-          }
+          if (done.changed) paint();
         }
       } else if (ev.type === WEV_WHEEL) {
         /* THE WHEEL, AND **THE AIM DECIDES WHICH PANE IT SCROLLS**. `src/bin/top.mjs` discards the
@@ -730,45 +657,19 @@ export function run(env) {
          * row by a margin that grows down the list. `std.cssPointAt` is the one converter and it
          * restores the sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
-        const paneLeft = XRAY_METRICS.paneLeftFor(tableW);
-        /* **THE PAUSE/PLAY BUTTON, AND IT TAKES THE DOWN ONLY.** Every other target in this window
-         * accepts a held button so a drag keeps working; a transport control must not, or one drag
-         * across it toggles the tail on every motion sample the queue delivers. `inTransport` is
-         * the hit test `transportBoxFor` declares, so this cannot drift from what was drawn. */
-        if ((ev.mods & WPTR_DOWN) && XRAY_METRICS.inTransport(at.x, at.y, tableW)) {
-          toggleTail();
-          continue;
-        }
-        /* **A SCRUB IS A PRESS OR A DRAG ON THE TIMELINE BAND.** The drag half is what makes it a
-         * scrub rather than a jump, and it needs no new event: `ev.c` carries `event.buttons`
-         * (`pointerAt` in src/abi.mjs), so a MOVE with a button still held is a drag and arrives
-         * here already — the same field `src/bin/top.mjs` uses to tell a hover from a drag. */
-        if (at.y >= CENSUS_H && at.y < STEPS_TOP - COLHEAD_H
-            && at.x >= PAD - 4 && at.x <= PAD + XRAY_METRICS.trackWidthFor(tableW) + 4) {
-          const to = XRAY_METRICS.stepAtX(at.x, records.length, tableW);
-          account.scrubs += 1;
-          if (setStepTo(to)) paint();
-          continue;
-        }
-        if (mode === "steps" && at.x >= paneLeft - PANE_GAP
-            && at.y < bandTop()) {
-          /* A PRESS IN THE PROCESS PANE MOVES THE MARK, which is the pointer's half of up/down. The
-           * arithmetic is the pane's own line stepping — the first process row sits one line below
-           * the heading plus its 2 px gap — so a press lands on the line it looks like it lands on. */
-          const firstLineY = CENSUS_H + 6 + LESSON_LEAD + 2;
-          const n = Math.floor((at.y - firstLineY) / LESSON_LEAD);
-          if (n >= 0 && n < procList().length && n !== paneCursor) {
-            paneCursor = n;
-            publish();
-            paint();
-          }
-          continue;
-        }
-        if (at.y < STEPS_TOP || at.y >= STEPS_TOP + maxRows * ROW_H) continue;
-        const rows = visible();
-        const hit = XRAY_METRICS.rowAt(at.y, scroll);
-        if (hit < 0 || hit >= rows.length) continue;
-        if (setStepTo(rows[hit])) paint();
+        /* The view says which of its four targets the press hit -- the transport, the timeline, the
+         * process pane or a row -- and the same reducer applies it. This program does no hit
+         * testing of its own: a second reading of this view's geometry is how a press lands on the
+         * neighbouring row (constraint 320's shape). `down` separates a press from a held button
+         * and only the transport reads it; `pressVerb`'s docstring carries why. */
+        const down = (ev.mods & WPTR_DOWN) !== 0;
+        const pressed = navigate((st) => {
+          const verb = pressVerb(st, at.x, at.y, down);
+          if (verb.startsWith("stepTo:") && at.y < STEPS_TOP) account.scrubs += 1;
+          return verb ? applyVerb(st, verb) : { changed: false, anatomy: false, tail: false };
+        }, { down });
+        if (pressed.tail) { toggleTail(); continue; }
+        if (pressed.changed) paint();
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;
         const got2 = std.resurface(env, made.fd, ev);

@@ -43,6 +43,9 @@ import { renderTrace, TRACE_RENDER_LIMIT } from "../../src/kernel/devfs.mjs";
 import {
   SYS_NAME, DL_MAX_OPS, MONO_ADVANCE_PER_PX, textOpCount, encodeTextRun,
 } from "../../src/abi.mjs";
+/* The whole namespace too, for the `WKEY_*` table the key clauses resolve a bound keysym through.
+ * A name-to-number map written out here would be the second copy of the ABI's own. */
+import * as ABI from "../../src/abi.mjs";
 import fs from "node:fs";
 
 /* The program, imported as it ships. The `/src/` spelling is what the kernel loads and what
@@ -587,12 +590,20 @@ function runClauses({
           : `${openers.length} row(s), ${dropped.length} unreadable`
             + (dropped.length ? `: ${JSON.stringify(dropped[0])}` : ""));
 
-      /* Every single-letter key the program binds is documented, and every single-letter row is
-       * Bound. Derived from the source in both directions, which is 380's rule: A key drawn for a
-       * reader to press must be derived from what it names or asserted against it, and the three
-       * sightings in that entry are all a string nobody checked. */
+      /* Every single-letter key the view binds is documented, and every single-letter row is
+       * Bound. Derived in both directions, which is 380's rule: A key drawn for a reader to press
+       * must be derived from what it names or asserted against it, and the three sightings in that
+       * entry are all a string nobody checked.
+       *
+       * READ OFF `KEYS` AND NOT SCRAPED FROM THE PROGRAM. The binding is the view's own frozen
+       * table now, so the two readers -- the standalone and the unified inspector -- cannot answer
+       * a key differently; a regex over `src/bin/syscount.mjs` found only `q` once they moved,
+       * which is this clause going red over a tree that had got BETTER. The program's own `q` is
+       * added because it is genuinely the program's: it ends a process, and a hosted view has none
+       * to end. */
       const labels = parsed.filter(Boolean).map((p) => p[1]);
-      const bound = [...src.matchAll(/text === "(.)"/g)].map((m2) => m2[1]);
+      const bound = [...SC.KEYS.filter((k) => k.byte).map((k) => k.byte),
+        ...[...src.matchAll(/text === "(.)"/g)].map((m2) => m2[1])];
       const documented = labels.filter((l) => l.length === 1);
       const undocumented = bound.filter((k) => !labels.includes(k));
       const unbound = documented.filter((k) => !bound.includes(k));
@@ -606,7 +617,12 @@ function runClauses({
        * Program binds. A map with a hole would silently skip a binding, so the clause fails on an
        * uncovered name rather than passing over it. */
       const KEYSYM_ROW = { UP: "arrows", DOWN: "arrows", HOME: "home", END: "end" };
-      const syms = [...new Set([...src.matchAll(/sym === WKEY_(\w+)/g)].map((m2) => m2[1]))];
+      /* The keysyms the view binds, by name, resolved through the ABI's own table rather than by a
+       * regex for the same reason as the letters above. */
+      const SYM_NAME = Object.fromEntries(
+        Object.keys(ABI).filter((k) => /^WKEY_[A-Z_]+$/.test(k) && k !== "WKEY_MAX")
+          .map((k) => [ABI[k], k.slice(5)]));
+      const syms = [...new Set(SC.KEYS.filter((k) => k.sym).map((k) => SYM_NAME[k.sym]))];
       const uncovered = syms.filter((s) => !KEYSYM_ROW[s]);
       const wantRows = [...new Set(syms.map((s) => KEYSYM_ROW[s]).filter(Boolean))];
       const missingRows = wantRows.filter((r) => !labels.includes(r));

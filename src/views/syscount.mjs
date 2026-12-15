@@ -425,6 +425,107 @@ const maxRowsFor = (hCss) =>
  *  the end and reports the program wrong. */
 export const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
 
+/* ── what a key does here ───────────────────────────────────────────────────────────────── */
+
+/** The keys this view answers. `src/views/debugfs.mjs` carries why the binding is data. */
+export const KEYS = Object.freeze([
+  Object.freeze({ sym: WKEY_DOWN, verb: "down" }),
+  Object.freeze({ sym: WKEY_UP, verb: "up" }),
+  Object.freeze({ sym: WKEY_HOME, verb: "first" }),
+  Object.freeze({ sym: WKEY_END, verb: "last" }),
+  Object.freeze({ byte: "s", verb: "sort" }),
+  Object.freeze({ byte: "m", verb: "excludeSelf" }),
+  Object.freeze({ byte: "z", verb: "zero" }),
+  Object.freeze({ byte: "r", verb: "reread" }),
+]);
+
+/** Which verb an event asks for, or "". A keysym first: the two spaces are disjoint. */
+export function verbOf(ev) {
+  const sym = keysymOf(ev);
+  if (sym) {
+    const row = KEYS.find((k) => k.sym === sym);
+    return row ? row.verb : "";
+  }
+  const text = new TextDecoder().decode(keyBytesOf(ev));
+  const row = KEYS.find((k) => k.byte === text);
+  return row ? row.verb : "";
+}
+
+/** Which verb a press at `yCss` asks for, or "". The row bounds are the viewport band, so a press
+ *  on the census, the column heads or below the last drawn row finds nothing. */
+export function pressVerb(st, xCss, yCss) {
+  if (yCss < HEAD_H || yCss >= HEAD_H + st.maxRows * ROW_H) return "";
+  const i = SYSCOUNT_METRICS.rowAt(yCss, st.scroll);
+  return i >= 0 && i < (st.table || []).length ? `cursorTo:${i}` : "";
+}
+
+/**
+ * `verb` applied to `st`, the caller's own state object and the only thing mutated.
+ *
+ * `st` carries `{table, cursor, sortAt, excludeSelf, scroll, maxRows, account}`. The reducer owns
+ * the cursor and the scroll that follows it, and the two flags; it issues no syscall, reads no clock
+ * and touches no counter.
+ *
+ * `rebuild` and `zero` come back for the caller, and they are two returns and not one: REBUILDING
+ * READS `counter.rows()` AND RE-RESOLVES THE SORT, which is the caller's table and the caller's
+ * counter. A reducer that reordered the table here would be a second definition of the one place
+ * the row count, the cursor's clamp and the pixels are made to agree (`rebuild` in
+ * `src/bin/syscount.mjs`).
+ */
+export function applyVerb(st, verb) {
+  const none = { changed: false, reread: false, rebuild: false, zero: false };
+  const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor((st.table || []).length, st.maxRows));
+  const setScroll = (v) => {
+    st.scroll = v;
+    if (st.account) {
+      st.account.scrollCss = v;
+      st.account.firstRow = SYSCOUNT_METRICS.firstRowAt(v);
+    }
+  };
+  const ensureVisible = (i) => {
+    const top = i * ROW_H;
+    if (top < st.scroll) setScroll(clamp(top));
+    else if (top + ROW_H > st.scroll + st.maxRows * ROW_H) {
+      setScroll(clamp(top + ROW_H - st.maxRows * ROW_H));
+    }
+  };
+  /* The cursor indexes the TABLE and not the viewport, so a reader can reach a row below the fold.
+   * It answers whether anything moved, so an unmodified key at either end costs no repaint. */
+  const moveCursorTo = (to) => {
+    const table = st.table || [];
+    if (!table.length) return none;
+    const want = Math.max(0, Math.min(table.length - 1, to));
+    if (want === st.cursor) return none;
+    st.cursor = want;
+    if (st.account) {
+      st.account.cursorRow = want;
+      st.account.cursorCall = table[want].name;
+    }
+    ensureVisible(want);
+    return { changed: true, reread: false, rebuild: false, zero: false };
+  };
+  if (verb.startsWith("cursorTo:")) return moveCursorTo(Number(verb.slice(9)));
+  switch (verb) {
+    case "down": return moveCursorTo(st.cursor + 1);
+    case "up": return moveCursorTo(st.cursor - 1);
+    case "first": return moveCursorTo(0);
+    case "last": return moveCursorTo((st.table || []).length - 1);
+    case "sort":
+      st.sortAt = (st.sortAt + 1) % SORTS.length;
+      if (st.account) st.account.sorts = (st.account.sorts || 0) + 1;
+      return { changed: true, reread: false, rebuild: true, zero: false };
+    case "excludeSelf":
+      st.excludeSelf = !st.excludeSelf;
+      return { changed: true, reread: false, rebuild: true, zero: false };
+    case "zero":
+      if (st.account) st.account.zeros = (st.account.zeros || 0) + 1;
+      setScroll(0);
+      return { changed: true, reread: false, rebuild: false, zero: true };
+    case "reread": return { changed: false, reread: true, rebuild: false, zero: false };
+    default: return none;
+  }
+}
+
 /** The gap a right-aligned run has to live in, when a left-aligned run shares its baseline.
  *
  *  Each of the four census lines pairs a figure at `PAD` with a loss or a caveat at `right`, both
