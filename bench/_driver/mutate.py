@@ -144,10 +144,15 @@ def run(*, subject: pathlib.Path, probe: pathlib.Path, mutations: Dict[str, dict
             print()
     finally:
         subject.write_text(original, encoding="utf-8")
-        if subject.read_text(encoding="utf-8") != original:
+        # Recorded, NOT returned. A `return` here would swallow whatever exception is unwinding
+        # through this block, so the operator would be told the subject was not restored and never
+        # what went wrong in the loop above - and the traceback is the half that says why.
+        restored = subject.read_text(encoding="utf-8") == original
+        if not restored:
             print("THE SUBJECT WAS NOT RESTORED. Fix %s before trusting anything."
                   % subject.relative_to(repo))
-            return 3
+    if not restored:
+        return 3
     after, _ = run_probe(probe, repo)
     if after is None or after["failed"]:
         print("the subject was restored byte-for-byte but the probe now fails; that is a bug in "

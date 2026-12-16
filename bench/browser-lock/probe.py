@@ -212,20 +212,31 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {name}: second acquire - first release = {gap:+.2f}s ({shape})")
     if failed:
         return 1
-    if gaps.get("unlocked", -1.0) > 0:
+    # Each clause reads a case that RAN. `gaps.get(name, <passing value>)` was a defect: under
+    # `--mode locked` it defaulted the other two to passing, fell through every guard, and printed
+    # the three-property verdict below having measured one of them. A case that did not run is
+    # named as not run, and the composite claim is made only when all three are in hand.
+    if "unlocked" in gaps and gaps["unlocked"] > 0:
         # The whole point of the inverted case. Without an overlap here the locked run's
         # non-overlap could be anything - a Chrome too slow to double up, a host too busy - and
         # claiming the lock excludes would be claiming it from a control that cannot fail.
         print("  THE CONTROL DID NOT FAIL: the unlocked windows did not overlap either, so this "
               "run says NOTHING about whether the lock excludes.")
         return 1
-    if gaps.get("locked", 1.0) <= 0:
+    if "locked" in gaps and gaps["locked"] <= 0:
         print("  LOCK DOES NOT EXCLUDE: two processes held a browser at once with the lock on.")
         return 1
-    if gaps.get("threads", -1.0) > 0:
+    if "threads" in gaps and gaps["threads"] > 0:
         print("  REFCOUNT IS WRONG: two browsers in one process did not overlap, so the lock is "
               "per instance and `scripts/check.py --jobs N` would hang.")
         return 1
+    absent = [name for name in cases if name not in gaps]
+    if absent:
+        print("  measured %s and held. NOT MEASURED: %s - this run makes no claim about %s."
+              % (", ".join(gaps), ", ".join(absent),
+                 "exclusion" if "locked" in absent else
+                 "whether the control can fail" if "unlocked" in absent else "the refcount"))
+        return 0
     print("  the lock excludes between processes, overlaps with it disabled, and does not "
           "serialize browsers inside one process.")
     return 0

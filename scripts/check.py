@@ -1964,7 +1964,7 @@ class Env:
         return len(hits)
 
     def _drain_console(self, *, quiesce: float = 0.0,
-                       quiet_polls: int = 0) -> None:
+                       quiet_polls: int = -1) -> None:
         # A round trip first: cdp.py only reads events off the socket during a call, so without
         # one a late console error is attributed to the next check or dropped by the next
         # navigate's drain_events (cdp.py:171).
@@ -15797,13 +15797,6 @@ def run_daemon(args) -> int:
     epochs = itertools.count(1)
     served = 0
     with contextlib.ExitStack() as stack:
-        servings: Dict[str, Serving] = {}
-        for name in phase.roots:
-            root_dir, canonical = phase.roots[name]
-            servings[name] = stack.enter_context(serve(
-                root_dir, canonical=canonical, port=0, isolate=phase.isolated, csp=phase.csp,
-                documents=tuple(dict.fromkeys(
-                    documents[c.name] for c in phase.checks if c.root == name))))
         instance = stack.enter_context(cdp.Browser())
         page = instance.page()
         page.call("Runtime.enable")
@@ -15821,8 +15814,9 @@ def run_daemon(args) -> int:
         listener.settimeout(DAEMON_IDLE_S)
         print("check.py daemon  %s  socket %s  idle exit after %.0fs"
               % (page.call("Browser.getVersion").get("product") or "?", path, DAEMON_IDLE_S))
-        print("  served    %s" % "  ".join(
-            "%s=%s" % (name, servings[name].base) for name in sorted(servings)))
+        print("  warm      the browser only. THE SERVERS ARE PER REQUEST: a Serving's log is "
+              "append-only, and one held open for the daemon's life would let request 1's 404 be "
+              "witnessed against request 2 and every request after it.")
         print("  THIS PROCESS HOLDS THE BROWSER LOCK until it exits. Every other harness process "
               "on this machine waits behind it.")
         sys.stdout.flush()
@@ -15846,7 +15840,8 @@ def run_daemon(args) -> int:
                                                   % error}) + "\n").encode("utf-8"))
                     continue
                 served += 1
-                code, output = _daemon_run(request, phase, documents, servings, page, epochs)
+                code, output = _daemon_run(request, phase, documents, page, epochs,
+                                           pathlib.Path(args.root).resolve())
                 with contextlib.suppress(OSError):
                     conn.sendall((json.dumps({"code": code, "output": output}) + "\n")
                                  .encode("utf-8"))
@@ -15868,9 +15863,17 @@ def _recv_line(conn: socket.socket) -> str:
 
 
 def _daemon_run(request: Dict[str, Any], phase: Phase, documents: Dict[str, str],
-                servings: Dict[str, Serving], page: Session,
-                epochs: Iterator[int]) -> Tuple[int, str]:
-    """One request, measured on the warm page, with the report captured rather than printed."""
+                page: Session, epochs: Iterator[int],
+                www_root: pathlib.Path) -> Tuple[int, str]:
+    """One request, measured on the warm page, with the report captured rather than printed.
+
+    THE SERVERS ARE BUILT HERE, per request, and not once for the daemon. `Serving`'s log is
+    append-only and `Report.witness` reads the whole of it, so a server held open across requests
+    would witness request 1's stray 404 against request 2 and every request after it - a clean
+    selection reported red for traffic it never caused, with no way for the client to clear it.
+    Rebuilding costs a bind and a preflight over this request's documents only; the browser, which
+    is the expensive half, stays warm.
+    """
     only = list(request.get("only") or [])
     try:
         selected, skipped = select(only)
@@ -15883,26 +15886,46 @@ def _daemon_run(request: Dict[str, Any], phase: Phase, documents: Dict[str, str]
     report = Report(out=out, mode=MODE_NORMAL + " via-daemon")
     buffer = io.StringIO()
     results: List[Result] = []
+    roots = phase_roots(selected, www=www_root, www_canonical=CANONICAL)
     with contextlib.redirect_stdout(buffer):
-        header = _header_printer(report, len(selected))
-        header("warm (daemon)")
-        for candidate in selected:
-            env = Env(page=page, serving=servings[candidate.root], out=out,
-                      check_name=candidate.name, inverted=False, epochs=epochs,
-                      document=documents[candidate.name], ready_expr=candidate.ready_expr,
-                      ready_what=candidate.ready_what, ready_timeout=candidate.ready_timeout,
-                      artifact_prefix=phase.mode)
-            result = run_one(candidate, env, inverted=False)
-            results.append(result)
-            report.add(result)
-        for candidate in skipped:
-            report.add(Result(check=candidate, outcome=Outcome.SKIP,
-                              reason="%s (--only %s)" % (NOT_SELECTED, " ".join(only))))
-        for name in phase.roots:
-            report.witness(servings[name], "%s %s" % (MODE_NORMAL, name), root=name)
-        # The same trailer and the same exit code as a serial run, from the same method: a daemon
-        # that scored its own results would be a second definition of "did this pass".
-        code = report.finish()
+        try:
+            with contextlib.ExitStack() as stack:
+                servings: Dict[str, Serving] = {}
+                for name in roots:
+                    root_dir, canonical = roots[name]
+                    servings[name] = stack.enter_context(serve(
+                        root_dir, canonical=canonical, port=0, isolate=True, csp=True,
+                        documents=tuple(dict.fromkeys(
+                            documents[c.name] for c in selected if c.root == name))))
+                header = _header_printer(report, len(selected))
+                header("warm (daemon)")
+                for candidate in selected:
+                    env = Env(page=page, serving=servings[candidate.root], out=out,
+                              check_name=candidate.name, inverted=False, epochs=epochs,
+                              document=documents[candidate.name],
+                              ready_expr=candidate.ready_expr,
+                              ready_what=candidate.ready_what,
+                              ready_timeout=candidate.ready_timeout,
+                              artifact_prefix=phase.mode)
+                    result = run_one(candidate, env, inverted=False)
+                    results.append(result)
+                    report.add(result)
+                for candidate in skipped:
+                    report.add(Result(check=candidate, outcome=Outcome.SKIP,
+                                      reason="%s (--only %s)" % (NOT_SELECTED, " ".join(only))))
+                for name in roots:
+                    report.witness(servings[name], "%s %s" % (MODE_NORMAL, name), root=name)
+                # The same trailer and the same exit code as a serial run, from the same method: a
+                # daemon that scored its own results would be a second definition of "did this
+                # pass".
+                code = report.finish()
+        except ServeError as error:
+            # Named, never answered as a clean run: a request whose world could not be built
+            # measured nothing, and the client has to be told that rather than shown a green
+            # report over 0 checks.
+            print("  gate: %s" % error)
+            print("nothing was measured, so the absence of failure means nothing.")
+            code = 3
     return code, buffer.getvalue()
 
 
@@ -16507,6 +16530,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 2
         return run_daemon(args)
     if args.via_daemon:
+        if args.root != str(REPO / "www"):
+            # The daemon serves the tree IT resolved at startup. Honouring a client's --root by
+            # ignoring it would print an ordinary passing report over a tree the caller did not
+            # name, which is the one way this mode could lie about its subject.
+            print("check.py: --via-daemon cannot change the served tree: the daemon resolved its "
+                  "--root when it started. Run this selection in its own process, or restart the "
+                  "daemon with that root.", file=sys.stderr)
+            return 2
         if args.negative or args.prove_failure or args.jobs > 1:
             print("check.py: --via-daemon runs the normal phase on a warm page. A control, an "
                   "inversion and a shard count each need their own world, so they are run in "

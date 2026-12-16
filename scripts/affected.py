@@ -29,11 +29,17 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 
 #: Every form this tree uses to name another module or asset from inside a page or a module:
 #: `from "/src/abi.mjs"`, a bare `import "/src/x.mjs"`, `import("/src/x.mjs")`, and `src=`/`href=`
-#: on an element. Only root-relative targets are followed - this tree writes no relative imports,
-#: and a relative one would resolve against the importer rather than the server root.
+#: on an element.
+#:
+#: RELATIVE SPECIFIERS ARE FOLLOWED TOO, and leaving them out was a defect: `src/wm/winhost.mjs:17`
+#: imports `./surface.mjs`, and `www/m10.html:83` imports only `/src/wm/winhost.mjs`. A closure
+#: that stopped at root-relative targets therefore placed `src/wm/surface.mjs` in 10 checks and not
+#: in m10, m11 or m12 - and because the file IS directly imported by some pages, it was "placed"
+#: and the run narrowed instead of widening. A green narrowed run over a suite that never loaded
+#: the edited module is the one failure this file exists to prevent.
 _REFERENCE = re.compile(
-    r"""(?:from|import)\s*\(?\s*["'](?P<module>/[^"']+)["']"""
-    r"""|\b(?:src|href)\s*=\s*["'](?P<asset>/[^"']+)["']""")
+    r"""(?:from|import)\s*\(?\s*["'](?P<module>[./][^"']*)["']"""
+    r"""|\b(?:src|href)\s*=\s*["'](?P<asset>[./][^"']*)["']""")
 
 #: A path that is part of every page's world: changing one of these can reach any check, so it is
 #: not a narrowing signal at all. Kept explicit rather than inferred, because the import graph
@@ -71,8 +77,18 @@ def _document_path(document: str, root_name: str) -> pathlib.Path:
     return REPO / path.lstrip("/")
 
 
-def _resolve(target: str) -> pathlib.Path:
-    return REPO / target.split("?", 1)[0].split("#", 1)[0].lstrip("/")
+def _resolve(target: str, importer: pathlib.Path) -> pathlib.Path:
+    """A specifier as a path in this repo.
+
+    A root-relative target resolves against the served root, which for every page in this tree is
+    the repository root. A relative one resolves against the file that wrote it, which is why the
+    importer has to be passed in: resolving `./surface.mjs` against the root would look for
+    `surface.mjs` beside `www/`.
+    """
+    clean = target.split("?", 1)[0].split("#", 1)[0]
+    if clean.startswith("/"):
+        return REPO / clean.lstrip("/")
+    return (importer.parent / clean).resolve()
 
 
 def closure(start: pathlib.Path, seen: Set[pathlib.Path] | None = None) -> Set[pathlib.Path]:
@@ -89,10 +105,11 @@ def closure(start: pathlib.Path, seen: Set[pathlib.Path] | None = None) -> Set[p
         target = match.group("module") or match.group("asset")
         if not target:
             continue
-        nxt = _resolve(target)
+        nxt = _resolve(target, start)
         # Only source this tree owns is followed. A data URL, a CDN or an absolute http(s) target
         # resolves to nothing on disk and is dropped by the is_file guard above.
-        closure(nxt, seen)
+        if str(nxt).startswith(str(REPO)):
+            closure(nxt, seen)
     return seen
 
 
