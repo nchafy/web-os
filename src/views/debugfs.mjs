@@ -665,7 +665,7 @@ const COL_BAND = Object.freeze([
 const colRightOf = (box) => Math.max(TABLE_W, box.w) - PAD;
 const SEAM_COLS = Object.freeze(Object.fromEntries(VIEWS.map((v) => [
   v.id,
-  v.prose ? Object.freeze([]) : colSeams(v.columns, colRightOf, () => COL_BAND),
+  v.prose ? Object.freeze([]) : colSeams(v.columns, colRightOf, () => COL_BAND, TEXT_PX - 1),
 ])));
 
 /** The widest table's boundaries, which is what the chrome is priced for. */
@@ -682,7 +682,8 @@ const SEAM_OPS = Math.max(...VIEWS.map((v) => SEAM_COLS[v.id].length)) * SEAM_OP
  */
 function seamFrameOf(box, off, viewId, cols) {
   const drawn = new Set(cols.map((c) => c.head));
-  const rows = seamFrame(SEAM_COLS[viewId].filter((r) => drawn.has(r.id.slice(4))), box, off);
+  const rows = seamFrame(SEAM_COLS[viewId].filter((r) => drawn.has(r.id.slice(4))),
+    { ...box, colOff: off }, off);
   /* A boundary with NO legal position but its own rest is not drawn and not grabbable. The filter
      is here, after the bounds are resolved against the live box, because `lo` and `hi` are
      functions of it -- a `fromRight` column's room moves with the window and an `x`-anchored one's

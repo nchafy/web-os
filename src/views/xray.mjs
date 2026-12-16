@@ -216,7 +216,9 @@ function seamFrameOf(box, off) {
      right edge moves when a reader drags the pane, so a boundary anchored by `fromRight` has to
      move with it. The resolved edge rides ON the box, which is how `bandH` already reaches this
      frame -- a seam's `of` is handed the box and nothing else. */
-  const cols = seamFrame(SEAM_COLS, { ...box, right: pane[0].pos - PANE_GAP / 2 }, off);
+  const cols = seamFrame(
+    SEAM_COLS, { ...box, right: pane[0].pos - PANE_GAP / 2, colOff: off }, off,
+  );
   return [band[0], pane[0], ...cols];
 }
 
@@ -367,6 +369,7 @@ const SEAM_COLS = colSeams(
   COLUMNS,
   (box) => (Number.isFinite(box.right) ? box.right : box.w - PAD - PANE_W - PANE_GAP),
   () => COL_BAND,
+  TEXT_PX - 1,
 );
 
 /* Every seam this view draws and hit-tests, the two SECTION dividers first so a press where a

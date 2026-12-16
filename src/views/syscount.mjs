@@ -558,7 +558,9 @@ function seamFrameOf(box, off, cols = COLUMNS) {
    * earlier stage has to be told through it. */
   const drawn = new Set(cols.map((c) => c.head));
   const rows = SEAM_COLS.filter((r) => drawn.has(r.id.slice(4)));
-  const bounds = seamFrame(rows, { ...box, right: pane[0].pos - PANE_GAP / 2 }, off);
+  const bounds = seamFrame(
+    rows, { ...box, right: pane[0].pos - PANE_GAP / 2, colOff: off }, off,
+  );
   return [pane[0], census[0], ...bounds];
 }
 
@@ -756,6 +758,7 @@ const SEAM_COLS = colSeams(
   COLUMNS,
   (box) => (Number.isFinite(box.right) ? box.right : box.w - PAD - PANE_W - PANE_GAP),
   () => COL_BAND,
+  TEXT_PX - 1,
 );
 
 /* Every seam this view draws and hit-tests, in the order `seamAt` walks them. The two SECTION

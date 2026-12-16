@@ -151,7 +151,8 @@ function bandHeldAt(box, off, rowsShown, cols = COLUMNS) {
   const held = off && Number.isFinite(off[SEAM_BAND.id]);
   const drawn = new Set(cols.map((c) => c.head));
   const frame = seamFrame(
-    ALL_SEAMS.filter((r) => !r.id.startsWith("col:") || drawn.has(r.id.slice(4))), box, off,
+    ALL_SEAMS.filter((r) => !r.id.startsWith("col:") || drawn.has(r.id.slice(4))),
+    { ...box, colOff: off }, off,
   );
   return {
     frame,
@@ -316,7 +317,9 @@ const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.
 const COL_BAND = Object.freeze([
   COLHEAD_Y - 3, ROWS_TOP - 1, COLHEAD_Y + TEXT_PX - 1, ROWS_TOP - 1,
 ]);
-const SEAM_COLS = colSeams(COLUMNS, (box) => Math.max(TABLE_W, box.w) - PAD, () => COL_BAND);
+const SEAM_COLS = colSeams(
+  COLUMNS, (box) => Math.max(TABLE_W, box.w) - PAD, () => COL_BAND, TEXT_PX - 1,
+);
 
 /* Every seam this view draws and hit-tests, the SECTION divider first so a press where a column
    boundary meets the band's hairline goes to the band. */
