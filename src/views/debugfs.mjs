@@ -731,7 +731,11 @@ function seamFrameOf(box, off, viewId, cols) {
  *  `null` for a prose view, which has no budget; see the block above. */
 function colFrameOf(box, off, viewId, cols) {
   if (!SEAM_COLS[viewId].length) return null;
-  return colFrame(cols, seamFrameOf(box, off, viewId, cols), colRightOf(box), TEXT_PX - 1);
+  /* The view's DECLARED table goes in beside the drawn one, because `dropWhenUniform` makes them
+     differ and the frame was resolved over the declared one. `src/views/columns.mjs`' `colLayout`
+     carries what a budget packing the other table does to the figure column. */
+  return colFrame(cols, seamFrameOf(box, off, viewId, cols), colRightOf(box), TEXT_PX - 1,
+    columnsOf(viewId));
 }
 
 /** A view's whole column table, by id. A driver that names a view it does not have is a programming

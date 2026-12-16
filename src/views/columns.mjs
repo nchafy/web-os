@@ -289,6 +289,14 @@ const sameEdge = (a, b) => (a.fromRight === undefined) === (b.fromRight === unde
  * strips, and the audit over every box either draws, are at `bench/columns/options.*` in commit
  * 1357ff1; they are not in the tree, because a rig that draws TODAY's layout beside a preview of
  * what today already does is a rig drawing a picture nobody can read.
+ *
+ * The chrome is NOT packed with the columns, and that is a decision rather than an oversight. A
+ * header rule and a cursor row span the table REGION -- `PAD` to the view's own right edge -- so at
+ * a 1600 px window `wchan` rules and highlights from 14 to 1592 while its columns occupy 48 to 685.
+ * A highlight marks a ROW and not a set of cells, which is what every list view does and what a
+ * reader expects of a selection; stopping it at the last column would read as a row that had been
+ * cut. The margin is paper, and nothing is drawn in it that could be mistaken for a column: every
+ * hairline and every grip is at a division, and no division is past `div[n]`.
  */
 export function colPack(columns, right, size) {
   const n = columns.length;
@@ -425,8 +433,26 @@ const NO_OFFSETS = Object.freeze({});
  *
  * `seamFrame` applies exactly this clamp to `of(box) + off[id]`, so the frame it publishes and the
  * `at` here are the same number by construction rather than by agreement.
+ *
+ * `declared` is the table the VIEW declared, where `columns` is the subset it drew, and the two
+ * differ wherever a view withholds a column: `syscount` drops its four `timedOnly` columns on a
+ * quiet desktop and `debugfs` a `dropWhenUniform` one. Only `colPack` reads it, and it must:
+ *
+ *   - The seam ROWS are built once, at module scope, over the whole table (`colSeams`' own
+ *     docstring carries why the grab zones may not be re-resolved per drag), so a row's position is
+ *     resolved at the declared table's pack. A budget packing the drawn subset instead puts the
+ *     frame and the budget on two different tables. Measured on `wchan` with `ON` withheld, which
+ *     `columnsFor` calls the usual state: the reduced pack is 246.9 px at a 700 px window against
+ *     the declared table's 67.0, so the frame published `col:WAITED/ms` at 613.6 where the reduced
+ *     `div[n]` was 505.1, and the re-floor pinned the figure column to `colMinBox` -- 27 px and
+ *     4 of its 10 characters, at every width, head and cells both. `1234.5` read `1...`.
+ *   - A column appearing or leaving must not re-space the table under a reader's hand. It is the
+ *     reason the offsets are keyed by head and not by index, one quantity over.
+ *
+ * It defaults to `columns`, because a view with a fixed table has one table and restating it at
+ * every call site is a second copy that can disagree.
  */
-export function colLayout(columns, right, size, offsets) {
+export function colLayout(columns, right, size, offsets, declared) {
   const off = offsets || NO_OFFSETS;
   const n = columns.length;
   /* The table ends where its CONTENT ends, which is `colPack`'s whole effect: one reduced edge,
@@ -434,7 +460,7 @@ export function colLayout(columns, right, size, offsets) {
      is why this is one quantity rather than a translation applied to a group -- a reduced anchor
      with `div[n]` left at the window's edge gives the last column the packed gutter back as dead
      room of its own, which is the boundary this repairs, moved one column over. */
-  const edge = right - colPack(columns, right, size);
+  const edge = right - colPack(declared || columns, right, size);
   const div = restDivisions(columns, edge, size);
   const pad = padsOf(columns, div, edge);
   const floor = floorsOf(columns, div, pad, size);
@@ -600,11 +626,16 @@ export function colSeams(columns, rightOf, band, size) {
  * non-negative widths -- the property the header's reading 3 states. The two-pass budget this
  * replaced derived each column's room from the anchor beside it, which handed one gap to both of
  * its columns and needed a second pass to take it back.
+ *
+ * `declared` is the view's whole table where `columns` is the subset it drew, and a view that
+ * withholds a column MUST pass it: the frame it hands in was resolved over the whole table, and
+ * `colLayout` carries what the two disagreeing about the pack did to `wchan`'s figure column.
  */
-export function colFrame(columns, frame, right, size) {
+export function colFrame(columns, frame, right, size, declared) {
   const ordered = [...columns];
   const n = ordered.length;
-  const { div, pad, floor } = colLayout(ordered, right, size, NO_OFFSETS);
+  const { div, pad, floor } = colLayout(ordered, right, size, NO_OFFSETS,
+    declared || columns);
   const at = div.slice();
   for (let i = 1; i < n; i += 1) {
     const row = frame.find((s) => s.id === `col:${ordered[i].head}`);
@@ -656,6 +687,31 @@ export function colFrame(columns, frame, right, size) {
     });
   }));
 }
+
+/**
+ * Which column a text run at `xCss` belongs to, or `null`. The declared inverse of the budget's
+ * `at`, which is where a run is actually drawn.
+ *
+ * It resolves the RESTING budget -- an empty frame -- so it answers for an undragged table and not
+ * for whatever a reader has since done to it. That is the contract the four views published before
+ * this existed: each spelled `COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5)`, and
+ * `colX` ignores the offsets too.
+ *
+ * It is here, and reads the budget, because `colX` stopped being an address the moment `colPack`
+ * existed: a `fromRight` column's ink is at the CONTENT's edge less its `fromRight`, not the
+ * table's, so the match missed every right-anchored column -- `wchan`'s `WAITED/ms` by 315 px at a
+ * 1000 px window -- and the three copies answered `null` while still claiming to be an inverse. A
+ * published lookup that silently answers nothing is the live-looking control this project treats as
+ * the defect, and three copies of a wrong one is why this is a function rather than three repairs.
+ *
+ * `src/bin/top.mjs` keeps its own, and that is not this copy: `top` declares its own columns and
+ * reaches no part of this module, so there is no pack to be wrong about.
+ */
+export const colOfX = (columns, right, size, xCss) => {
+  const i = colFrame(columns, [], right, size)
+    .findIndex((b) => Math.abs(b.at - xCss) < 0.5);
+  return i < 0 ? null : columns[i];
+};
 
 /**
  * The cell text a column may draw, clipped to its budget. The one place a column's cell is

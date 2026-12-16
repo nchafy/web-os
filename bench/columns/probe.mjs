@@ -343,9 +343,15 @@ async function tablesOf(views) {
         ? M.colBudgetFor(w, H, off, 4) : M.colBudgetFor(w, H, off));
       const frameAt = (off) => (v.id === "wchan"
         ? M.seamFrameFor(w, H, off, 4) : M.seamFrameFor(w, H, off));
+      /* The view's own table edge, asked of the view. `wchan` floors it at its own `TABLE_W` and
+         the other two subtract a pane, so there is no one expression for it here -- which is the
+         same reason `colSeams` takes `rightOf` as a function. */
+      const right = v.id === "wchan"
+        ? Math.max(M.TABLE_W, w) - M.PAD : M.tableRightFor(w, {});
       rows.push({
         id: v.id, w, label: `${v.id}@${w}`, budAt, frameAt,
         bud: budAt({}), frame: frameAt({}), size,
+        columnOfX: (xCss) => M.columnOfX(xCss, right),
       });
     }
   }
@@ -858,6 +864,40 @@ async function clauses(C, views = {}) {
         offEdge.slice(0, 3).join(" | ")
         || `${edges} boundaries over ${WIDTHS.length} widths, each on the edge of the column it `
         + "names");
+
+      /* ...and a surviving column is budgeted exactly as it was before the drop.
+         The two clauses above both pass over the defect this one is about, which is why it is a
+         third and not a widened second: the starvation clause scores `chars` against
+         `COL_MIN_CHARS`, so a column holding 4 of its declared 10 characters is above the mark, and
+         the hairline clause rebuilds the box from the published row, so it agrees with a budget
+         that has moved. Measured on `wchan` with `ON` withheld -- the state `columnsFor` itself
+         calls the usual one -- the figure column came back 27 px wide with 4 of its 10 characters
+         at every width, head and cells both, because the budget packed the drawn subset while the
+         frame carried the declared table's pack. `1234.5` read `1...`.
+         Scored on `chars` and deliberately NOT on `width`. The box beside the hole inherits the
+         dropped column's room, which is the behaviour the views declare: `wchan`'s `WCHAN` goes
+         from 123 px to 306 and `syscount`'s `FAIL%` from 51 to 330, both still drawing exactly the
+         17 and 5 characters they drew before, and `src/views/wchan.mjs`' `columnsFor` says in so
+         many words that the withheld column's room *"becomes clear space"*. A clause over the
+         width calls that a defect; what a reader loses is characters. */
+      const moved = [];
+      let kept = 0;
+      for (const w of WIDTHS) {
+        const full = new Map((v.id === "wchan" ? M.colBudgetFor(w, H, {}, DROP_ROWS)
+          : M.colBudgetFor(w, H, {})).map((b) => [b.head, b]));
+        for (const c of drop.budget(C, w, {})) {
+          const was = full.get(c.head);
+          if (!was) continue;
+          kept += 1;
+          if (c.chars !== was.chars) {
+            moved.push(`${w} ${c.head}: ${was.chars} characters -> ${c.chars}`);
+          }
+        }
+      }
+      clauseThat(`...and a surviving ${v.id} column is budgeted as it was before the drop`,
+        moved.length === 0 && kept > 0,
+        moved.slice(0, 4).join(" | ")
+        || `${kept} surviving column budgets over ${WIDTHS.length} widths, each unchanged`);
     }
 
     /* ...and no drag on a section seam starves a column, which no column boundary's own bound can
@@ -1181,6 +1221,31 @@ async function clauses(C, views = {}) {
     absorbed.length === 0 && answered > 0,
     absorbed.slice(0, 6).join("; ")
       || `${answered} drags answered, ${pinned} refused by a column already at its own ink`);
+
+  /* ...and the published inverse finds the column a run was drawn at.
+     `colOfX` is the lookup a driver outside a process uses to read a drawn table back into columns,
+     and no caller in this tree reads it -- `www/m16.html` asks `top`'s own, which declares its own
+     geometry -- so a clause here is the only thing between it and silent rot. It rotted exactly
+     once: the three views each matched `colX`, which `colPack` stopped being an address for, and
+     every right-anchored column answered `null` while the docstring went on calling it an inverse.
+     Asked at each column's OWN `at`, read off the budget, because an inverse is a claim about where
+     the run actually is and not about where an anchor was declared. */
+  const unfound = [];
+  let found = 0;
+  for (const t of rows) {
+    if (!t.columnOfX) continue;
+    for (const c of t.bud) {
+      const got = t.columnOfX(c.at);
+      found += 1;
+      if (!got || got.head !== c.head) {
+        unfound.push(`${t.label} ${c.head}@${c.at.toFixed(1)} -> ${got ? got.head : "null"}`);
+      }
+    }
+  }
+  clauseThat("the published inverse finds the column a run was drawn at",
+    unfound.length === 0 && found > 0,
+    unfound.slice(0, 6).join("; ")
+      || `${found} drawn runs over ${WIDTHS.length} widths, each resolved to its own column`);
   return out;
 }
 
@@ -1239,27 +1304,22 @@ const CONTROLS = [
       + "given a list the frame has rows beyond. Measured there: 84 reachable states leave "
       + "`FAIL%` with zero characters, the whole column gone, at positions its own bounds call "
       + "legal",
-    /* Two clauses, and which two has changed twice, each time for a reason worth keeping.
-       It was three until the column at the table's right edge gained a boundary of its own: every
-       division is carried now, so the right-edge route this was first measured on -- xray at
-       1600 px with `{"col:RESULT": 92}`, RESULT one pixel wide -- is unreachable, and the control
-       moved 0 of 3 over a world it could no longer build.
-       `wchan` was then absent for a stated reason that `colPack` has since made false. The reason
-       was that `ON` is an INTERIOR column, so the reduced table has a frame row for every division
-       it budgets and the fallback is never taken -- true of the divisions, and the pack is not one
-       of them. The frame's rows are resolved over the WHOLE table and the budget is given the
-       reduced one, and the two now disagree about where the content ends: dropping `ON` leaves
-       `WCHAN` facing `WAITED/ms`, so the reduced pack is 247 px at a 700 px window against the
-       full table's 67. In this world the re-floor that absorbs the difference is gone, and
-       `WAITED/ms` collapses to zero characters in 54 of the 60 states a single boundary's own
-       bounds reach, at every width. The tree with the re-floor is measurably sound there -- every
-       hairline on its own box edge, nothing starved -- which is the clause added beside this one.
+    /* One clause, and the two that are absent are the finding. It was three until the column at the
+       table's right edge gained a boundary of its own: every division is carried now, so the
+       right-edge route this was first measured on -- xray at 1600 px with `{"col:RESULT": 92}`,
+       RESULT one pixel wide -- is unreachable, and the control moved 0 of 3 over a world it could
+       no longer build. `wchan` drops `ON`, which is an INTERIOR column, so its reduced table still
+       has a frame row for every division it budgets and the fallback is never taken there either.
+       The guard is live by one route and the control has to be pointed at that route.
+       That `wchan` sentence was briefly false and the episode is worth the line: under a `colPack`
+       reading the DRAWN subset the frame and the budget disagreed about where the content ends --
+       dropping `ON` leaves `WCHAN` facing the join, so the reduced pack was 247 px at a 700 px
+       window against the declared table's 67 -- and this control's missing re-floor then collapsed
+       `WAITED/ms` to zero characters in 54 of 60 states. The repair was to pack the DECLARED table,
+       which is a fix at the cause; it restores the sentence rather than earning a second clause.
        Monotonicity is also enough to keep every width non-negative, so the pair sweep's own
        crossing test holds in this world: a zero-width column is ordered. */
-    moves: [
-      "...and no reachable syscount drag starves a column when one is dropped",
-      "...and no reachable wchan drag starves a column when one is dropped",
-    ],
+    moves: ["...and no reachable syscount drag starves a column when one is dropped"],
   },
   {
     name: "no-char-epsilon",
@@ -1307,10 +1367,17 @@ const CONTROLS = [
     /* The refusal clause is deliberately not declared -- the control named it and the run refused,
        which is what established the distinction. That clause patches the real module through
        `loadsWith` rather than reading the control's, so it answers the same in every world by
-       construction: it is a clause about the module's self-check, not about this needle. */
+       construction: it is a clause about the module's self-check, not about this needle.
+       The third is the reduced table's, and it is this world rather than a loose declaration: the
+       box beside a hole inherits the dropped column's room, so `syscount`'s `FAIL%` goes from 51 px
+       to 330. With the cap gone that room becomes characters -- 5 in the declared table against 49
+       in the reduced one -- where the capped module answers 5 in both. A cell allowed to grow into
+       room its column never asked for is exactly what the cap is about, and a dropped column is
+       where the most such room is. */
     moves: [
       "a capped column is never given more than its max",
       "the module's own selfTest is empty",
+      "...and a surviving syscount column is budgeted as it was before the drop",
     ],
   },
   {
@@ -1423,6 +1490,63 @@ const CONTROLS = [
       "no column's unreachable room grows with the window",
       "...and no boundary is held still by room no character can reach (24 px)",
     ],
+  },
+  {
+    name: "pack-the-drawn-subset",
+    ...await patchedViews([
+      "  const edge = right - colPack(declared || columns, right, size);",
+      "  const edge = right - colPack(columns, right, size);",
+    ]),
+    why: "the pack read off the columns a view DREW rather than the table it declared, which is "
+      + "how "
+      + "`colPack` shipped. The seam rows are built once over the whole table, so a budget packing "
+      + "the subset puts the frame and the budget on two different tables -- and a dropped column "
+      + "moves the pack a long way, because it is usually the column facing the join. Measured on "
+      + "`wchan` with `ON` withheld, the state `columnsFor` calls the usual one: the reduced "
+      + "pack is 246.9 px at a 700 px window against the declared table's 67.0, so the frame put "
+      + "`col:WAITED/ms` at 613.6 where the reduced `div[n]` was 505.1 and the re-floor pinned the "
+      + "figure column to `colMinBox` -- 27 px and 4 of its 10 characters, at every width, head "
+      + "and "
+      + "cells both, so `1234.5` read `1...`",
+    /* ONE clause, over the one view this world can be demonstrated on, and the declaration was
+       written as two before it was run. `syscount` withholds its four `timedOnly` columns and
+       `debugfs` a `dropWhenUniform` one, and neither drop touches the column facing the join -- so
+       both reduced tables pack exactly as their declared ones do, and this world is identical to
+       the repaired one there. `wchan` drops `ON`, which IS the column facing the join, and that is
+       the whole difference.
+       The three clauses that do NOT move are why this control exists at all: the starvation clause
+       scores `chars` against `COL_MIN_CHARS` and 4 is above the mark, the hairline clause rebuilds
+       the box from the published row and so agrees with a budget that has moved, and `syscount`'s
+       reduced table is unaffected. Three readings of a reduced table, all green, over a figure
+       column drawing four of its ten characters.
+       The other two views are passed their declared table anyway. One rule applied wherever the
+       two sets CAN differ is the maintainable form; a per-view judgement about whose drop happens
+       to face the join is a fact about today's column order, and `dropWhenUniform` is attached to
+       a column rather than to a position. */
+    moves: [
+      "...and a surviving wchan column is budgeted as it was before the drop",
+    ],
+  },
+  {
+    name: "inverse-reads-the-anchor",
+    ...await patchedViews([
+      "  const i = colFrame(columns, [], right, size)\n"
+      + "    .findIndex((b) => Math.abs(b.at - xCss) < 0.5);",
+      "  void size;\n  const i = columns.findIndex((c) => Math.abs(anchorOf(c, right) - xCss)"
+      + " < 0.5);",
+    ]),
+    why: "the published inverse matching a column's declared ANCHOR instead of the budget's `at`, "
+      + "which is the expression all four views carried and which `colPack` falsified: a "
+      + "`fromRight` column's ink is at the CONTENT's edge less its `fromRight`, not the table's, "
+      + "so every right-anchored column answers `null` -- `wchan`'s `WAITED/ms` is 315 px from "
+      + "where "
+      + "the anchor puts it at a 1000 px window. A driver reading a drawn table back into columns "
+      + "then silently loses every figure column and keeps every name, which reads as a table with "
+      + "no figures in it rather than as a broken lookup",
+    /* One clause, and it is the only one: no other reading in this file goes through the inverse,
+       which is the whole reason the clause was added -- nothing in the tree calls it either, so
+       without a clause this world and the repaired one are the same green. */
+    moves: ["the published inverse finds the column a run was drawn at"],
   },
   {
     name: "offset-off-by-one",

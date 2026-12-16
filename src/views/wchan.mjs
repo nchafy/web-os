@@ -33,7 +33,7 @@ import {
   SEAM_FLOOR, SEAM_OPS_EACH, applySeamVerb, seamFrame, seamOps, seamPressVerb,
 } from "/src/views/seams.mjs";
 import {
-  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colSeams,
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colOfX, colSeams,
 } from "/src/views/columns.mjs";
 
 export const NAME = "wchan";
@@ -377,10 +377,24 @@ const SEAM_COLS = colSeams(
    boundary meets the band's hairline goes to the band. */
 const ALL_SEAMS = Object.freeze([...SEAMS, ...SEAM_COLS]);
 
+/**
+ * How this view budgets a frame it has already resolved. The ONE expression, called by the metrics
+ * below and by `render`, which holds its own frame and may not resolve a second one.
+ *
+ * It exists because those two carried a copy each and the copies drifted, within one change:
+ * `COLUMNS` is passed beside `cols` -- the two differ whenever `ON` is withheld, and the frame was
+ * resolved over `COLUMNS`, so without it the budget packs a table the frame cannot see and
+ * `WAITED/ms` is pinned to 4 of its 10 characters (`src/views/columns.mjs`' `colLayout` carries the
+ * measurement). The repair was applied to the metrics copy first and `bench/columns/probe.mjs` went
+ * green over a `render` that was still wrong, which is this project's `shadowed` control hazard
+ * arriving in source: the probe asks the metrics, and the reader looks at the drawing.
+ */
+const colBudgetWith = (frame, box, cols) => colFrame(cols, frame,
+  Math.max(TABLE_W, box.w) - PAD, TEXT_PX - 1, COLUMNS);
+
 /** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. */
 function colFrameOf(box, off, rowsShown, cols = COLUMNS) {
-  return colFrame(cols, bandHeldAt(box, off, rowsShown, cols).frame,
-    Math.max(TABLE_W, box.w) - PAD, TEXT_PX - 1);
+  return colBudgetWith(bandHeldAt(box, off, rowsShown, cols).frame, box, cols);
 }
 
 /** What the `ON` cell says for a row. The one expression, so the predicate that decides whether
@@ -1017,9 +1031,9 @@ export const WCHAN_METRICS = Object.freeze({
     }
     return Math.min(hCss - FOOT_H - BAND_H, ROWS_TOP + rowsShown * ROW_H + BAND_GAP);
   },
-  /** Which column a text run at `xCss` belongs to, by its resolved anchor, or `null`. The declared
-   *  inverse of `colX`: a right-aligned cell's x is its anchor, so the match is exact. */
-  columnOfX: (xCss, right) => COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5) || null,
+  /** Which column a text run at `xCss` belongs to, or `null`. `src/views/columns.mjs`'
+   *  `colOfX` carries the derivation, and why it is not `colX`. */
+  columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss),
   /**
    * The live/paused box, and its hit test, as a declared pair. `src/bin/xray.mjs`' transport, for
    * its reason: a control drawn in one place and hit-tested in another is a live-looking button
@@ -1377,8 +1391,10 @@ export function render(state) {
      above. Given `tableCols` and not `COLUMNS`, so a dropped column leaves no gap in the budgets --
      and the boundary it owned goes with it, since the frame only carries rows the table still has.
      This view already clipped to `col.max`; the budget is that cap AND the room, whichever is
-     smaller, so a column a reader narrowed clips where they put the boundary. */
-  const budget = colFrame(tableCols, held.frame, right, TEXT_PX - 1);
+     smaller, so a column a reader narrowed clips where they put the boundary.
+     Through `colBudgetWith`, which the metrics call too: a budget written out a second time here is
+     how the drawn table and the measured one came apart once already. */
+  const budget = colBudgetWith(held.frame, box, tableCols);
   const budgetOf = (head) => budget.find((b) => b.head === head);
   for (const col of tableCols) {
     ops.push(...encodeTextRun(colCell(col.head, budgetOf(col.head)), {

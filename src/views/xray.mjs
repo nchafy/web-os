@@ -35,7 +35,7 @@ import {
   SEAM_FLOOR, SEAM_OPS_EACH, applySeamVerb, seamFrame, seamOps, seamPressVerb,
 } from "/src/views/seams.mjs";
 import {
-  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colMinWidth, colSeams,
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colMinWidth, colOfX, colSeams,
 } from "/src/views/columns.mjs";
 
 export const NAME = "xray";
@@ -1108,7 +1108,7 @@ export const XRAY_METRICS = Object.freeze({
     return Math.max(0, Math.min(n - 1, Math.round(((xCss - PAD) / w) * (n - 1))));
   },
   COLUMNS, colX, ARG0_IS,
-  columnOfX: (xCss, right) => COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5) || null,
+  columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss),
   monoFit, clipTo, wrap, parseTrace, parseKeyed, pairCalls, stateAt, sentenceFor,
   /* THE VERDICT TABLE AS AN ACCESSOR AND NOT AS A VALUE, because this object is FROZEN AT MODULE
    * LOAD and the scheme is not. `bindPalette` rebuilds `VERDICTS`, so a shorthand property here

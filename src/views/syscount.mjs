@@ -34,7 +34,7 @@ import {
   seamPressVerb,
 } from "/src/views/seams.mjs";
 import {
-  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colMinWidth, colSeams,
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colInk, colMinWidth, colOfX, colSeams,
 } from "/src/views/columns.mjs";
 
 export const NAME = "syscount";
@@ -882,12 +882,22 @@ const BAR_MAX_W = 240;
  * drawn over a figure is two marks a reader can read neither of, which is the overlap clause's own
  * subject.
  *
- * The last visible column is right-anchored, so `colX` is where its cells end and the bar may start
- * a gap after that. There is no bar in the full-column mode: the room is the columns'.
+ * It reads the BUDGET's own `at` and not `colX`. A `fromRight` column's cells no longer end at
+ * `right - fromRight`: `colPack` resolves those anchors against the content's edge, so `colX` is an
+ * anchor the view declared and not a place a glyph is. Measured through `colX` at a 1600 px window:
+ * the bar was drawn from 1010 while the last drawn figure, `FAIL%`, ended at 278.8 -- 731 px of
+ * paper between the figures and the bar that is supposed to be beside them, correct at 700 px and
+ * wrong in proportion to the window. `selfTest`'s non-overlap assertion holds either way, because a
+ * bar too far RIGHT overlaps nothing.
+ *
+ * There is no bar in the full-column mode: the room is the columns'.
  */
-const barBoxFor = (right) => {
-  const endsAt = COLUMNS.filter((c) => !c.timedOnly)
-    .reduce((m, c) => Math.max(m, colX(c, right)), 0);
+const barBoxFor = (right, budget) => {
+  /* The furthest right any cell's ink reaches, over the columns actually drawn. A right-aligned
+     column's `at` IS its last pixel and a left-aligned one's is its first, so the alignment decides
+     which end `at` names -- the one case analysis this needs, and it is the budget row's own. */
+  const endsAt = budget.reduce((m, b) => Math.max(m,
+    b.right ? b.at : b.at + colInk(b.chars, TEXT_PX - 1)), 0);
   const x = endsAt + BAR_GAP;
   return { x, w: Math.max(0, Math.min(BAR_MAX_W, right - x)) };
 };
@@ -1077,15 +1087,31 @@ export function selfTest() {
   if (reducedOps > OPS_PER_ROW) {
     fail(`a reduced row costs ${reducedOps} ops against a budget of ${OPS_PER_ROW}`);
   }
-  /* The bar must not overlap the last figure column it sits beside, at the design width and at the
-   * widest cell that column can hold. The overlap clause above cannot see this: the bar is a rect
-   * and not a column, so it is in no `spans` list. */
-  const bar = barBoxFor(right);
+  /* The bar must sit BESIDE the last figure column it is drawn next to -- clear of its cells, and
+   * one gap away and no further. The overlap clause above cannot see either half: the bar is a rect
+   * and not a column, so it is in no `spans` list.
+   *
+   * Both halves, and the second is the one that was missing. `barBoxFor` read `colX`, which is the
+   * anchor a view DECLARED and not where a glyph lands now that `colPack` resolves a `fromRight`
+   * anchor against the content's edge -- so at a 1600 px window the bar was drawn 731 px to the
+   * right of the figures, with every non-overlap test still satisfied. A mark too far from what it
+   * annotates is the same defect as a mark on top of it, and only one of the two was asserted.
+   *
+   * Measured at the design width and at a window wide enough to separate the two readings, because
+   * the error was proportional to the width and invisible at one figure. The budget is the resting
+   * one -- an empty frame -- which is what `colFrame` falls back to. */
   const lastVisible = reduced[reduced.length - 1];
-  const lastEnds = colX(lastVisible, right);
-  if (bar.x < lastEnds || !(bar.w > 0)) {
-    fail(`the bar starts at ${bar.x.toFixed(1)} and is ${bar.w.toFixed(1)} wide, where `
-      + `${lastVisible.head} ends at ${lastEnds.toFixed(1)} CSS px at the design width`);
+  for (const w of [right, GRID_W * 2]) {
+    const budget = colFrame(reduced, [], w, TEXT_PX - 1, COLUMNS);
+    const bar = barBoxFor(w, budget);
+    const lastRow = budget[budget.length - 1];
+    const lastEnds = lastRow.right
+      ? lastRow.at : lastRow.at + colInk(lastRow.chars, TEXT_PX - 1);
+    if (bar.x < lastEnds || !(bar.w > 0) || bar.x - lastEnds > BAR_GAP + 1) {
+      fail(`at a ${w.toFixed(0)} px table the bar starts at ${bar.x.toFixed(1)} and is `
+        + `${bar.w.toFixed(1)} wide, where ${lastVisible.head} ends at ${lastEnds.toFixed(1)} `
+        + `and the gap is ${BAR_GAP}`);
+    }
   }
   // A row MUST fit the op budget. `ROWS_CAP` below zero would mean one row of the table cannot be
   // drawn at all, and the symptom is a blank window (constraint 293).
@@ -1756,7 +1782,7 @@ export const SYSCOUNT_METRICS = Object.freeze({
    *  Inverse of `colX`: A right-aligned cell's x is its anchor, so the match is exact and not a
    *  nearest-neighbour search — a tolerance here would let a 1 px rounding pick the column next
    *  door, and the columns are tens of CSS px apart, not one. */
-  columnOfX: (xCss, right) => COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5) || null,
+  columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss),
   /** How wide `cols` characters of monospace are at `sizeCss`, in CSS px. Ratio-free, because
    *  `MONO_ADVANCE_PER_PX` is (see its docstring in `src/abi.mjs`). The one arithmetic the grid's
    *  own fit is argued from, so a clause prices the columns with the program's expression and not
@@ -1962,10 +1988,12 @@ export function render(state) {
   /* Where each column sits NOW and how much of its cell survives, from the one seam frame already
      resolved above. `colFrame` is given `cols` and not `COLUMNS`, so a dropped column leaves no gap
      in the budgets -- and the boundary it owned is dropped with it, since `seamAt` only answers a
-     row the frame still carries. */
-  const budget = colFrame(cols, frame, right, TEXT_PX - 1);
+     row the frame still carries. `COLUMNS` rides beside it as the DECLARED table: the frame was
+     resolved over the whole of it, and `colPack` is the one quantity a dropped column would
+     otherwise change under a frame that cannot see the drop. */
+  const budget = colFrame(cols, frame, right, TEXT_PX - 1, COLUMNS);
   const budgetOf = (head) => budget.find((b) => b.head === head);
-  const bar = cols.length < COLUMNS.length ? barBoxFor(right) : null;
+  const bar = cols.length < COLUMNS.length ? barBoxFor(right, budget) : null;
   const barTop = table.reduce((m, r) => Math.max(m, r.calls), 0);
 
   /* ── the title row: What the window is, and which mode the figures are in ───────────────────
