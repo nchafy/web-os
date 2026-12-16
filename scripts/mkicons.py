@@ -11,8 +11,12 @@ that one exactly, at both ratios, and a 48 CSS px desktop cell at dpr 2 gets a 9
     scripts/mkicons.py --check    re-render and compare; non-zero on any drift
 """
 
+#  in an annotation below, and this interpreter is 3.8.
+from __future__ import annotations
+
 import argparse
 import pathlib
+import re
 import struct
 import sys
 import zlib
@@ -206,7 +210,9 @@ def outlined(canvas, pts, fill, stroke, width):
 
 # One function per `WICON_*`, keyed by the LEAF the mount serves it under — which is
 # `src/libos/std.mjs`'s `ICON_ART` table, and the two are checked against each other by
-# `scripts/check.py`'s `the icon artwork covers every icon id` rather than kept in step by hand.
+# `--check`'s `art_coverage` rather than kept in step by hand. That sentence used to cite a
+# `scripts/check.py` check by name; no such check existed and that file never mentioned
+# `ICON_ART` at all, so the agreement WAS kept by hand for as long as the comment denied it.
 #
 # The coordinates are `src/wm/icons.mjs`'s, read out of its path data. Where that file uses a
 # feature this rasteriser does not have — a radial gradient, a text glyph, a dashed stroke — the
@@ -400,6 +406,68 @@ def render(leaf):
     return png_bytes(c.rows())
 
 
+#: Icon leaves whose PNG is produced by a DIFFERENT generator, each with the one that owns it.
+#: A row here is an exemption from `art_coverage`'s "every ICON_ART leaf has a drawing here" and
+#: from nothing else — the named script must still exist, so an exemption cannot outlive its owner.
+#:
+#: `doom` is `scripts/mkdoomicon.mjs`, which reads `M_DOOM` out of the WAD: id Software's logo is
+#: not redistributable, so the wordmark is Freedoom's own bytes rather than a transcription, and
+#: that needs a WAD directory this file has no reader for.
+ELSEWHERE = {"doom": "scripts/mkdoomicon.mjs"}
+
+
+def art_coverage() -> list[str]:
+    """Does `ICON_ART` name a drawing for every icon id, and does every drawing have a row?
+
+    THE GATE THIS IS WAS CITED FOR A LONG TIME AND NEVER EXISTED. The comment on `DRAWINGS` said
+    the two tables "are checked against each other by `scripts/check.py`'s `the icon artwork covers
+    every icon id` rather than kept in step by hand" — and `scripts/check.py` contains no such
+    check and no reference to `ICON_ART` at all. A sentence naming a gate is what stops anyone
+    looking for it (400).
+
+    IT IS KEYED BY ID AND `--check` IS KEYED BY NAME, which is why one cannot stand in for the
+    other. The PNG drift gate iterates `sorted(DRAWINGS)` — leaf names — so RENUMBERING an icon
+    changes no artwork and no byte, and the drift gate passes over it in silence. What a renumber
+    breaks is this mapping: `iconArtPath(id)` answers `null` for an id `ICON_ART` was not moved to,
+    and a desktop row falls back to its path's icon with nothing raised anywhere. `src/wm/icons.mjs`'
+    own `selfTest` catches the missing DRAWING, and nothing caught the missing ROW.
+    """
+    abi = (REPO / "src/abi.mjs").read_text(encoding="utf-8")
+    std = (REPO / "src/libos/std.mjs").read_text(encoding="utf-8")
+    ids = dict((name, int(num)) for name, num in
+               re.findall(r"^\s*(WICON_[A-Z0-9_]+):\s*(\d+),", abi, re.M))
+    limit = ids.pop("WICON_LIMIT", None)
+    if limit is None or not ids:
+        return ["src/abi.mjs: no `WICON_*: <n>` rows or no `WICON_LIMIT`, so the icon table could "
+                "not be read. If it moved, point this parser at it"]
+    body = re.search(r"ICON_ART\s*=\s*Object\.freeze\(\{(.*?)\n\}\)", std, re.S)
+    if body is None:
+        return ["src/libos/std.mjs: no `ICON_ART = Object.freeze({..})`, so the id-to-artwork map "
+                "could not be read. If it moved, point this parser at it"]
+    art = dict(re.findall(r"\[(WICON_[A-Z0-9_]+)\]:\s*\"([^\"]+)\"", body.group(1)))
+    if not art:
+        return ["src/libos/std.mjs: ICON_ART parsed to no rows, and a coverage check over an empty "
+                "table is one nothing can fail"]
+    bad = []
+    for name, leaf in sorted(art.items()):
+        if name not in ids:
+            bad.append(f"ICON_ART names {name}, which src/abi.mjs does not define")
+        elif not 0 <= ids[name] <= limit:
+            bad.append(f"ICON_ART names {name} = {ids[name]}, outside 0..WICON_LIMIT ({limit})")
+        if leaf in ELSEWHERE:
+            owner = REPO / ELSEWHERE[leaf]
+            if not owner.exists():
+                bad.append(f"ICON_ART maps {name} to {leaf!r}, exempted here as {owner.name}'s, "
+                           f"and that file is gone — the exemption outlived its owner")
+        elif leaf not in DRAWINGS:
+            bad.append(f"ICON_ART maps {name} to {leaf!r}, which this file has no drawing for")
+    for leaf in sorted(DRAWINGS):
+        if leaf not in art.values():
+            bad.append(f"this file draws {leaf!r}, which no ICON_ART row names — the PNG ships "
+                       f"and no icon id reaches it")
+    return bad
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true",
@@ -423,6 +491,15 @@ def main():
         print(f"  wrote {path.relative_to(REPO)}  {len(made)} bytes")
 
     if args.check:
+        gaps = art_coverage()
+        for line in gaps:
+            print(f"  [GAP  ] {line}")
+        if gaps:
+            print(f"\n{len(gaps)} icon id(s) have no path from an id to a PNG, or the other way. "
+                  "The tables are `WICON_*` in src/abi.mjs, `ICON_ART` in src/libos/std.mjs and "
+                  "`DRAWINGS` here; a renumber touches all three and moves no byte, so this is "
+                  "the only gate that sees it.")
+            return 1
         if drift:
             print(f"\n{len(drift)} file(s) differ from what this generator produces:")
             for line in drift:

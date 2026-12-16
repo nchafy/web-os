@@ -7284,3 +7284,33 @@ and
     **This probe is not a registered check, so no sweep said any of it.** `www/m19a.html`'s own
     `BASE_FILES` is the registered half and it failed loudly the same day (396, 397's company) —
     the difference between the two is a sweep, not a better comment.
+
+401. **A drift gate keyed by NAME is blind to a renumber keyed by ID, and the comment saying
+    otherwise named a check that did not exist.** `scripts/mkicons.py`'s `DRAWINGS` carried, for as
+    long as it had more than one reader, the sentence that it and `src/libos/std.mjs`'s `ICON_ART`
+    *"are checked against each other by `scripts/check.py`'s `the icon artwork covers every icon id`
+    rather than kept in step by hand."* Measured: `scripts/check.py` contains neither that string
+    nor any reference to `ICON_ART`. The agreement was kept by hand for exactly as long as the
+    comment denied it — 400's shape, one file over.
+    **THE TWO GATES ARE KEYED DIFFERENTLY AND THAT IS WHY NEITHER COVERS THIS.** `--check` iterates
+    `sorted(DRAWINGS)`, which is leaf NAMES, so moving `WICON_SEARCH` from 11 to 14 changes no
+    artwork, no byte and no row of that gate's output. `src/wm/icons.mjs`' `selfTest` iterates
+    `0..WICON_LIMIT` and catches the missing DRAWING. Nothing caught the missing `ICON_ART` ROW:
+    `iconArtPath(id)` answers `null` for an id the table was not moved to, and a desktop row falls
+    back to its path's icon with nothing raised anywhere — a correct-looking picture of the wrong
+    thing, which is this repository's most expensive failure mode.
+    `art_coverage` in `scripts/mkicons.py --check` is the gate, and it fires four ways: an
+    `ICON_ART` name the ABI does not define, a name outside `0..WICON_LIMIT`, a row whose leaf has
+    no drawing, and a drawing no row names. Each was proven against the real files, each caught by
+    its own clause.
+    **AND THE ONE EXEMPTION NAMES ITS OWNER RATHER THAN BEING A SKIP.** `doom` has no drawing here
+    because `scripts/mkdoomicon.mjs` reads `M_DOOM` out of the WAD — id Software's logo is not
+    redistributable, so the wordmark is Freedoom's own bytes and not a transcription, and that needs
+    a WAD directory this file cannot open. `ELSEWHERE` asserts the named script still EXISTS, so an
+    exemption cannot outlive its owner; that is the fourth clause above and it fires.
+    **The collision this was found next to is worth the address.** Three branches each claim icon
+    id 11 — `origin/main` and the Doom work as `WICON_DOOM`, a sibling session's as `WICON_SEARCH`,
+    with `WICON_LIMIT: 11` on both — while this branch is dense over 0..13. Whichever moves,
+    `WICON_LIMIT` is the MAX ID and not a count, asserted three ways in `src/abi.mjs`' `selfTest`
+    (`Math.max(...icons) !== WICON_LIMIT`, `icons.length !== WICON_LIMIT + 1`, and no duplicates),
+    so a renumber that sets the limit to the row count fails at module load.
