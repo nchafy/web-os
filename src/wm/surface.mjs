@@ -152,6 +152,51 @@ export class Surface {
     }
     spec.into.append(canvas);
     this.el = canvas;
+    /**
+     * A 1:1 SURFACE IS PINNED TO ITS BACKING STORE; A SCALING ONE KEEPS THE FILL ABOVE. The
+     * question is settled by MEASURING the grant against the box, after the append, and never by
+     * asking the caller — the host passes a width and a height and has no field for intent.
+     *
+     * WHY IT CANNOT STAY `100%` FOR EVERYONE. The fill is a live binding to the container, so
+     * during a resize drag the CSS box follows `.window-body` the instant the drag handler writes
+     * the frame's size, while the store only changes when the kernel grants a new surface and the
+     * process repaints — one frame later. For a 1:1 surface the browser spends that frame
+     * RESAMPLING: measured on the control panel at dpr 2, 40 of 136 animation frames of one drag
+     * were scaled, worst 2.10%, in alternating single frames, which is a 2% pulse at ~30 Hz
+     * through every glyph on the window. Pinning the box to the store spends the same frame
+     * showing a strip of `.window-body` at the right and bottom edges instead, which is what a
+     * native resize looks like and moves nothing a reader is reading. (402)
+     *
+     * WHY IT CANNOT BE PINNED FOR EVERYONE. `src/bin/doom.mjs` asks for 320x200 inside a 960x600
+     * window and `src/bin/imgview.mjs` for a fixed first surface: the stretch IS their picture,
+     * and pinning would draw them small in a corner.
+     *
+     * THE ACCOUNTING CLAIM ABOVE IS STRENGTHENED AND NOT WEAKENED. A 1:1 surface's pinned box
+     * equals its container's at the grant, so the settled rendering is byte-identical to the
+     * fill's; what changes is the TRANSIENT, where the accounted area and the rendered rectangle
+     * used to disagree and now do not.
+     *
+     * A ZERO-SIZED BOX FALLS THROUGH TO THE FILL. A canvas in a hidden or not-yet-laid-out
+     * container measures 0, and `0 * dpr` equals a grant of 0 only for a surface nobody can see —
+     * so the comparison is guarded rather than allowed to classify a minimized window as 1:1.
+     */
+    const view = canvas.ownerDocument.defaultView || globalThis;
+    const dpr = view.devicePixelRatio || 1;
+    const box = canvas.getBoundingClientRect();
+    /* ONE DEVICE PIXEL OF TOLERANCE PER AXIS, because a client box is fractional
+       (<https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect>) and a program
+       asks in whole device pixels, so an exact test would classify a correct 1:1 surface on a
+       fractional box as a scaling one. */
+    this.pinned = !surfaceControls.noFill && box.width > 0 && box.height > 0
+      && Math.abs(this.w - box.width * dpr) <= 1
+      && Math.abs(this.h - box.height * dpr) <= 1;
+    if (this.pinned) {
+      Object.assign(canvas.style, {
+        flex: "0 0 auto",
+        width: `${this.w / dpr}px`,
+        height: `${this.h / dpr}px`,
+      });
+    }
     // `alpha: false` is NOT used: a surface a process has not cleared should show as transparent
     this.g = canvas.getContext("2d");
   }

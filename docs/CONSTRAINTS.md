@@ -7314,3 +7314,45 @@ and
     `WICON_LIMIT` is the MAX ID and not a count, asserted three ways in `src/abi.mjs`' `selfTest`
     (`Math.max(...icons) !== WICON_LIMIT`, `icons.length !== WICON_LIMIT + 1`, and no duplicates),
     so a renumber that sets the limit to the row count fails at module load.
+
+402. **A canvas sized `width: 100%` is a LIVE BINDING to a box that moves before its backing store
+    does, so every frame of a resize drag RESAMPLES a 1:1 surface — and three instruments reported
+    that nothing moved.** `src/wm/surface.mjs` styles every surface canvas `width: 100%;
+    height: 100%`, which is load-bearing for the kernel's area accounting (D31) and the governor's
+    ring (49). During a resize the body's box changes the instant the drag handler writes the
+    frame's size, while the store only changes when the kernel grants a new surface and the process
+    repaints — one frame later. For a surface meant to be 1:1 the browser spends that frame scaling
+    the old pixels into the new box, so the whole picture moves by (box / store).
+    **Measured** at dpr 2 on a 5 CSS px per frame drag of the control panel's south-east grip, with
+    an in-page `requestAnimationFrame` recorder: **40 of 136 animation frames scaled, worst 2.10%,
+    in ALTERNATING SINGLE FRAMES** — a ~30 Hz pulse through every glyph on the window, which is
+    what a reader reported as text undulating. It is every resizable 1:1 surfaced program and not
+    one: `files`, `editor`, `top`, `xray`, `wchan`, `debugfs`, and `inspect` and `syscount` on a
+    sibling branch.
+    **THE RULE IS MEASURED AND NOT DECLARED.** `win-surface` carries a width and a height and has no
+    field for intent, so the constructor compares the grant to the box AFTER the append: equal means
+    1:1 and the CSS box is pinned to the backing store; smaller means the stretch IS the picture and
+    the fill stays. `src/bin/doom.mjs` asks for 320x200 inside a 960x600 window and
+    `src/bin/imgview.mjs` for a fixed first surface, so a rule that pinned everything would draw
+    both small in a corner. The tolerance is one device pixel per axis, because a client box is
+    fractional and a program asks in whole device pixels.
+    **The accounting claim is strengthened, not weakened**: a pinned box equals its container's at
+    the grant, so the settled rendering is identical to the fill's, and what changes is the
+    TRANSIENT — where the accounted area and the rendered rectangle used to disagree.
+    **THE INSTRUMENT IS THE MORE USEFUL HALF.** Three successive harnesses printed `0.0%` and could
+    not have printed anything else. A per-sample `page.evaluate` is a 15-18 ms CDP round trip on
+    this machine, so a Python polling loop takes ONE SAMPLE PER FRAME and cannot resolve a
+    one-frame artefact; the first two also slept 250-300 ms after each pointer move and so sampled
+    only the settled state. This is `CLAUDE.md`'s lever species one level out — not a lever that
+    cannot move, but an instrument whose sampling rate is below the frequency of its subject, which
+    reports a clean zero in both worlds. What resolved it was moving the sampler INSIDE the page,
+    onto `requestAnimationFrame`, and reading the log out once at the end.
+    **And the obvious clause is tautological after the fix.** "The store equals the box times the
+    dpr" samples the canvas's own box against its own store, and the fix sets the first from the
+    second. `bench/surface-pin/probe.py` therefore asserts the three readings that are not: the
+    settled canvas still FILLS the body (a pin is a snapshot where the fill was a binding, so a
+    permanent gap is how this change fails), a SCALING surface is still stretched, and the rule
+    SEPARATES two surfaces in ONE document at ONE dpr — `files` at `1264px` / `flex: 0 0 auto`
+    beside `doom` at `100%` / `1 1 auto`. A rule that pinned everything or nothing satisfies the
+    first two and fails the third. `--control no-pin` is the tree as it shipped and moves exactly
+    those three.

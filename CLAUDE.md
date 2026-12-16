@@ -96,8 +96,9 @@ scripts/
                   be a second definition of decoders that fail silently (386)
   png.py          band_profile/transition/local_range: how a glass seam is sampled
   publish.py      assemble build/publish: the product is the OS and nothing else
-bench/            one directory per milestone, plus `range-optional/`, `shell-landing/` and
-                  `coep-tiles/` named by subject. Each holds the probe that ran before its code,
+bench/            one directory per milestone, plus `range-optional/`, `shell-landing/`,
+                  `surface-pin/`, `theme/` and `coep-tiles/` named by subject. Each holds the probe
+                  that ran before its code,
                   its controls and its second-engine gate; `MILESTONES.md` says what each found
 mockups/
   milestones.html   what is on screen at each milestone
@@ -250,6 +251,7 @@ row below rather than restate it.
 | A data format, its offer bit and its name | `DOBJ_*` + `fmtBit`/`fmtsOf`/`fmtName` and `DOBJ_FORMATS`/`DOBJ_FMT_ALL` in `src/abi.mjs`. The offer is a bitmask with one definition and three readers |
 | What `0xRRGGBBAA` means | `unpackColor` in `src/abi.mjs`, with `cssColor` for a canvas and `pixelColor` for a pixel read back. The two APIs disagree about alpha (224) |
 | The surface budget | `SURFACE_BUDGET_PX` and `SURFACE_MAX_PX` in `src/abi.mjs`; the accounting is `WinMgr.surface`/`releaseSurface` in `src/kernel/wins.mjs` |
+| Whether a surface's CSS box is pinned to its backing store or stretched to its container | `this.pinned` in `Surface`'s constructor, `src/wm/surface.mjs`, and nowhere else. **MEASURED AND NOT DECLARED**: `win-surface` carries a width and a height and has no field for intent, so the grant is compared to the box AFTER the append — equal (within one device px per axis, a client box being fractional) means 1:1 and the box is pinned; smaller means the stretch IS the picture and `width: 100%` stays. `src/bin/doom.mjs` asks for 320x200 inside a 960x600 window and `src/bin/imgview.mjs` for a fixed first surface, so a rule that pinned everything draws both small in a corner. The fill is a LIVE BINDING, which is the defect: a resize moves the body's box a frame before the store, and the browser resamples a 1:1 surface in between — 40 of 136 frames of one drag at dpr 2, worst 2.10%, in alternating single frames, a ~30 Hz pulse through every glyph (402). The accounting claim D31 and constraint 49 rest on is strengthened: a pinned box equals its container's at the grant, so only the TRANSIENT changes. `bench/surface-pin/probe.py` is the gate and asserts the three NON-tautological readings — the settled canvas still fills the body, a scaling surface is still stretched, and the rule separates two surfaces in ONE document |
 | How a frame of a process's own pixels is cut into payloads | `fbShape(w, h, strips)` in `src/abi.mjs` — strips, rows, bytes, chunks, the append recopy and the syscalls a frame, all derived from `MAX_INLINE` and `BITMAP_HEADER`. In `src/abi.mjs` and not in a program because `src/bin/fbtest.mjs` and `src/bin/doom.mjs` both draw through it and a program may import nothing else. `shapeOf(strips)` in `fbtest.mjs` keeps its own signature over it: the frame is fixed there, and the probe and `www/m33.html` both call it |
 | A row's address inside a strip payload | `(y - top)` in `frameToStrips`, `src/bin/doom.mjs` — the row's position WITHIN its strip and never in the frame. A strip is a payload with its own origin, so indexing by the frame row drops every write for strips 1 to 3 past the end of a 50-row buffer: 1 of 4 strips written, measured in both engines. `--negative frame-row-offset` is that world, and `bench/m37-doom/assets.mjs --control strip-row-offset` is the node-side gate, reading each payload back by ALPHA and counting without computing a row address at all — a reader sharing the writer's arithmetic would agree about a frame neither addresses correctly. That control compared an object-valued reading with `!==` at first and so passed over a CORRECT renderer; the reading is a string for that reason |
 | The z-order, and who may be raised over whom | `WinMgr.stack` and `blockingFor` in `src/kernel/wins.mjs`. The page renders the order it is sent and decides nothing (226) |
@@ -1356,6 +1358,26 @@ python3 bench/theme/switch.py --control no-chrome-watch   # ...and the page's po
                                      # of every window's body colour HELD here, because a window
                                      # opened between them — `chrome_moved` compares the
                                      # INTERSECTION and refuses an empty overlap
+python3 bench/surface-pin/probe.py   # DOES A WINDOW'S TEXT HOLD STILL WHILE THE WINDOW IS BEING
+                                     # RESIZED? SERIALISE IT LIKE A FULL SWEEP — it opens two pages
+                                     # and m37 mounts a 7 MB WAD, so it holds the machine for
+                                     # minutes; a sweep beside it is how ONE worktree produces a
+                                     # tail of BROKEN at 0.00 s with no tree change.
+                                     # Two phases: the control panel's corner grip on
+                                     # /www/, and doom beside files on /www/m37.html. The sampler
+                                     # is an in-page `requestAnimationFrame` loop read out once at
+                                     # the end, because a per-sample `page.evaluate` is a 15-18 ms
+                                     # CDP round trip and so takes ONE SAMPLE PER FRAME — three
+                                     # harnesses printed 0.0% and could not have printed otherwise
+                                     # (402). The obvious clause is TAUTOLOGICAL after the fix, so
+                                     # the three it asserts are the settled canvas still filling
+                                     # the body, a scaling surface still stretched, and the rule
+                                     # separating two surfaces in ONE document at ONE dpr
+python3 bench/surface-pin/probe.py --control no-pin   # ...the tree as it shipped: 40 of 141 frames
+                                     # resampled, worst 1.21%, and `files` back to `100%` beside
+                                     # doom. It moves exactly three clauses and `doom` is NOT one —
+                                     # a control that moved the scaling half would mean the rule
+                                     # never separated anything
 python3 bench/m32-xray/drive.py      # the X-ray page driven directly: the account, the drawn
                                      # census, and a layout pass over `Surface.runs` in both
                                      # views — two runs sharing a baseline, or leaving the surface
