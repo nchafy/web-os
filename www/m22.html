@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <title>web-os M22 — the band, the pins, the tray, the save and the chord</title>
 <style>
-/* STRUCTURAL ONLY. The Aero skin comes from `src/wm/aero.mjs`, as M11's through M21's pages do it. */
+/* Structural only. The Aero skin comes from `src/wm/aero.mjs`, as M11's through M21's pages do it. */
 body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospace; margin:0 }
-/* FIXED HEIGHT, for M13's measured reason: this log grows as the proofs run, and a growing <pre>
+/* Fixed height, for M13's measured reason: this log grows as the proofs run, and a growing <pre>
    moves the desktop — and every window and every taskbar button on it — out from under every rect
    the page publishes. */
 #log { margin:8px; white-space:pre-wrap; height:120px; overflow:auto }
 .ok { color:#8f8 } .bad { color:#f88 }
-/* TALL ENOUGH FOR THE EDITOR AND ITS TWO DIALOGS AT ONCE: the Save As dialog opens at y 250 with
+/* Tall enough for the editor and its two dialogs at once: the Save As dialog opens at y 250 with
    h 210 (`src/bin/editor.mjs` SA_Y/SA_H), and a window clamped out of the work area is a window
    whose caption button no gesture can reach. The WIDTH is set from script by the band proof and
    restored after it, which is this page's only route to a band narrower than its content. */
@@ -31,36 +31,36 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
 </script>
 <script type="module">
 /**
- * M22's page: THE SHELL'S REMAINDER — a band that reaches every button, a pin that survives a
+ * M22's page: the shell's remainder — a band that reaches every button, a pin that survives a
  * reload, a tray icon withdrawn by a KILL, a save that writes bytes, and the chord the measurement
  * selected.
  *
- * THE PRODUCT IS AT THE BARE URL and `?proofs=1` is the harness (constraint 283).
+ * The product is at the bare URL and `?proofs=1` is the harness (constraint 283).
  *
- *   PROOF 1  pins: A PINNED BUTTON SURVIVES A RELOAD AND LAUNCHES. The pin is made by a REAL click
+ *   PROOF 1  pins: a pinned button survives a reload and launches. The pin is made by a REAL click
  *            on a REAL start-menu row in load 1, the page then NAVIGATES, and load 2 asserts the
  *            button is back — read off the band's DOM, off the shell's report, and off the FILE's
  *            own bytes through `wc` and `grep` in separate processes. The subject is `editor`,
  *            which is NOT in `src/bin/desktop.mjs`'s `DEFAULT_PINS`: a pin list that never
  *            persisted publishes the defaults, so this clause fails against exactly that world
- *   PROOF 2  save: `editor`'s SAVE WRITES BYTES TO THE FILE, read back through a fresh `open` — the
+ *   PROOF 2  save: `editor`'s save writes bytes to the file, read back through a fresh `open` — the
  *            program's own (`commitSave` re-reads before it reports) and the page's, out of `wc`
  *            and `grep` processes that hold no fd of the editor's. Three saves on two paths, the
- *            last one driven by REAL INPUT ALONE: the X, then `y` in the close dialog, which is the
+ *            last one driven by real input alone: the X, then `y` in the close dialog, which is the
  *            exact gesture whose `[saved]` went to the WINDOW fd. A SECOND editor on `/usr` is the
  *            refusal, EROFS asserted by name
  *   PROOF 3  switch: THE CHORD SWITCHES, AND THE MENU LABELS THE REAL ACCELERATOR. Alt+` forward,
  *            Alt+Shift+` backward, Alt+1..9 direct — `src/wm/chords.mjs` is the one table, and the
  *            labels are read off the DOM the shell rendered rather than off that table. Alt+Tab
  *            appears NOWHERE, which is a clause: it is in `BLOCKED`
- *   PROOF 4  band: THE BAND REACHES EVERY BUTTON PAST THE 42 CSS px SHRINK FLOOR, driven and not
+ *   PROOF 4  band: the band reaches every button past the 42 CSS px shrink floor, driven and not
  *            photographed — a wheel on each axis, both chevrons clicked, and the last button
  *            hit-tested at its own centre after `revealSlot`
- *   PROOF 5  tray: A TRAY ICON IS WITHDRAWN WHEN ITS PROCESS DIES, asserted by KILLING the process.
+ *   PROOF 5  tray: a tray icon is withdrawn when its process dies, asserted by KILLING the process.
  *            `end-process` is SIGKILL through the kernel's own reap, so nothing asks the desktop to
  *            withdraw anything and nothing could have been politely handed back
  *
- * ## THE RELOAD, AND WHY THIS PAGE LOADS TWICE
+ * ## The reload, and why this page loads twice
  *
  * R24's claim is that a pin SURVIVES A RELOAD, and nothing page-side does. So the proofs path runs
  * in two loads of this document: load 1 makes the pin and `location.replace`s to `&phase=2`, load 2
@@ -69,19 +69,19 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  * stamped with an EPOCH that load 2's URL carries, so a stash left by a previous run cannot be read
  * as this run's evidence.
  *
- * `window.__m22mark` IS THE INFRASTRUCTURE CLAUSE. It is set in load 1 and cannot survive a
+ * `window.__m22mark` is the infrastructure clause. It is set in load 1 and cannot survive a
  * navigation, so finding it in load 2 means the page never navigated and the pin clause would be a
  * reading of the still-live first shell. `bench/m19a-seed-firefox/firefox-session.py` states the
  * same clause for the same reason.
  *
- * EVERY GESTURE NAME IS PREFIXED WITH ITS LOAD, and that is not decoration: `scripts/check.py`'s
+ * Every gesture name is prefixed with its load, and that is not decoration: `scripts/check.py`'s
  * `drive_gestures` skips a `want` whose id equals the last one it performed, and the serial restarts
  * at 1 in a new document — so two loads asking for `click-orb#1` would have the second one silently
  * dropped and the page would time out waiting for a gesture nobody was ever asked for.
  *
- * ## WHAT THIS PAGE CANNOT PROVE, stated rather than quietly skipped
+ * ## What this page cannot prove, stated rather than quietly skipped
  *
- *   1. THE CHORD AND ctrl-S ARE SYNTHESISED, AND THE PAGE SAYS SO AND MEASURES IT.
+ *   1. The chord and ctrl-S are synthesised, and the page says so and measures it.
  *      `scripts/cdp.py`'s `KEYS` table holds Tab, Enter, Escape, Space, the four arrows and
  *      Backspace, and carries no `code` — so `Backquote`, the digits and a Ctrl+letter are
  *      undrivable through the gesture protocol, exactly as M20 records for F2 and M21 for F5.
@@ -94,7 +94,7 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *      only BECAUSE the binding is on `code`: `Page.press` sends `key` and `code` as the same
  *      string, so the chord would arrive as `key: "Backquote"`, which no `key`-matching dispatcher
  *      would take. It is a file this slice does not own.
- *   2. THE WITHDRAWAL IS TWO READINGS AND THIS PAGE KEEPS BOTH: the kernel's `win-destroy` and the
+ *   2. The withdrawal is two readings and this page keeps both: the kernel's `win-destroy` and the
  *      shell's surviving row. A window must not die on the last close of its DESCRIPTION, because
  *      `spawnChild` (`src/kernel/kernel.mjs`) inherits every fd into a child — window fds included
  *      — so a process with one living child is reaped with `refs` above zero and
@@ -104,7 +104,7 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *      `teardown`, destroys the windows a dying process CREATED regardless of refs: constraint 14's
  *      "destroy windows" as a step of its own rather than a consequence of the fd walk. The second
  *      clause is the only reading that would notice a revert to a refcount.
- *   3. `tray-outlives` HAS NO WORLD IN `src/wm/taskbar.mjs`, and the real shape is the reason:
+ *   3. `tray-outlives` has no world in `src/wm/taskbar.mjs`, and the real shape is the reason:
  *      `trayRows()` DERIVES the tray from `host.frames` every `sync`, so there is no withdrawal
  *      step to skip. A control that turns nothing verifies nothing (CLAUDE.md), so this page builds
  *      the world where the shell REMEMBERS its rows instead of deriving them — `?tray_outlives=1`
@@ -119,7 +119,7 @@ import {
   WITEM_MENU, WITEM_TRAY, WMOD_ALT, WMOD_CTRL, WMOD_SHIFT, WMOD_META,
   isTrayRow, isPinnedRow,
 } from '/src/abi.mjs'
-/* A14's ONE TABLE. The page reads the chord it must dispatch and the label the menu must show out
+/* A14's one table. The page reads the chord it must dispatch and the label the menu must show out
  * of the same rows the dispatcher binds and the shell draws — a page that spelled "Alt+`" itself
  * would be a third copy, and the one that drifted would be the one nobody runs. */
 import {
