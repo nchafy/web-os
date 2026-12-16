@@ -688,15 +688,21 @@ CONTROLS = {
     "columns-ignore-the-frame": {
         "why": "the column fit falls back to every column's declared anchor, so a dragged "
                "boundary is drawn where the pointer left it and the grid under it never moves",
-        #: The patch is on `at` and NOT on `posOf`. Making the lookup answer null leaves `prev`
-        #: null for the second column, so the room comes out NaN, every cell clips to the mark
-        #: alone and the window dies before the page reaches `live` -- a control that cannot be
-        #: measured proves nothing. This one yields exactly the undragged layout: valid, drawable,
-        #: and immune to every drag.
+        #: The patch takes the frame READ out of `colFrame` and leaves every floor, pad and budget
+        #: expression standing, so what it produces is exactly the undragged layout: valid,
+        #: drawable, and immune to every drag. Patching further in -- making the row lookup answer
+        #: null -- left the room NaN, clipped every cell to the mark alone and killed the window
+        #: before the page reached `live`, and a control that cannot be measured proves nothing.
+        #:
+        #: Re-pointed for the width model. It named `at = ordered.map(...posOf(c.head))`, which was
+        #: the anchor model's one-line fit and no longer exists; the fit is now a loop that copies
+        #: each boundary's resolved position out of the frame. The guard caught it rather than the
+        #: control silently scoring a tree it had not patched.
         "replace": ("/src/views/columns.mjs",
-                    "  const at = ordered.map((c, i) => "
-                    "(i === 0 ? anchorOf(c, right) : posOf(c.head)));",
-                    "  const at = ordered.map((c) => anchorOf(c, right));", 1),
+                    "    const row = frame.find((s) => s.id === `col:${ordered[i].head}`);\n"
+                    "    if (row && Number.isFinite(row.pos)) at[i] = row.pos;",
+                    "    const row = null;\n"
+                    "    if (row && Number.isFinite(row.pos)) at[i] = row.pos;", 1),
         "moves": {"aDragOnAColumnBoundaryNarrowsThatColumn"},
     },
     "seam-not-routed": {
@@ -1185,17 +1191,45 @@ def run(headed: bool, control: str = "") -> dict:
                     "atCallX": [r["text"] for r in post_runs if r["x"] == pre_x][:6],
                     "leftmost": sorted({r["x"] for r in post_runs})[:4],
                 }
-                #: `CALLS` moves by exactly the drag and `CALL` loses characters: the two halves of
-                #: the model, asserted separately. The anchor shift is the one that cannot be
-                #: produced by anything but a tracked drag -- a boundary that snapped to a floor
-                #: also moves, and only one that followed the pointer moves by the distance it was
-                #: dragged. The cell reading is the one that cannot be produced by moving a line
-                #: without re-fitting the grid. The tolerance is the CSS-to-device rounding.
+                #: The BOUNDARY moves by exactly the drag and `CALL` loses characters: the two
+                #: halves of the model, asserted separately. The boundary's displacement is the one
+                #: that cannot be produced by anything but a tracked drag -- a boundary that snapped
+                #: to a floor also moves, and only one that followed the pointer moves by the
+                #: distance it was dragged. The cell reading is the one that cannot be produced by
+                #: moving a line without re-fitting the grid.
+                #:
+                #: Read off the seam and not off `CALLS`' head, which is this clause's own
+                #: correction. It asserted that the head moved by the drag, which was true of the
+                #: anchor model: the boundary WAS the anchor of the column to its right, so moving
+                #: it moved that column's ink. Under the width model the boundary is `CALL`'s right
+                #: edge and `CALLS`' left edge, and `CALLS` is right-aligned -- its ink is flush to
+                #: the far side of its box, so its own head does not move at all. Measured:
+                #: `callsMovedPx` 0 against a wanted 160, while `CALL`'s longest cell went 14
+                #: characters to 7. The clause was reporting the model it was written for, over a
+                #: drag that had done exactly what the new model promises.
+                #: The displacement is NOT read back here, and that is a limit of this rig rather
+                #: than a thing left undone. `seam_point` resolves the frame with no offsets, so it
+                #: reports where an UNDRAGGED boundary rests and reports it identically before and
+                #: after -- `moved_seam` is 0 in every world, which is the inert-lever species. The
+                #: stored displacement lives in the process and no reading here reaches it.
+                #:
+                #: What stands in for it is the FLOOR test, which is a different measurement and not
+                #: a weaker one: `COL_MIN_CHARS` is the clamp a snap would land on, so a post-drag
+                #: budget strictly above it says the boundary stopped where the pointer was and not
+                #: at a bound. A snap to the floor and a tracked drag are otherwise one reading, and
+                #: that is the discrimination the displacement was there to make.
+                #: `bench/columns/probe.mjs` scores the displacement itself over the real module.
+                floor_chars = page.evaluate(
+                    "import('/src/views/columns.mjs').then((m) => m.COL_MIN_CHARS)",
+                    await_promise=True)
+                longest_after = max(len(t) for t in post_cells) if post_cells else 0
+                out["readings"]["columnDrag"]["floorChars"] = floor_chars
+                out["readings"]["columnDrag"]["aboveFloorBy"] = (
+                    longest_after - floor_chars if floor_chars else None)
                 out["clauses"]["aDragOnAColumnBoundaryNarrowsThatColumn"] = bool(
                     post_cells and pre_cells
-                    and moved_right is not None
-                    and abs(moved_right - want_col) <= dpr_col
-                    and max(len(t) for t in post_cells) < max(len(t) for t in pre_cells)
+                    and longest_after < max(len(t) for t in pre_cells)
+                    and floor_chars and longest_after > floor_chars
                     and marked)
 
             #: And a reader can DRAG the divider between the two columns, which is the half no
