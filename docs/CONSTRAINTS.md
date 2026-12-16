@@ -6836,3 +6836,57 @@ and
     genuine omission left, and `P_SlideMove` proper is owed as a whole.
 
     `bench/m37-doom/fight.mjs` is the gate: 90 clauses.
+
+440. **A monster's chase direction is `P_NewChaseDir`'s and not an angle's, and the turnaround is
+    refused everywhere until nothing else is left.** `p_enemy.c:363-489`. The port picked the
+    direction whose angle was nearest the target's and then spiralled outward, which is a plausible
+    invention rather than a transcription (P21). What the original does: one candidate per axis with
+    a ten-unit dead zone; the DIAGONAL of the two first, by its own `diags[]` lookup; then the two
+    axes in an order a `P_Random() > 200` roll may swap; then the direction the monster was already
+    on; then a sweep of all eight in a randomly chosen direction — and at each of those steps the
+    turnaround is excluded, taken only after every other candidate has failed.
+
+    **The defect was measured from outside the engine before the change.** Walking E1M1's 29
+    monsters at the player for 400 tics and counting direction changes that were straight reversals:
+    **339 of 530, 64.0%, against 59 of 539, 10.9%, after.** That is what a reader sees as a monster
+    twitching back and forth at a corner instead of coming round it. The remaining 10.9% is the
+    original's own last-resort turnaround and the case where the monster was on no direction at all,
+    both of which the transcription keeps.
+
+    **The fixtures are spots chosen by how many directions step from them**, found by stepping all
+    eight from a 32-unit lattice over the whole map: 8,009 of E1M1's spots are fully open, 116 have
+    exactly one free direction, 175 have two. An open spot is the only place a route decision is
+    visible at all — every candidate succeeds, so the outcome IS the choice and not the geometry. A
+    one-way spot is the only place the last resort can be reached, and the two-way spot is where the
+    refusal can be read both ways round so neither answer is the sweep's order by luck.
+
+    **The turnaround refusal is read as one geometry twice.** The target is due west in both; the
+    only difference is which way the monster was already facing. Already heading east it keeps going
+    east, AWAY from its target; from no heading at all it turns and goes straight at it.
+
+    **The `||` in the swap test is transcribed with the original's operand order, and that is
+    load-bearing.** `P_Random()` is first (`p_enemy.c:408`), so the roll is read whatever the
+    magnitude comparison says. Putting the comparison first reads identically, takes the swap in
+    exactly the same cases, changes no direction anywhere — and skips the roll on a tall approach,
+    so every later `P_Random` in the game comes from a different place in the table.
+    `--control the-swap-test-reordered` is that world, and **the control first declared it on a WIDE
+    fixture, where both orders read the roll and the clause proved nothing**. It is declared on
+    `tallApproachReads` for that reason.
+
+    **`P_TryWalk` sets `movedir` before it steps, and the angle is taken only if a direction
+    survived.** `P_Move`'s special-line branch clears `movedir` and returns true — "something
+    happened", not "the monster moved" — so an unguarded `DIRS[mo.moveDir]` indexes by -1 there.
+
+    **Two readings hold under the wholesale control by coincidence, and that is recorded rather than
+    quietly dropped.** `routeReads` holds because the invention also rolls its move counter once on
+    success, and `twoWayRefusingNorth` because the angle-nearest order happens to reach the same
+    direction from that spot. A reading that agrees in both worlds is not evidence about either.
+
+    Still owed from the same function's neighbourhood: `A_Chase` turns towards its movement
+    direction by 45 degrees per tic (`p_enemy.c:692-700`) where this port snaps, and `A_Chase`'s
+    active sound consumes a `P_Random` that is not modelled.
+
+    `bench/m37-doom/fight.mjs` is the gate: 99 clauses and six controls —
+    `the-angle-picks-the-direction` (the tree as it shipped, 11% to 64%), `no-turnaround-refusal`,
+    `no-diagonal-refusal`, `no-last-resort`, `no-dead-zone` and `the-swap-test-reordered`, each
+    declaring the subset it moves.

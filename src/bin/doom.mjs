@@ -5008,6 +5008,28 @@ export const DIRS = Object.freeze([
   Math.PI, 5 * Math.PI / 4, 3 * Math.PI / 2, 7 * Math.PI / 4,
 ]);
 const DI_NODIR = -1;
+/* `dirtype_t`'s named members, so the transcription of `P_NewChaseDir` reads as the original does
+ * and the sweep's bounds are the original's `DI_EAST` to `DI_SOUTHEAST` rather than 0 to 7. */
+const DI_EAST = 0, DI_NORTH = 2, DI_WEST = 4, DI_SOUTH = 6, DI_SOUTHEAST = 7;
+
+/** `opposite[]` (`p_enemy.c:71-75`). It is `(d + 4) % 8`, written as the table because that is
+ *  what the original consults and an arithmetic form invites someone to "simplify" the NODIR row
+ *  away -- `opposite[DI_NODIR]` is `DI_NODIR` and every caller relies on it. */
+const OPPOSITE_DIR = Object.freeze([
+  DI_WEST, 5, DI_SOUTH, 7, DI_EAST, 1, DI_NORTH, 3,
+]);
+
+/** `diags[]` (`p_enemy.c:77-80`), indexed `((deltay<0)<<1) + (deltax>0)`. */
+const DIAG_DIR = Object.freeze([3, 1, 5, DI_SOUTHEAST]);
+
+/** `10*FRACUNIT`: how far off an axis the target must be before that axis contributes a candidate
+ *  direction at all. Below it the axis answers `DI_NODIR`, which is why a monster nearly lined up
+ *  with its target walks straight rather than wobbling between two diagonals. */
+const CHASE_DEAD_ZONE = 10;
+
+/** `if (P_Random() > 200 ...)`: the roll that swaps which axis is tried first. 200 of 255, so the
+ *  swap is taken about one time in five on the roll alone, and always when the y gap is larger. */
+const CHASE_SWAP_ROLL = 200;
 
 /**
  * The smallest angle between two headings, in radians, always in `[0, PI]`.
@@ -5248,21 +5270,66 @@ export function stepDir(world, mo, dir) {
 export function newChaseDir(world, mo) {
   const t = mo.target;
   if (!t) { mo.moveDir = DI_NODIR; return; }
-  const dx = t.x - mo.x, dy = t.y - mo.y;
-  const want = Math.atan2(dy, dx);
-  const first = ((Math.round(want / (Math.PI / 4)) % 8) + 8) % 8;
-  // The wanted direction, then its neighbours, then the rest: the first that moves wins.
-  const order = [first, (first + 1) % 8, (first + 7) % 8, (first + 2) % 8, (first + 6) % 8,
-    (first + 3) % 8, (first + 5) % 8, (first + 4) % 8];
-  for (const d of order) {
-    if (stepDir(world, mo, d)) {
-      mo.moveDir = d;
-      mo.moveCount = pRandom(world.rnd) & 15;   // `P_NewChaseDir`, verbatim
-      mo.angle = DIRS[d];
-      return;
+  const olddir = mo.moveDir;
+  const turnaround = olddir === DI_NODIR ? DI_NODIR : OPPOSITE_DIR[olddir];
+  const deltax = t.x - mo.x, deltay = t.y - mo.y;
+
+  /** `P_TryWalk` (`p_enemy.c:350-358`): a step, and the move counter rolled ONLY on success.
+   *
+   *  `P_Move`'s special branch clears `movedir` and returns true -- "something happened", not "the
+   *  monster moved" -- so the angle is only taken when a direction survived. */
+  const tryWalk = (d) => {
+    mo.moveDir = d;
+    if (!stepDir(world, mo, d)) return false;
+    mo.moveCount = pRandom(world.rnd) & 15;
+    if (mo.moveDir !== DI_NODIR) mo.angle = DIRS[mo.moveDir];
+    return true;
+  };
+
+  /* `d[1]` off deltax and `d[2]` off deltay, each with a ten-unit dead zone, so a monster nearly
+   * aligned on an axis gets ONE candidate rather than a diagonal. */
+  const d = [DI_NODIR, DI_NODIR, DI_NODIR];
+  if (deltax > CHASE_DEAD_ZONE) d[1] = DI_EAST;
+  else if (deltax < -CHASE_DEAD_ZONE) d[1] = DI_WEST;
+  if (deltay < -CHASE_DEAD_ZONE) d[2] = DI_SOUTH;
+  else if (deltay > CHASE_DEAD_ZONE) d[2] = DI_NORTH;
+
+  // "try direct route" -- the diagonal, by the original's own LUT and index expression.
+  if (d[1] !== DI_NODIR && d[2] !== DI_NODIR) {
+    const diag = DIAG_DIR[((deltay < 0) ? 2 : 0) + ((deltax > 0) ? 1 : 0)];
+    if (diag !== turnaround && tryWalk(diag)) return;
+  }
+
+  /* "try other directions": the two axes are swapped on a roll OR when the y gap is the larger.
+   * The roll is read whatever the comparison says, because `||` short-circuits in C too and the
+   * original puts `P_Random()` FIRST -- so the read happens unless... it does not. Transcribed with
+   * the same operand order for that reason: moving the comparison first would skip the read on a
+   * tall approach and desynchronise every later roll in the game. */
+  if (pRandom(world.rnd) > CHASE_SWAP_ROLL || Math.abs(deltay) > Math.abs(deltax)) {
+    const tdir = d[1]; d[1] = d[2]; d[2] = tdir;
+  }
+  if (d[1] === turnaround) d[1] = DI_NODIR;
+  if (d[2] === turnaround) d[2] = DI_NODIR;
+  if (d[1] !== DI_NODIR && tryWalk(d[1])) return;
+  if (d[2] !== DI_NODIR && tryWalk(d[2])) return;
+
+  // "there is no direct path to the player, so pick another direction." The one it was already on.
+  if (olddir !== DI_NODIR && tryWalk(olddir)) return;
+
+  // "randomly determine direction of search": the full sweep, ascending or descending on a roll.
+  if (pRandom(world.rnd) & 1) {
+    for (let tdir = DI_EAST; tdir <= DI_SOUTHEAST; tdir += 1) {
+      if (tdir !== turnaround && tryWalk(tdir)) return;
+    }
+  } else {
+    for (let tdir = DI_SOUTHEAST; tdir >= DI_EAST; tdir -= 1) {
+      if (tdir !== turnaround && tryWalk(tdir)) return;
     }
   }
-  mo.moveDir = DI_NODIR;
+
+  // The turnaround, last of all and only here.
+  if (turnaround !== DI_NODIR && tryWalk(turnaround)) return;
+  mo.moveDir = DI_NODIR;   // "can not move"
 }
 
 /**

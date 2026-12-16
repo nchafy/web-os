@@ -1847,6 +1847,121 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- the chase direction is `P_NewChaseDir`, not an angle (440) ----------------------------
+   *
+   * `p_enemy.c:363-489`. The port picked the direction whose angle was nearest the target's and
+   * then spiralled outward, which is a plausible invention and not the original. What the original
+   * does instead is: one candidate per axis with a ten-unit dead zone, the DIAGONAL of the two
+   * first, then the two axes in an order a roll may swap, then the direction it was already on,
+   * then a sweep of all eight in a randomly chosen direction -- and at every one of those steps the
+   * TURNAROUND is excluded, taken only as the last resort after everything else has failed.
+   *
+   * The consequence was measured from outside before the change, by walking E1M1's 29 monsters at
+   * the player for 400 tics and counting direction changes that were straight reversals: **339 of
+   * 530, 64.0%, against 59 of 539 after**. That is the oscillation a reader sees as a monster
+   * twitching back and forth at a corner instead of coming round it.
+   *
+   * The fixtures are SPOTS CHOSEN BY HOW MANY DIRECTIONS STEP FROM THEM, found by stepping all
+   * eight from a 32-unit lattice over the whole map: 8,009 spots are fully open, 116 have exactly
+   * one free direction, 175 have two. An open spot is where a route decision is visible at all --
+   * every candidate succeeds, so the OUTCOME is the choice and not the geometry. A one-way spot is
+   * the only place the last resort can be reached. */
+  {
+    const { w, p, lvl } = fresh();
+    const proto = monstersOf(w).find((x) => x.health > 0);
+    /* A monster of that row standing at a chosen spot, floor and sector resolved by the engine's
+     * own `checkPosition` -- a thing whose `z` is the SPAWN sector's floor steps nowhere. */
+    const place = (x, y, dir) => {
+      const m = { ...proto, x, y, moveDir: dir, moveCount: 0, target: null };
+      const pos = mod.checkPosition(lvl, m, x, y, w);
+      if (!pos) return null;
+      m.z = pos.floorZ; m.floorZ = pos.floorZ; m.ceilZ = pos.ceilZ; m.sector = pos.sector;
+      return m;
+    };
+    /* The decision, as a direction and the number of `P_Random` reads it cost. The read count is
+     * what pins the ORDER of the `||` in the swap test: the original puts the roll first, so a
+     * route that returns on the diagonal never reaches it and costs exactly one read. */
+    const decide = (x, y, dir, dx, dy) => {
+      const m = place(x, y, dir);
+      if (!m) return { dir: -99, reads: -1 };
+      m.target = { x: x + dx, y: y + dy, z: m.z, health: 100 };
+      const before = w.rnd.index;
+      mod.newChaseDir(w, m);
+      return { dir: m.moveDir, reads: w.rnd.index - before };
+    };
+
+    const OPEN_X = 1248, OPEN_Y = 1208;       // one of the 8,009, in the opening courtyard
+    const ONE_WAY_X = -672, ONE_WAY_Y = 376;  // only DI_NORTHEAST steps from here
+    const TWO_WAY_X = -544, TWO_WAY_Y = 376;  // only DI_NORTH and DI_NORTHWEST
+
+    out.openSpotFound = place(OPEN_X, OPEN_Y, -1) ? 1 : 0;
+    out.oneWaySpotFound = place(ONE_WAY_X, ONE_WAY_Y, -1) ? 1 : 0;
+    out.twoWaySpotFound = place(TWO_WAY_X, TWO_WAY_Y, -1) ? 1 : 0;
+
+    // "try direct route": the diagonal, by `diags[]`'s own index, in all four quadrants.
+    const ne = decide(OPEN_X, OPEN_Y, -1, 200, 200);
+    out.routeNorthEast = ne.dir;
+    out.routeNorthWest = decide(OPEN_X, OPEN_Y, -1, -200, 200).dir;
+    out.routeSouthEast = decide(OPEN_X, OPEN_Y, -1, 200, -200).dir;
+    out.routeSouthWest = decide(OPEN_X, OPEN_Y, -1, -200, -200).dir;
+    out.routeReads = ne.reads;
+
+    /* The ten-unit dead zone: a target within it on one axis contributes NO candidate for that
+     * axis, so the monster walks the other one rather than diagonally. */
+    out.deadZoneOnY = decide(OPEN_X, OPEN_Y, -1, 200, 5).dir;
+    out.deadZoneOnX = decide(OPEN_X, OPEN_Y, -1, 5, 200).dir;
+    out.deadZoneReads = decide(OPEN_X, OPEN_Y, -1, 200, 5).reads;
+    /* The same count on a TALL approach, where `abs(deltay)>abs(deltax)` is true. Both operands
+     * are live in the original's order and only the second is in the other, so this is the one
+     * reading that can see which way round the `||` is written. */
+    out.tallApproachReads = decide(OPEN_X, OPEN_Y, -1, 5, 200).reads;
+
+    /* The turnaround exclusion, as ONE geometry read twice. The target is due west in both; the
+     * only difference is which way the monster was already facing. Already heading east, it keeps
+     * going east AWAY from the target rather than reversing; from no heading at all, it turns and
+     * goes straight at it. Every candidate steps from an open spot, so nothing here is geometry. */
+    out.awayFromAnOldDir = decide(OPEN_X, OPEN_Y, 0, -200, 0).dir;
+    out.towardWithNoOldDir = decide(OPEN_X, OPEN_Y, -1, -200, 0).dir;
+
+    /* And the exclusion applies to the DIAGONAL too, which is a separate test in the original and
+     * so a separate reading here. The target is up-and-right, making the direct route
+     * DI_NORTHEAST; the monster is already heading DI_SOUTHWEST, whose opposite that is. The
+     * answer must be one of the two AXES -- which one depends on the swap roll, so the reading is
+     * "not the diagonal" rather than a direction. */
+    const diagExcluded = decide(OPEN_X, OPEN_Y, 5, 200, 200).dir;
+    out.diagonalRefusedAsTurnaround = diagExcluded === 0 || diagExcluded === 2 ? 1 : 0;
+
+    /* The last resort. From the one-way spot the single direction that steps IS the turnaround, so
+     * the diagonal, both axes, the old direction and the whole eight-way sweep all fail first. An
+     * engine that merely refuses the turnaround is stuck here and answers DI_NODIR. */
+    out.turnaroundTakenLast = decide(ONE_WAY_X, ONE_WAY_Y, 5, -200, -200).dir;
+    /* From the two-way spot the exclusion decides WHICH of two survivors is taken, and the pair is
+     * read both ways round so neither answer can be the sweep's order by luck. */
+    out.twoWayRefusingNorth = decide(TWO_WAY_X, TWO_WAY_Y, 6, -200, -200).dir;
+    out.twoWayRefusingNorthWest = decide(TWO_WAY_X, TWO_WAY_Y, 7, -200, -200).dir;
+  }
+
+  /* The reversal census: the headline measurement, taken the same way in both worlds. */
+  {
+    const { w, p } = fresh();
+    const ms = monstersOf(w).filter((x) => x.health > 0);
+    for (const m of ms) { m.target = p; mod.setPhase(m, mod.MOBJ.WALK); }
+    let changes = 0, reversals = 0;
+    for (let i = 0; i < 400; i += 1) {
+      const was = ms.map((m) => m.moveDir);
+      for (const m of ms) { const a = mod.runMobjTic(m); if (a) mod.doAction(w, m, a); }
+      ms.forEach((m, k) => {
+        const a = was[k], b = m.moveDir;
+        if (b === -1 || a === -1 || a === b) return;
+        changes += 1;
+        if (b === (a + 4) % 8) reversals += 1;
+      });
+    }
+    out.packMonsters = ms.length;
+    out.packChanges = changes > 0 ? 1 : 0;
+    out.packReversalPercent = Math.round((100 * reversals) / Math.max(1, changes));
+  }
+
   return out;
 }
 
@@ -2220,6 +2335,37 @@ ok("...and stays asleep to a player behind it that the true distance would have 
   && BASE.lookWakesAcrossTheStraddle === 0,
   { isAStraddle: BASE.lookStraddleIsAStraddle, spot: BASE.lookSpotFound,
     woke: BASE.lookWakesAcrossTheStraddle });
+
+/* The chase direction is `P_NewChaseDir`'s and not an angle's (440). The spots are chosen by how
+ * many of the eight directions step from them, so a route decision is visible as the OUTCOME. */
+ok("the map offers a fully open spot, a one-way spot and a two-way spot to decide a route in",
+  BASE.openSpotFound === 1 && BASE.oneWaySpotFound === 1 && BASE.twoWaySpotFound === 1,
+  { open: BASE.openSpotFound, oneWay: BASE.oneWaySpotFound, twoWay: BASE.twoWaySpotFound });
+ok("a monster's direct route is the diagonal of its two axes, in all four quadrants",
+  BASE.routeNorthEast === 1 && BASE.routeNorthWest === 3
+  && BASE.routeSouthEast === 7 && BASE.routeSouthWest === 5,
+  { ne: BASE.routeNorthEast, nw: BASE.routeNorthWest,
+    se: BASE.routeSouthEast, sw: BASE.routeSouthWest });
+ok("and taking it costs exactly one roll, so the swap test below it is never reached",
+  BASE.routeReads === 1 && BASE.deadZoneReads === 2 && BASE.tallApproachReads === 2,
+  { onTheRoute: BASE.routeReads, whenItIsRefused: BASE.deadZoneReads,
+    onATallApproach: BASE.tallApproachReads });
+ok("a target within ten units of an axis gets one candidate and not a diagonal",
+  BASE.deadZoneOnY === 0 && BASE.deadZoneOnX === 2,
+  { nearlyEast: BASE.deadZoneOnY, nearlyNorth: BASE.deadZoneOnX });
+ok("a monster will walk away from its target rather than turn round, and turns round from a stop",
+  BASE.awayFromAnOldDir === 0 && BASE.towardWithNoOldDir === 4,
+  { headingEast: BASE.awayFromAnOldDir, headingNowhere: BASE.towardWithNoOldDir });
+ok("and the refusal reaches the diagonal too", BASE.diagonalRefusedAsTurnaround === 1,
+  { refused: BASE.diagonalRefusedAsTurnaround });
+ok("but the turnaround is taken when nothing else steps at all", BASE.turnaroundTakenLast === 1,
+  { took: BASE.turnaroundTakenLast });
+ok("and between two survivors the refusal decides which, read both ways round",
+  BASE.twoWayRefusingNorth === 3 && BASE.twoWayRefusingNorthWest === 2,
+  { refusingNorth: BASE.twoWayRefusingNorth, refusingNorthWest: BASE.twoWayRefusingNorthWest });
+ok("so a pack walking at the player rarely reverses: under a sixth of its direction changes",
+  BASE.packChanges === 1 && BASE.packReversalPercent < 17,
+  { monsters: BASE.packMonsters, reversalPercent: BASE.packReversalPercent });
 
 /* ---- the breaks ----------------------------------------------------------------------------- */
 
@@ -2956,6 +3102,95 @@ const BREAKS = {
   },
 /* The tree as it shipped at these four sites: a real Euclidean distance where Doom approximates.
    * Measured before the conversion, from outside the engine: 3.2% of firing decisions differ. */
+  "the-angle-picks-the-direction": {
+    why: "the whole of `P_NewChaseDir` replaced by the invention that shipped -- the direction "
+      + "whose angle is nearest the target's, then a spiral outward. It walks, it closes, and it "
+      + "reverses on 339 of 530 direction changes against 59 of 539, so a monster twitches at a "
+      + "corner instead of coming round it. Every clause about WALKING holds in this world",
+    find: `  const olddir = mo.moveDir;
+  const turnaround = olddir === DI_NODIR ? DI_NODIR : OPPOSITE_DIR[olddir];
+  const deltax = t.x - mo.x, deltay = t.y - mo.y;`,
+    with: `  const dx = t.x - mo.x, dy = t.y - mo.y;
+  const first = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+  for (const dd of [first, (first + 1) % 8, (first + 7) % 8, (first + 2) % 8, (first + 6) % 8,
+    (first + 3) % 8, (first + 5) % 8, (first + 4) % 8]) {
+    if (stepDir(world, mo, dd)) {
+      mo.moveDir = dd; mo.moveCount = pRandom(world.rnd) & 15; mo.angle = DIRS[dd]; return;
+    }
+  }
+  mo.moveDir = DI_NODIR;
+  return;
+  /* eslint-disable no-unreachable */
+  const olddir = mo.moveDir;
+  const turnaround = olddir === DI_NODIR ? DI_NODIR : OPPOSITE_DIR[olddir];
+  const deltax = t.x - mo.x, deltay = t.y - mo.y;`,
+    mustMove: ["deadZoneReads", "tallApproachReads", "awayFromAnOldDir",
+      "diagonalRefusedAsTurnaround", "twoWayRefusingNorthWest", "packReversalPercent"],
+    /* `routeReads` and `twoWayRefusingNorth` HOLD here, and neither does so by design: the
+     * invention also rolls its move counter once on success, and its angle-nearest order happens to
+     * reach DI_NORTHWEST first from the two-way spot. Declared as holding so the coincidence is on
+     * the record -- a reading that agrees in both worlds is not evidence about either. */
+    mustHold: ["openSpotFound", "oneWaySpotFound", "twoWaySpotFound", "packChanges",
+      "routeReads", "twoWayRefusingNorth",
+      "chaseClosed", "chaseMoved", "walksEightDirections"],
+  },
+  "no-turnaround-refusal": {
+    why: "the two axis candidates are no longer tested against the turnaround, so a monster "
+      + "walking east with its target due west reverses on the spot. The direct route and the "
+      + "last resort are untouched, which is what makes this separable from the other two",
+    find: `  if (d[1] === turnaround) d[1] = DI_NODIR;
+  if (d[2] === turnaround) d[2] = DI_NODIR;`,
+    with: "",
+    mustMove: ["awayFromAnOldDir", "packReversalPercent"],
+    mustHold: ["routeNorthEast", "routeNorthWest", "routeSouthEast", "routeSouthWest",
+      "routeReads", "deadZoneOnY", "deadZoneOnX", "towardWithNoOldDir", "turnaroundTakenLast"],
+  },
+  "no-diagonal-refusal": {
+    why: "the direct route is taken even when it is the turnaround, which is a THIRD of the "
+      + "refusal and is tested separately in `p_enemy.c` for that reason. A monster heading "
+      + "south-west with its target up and to the right snaps straight back the way it came",
+    find: "    if (diag !== turnaround && tryWalk(diag)) return;",
+    with: "    if (tryWalk(diag)) return;",
+    mustMove: ["diagonalRefusedAsTurnaround"],
+    mustHold: ["routeNorthEast", "routeNorthWest", "routeSouthEast", "routeSouthWest",
+      "routeReads", "deadZoneOnY", "deadZoneOnX", "awayFromAnOldDir", "towardWithNoOldDir",
+      "turnaroundTakenLast"],
+  },
+  "no-last-resort": {
+    why: "the turnaround is refused everywhere and never taken, so a monster in a one-way "
+      + "alcove whose only exit is behind it answers DI_NODIR and stands there for ever. The "
+      + "refusal reads as correct from every open spot, which is why the fixture is a one-way one",
+    find: "  if (turnaround !== DI_NODIR && tryWalk(turnaround)) return;",
+    with: "",
+    mustMove: ["turnaroundTakenLast"],
+    mustHold: ["routeNorthEast", "routeSouthWest", "routeReads", "deadZoneOnY",
+      "awayFromAnOldDir", "towardWithNoOldDir", "diagonalRefusedAsTurnaround"],
+  },
+  "no-dead-zone": {
+    why: "`10*FRACUNIT` becomes zero, so a target one unit off an axis still contributes a "
+      + "candidate for that axis and the monster takes a diagonal where Doom walks straight. It "
+      + "closes on the target either way, so no count of distance or kills can see it",
+    find: "const CHASE_DEAD_ZONE = 10;",
+    with: "const CHASE_DEAD_ZONE = 0;",
+    mustMove: ["deadZoneOnY", "deadZoneOnX"],
+    mustHold: ["routeNorthEast", "routeNorthWest", "routeSouthEast", "routeSouthWest",
+      "routeReads", "awayFromAnOldDir", "towardWithNoOldDir", "turnaroundTakenLast"],
+  },
+  "the-swap-test-reordered": {
+    why: "the magnitude comparison is put before the roll, which reads identically and is not: "
+      + "`||` short-circuits, so a target further away in y than in x no longer consumes the roll "
+      + "and every later `P_Random` in the game comes from a different place in the table. The "
+      + "swap itself is taken in exactly the same cases, so no direction anywhere changes",
+    find: "  if (pRandom(world.rnd) > CHASE_SWAP_ROLL || Math.abs(deltay) > Math.abs(deltax)) {",
+    with: "  if (Math.abs(deltay) > Math.abs(deltax) || pRandom(world.rnd) > CHASE_SWAP_ROLL) {",
+    /* Only the TALL fixture can see it. `deadZoneReads` is taken on a WIDE approach, where the
+     * comparison is false and both orders read the roll -- declared on that one, the control moved
+     * nothing and the clause proved nothing. */
+    mustMove: ["tallApproachReads"],
+    mustHold: ["routeNorthEast", "routeNorthWest", "routeSouthEast", "routeSouthWest",
+      "routeReads", "deadZoneReads", "deadZoneOnY", "deadZoneOnX", "awayFromAnOldDir",
+      "towardWithNoOldDir", "turnaroundTakenLast", "diagonalRefusedAsTurnaround"],
+  },
   "distance-by-hypot": {
     why: "the four sites `p_enemy.c` and `p_mobj.c` measure with `P_AproxDistance` use "
       + "`Math.hypot` instead, so every monster reads as up to 11.8% NEARER than Doom thinks it is "
