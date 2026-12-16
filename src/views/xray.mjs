@@ -1036,7 +1036,12 @@ export const XRAY_METRICS = Object.freeze({
   SEAMS, SEAM_FLOOR,
   /* The column boundaries and each column's character budget, published for a driver. */
   ALL_SEAMS, COL_BAND, COL_MIN_GAP, COL_MIN_CHARS,
-  colBudgetFor: (wCss, hCss, off) => colFrameOf({ w: wCss, h: hCss }, off),
+  /* Floored at `TABLE_W`, for the reason `seamFrameFor` below floors there and `render` floors its
+     own `gridW`: a budget resolved against an unfloored width and a frame resolved against a
+     floored one are two readings of two different tables, and the hairline then sits away from the
+     column edge it divides. `src/views/syscount.mjs`' own row carries the measurement. */
+  colBudgetFor: (wCss, hCss, off) =>
+    colFrameOf({ w: Math.max(TABLE_W, wCss), h: hCss }, off),
   /** Both dividers, their positions and their bounds, resolved against one box. The hit test, the
    *  drawing and every geometry above read this one answer. */
   seamFrameFor: (wCss, hCss, off, bandH = LEARN_BAND_H) =>

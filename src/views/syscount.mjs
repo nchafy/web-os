@@ -395,12 +395,36 @@ const CEN_CHROME_H = CEN_PAD + CEN_LABEL_H + CEN_VALUE_H + CEN_WARN_H + CEN_PAD;
  * taller graphs drags the seam up and gets them.
  */
 const CEN_GRAPH_MIN = 44;
+/**
+ * The graph's own FLOOR, which is not its minimum: `CEN_GRAPH_MIN` is what the stack is SIZED at
+ * and this is the smallest band a panel degrades to before the stack gives up a panel instead.
+ *
+ * Two numbers because the question has two answers. 44 px is the height that makes a series
+ * readable and it is what the default window is derived from, so it is the right RESTING figure;
+ * but used as a hard floor it is what made the fourth meter disappear. The owner's report: *"on
+ * reload of kernel syscall view the graphic disappears for more metrics. the graphic should
+ * stay"*. Measured on this tree before the split, through `censusPanelsFor`: four panels at a
+ * client box of 520 px and over, THREE at 440 to 500 and two at 400 and under.
+ * `src/bin/syscount.mjs`
+ * paints its first frame at `DEFAULT_H` and the first `WEV_CLIENT` then hands `relayout` the real
+ * box, so a window the work area clamped shorter drew four graphs once and three ever after -- the
+ * reading went away after the picture a reader had already seen, which is why it reads as a reload
+ * losing it.
+ *
+ * Nine and not something rounder: it is the band the census HAD before the panels existed, and the
+ * docstring above prices it -- five distinguishable levels, a sparkline. That is the honest
+ * statement of what a degraded panel is worth, and it is still worth more than the alternative. The
+ * band exists to refuse a reading that is simply absent (D7), so four sparklines beat three graphs
+ * and a line of text naming what is missing, and the `+N more` run stays for the window too short
+ * even for these.
+ */
+const CEN_GRAPH_FLOOR = 9;
 /** How much of the right-hand column the census rests at, as a share. Under a half, so the parked
  *  pane stays the larger of the two: it names one process per row and a busy desktop has many,
  *  while the census has exactly four readings however much room it is given. */
 const CEN_COLUMN_SHARE = 0.45;
 const CEN_GRAPH_MAX = 120;
-const cenGraphHFor = (room) => Math.max(CEN_GRAPH_MIN, Math.min(CEN_GRAPH_MAX,
+const cenGraphHFor = (room) => Math.max(CEN_GRAPH_FLOOR, Math.min(CEN_GRAPH_MAX,
   Math.floor(room / METERS.length) - CEN_CHROME_H));
 /** A panel's pitch, which IS the sum of its parts and never a second constant: a panel cannot be
  *  edited into overlapping its neighbour. */
@@ -409,6 +433,28 @@ const cenPanelHFor = (room) => CEN_CHROME_H + cenGraphHFor(room);
  *  has been dragged, and what the seam's resting position is derived from. */
 const CEN_PANEL_H = CEN_CHROME_H + CEN_GRAPH_MIN;
 const CEN_STACK_H = METERS.length * CEN_PANEL_H;
+/** What the parked pane keeps when nothing has been dragged. Not a chosen number: at `DEFAULT_H`
+ *  the right-hand column below the heads is `CEN_STACK_H` plus exactly this, so holding it is what
+ *  makes `cenRestStackFor` an identity at and above the design height. */
+const PANE_REST_H = 2 * ROW_H;
+/**
+ * The stack's resting FLOOR at a given window height -- the preferred stack where the column can
+ * hold it with the pane at `PANE_REST_H`, and what the column affords where it cannot.
+ *
+ * `CEN_STACK_H` was that floor outright, and on a short window it is a floor the column cannot
+ * reach: `seamFrame` then clamps the seam to `lo`, the census takes the whole column, the pane is
+ * left its one-row minimum, and the seam has NO upward travel at all -- measured at a 440 px client
+ * box, where the resting position and the floor were both 57. So the reading a reader lost could
+ * not be dragged back, which is the second half of the report: *"the graphic should stay, and it
+ * should be resizable as well"*.
+ *
+ * `Math.min` against the preferred stack and not `Math.max` against a second constant, so the
+ * figure is continuous in the window height: a one-pixel resize across the point where the
+ * preferred stack stops fitting moves the resting seam by one pixel, where a two-valued floor would
+ * jump it 140.
+ */
+const cenRestStackFor = (h) => Math.min(CEN_STACK_H,
+  h - FOOT_H - PANE_GAP / 2 - HEAD_H - PANE_REST_H);
 export const DEFAULT_H = Math.max(HEAD_H + ROWS_WANTED * ROW_H, CEN_STACK_H + 80) + FOOT_H;
 /** A panel's own top edge within the stack, and the four boxes a panel is made of, measured from
  *  it. One function per band, so a changed height moves everything below it and nothing else. */
@@ -541,11 +587,14 @@ const SEAM_CENSUS = Object.freeze({
    * has many, while the census has exactly four readings however much room it is given.
    *
    * The floor is what keeps the default picture unchanged: at the design height the share computes
-   * smaller than the stack's minimum, so `Math.max` returns the minimum and the resting position
-   * is the one it always was. */
+   * smaller than the stack's floor, so `Math.max` returns the floor and the resting position is the
+   * one it always was.
+   *
+   * The floor is `cenRestStackFor` and no longer `CEN_STACK_H`, which is the same number at and
+   * above the design height and a reachable one below it. Its docstring carries the measurement. */
   of: (box) => box.h - FOOT_H - PANE_GAP / 2 - Math.min(
     METERS.length * (CEN_CHROME_H + CEN_GRAPH_MAX),
-    Math.max(CEN_STACK_H, Math.round(box.h * CEN_COLUMN_SHARE)),
+    Math.max(cenRestStackFor(box.h), Math.round(box.h * CEN_COLUMN_SHARE)),
   ),
   /* One pane row below the heads at the top, and one whole census panel above the footer at the
    * bottom. The floor is what `censusPanelsFor` gives way to: a window too short for four panels
@@ -1640,7 +1689,8 @@ export const SYSCOUNT_METRICS = Object.freeze({
      that spelled any of these would be asserting its own layout against the one the view drew. */
   METERS, METER_TEXT_PX, SPARK_COLS,
   CEN_PAD, CEN_LABEL_H, CEN_VALUE_H, CEN_WARN_H, CEN_CHROME_H, CEN_PANEL_H, CEN_STACK_H,
-  CEN_GRAPH_MIN, CEN_GRAPH_MAX, CEN_COLUMN_SHARE, cenGraphHFor, cenPanelHFor,
+  CEN_GRAPH_MIN, CEN_GRAPH_FLOOR, CEN_GRAPH_MAX, CEN_COLUMN_SHARE, cenGraphHFor, cenPanelHFor,
+  PANE_REST_H, cenRestStackFor,
   cenPanelTop, cenLabelY, cenGraphTop, cenValueY, cenWarnY, cenInnerW,
   /** The room the stack divides, given the box and the seams a reader has dragged. Published
    *  because every panel's height comes out of it, so a driver outside the process reads the room
@@ -1693,7 +1743,15 @@ export const SYSCOUNT_METRICS = Object.freeze({
      clause outside the process has to know where a boundary IS to press on it, and a copy of this
      arithmetic is a clause that agrees with itself about a grid nothing drew. */
   ALL_SEAMS, COL_BAND, COL_MIN_GAP, COL_MIN_CHARS,
-  colBudgetFor: (wCss, hCss, off) => colFrameOf({ w: wCss, h: hCss }, off),
+  /* Floored at `GRID_W`, which is what `seamFrameFor` two rows up already does and what `render`
+     does with `gridW`. Without it the budget a driver reads and the frame a driver reads are
+     resolved against two different widths below the floor, and the two numbers are then about
+     different tables: measured at `wCss = 700`, the frame put `col:CALLS` at 126.2 while the
+     budget drew `CALLS` flush at 136.0 with its anchor at 178 -- a hairline 52 px from the column
+     edge it is supposed to divide, with `render` itself correct, because `render` floors. A figure
+     a driver reads must not be able to disagree with what the program drew. */
+  colBudgetFor: (wCss, hCss, off) =>
+    colFrameOf({ w: Math.max(GRID_W, wCss), h: hCss }, off),
   /** Which column a text run at `xCss` belongs to, by its resolved anchor, or `null`. The declared
    *  Inverse of `colX`: A right-aligned cell's x is its anchor, so the match is exact and not a
    *  nearest-neighbour search — a tolerance here would let a 1 px rounding pick the column next

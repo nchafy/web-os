@@ -151,16 +151,40 @@ function bandHeldAt(box, off, rowsShown, cols = COLUMNS) {
      right edge is the window's -- so they resolve in one stage with it. */
   const held = off && Number.isFinite(off[SEAM_BAND.id]);
   const drawn = new Set(cols.map((c) => c.head));
+  /**
+   * The float, as a DISPLACEMENT fed through the frame, and not as a `Math.min` applied after it.
+   *
+   * The band used to be drawn at `Math.min(frame[0].pos, <float>)` while the hairline, the grab
+   * zone and every bound went on reading `frame[0].pos` -- so on a short list the line a reader
+   * could grab was nowhere near the band they could see. Measured at the default height, with the
+   * seam untouched: the band drawn at 126 and its hairline at 302 on a two-row list, `seamAt`
+   * answering `null` for a press on the band's own top edge and `band` for one 176 px below it.
+   * Pressing the line a reader CAN see did nothing; pressing the one they could find moved the band
+   * 177 px on the first sample. The owner: *"the bottom tab view teleports the tab on first move"*.
+   *
+   * Going through `seamFrame` is the whole repair: `pos` IS the band's top, so the drawing, the hit
+   * test and the bounds are one number by construction rather than three readings that agree while
+   * the list is long. It also gets the float clamped by the seam's own `lo`, which the `Math.min`
+   * never was -- a list short enough to float the band above `ROWS_TOP + ROW_H` would have drawn it
+   * over the column heads.
+   *
+   * `Math.min(0, ...)` because the float only ever lifts the band to meet a short list; a list
+   * longer than the window must not push the band down past where the box puts it. A `rowsShown`
+   * that is not a number floats nothing, which is the honest answer to "how many rows are drawn?"
+   * asked by a caller that does not know -- the `Math.min` answered `NaN` and drew the band
+   * nowhere.
+   */
+  const floatOff = Number.isFinite(rowsShown)
+    ? Math.min(0, ROWS_TOP + rowsShown * ROW_H + BAND_GAP - SEAM_BAND.of(box))
+    : 0;
+  /* `colOff` stays the reader's own offsets: the band's float is the band's, and a column boundary
+     resolving against it would read a displacement belonging to another seam. */
   const frame = seamFrame(
     ALL_SEAMS.filter((r) => !r.id.startsWith("col:") || drawn.has(r.id.slice(4))),
-    { ...box, colOff: off }, off,
+    { ...box, colOff: off },
+    held || !floatOff ? off : { ...off, [SEAM_BAND.id]: floatOff },
   );
-  return {
-    frame,
-    top: held
-      ? frame[0].pos
-      : Math.min(frame[0].pos, ROWS_TOP + rowsShown * ROW_H + BAND_GAP),
-  };
+  return { frame, top: frame[0].pos };
 }
 
 /* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the

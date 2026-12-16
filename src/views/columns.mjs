@@ -224,9 +224,52 @@ const legibleCharsOf = (col) =>
   Math.min(COL_MIN_CHARS, col.max === undefined ? COL_MIN_CHARS : col.max);
 
 /**
+ * A column's resting ink, as the interval its own cells occupy: from its anchor, in the direction
+ * its text runs, for as many characters as it declares.
+ *
+ * The one expression both neighbours of a boundary are measured with, which is what lets
+ * `restDivisions` state one rule instead of four. It is the column's WIDEST cell and not its head:
+ * `PROCESS` declares 22 characters and spells 7, and a boundary placed off the head would sit
+ * inside the cells below it.
+ */
+const inkLoOf = (col, right, size) => (col.right
+  ? anchorOf(col, right) - needOf(col, size) : anchorOf(col, right));
+const inkHiOf = (col, right, size) => (col.right
+  ? anchorOf(col, right) : anchorOf(col, right) + needOf(col, size));
+
+/**
  * The resting divisions, in CSS px: `div[i]` is where column `i` begins and `div[n]` is the table's
  * right edge. Derived from the anchors so that every column's resting ink lands where the view put
  * it; the header carries the rule and the tables it was checked against.
+ *
+ * ── The boundary is the GUTTER's midpoint, and that is the whole of this derivation ────────────
+ *
+ * A division is the midpoint between the left column's last possible glyph and the right column's
+ * first. One rule for every adjacency, where this used to case-analyse all four, and the case
+ * analysis is what the owner reported: *"INO and T are together"*, and the same of `SIZE`/`NAMES`,
+ * `DEV`/`TYPE`, `GEN`/`BLOB`, `PID`/`PROCESS`, `SID`/`WCHAN` and `SEQ`/`PROCESS`.
+ *
+ * Every one of those pairs is a right-aligned column followed by a left-aligned one, and the old
+ * rule gave such a boundary the right column's own anchor -- so the hairline landed on that
+ * column's first glyph and `GRIP_LEN`'s ticks reached 5 px into it either side. The whole gutter
+ * sat on one side of the line, which is what makes two heads read as one column with a grip stuck
+ * to it. Measured at a 1000 px table: `col:T`@126 against `T`'s own ink at 126, `col:PROCESS`@54
+ * against `PROCESS`@54, `col:WCHAN`@314 against `WCHAN`@314 -- eight boundaries, eight exact
+ * collisions, in four views. Under the midpoint they rest at 118, 51 and 308, with the gutter
+ * split evenly and neither head touched.
+ *
+ * The mirror case was reported as the other symptom: *"a random phantom column mover that doesn't
+ * correlate to either"*, between `T` and `LINKS`, `JOURNAL` and `BSIZE`, `PROCESS` and `PGID`, and
+ * `RESULT` and `us`. Each is a left-aligned column followed by a right-aligned one, where the old
+ * rule spelled `a(i) - needOf(i)` -- the far END of the legal range, giving every pixel of slack to
+ * the left column. The midpoint centres it. Where the two columns are already touching the
+ * midpoint IS that position and the boundary does not move: `RESULT` draws 14 characters to 660.9
+ * and `us` 8 back to the same pixel, so a grip anywhere else would be drawn through a cell.
+ *
+ * The resting ink is untouched by construction, which is the requirement this had to meet: a
+ * division is placed between two columns' ink and never through it, so `padsOf` recovers each
+ * column's anchor as its own flush edge and a reader's hand-tuned default layout is re-spaced by
+ * nothing. `selfTest` asserts that over every real table.
  *
  * The last pass is a monotonic floor and not a correction to a view's table. A table whose anchors
  * cross -- `debugfs`' prose tables put `says` to the left of `value` on purpose -- would otherwise
@@ -235,11 +278,32 @@ const legibleCharsOf = (col) =>
 function restDivisions(columns, right, size) {
   const n = columns.length;
   const div = new Array(n + 1);
-  const a = (i) => anchorOf(columns[i], right);
-  div[0] = columns[0].right ? a(0) - needOf(columns[0], size) : a(0);
+  div[0] = inkLoOf(columns[0], right, size);
   for (let i = 1; i < n; i += 1) {
-    if (!columns[i].right) div[i] = a(i);
-    else div[i] = columns[i - 1].right ? a(i - 1) : a(i) - needOf(columns[i], size);
+    const prev = columns[i - 1];
+    const here = columns[i];
+    const mid = (inkHiOf(prev, right, size) + inkLoOf(here, right, size)) / 2;
+    /* The midpoint, held off whichever FLUSH edges the pair actually has. A column's flush edge is
+       the side its ink is pinned to, and `padsOf` recovers it as the distance from the box edge --
+       so a division placed PAST a flush edge clamps that pad to zero and the column's resting ink
+       moves. That is the one outcome this derivation may not produce, and the midpoint alone
+       produces it wherever the two columns' declared ink OVERLAPS: measured on xray, `STEP` ends at
+       52 and `SEQ`'s ten declared characters begin at 41.7, so the midpoint fell 5.2 px inside
+       `STEP`'s own figures and moved the column at every width. `RESULT` moved 61.9 px the other
+       way at 760 px, for the mirror reason.
+       Only two of the four adjacencies constrain anything, which is why this is a pair of bounds
+       and not a second case analysis: a left-aligned column's flush edge is its own LEFT, so it is
+       threatened by the division before it and not the one after, and a right-aligned column's is
+       its RIGHT. Where neither is in the way -- a left-aligned column followed by a right-aligned
+       one, which is every boundary the owner called a phantom -- both bounds are absent and the
+       midpoint stands.
+       Where both are in the way the table is over-subscribed and one column must lose. `atMost`
+       wins, which is what the anchor rule did in the same position, so no table is re-spaced by
+       this change: `FOUND` keeps its 238 and `SIZE` goes on drawing the 10 characters of its
+       declared 12 that the table has ever had room for. */
+    const atLeast = prev.right ? inkHiOf(prev, right, size) : -Infinity;
+    const atMost = here.right ? Infinity : inkLoOf(here, right, size);
+    div[i] = Math.min(atMost, Math.max(mid, atLeast));
   }
   div[n] = right;
   for (let i = 1; i <= n; i += 1) if (div[i] < div[i - 1]) div[i] = div[i - 1];
@@ -495,6 +559,18 @@ export function colFrame(columns, frame, right, size) {
       width,
       pad: pad[i],
       room,
+      /* What the column DECLARED, beside what it got. `chars` is already capped at it, so this adds
+         no arithmetic -- it adds the ability to tell "clipped" from "drawing everything it has",
+         which `chars` alone cannot: `CALL.max` is 16 because the longest syscall name is 15, so
+         `chars: 16` is a full column and `chars: 16` on `NAMES` would be a cut one.
+         It is also the quantity a DIVISION is bounded by. `restDivisions` holds a boundary off each
+         neighbour's declared ink and not its achieved ink, so a reader outside this module asking
+         "could this boundary have been anywhere else" has to ask about `max`; asking about `chars`
+         answers no every time, because `chars` is the budget that was already fitted to the box.
+         `bench/columns/probe.mjs` exempts a pair whose declared cells abut, and read `chars` for it
+         first -- which found no abutting pair in any table and demanded a line be drawn through
+         xray's `SEQ`. */
+      max: c.max,
       /* The budget never exceeds what the column declares it can need. `max` prices the op budget
          (`textOpCount(c.max)` a cell), so a cell allowed to grow past it would cost ops the row
          was never priced for and a batch one op over `DL_MAX_OPS` draws nothing (293). A column
@@ -667,11 +743,23 @@ export function selfTest() {
     { head: "A", x: 0, right: false, max: 4 },
     { head: "B", x: 300, right: false },
   ];
-  const frame = [{ id: "col:B", pos: 300 }];
-  const got = colFrame(cols, frame, 600, 11);
+  /* The RESTING frame, which an empty row list is: `colFrame` falls back to the resting division
+     for any boundary the frame does not carry. It used to spell `[{ id: "col:B", pos: 300 }]`,
+     and that literal was the old anchor derivation written out by hand -- B's anchor doubling as
+     its box edge, which is true only while a division IS an anchor. Asserting the room against it
+     tested that one derivation rather than the invariant, and the invariant is what is wanted here:
+     a column with no `max` takes whatever room its box has, wherever the box turns out to be. */
+  const got = colFrame(cols, [], 600, 11);
   if (got[0].chars !== 4) fail(`a capped column took ${got[0].chars} characters, not its max of 4`);
-  if (got[1].chars !== colChars(300, 11)) {
-    fail(`an uncapped column took ${got[1].chars} characters of a 300 px room`);
+  if (got[1].chars !== colChars(got[1].room, 11)) {
+    fail(`an uncapped column took ${got[1].chars} characters of a ${got[1].room.toFixed(1)} px `
+      + "room");
+  }
+  /* And the room is the whole of what is left, so "it took the room" cannot be satisfied by a
+     column that was given none. Without this the clause above holds over a zero-width box. */
+  if (!(got[1].room > 0 && got[1].chars > COL_MIN_CHARS)) {
+    fail(`an uncapped column was given ${got[1].room.toFixed(1)} px `
+      + `and ${got[1].chars} characters`);
   }
   return failed;
 }

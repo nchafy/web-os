@@ -626,9 +626,17 @@ CONTROLS = {
                "obvious anchor -- the pane starts at the heads, so a second section starting there "
                "too looks like one rule -- and the symptom is a column of two readings over each "
                "other, neither of them legible, with nothing thrown anywhere",
+        #: The needle is the `of:` HEAD alone, because the resting stack is a share now and the
+        #: expression runs over four lines. The replacement leaves the remainder as a second,
+        #: unread property rather than cutting it -- `tab-pitch-ninetysix` carries why: a needle
+        #: that ends mid-expression leaves a trailing comma inside bare parentheses, the module
+        #: fails to parse, and the control refuses where it should move a clause. The previous
+        #: needle named a one-line `of` this file has not carried since the share landed, so it
+        #: matched nothing and the refusal above is what caught it.
         "replace": ("/src/views/syscount.mjs",
-                    "  of: (box) => box.h - FOOT_H - CEN_STACK_H - PANE_GAP / 2,",
-                    "  of: (box) => HEAD_H + 0 * box.h,", 1),
+                    "  of: (box) => box.h - FOOT_H - PANE_GAP / 2 - Math.min(",
+                    "  of: (box) => HEAD_H + 0 * box.h,\n"
+                    "  ofUnread: (box) => box.h - FOOT_H - PANE_GAP / 2 - Math.min(", 1),
         "moves": {"theParkedPaneStillHasRoomForItsRows"},
     },
     "seam-press-only": {
@@ -752,17 +760,21 @@ CONTROLS = {
     "rows-under-learn-band": {
         "why": "the rows are fitted under the lesson band while the plain band is the one drawn",
         "replace": ("/src/bin/inspect.mjs",
-                    "      const want = tab.spec.metrics.maxRows(viewHOf(), tab.spec.bandH);",
+                    #: The band's height is a LOCAL now and no longer `tab.spec.bandH`, so the
+                    #: needle was matching nothing and this control was scoring a correct tree as
+                    #: the broken one -- the species CLAUDE.md calls "attached to nothing", and the
+                    #: refusal above is what caught it.
+                    "      const want = tab.spec.metrics.maxRows(viewHOf(), bandH);",
                     "      const want = tab.spec.metrics.maxRows(viewHOf());", 1),
         "moves": {"theRowsReachTheBandBelowThem"},
     },
-    "drag-samples-dropped": {
-        "why": "only the down record reaches a view, so a held move is not a drag",
-        "replace": ("/src/bin/inspect.mjs",
-                    "        if (!down && !held) continue;",
-                    "        if (!down) continue;", 1),
-        "moves": {"aDragAlongTheTimelineScrubs"},
-    },
+    #: `drag-samples-dropped` was here and is DELETED rather than repointed. Its needle --
+    #: `if (!down && !held) continue;` -- stopped matching when that branch grew the release body,
+    #: and the only expression left that builds the same world is `const held = Boolean(ev.c | 0);`,
+    #: which is `seam-press-only`'s own needle. Two controls on one expression prove one fact twice,
+    #: and `seam-press-only` declares the superset: it moves `aDragAlongTheTimelineScrubs` as
+    #: well as
+    #: the seam's own clause, which is the breadth its comment is about.
     #: The world before the empty columns were dropped, patched at the RENDER CALL SITE and not at
     #: `columnsFor`: `selfTest` asserts the drop happens, so a control that stopped `columnsFor`
     #: dropping would throw at module load, the window would never open, and every clause would go
