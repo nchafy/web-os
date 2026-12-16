@@ -4060,7 +4060,7 @@ and
     measured inline penalty (constraints 58, 59) and no second storage edge. The `bench=1` guard
     stays on `cfg.ioInline` alone: the control is still a control, and RAM mode is a product path
     that a page may not ask for.
-    **The preflight row becomes optional and `required` becomes data.** `www/index.html` had the
+    **The preflight row becomes OPTIONAL and `required` becomes data.** `www/index.html` had the
     requirement as a test on the row's name (`name !== 'backdrop-filter'`); three of its ten rows
     are now optional for three unrelated reasons, so it is a fourth field on the row instead — a
     predicate spelling two reasons is where the third is forgotten.
