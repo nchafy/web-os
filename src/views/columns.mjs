@@ -237,6 +237,76 @@ const inkLoOf = (col, right, size) => (col.right
 const inkHiOf = (col, right, size) => (col.right
   ? anchorOf(col, right) : anchorOf(col, right) + needOf(col, size));
 
+/** Whether two columns are anchored from the same edge. One expression, because the pack below and
+ *  the gutters it measures must agree about which pairs move together. */
+const sameEdge = (a, b) => (a.fromRight === undefined) === (b.fromRight === undefined);
+
+/**
+ * How far the right-anchored columns are pulled left, in CSS px, so no gutter grows with the
+ * window. The owner's item 3: *"the column justification, where some columns move the cells on the
+ * right, where some move the columns on the left. see mount table (TARGET vs BLOCKS)."*
+ *
+ * ── Where a table's spare width actually goes ──────────────────────────────────────────────────
+ *
+ * A view declares a prefix of columns from the table's left edge and a suffix from its right one,
+ * so exactly one gutter has an `x` column on one side and a `fromRight` column on the other -- and
+ * that gutter, alone in the table, grows a pixel for every pixel the window does. Measured over the
+ * six real tables at 700 to 1600 px, as the widest room no character can reach: `debugfs`' mount
+ * table 50 px at 700 and 440 at 1600, `wchan` 39 and 459, `syscount` 14 and 369, `xray` 6 and 320.
+ * Every other gutter in every table is the same figure at every width.
+ *
+ * That gutter is what made a boundary inert. `colLayout` moves a neighbour only as far as its floor
+ * requires, so a column whose box is wider than its own declared ink absorbs a drag without drawing
+ * anything differently: at 1000 px a 24 px drag on `debugfs`' `col:BSIZE` answered nothing either
+ * way, nor did `wchan`'s `col:WAITED/ms`, nor `syscount`'s `col:CALLS` -- the owner's *"BSIZE
+ * column cant be moved"*. Below each table's own floor width the same three answer, which is what
+ * says the gutter and not the boundary is the subject.
+ *
+ * ── The pack, and why the target is measured rather than chosen ────────────────────────────────
+ *
+ * The join gutter is brought down to a NORMAL one, and normal is the median of the table's other
+ * gutters. The tables do not agree on their spacing -- 6 px between `xray`'s `SEQ` and `PROCESS`,
+ * 13 between `debugfs`' `INO` and `T` -- so a constant here would be this file's opinion about six
+ * hand-tuned layouts. The median is a property of the table that declared it, and it is
+ * width-independent: every pair it is taken over is anchored from one edge, so both ink spans move
+ * together or neither does.
+ *
+ * Only the gutters that do not cross the join are counted. Including the join would average the
+ * defect into its own repair, and the join is the one gutter whose figure depends on the window.
+ *
+ * A table anchoring nothing from the right has no join and is not packed: `debugfs`' `names` and
+ * `blobs` are that table, and their spare width already lands in a left-flush `NAMES` whose `max`
+ * is `NAME_MAX`, which is a column absorbing it rather than a gutter holding it.
+ *
+ * ── What this costs, which is the whole of the owner's choice ──────────────────────────────────
+ *
+ * A figure column is no longer flush with the window's right edge. `TIMED`, `WAITED/ms`, `us` and
+ * `FILES` sit at the end of the CONTENT and the remainder is margin, so a wide window draws a table
+ * narrower than itself. The option that keeps them flush -- a drag composed onto every division to
+ * its right, Explorer's propagation -- was built and drawn beside this one and leaves the LAST
+ * boundary of each table inert at every width: there is no division to the right of it to carry a
+ * displacement, and a displacement is the only thing a seam has. The owner chose this one. Both
+ * strips, and the audit over every box either draws, are at `bench/columns/options.*` in commit
+ * 1357ff1; they are not in the tree, because a rig that draws TODAY's layout beside a preview of
+ * what today already does is a rig drawing a picture nobody can read.
+ */
+export function colPack(columns, right, size) {
+  const n = columns.length;
+  let join = -1;
+  for (let i = 1; i < n && join < 0; i += 1) {
+    if (columns[i].fromRight !== undefined && columns[i - 1].fromRight === undefined) join = i;
+  }
+  if (join < 0) return 0;
+  const gutterAt = (i) => inkLoOf(columns[i], right, size) - inkHiOf(columns[i - 1], right, size);
+  const others = [];
+  for (let i = 1; i < n; i += 1) {
+    if (i !== join && sameEdge(columns[i - 1], columns[i])) others.push(gutterAt(i));
+  }
+  others.sort((a, b) => a - b);
+  const normal = others.length ? Math.max(0, others[Math.floor(others.length / 2)]) : 0;
+  return Math.max(0, gutterAt(join) - normal);
+}
+
 /**
  * The resting divisions, in CSS px: `div[i]` is where column `i` begins and `div[n]` is the table's
  * right edge. Derived from the anchors so that every column's resting ink lands where the view put
@@ -359,8 +429,14 @@ const NO_OFFSETS = Object.freeze({});
 export function colLayout(columns, right, size, offsets) {
   const off = offsets || NO_OFFSETS;
   const n = columns.length;
-  const div = restDivisions(columns, right, size);
-  const pad = padsOf(columns, div, right);
+  /* The table ends where its CONTENT ends, which is `colPack`'s whole effect: one reduced edge,
+     resolving the `fromRight` anchors and standing as `div[n]`. The two cannot come apart, and that
+     is why this is one quantity rather than a translation applied to a group -- a reduced anchor
+     with `div[n]` left at the window's edge gives the last column the packed gutter back as dead
+     room of its own, which is the boundary this repairs, moved one column over. */
+  const edge = right - colPack(columns, right, size);
+  const div = restDivisions(columns, edge, size);
+  const pad = padsOf(columns, div, edge);
   const floor = floorsOf(columns, div, pad, size);
   const want = (i) => {
     if (i >= n) return div[n];
