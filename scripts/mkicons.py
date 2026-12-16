@@ -280,6 +280,22 @@ def draw_theme(c):
     c.fill_polygon([(7, 38), (8.2, 38), (41, 10), (39.8, 10)], rgb("#5b7d9c"))
 
 
+def draw_control(c):
+    """A PANEL WITH TWO SLIDERS, transcribed from `icons.mjs`' `WICON_CONTROL`.
+
+    THE TRACKS ARE QUADS AND NOT STROKES, as `draw_theme`'s diagonal is: there is no line
+    primitive here, so a 1.2-wide round-capped stroke in the SVG becomes a 1.2-tall rectangle
+    centred on the same y. The caps are dropped rather than approximated — a half-round end on a
+    22-unit track is under half a pixel at 48 and invisible at the 16 these are read at.
+    """
+    outlined(c, round_rect_pts(7, 10, 34, 28, 3),
+             vgrad([(0.0, "#ffffff"), (0.55, "#eef4fa"), (1.0, "#d8e4f0")]), rgb("#5b7d9c"), 1.2)
+    for y in (20, 29):
+        c.fill_polygon(rect_pts(13, y - 0.6, 22, 1.2), rgb("#8ea4bd"))
+    for x, y in ((18, 16), (27, 25)):
+        outlined(c, round_rect_pts(x, y, 5, 8, 1.5), rgb("#2b6cb0"), rgb("#1f4e7a"), 1.0)
+
+
 def draw_terminal(c):
     outlined(c, round_rect_pts(6, 9, 36, 30, 3), vgrad([(0.19, "#2b3a4a"), (0.81, "#0d1620")]),
              rgb("#4a6378"), 0.6)
@@ -351,6 +367,7 @@ DRAWINGS = {
     "computer": draw_computer,
     "user-trash": draw_trash,
     "theme": draw_theme,
+    "control": draw_control,
 }
 
 

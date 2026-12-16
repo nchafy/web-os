@@ -858,6 +858,12 @@ const INTS = {
   /** The colour scheme itself, as a thing a reader can press. Drawn only by `src/wm/icons.mjs`
    *  and `scripts/mkicons.py` — the ABI carries an icon ID and knows no names (D39). */
   WICON_THEME: 12,
+  /** THE CONTROL PANEL AS A PLACE, which is not the same subject as the scheme above and is why
+   *  this is a second id rather than a reuse. freedesktop names them apart — `preferences-system`
+   *  for the control centre, `preferences-desktop-theme` for appearance — and Windows 7 draws them
+   *  apart: one is where settings live, the other is one setting. A row that pressed the theme's
+   *  icon and opened a panel with a page for it would be telling a reader the two are one thing. */
+  WICON_CONTROL: 13,
 
   /**
    * `win_create`'s FLAGS word, which the ABI has always documented and nothing has ever set.
@@ -867,7 +873,7 @@ const INTS = {
    * a key.
    */
   WINF_KEY_RELEASE: 0x1,
-  WICON_LIMIT: 12,
+  WICON_LIMIT: 13,
 
   /* These two are here and not in `src/wm/aero.mjs` because they are a fact BOTH SIDES must
    * agree on: constraint 49 requires the blur governor to account each glass element's BORDER
@@ -1053,7 +1059,7 @@ export const {
   WITEM_CONTEXT, WITEM_TRAY, WITEM_FLAGS_ALL,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM, WICON_TERMINAL,
   WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_DOOM,
-  WICON_THEME, WICON_LIMIT,
+  WICON_THEME, WICON_CONTROL, WICON_LIMIT,
   WINF_KEY_RELEASE,
   DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP, DOBJ_FMT_MAX,
   BMP_W, BMP_H, BITMAP_HEADER,
@@ -3738,7 +3744,7 @@ export function selfTest() {
   }
   const icons = [WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
     WICON_TERMINAL, WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH,
-    WICON_DOOM, WICON_THEME];
+    WICON_DOOM, WICON_THEME, WICON_CONTROL];
   if (new Set(icons).size !== icons.length) fail("two icon ids collide");
   if (Math.min(...icons) !== 0 || Math.max(...icons) !== WICON_LIMIT
     || icons.length !== WICON_LIMIT + 1) {

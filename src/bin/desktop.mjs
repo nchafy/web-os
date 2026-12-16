@@ -36,7 +36,7 @@ import {
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_STATE, WEV_ITEM,
   WROLE_DOCK, WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_CONTAINER, WITEM_SEPARATOR,
   WITEM_CONTEXT, WITEM_TRAY, WPTR_DOWN, pointerAt, itemAt,
-  WICON_COMPUTER, WICON_FOLDER, WICON_TERMINAL, WICON_THEME,
+  WICON_COMPUTER, WICON_FOLDER, WICON_TERMINAL, WICON_THEME, WICON_CONTROL,
   SCHEME_DARK, SCHEME_LIGHT, SCHEME_NAME,
   DT_DIR, DT_LNK, S_IFMT, S_IFDIR,
 } from "/src/abi.mjs";
@@ -629,6 +629,20 @@ export function run(env) {
       flags: WITEM_DESKTOP | WITEM_MENU,
       label: "Terminal",
       run: () => ["term", "--ceiling", String(ceiling)],
+    });
+    /* THE CONTROL PANEL, BESIDE THE TERMINAL AND FOR ITS REASON: Windows 7's right column is the
+     * places a reader goes, and Control Panel is one of them. It is a FIXED row rather than a
+     * `Desktop` directory entry because it is not a file — the same split the Recycle Bin is on
+     * (328) — so a reader who empties their Desktop still has it.
+     *
+     * `WICON_CONTROL` AND NOT `WICON_THEME`: the panel is where settings live and the scheme is one
+     * setting, which is the whole argument for the second icon id. The tray switch below keeps
+     * `WICON_THEME`, so the two pictures say which is which. */
+    rows.push({
+      icon: WICON_CONTROL,
+      flags: WITEM_DESKTOP | WITEM_MENU,
+      label: "Control Panel",
+      run: () => [CONTROL_PROG],
     });
 
     /* THE PIN LIST, RE-READ PER PUBLISH for `sessionDir`'s reason: it is a file a reader can

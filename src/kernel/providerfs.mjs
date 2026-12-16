@@ -311,6 +311,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "icons/files.png", path: "src/icons/files.png", mode: DATA_MODE }),
   Object.freeze({ name: "icons/computer.png", path: "src/icons/computer.png", mode: DATA_MODE }),
   Object.freeze({ name: "icons/theme.png", path: "src/icons/theme.png", mode: DATA_MODE }),
+  Object.freeze({ name: "icons/control.png", path: "src/icons/control.png", mode: DATA_MODE }),
   Object.freeze({
     name: "icons/user-trash.png", path: "src/icons/user-trash.png", mode: DATA_MODE,
   }),
