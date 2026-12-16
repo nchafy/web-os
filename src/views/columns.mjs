@@ -184,8 +184,20 @@ export const colMinBox = (size) => Math.max(2 * SEAM_GRAB + 1,
 export const COL_MIN_GAP = colMinBox(COL_SIZE_MAX);
 
 /** How many whole characters fit in `w` CSS px at `size`. The inverse of `colInk`, floored, because
- *  a partial glyph is a glyph the reader cannot identify. */
-export const colChars = (w, size) => Math.max(0, Math.floor(w / (size * MONO_ADVANCE_PER_PX)));
+ *  a partial glyph is a glyph the reader cannot identify.
+ *
+ *  The epsilon is the declared inverse and not a fudge. `needOf` sizes a column at exactly
+ *  `colInk(max, size)`, and this divides by the same product -- so the round trip is a
+ *  multiplication undone by a division, which binary floating point does not close exactly.
+ *  Measured: `colInk(8, 10)` is 48.239999999999995, and 48.239999999999995 / 6.0299999999999994
+ *  floors to 7. A column sized to hold exactly 8 characters reported 8 before this model derived
+ *  its width from its ink and 7 after, so `xray`'s `us` lost a digit at 900 and 1280 px and
+ *  `wchan`'s `WAITED/ms` lost one at 1280 and 1600 -- both figure columns, both silently. The
+ *  tolerance is a billionth of a character: it can only admit a glyph whose ink already fits to
+ *  within a nanometre, and it cannot admit one that does not. */
+const CHAR_EPSILON = 1e-9;
+export const colChars = (w, size) => Math.max(0,
+  Math.floor(w / (size * MONO_ADVANCE_PER_PX) + CHAR_EPSILON));
 
 /** A column's resolved anchor, from whichever of the two it declares. The one expression, so a
  *  second reader cannot disagree about which anchor wins. */
@@ -381,10 +393,10 @@ export function colSeams(columns, rightOf, band, size) {
        that displacement back: `pos = clamp(of(box) + off[id], lo, hi)`. Net of it here, so the
        published position is `at[i + 1]` exactly and the frame every view draws, hit-tests and
        budgets from is the same number the resolution computed -- not a second number that happens
-       to agree. Publishing the RESTING division here instead is what forced the ordering constraint
-       into `lo`/`hi`, and an ordering constraint expressed as two independent per-seam bounds cannot
-       hold: each boundary satisfies its own bound and a pair still crosses, measured at 331 px on
-       `syscount`, 649.8 on `wchan` and 409.4 on `xray`. */
+       to agree. Publishing the RESTING division here instead is what forced the ordering
+       constraint into `lo`/`hi`, and an ordering constraint expressed as two independent
+       per-seam bounds cannot hold: each boundary satisfies its own bound and a pair still
+       crosses, measured at 331 px on `syscount`, 649.8 on `wchan` and 409.4 on `xray`. */
     of: (box) => {
       const r = resolve(box);
       const d = (box.colOff || NO_OFFSETS)[`col:${c.head}`];
@@ -450,7 +462,7 @@ export function colFrame(columns, frame, right, size) {
     if (row && Number.isFinite(row.pos)) at[i] = row.pos;
   }
   /* Then the floors again, over the frame's own numbers. Not a second resolution and not a
-     correction to the frame: it is how a division the frame DOES NOT CARRY learns that a drag
+     correction to the frame: it is how a division the frame does not carry learns that a drag
      cascaded into it. A column at the table's right edge has no boundary of its own, so no frame
      row names it, so the fallback above leaves it at its RESTING position -- and a neighbour
      dragged into it is then measured against a division that has actually moved. Measured on
