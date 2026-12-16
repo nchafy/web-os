@@ -35,12 +35,14 @@ import datetime
 import difflib
 import functools
 import http.server
+import io
 import itertools
 import json
 import pathlib
 import re
 import shutil
 import signal
+import socket
 import sys
 import tempfile
 import threading
@@ -105,6 +107,7 @@ FLOORS = HERE / "check_floors.json"
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import affected  # noqa: E402  - the one derivation of "which checks can a change reach"
 import cdp  # noqa: E402  - scripts/ is sys.path[0] when this file is the entry point
 from cdp import CDPError, Session  # noqa: E402
 from serve import (  # noqa: E402
@@ -1746,6 +1749,20 @@ CONSOLE_API_ERRORS = ("error", "assert")
 #: fault logged later than that is still missed. Say so rather than implying a bound.
 CONSOLE_QUIESCENCE_S = 0.5
 CONSOLE_POLL_S = 0.1
+#: How long a parallel run waits for a worker to close its Chrome and its servers before saying so
+#: and moving on. Long enough to cover a headless Chrome's own shutdown under load; short enough
+#: that a wedged worker does not hold the report.
+TEARDOWN_JOIN_S = 30.0
+#: Consecutive empty polls that end the sweep before the window above elapses, or 0 to always wait
+#: the whole window. IT IS 0 BECAUSE THE MEASUREMENT SAID SO, and the number is kept here so the
+#: next reader does not re-derive it: `bench/console-tail/probe.py --delay-ms 300` on Chrome 159
+#: measured quiet_polls=1 finishing in 0.105 s and quiet_polls=2 in 0.212 s, both MISSING a log the
+#: page emitted at 300 ms, while quiet_polls=3 caught it in 0.502 s against the full window's
+#: 0.506 s - no time saved. Every policy fast enough to be worth having is one that stops listening
+#: before the fault arrives, so the 18 s this would have taken off a 37-check sweep is bought with
+#: detection and is not taken. Suite wall time is reduced by `--jobs` instead, which shortens
+#: nothing it listens for.
+CONSOLE_QUIET_POLLS = 0
 
 
 def _console_api_text(params: Dict[str, Any]) -> str:
@@ -1945,16 +1962,33 @@ class Env:
         self.claimed.extend(hits)
         return len(hits)
 
-    def _drain_console(self, *, quiesce: float = 0.0) -> None:
+    def _drain_console(self, *, quiesce: float = 0.0,
+                       quiet_polls: int = 0) -> None:
         # A round trip first: cdp.py only reads events off the socket during a call, so without
         # one a late console error is attributed to the next check or dropped by the next
         # navigate's drain_events (cdp.py:171).
+        #
+        # `quiesce` is a DETECTION window, not a settling delay: what it is listening for is a log
+        # the page emits after the check body returned. Returning before it elapses therefore
+        # narrows what this harness can see, which is why `quiet_polls` defaults to 0 here - the
+        # full window - and why the suite's own value is a measured number and not a guess.
+        # bench/console-tail/probe.py drives a page that logs at a known delay under both policies
+        # and prints what each one caught.
+        if quiet_polls < 0:
+            quiet_polls = CONSOLE_QUIET_POLLS
         deadline = time.monotonic() + quiesce
+        empty = 0
         while True:
             self.page.evaluate("1")
-            self.console_seen.extend(_console_entries(self.page.consume_events()))
+            entries = _console_entries(self.page.consume_events())
+            self.console_seen.extend(entries)
+            # One entry re-arms the window: a page that logged once at 300 ms is a page that may
+            # log again at 400 ms, and the second log is the one that names the cause.
+            empty = 0 if entries else empty + 1
             left = deadline - time.monotonic()
             if left <= 0:
+                return
+            if quiet_polls and empty >= quiet_polls:
                 return
             time.sleep(min(CONSOLE_POLL_S, left))
 
@@ -15551,6 +15585,356 @@ def run_phase(phase: Phase, report: Report, header: Callable[[str], None]) -> Ph
     return PhaseRun(phase, results, witness_failures)
 
 
+def _shards(checks: Tuple[Check, ...], jobs: int) -> List[Tuple[Check, ...]]:
+    """Round robin, not contiguous blocks. The registry groups a milestone's checks together and
+    a milestone's checks take similar time, so a contiguous split lands every slow one in the same
+    shard and the run is then as long as that shard rather than as long as the average."""
+    buckets: List[List[Check]] = [[] for _ in range(max(1, jobs))]
+    for index, candidate in enumerate(checks):
+        buckets[index % len(buckets)].append(candidate)
+    return [tuple(bucket) for bucket in buckets if bucket]
+
+
+#: What a parallel run is NOT. Each worker gets its own servers and its own Chrome, so nothing is
+#: shared that a check could read across shards - but the MACHINE is shared, and a check whose
+#: expectation is a duration measures that machine. The banner is printed on every parallel run,
+#: into the report rather than only to a terminal, because a wall-clock number read later without
+#: knowing N workers were competing for the CPU is a number read wrong.
+JOBS_CONTENTION = (
+    "wall-clock expectations in this run were measured with %d browsers competing for this "
+    "machine. A duration here is an upper bound under contention, not the serial figure; re-run "
+    "the check with --jobs 1 before quoting one.")
+
+
+def run_phase_jobs(phase: Phase, report: Report, header: Callable[[str], None],
+                   *, jobs: int) -> PhaseRun:
+    """`run_phase`, sharded across `jobs` workers, each with its own servers and its own Chrome.
+
+    Nothing crosses a shard: `Env.request` reads the response THIS worker's server recorded, so two
+    workers sharing one server would let one check read another's wire traffic. That is why the
+    servers are per worker and not per phase.
+
+    Teardown is deferred until every worker has finished measuring: `report.witness` reads a
+    serving's log, and a serving whose ExitStack already unwound has no log to read.
+    """
+    shards = _shards(phase.checks, jobs)
+    documents = dict((c.name, phase_document(c, phase)) for c in phase.checks)
+    measured = [threading.Event() for _ in shards]
+    release = threading.Event()
+    collected: List[Optional[List[Result]]] = [None] * len(shards)
+    servings_out: List[Optional[Dict[str, Serving]]] = [None] * len(shards)
+    failures: List[Optional[BaseException]] = [None] * len(shards)
+    versions: List[str] = []
+    # Workers print nothing: `Report.add` is the only printer, and two threads calling it would
+    # interleave one check's failure lines into another check's row.
+    version_lock = threading.Lock()
+
+    def work(index: int, mine: Tuple[Check, ...]) -> None:
+        try:
+            with contextlib.ExitStack() as stack:
+                servings: Dict[str, Serving] = {}
+                for name in phase.roots:
+                    served, canonical = phase.roots[name]
+                    servings[name] = stack.enter_context(serve(
+                        served, canonical=canonical, port=0, isolate=phase.isolated,
+                        csp=phase.csp,
+                        documents=tuple(dict.fromkeys(
+                            documents[c.name] for c in mine if c.root == name))))
+                instance = stack.enter_context(cdp.Browser())
+                page = instance.page()
+                page.call("Runtime.enable")
+                page.call("Log.enable")
+                page.call("Page.enable")
+                page.clear_cache()
+                page.emulate_device(width=VIEWPORT_WIDTH, height=VIEWPORT_HEIGHT,
+                                    scale_factor=VIEWPORT_SCALE, mobile=False)
+                page.call("Emulation.setFocusEmulationEnabled", enabled=True)
+                with version_lock:
+                    versions.append(str(page.call("Browser.getVersion").get("product") or "?"))
+                epochs = itertools.count(1)
+                results: List[Result] = []
+                for candidate in mine:
+                    inverted = phase.inverted and Control.INVERT in candidate.controls
+                    env = Env(page=page, serving=servings[candidate.root], out=report.out,
+                              check_name=candidate.name, inverted=inverted, epochs=epochs,
+                              document=documents[candidate.name], ready_expr=candidate.ready_expr,
+                              ready_what=candidate.ready_what,
+                              ready_timeout=candidate.ready_timeout,
+                              artifact_prefix=phase.mode)
+                    results.append(run_one(candidate, env, inverted=inverted))
+                collected[index] = results
+                servings_out[index] = servings
+                measured[index].set()
+                # Held open so the main thread can witness these servings. Without the wait the
+                # ExitStack unwinds here and `report.witness` reads a closed server's log as an
+                # empty one, which reports "no strays" over a run it never looked at.
+                release.wait()
+        except BaseException as error:  # noqa: BLE001 - re-raised in the caller, never discarded
+            failures[index] = error
+        finally:
+            measured[index].set()
+
+    threads = [threading.Thread(target=work, args=(index, mine), daemon=True,
+                                name="check-worker-%d" % index)
+               for index, mine in enumerate(shards)]
+    for thread in threads:
+        thread.start()
+    for event in measured:
+        event.wait()
+    try:
+        for error in failures:
+            if error is not None:
+                raise error
+        header(versions[0] if versions else "?")
+        print("  workers   %d, each with its own servers and its own Chrome" % len(shards))
+        for index, shard in enumerate(shards):
+            serving = (servings_out[index] or {})
+            print("  shard %-3d %s  %s" % (
+                index, " ".join(c.name for c in shard),
+                " ".join("%s=%s" % (name, serving[name].base) for name in sorted(serving))))
+        print("  phase     %s" % phase.label)
+        print("  NOTE      " + JOBS_CONTENTION % len(shards))
+        print("")
+        sys.stdout.flush()
+        # Registry order, not completion order: a report whose rows arrive in whatever order the
+        # machine happened to finish them cannot be diffed against the serial run.
+        by_name = {result.check.name: result
+                   for results in collected if results for result in results}
+        results = [by_name[c.name] for c in phase.checks if c.name in by_name]
+        for result in results:
+            report.add(result)
+        for candidate, why in phase.filtered:
+            report.add(Result(check=candidate, outcome=Outcome.SKIP,
+                              reason="%s: %s" % (candidate.name, why)))
+        missing = [c.name for c in phase.checks if c.name not in by_name]
+        if missing:
+            raise CDPError("%d check(s) in this phase produced no result and no error: %s. A "
+                           "worker returned without measuring and without saying why."
+                           % (len(missing), ", ".join(missing)))
+        witness_failures: List[str] = []
+        for index in range(len(shards)):
+            for name in phase.roots:
+                serving = (servings_out[index] or {}).get(name)
+                if serving is None:
+                    continue
+                witness_failures.extend(report.witness(
+                    serving, "%s %s shard %d" % (phase.mode, name, index), root=name))
+    finally:
+        release.set()
+        for thread in threads:
+            thread.join(timeout=TEARDOWN_JOIN_S)
+        stuck = [thread.name for thread in threads if thread.is_alive()]
+        if stuck:
+            # Named, never ignored: a worker still alive here still holds a Chrome and a listening
+            # socket, and the next run would meet both.
+            print("  WARNING   %s did not tear down within %.0fs; a Chrome may be orphaned"
+                  % (", ".join(stuck), TEARDOWN_JOIN_S), file=sys.stderr)
+    return PhaseRun(phase, results, witness_failures)
+
+
+#: Where `--daemon` listens and `--via-daemon` dials, when neither names a path. One path per
+#: machine and not per worktree: a warm browser is a machine-wide resource, and the point of the
+#: mode is that the second worktree to ask gets the browser that is already up.
+DAEMON_SOCKET = pathlib.Path(tempfile.gettempdir()) / "webos-check-daemon.sock"
+#: How long the daemon waits between requests before exiting. It holds the browser lock for its
+#: whole life (cdp.py), so a daemon left behind is a daemon blocking every other harness process on
+#: this machine. Exiting on idle is what keeps "I forgot to stop it" from being an outage.
+#:
+#: IT MUST STAY WELL UNDER cdp.BROWSER_LOCK_TIMEOUT (900 s). A process queued behind this daemon
+#: raises CDPError when its own wait runs out, so an idle window as long as that timeout turns
+#: "a daemon was left running" into "the next agent's run failed" instead of "the next agent's run
+#: waited". 300 against 900 leaves two further queue slots.
+DAEMON_IDLE_S = 300.0
+DAEMON_RECV_S = 30.0
+
+
+def _daemon_world(args) -> Tuple[Phase, Dict[str, str]]:
+    """The normal phase over the WHOLE registry: any check may be asked for later, and a serving
+    that was not told about a document refuses to yield rather than 404 at request time."""
+    root = pathlib.Path(args.root).resolve()
+    everything = registered()
+    phase = Phase(mode=MODE_NORMAL,
+                  roots=phase_roots(everything, www=root, www_canonical=CANONICAL),
+                  isolated=True, csp=True, checks=everything, filtered=(),
+                  inverted=False, label="daemon")
+    return phase, dict((c.name, phase_document(c, phase)) for c in everything)
+
+
+def run_daemon(args) -> int:
+    """Hold one Chrome and one server set open, and run named checks against them on request.
+
+    THE COST THIS REMOVES IS THE PROCESS, NOT THE CHECK, AND IT IS SMALLER THAN IT LOOKS. MEASURED
+    on 2026-12-15, Chrome 159, load average 13: `--only m9` cold runs 7-8 s wall around a 5.5 s
+    check body, and the same check over a warm daemon runs 5 s around a 5.3 s body. The launch, the
+    profile, the bind and the preflight are therefore worth about 2 s per invocation - real for an
+    edit-run loop that pays it dozens of times, and nowhere near the order of magnitude that the
+    0.24 s-standalone-vs-7.5 s-in-session gap on `--list` suggested. That gap is machine
+    contention, which this mode does not address and `cdp.BROWSER_LOCK_PATH` does.
+
+    Isolation between requests is unchanged: `Env.reload()` stamps a fresh epoch and navigates,
+    which is the same reset every check in a serial run already gets between neighbours, so a
+    request is not reading the previous request's page.
+    """
+    path = pathlib.Path(args.socket) if args.socket else DAEMON_SOCKET
+    if path.exists():
+        # Never unlinked blind: a live daemon's socket and a crashed one's look identical on disk,
+        # and removing the live one strands a browser nothing can reach.
+        try:
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            probe.settimeout(2.0)
+            probe.connect(str(path))
+            probe.close()
+            print("check.py: a daemon is already listening on %s. Use it with --via-daemon, or "
+                  "stop it first." % path, file=sys.stderr)
+            return 2
+        except OSError:
+            print("check.py  %s is stale (nothing answers it); replacing it" % path,
+                  file=sys.stderr)
+            with contextlib.suppress(OSError):
+                path.unlink()
+    phase, documents = _daemon_world(args)
+    epochs = itertools.count(1)
+    served = 0
+    with contextlib.ExitStack() as stack:
+        servings: Dict[str, Serving] = {}
+        for name in phase.roots:
+            root_dir, canonical = phase.roots[name]
+            servings[name] = stack.enter_context(serve(
+                root_dir, canonical=canonical, port=0, isolate=phase.isolated, csp=phase.csp,
+                documents=tuple(dict.fromkeys(
+                    documents[c.name] for c in phase.checks if c.root == name))))
+        instance = stack.enter_context(cdp.Browser())
+        page = instance.page()
+        page.call("Runtime.enable")
+        page.call("Log.enable")
+        page.call("Page.enable")
+        page.clear_cache()
+        page.emulate_device(width=VIEWPORT_WIDTH, height=VIEWPORT_HEIGHT,
+                            scale_factor=VIEWPORT_SCALE, mobile=False)
+        page.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        listener = stack.enter_context(contextlib.closing(
+            socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)))
+        listener.bind(str(path))
+        stack.callback(lambda: path.unlink(missing_ok=True))
+        listener.listen(1)
+        listener.settimeout(DAEMON_IDLE_S)
+        print("check.py daemon  %s  socket %s  idle exit after %.0fs"
+              % (page.call("Browser.getVersion").get("product") or "?", path, DAEMON_IDLE_S))
+        print("  served    %s" % "  ".join(
+            "%s=%s" % (name, servings[name].base) for name in sorted(servings)))
+        print("  THIS PROCESS HOLDS THE BROWSER LOCK until it exits. Every other harness process "
+              "on this machine waits behind it.")
+        sys.stdout.flush()
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except socket.timeout:
+                print("check.py daemon  idle %.0fs, exiting after %d request(s)"
+                      % (DAEMON_IDLE_S, served))
+                return 0
+            with contextlib.closing(conn):
+                conn.settimeout(DAEMON_RECV_S)
+                try:
+                    request = json.loads(_recv_line(conn))
+                except (OSError, ValueError) as error:
+                    # Answered, never dropped: a client that gets no reply cannot tell a refused
+                    # request from a daemon that died mid-run.
+                    with contextlib.suppress(OSError):
+                        conn.sendall((json.dumps(
+                            {"code": 2, "output": "check.py daemon: unreadable request: %s"
+                                                  % error}) + "\n").encode("utf-8"))
+                    continue
+                served += 1
+                code, output = _daemon_run(request, phase, documents, servings, page, epochs)
+                with contextlib.suppress(OSError):
+                    conn.sendall((json.dumps({"code": code, "output": output}) + "\n")
+                                 .encode("utf-8"))
+            print("  request %d  %s  exit %d" % (served, " ".join(request.get("only") or ["all"]),
+                                                 code))
+            sys.stdout.flush()
+
+
+def _recv_line(conn: socket.socket) -> str:
+    chunks: List[bytes] = []
+    while True:
+        chunk = conn.recv(65536)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        if chunk.endswith(b"\n"):
+            break
+    return b"".join(chunks).decode("utf-8")
+
+
+def _daemon_run(request: Dict[str, Any], phase: Phase, documents: Dict[str, str],
+                servings: Dict[str, Serving], page: Session,
+                epochs: Iterator[int]) -> Tuple[int, str]:
+    """One request, measured on the warm page, with the report captured rather than printed."""
+    only = list(request.get("only") or [])
+    try:
+        selected, skipped = select(only)
+    except UnknownCheck as error:
+        return 2, "check.py: %s" % error
+    if not selected:
+        return 2, "check.py: the selection is empty, so nothing would be measured."
+    out = pathlib.Path(request.get("out") or "") if request.get("out") else pathlib.Path(
+        "/tmp/webos-check") / datetime.datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
+    report = Report(out=out, mode=MODE_NORMAL + " via-daemon")
+    buffer = io.StringIO()
+    results: List[Result] = []
+    with contextlib.redirect_stdout(buffer):
+        header = _header_printer(report, len(selected))
+        header("warm (daemon)")
+        for candidate in selected:
+            env = Env(page=page, serving=servings[candidate.root], out=out,
+                      check_name=candidate.name, inverted=False, epochs=epochs,
+                      document=documents[candidate.name], ready_expr=candidate.ready_expr,
+                      ready_what=candidate.ready_what, ready_timeout=candidate.ready_timeout,
+                      artifact_prefix=phase.mode)
+            result = run_one(candidate, env, inverted=False)
+            results.append(result)
+            report.add(result)
+        for candidate in skipped:
+            report.add(Result(check=candidate, outcome=Outcome.SKIP,
+                              reason="%s (--only %s)" % (NOT_SELECTED, " ".join(only))))
+        for name in phase.roots:
+            report.witness(servings[name], "%s %s" % (MODE_NORMAL, name), root=name)
+        # The same trailer and the same exit code as a serial run, from the same method: a daemon
+        # that scored its own results would be a second definition of "did this pass".
+        code = report.finish()
+    return code, buffer.getvalue()
+
+
+def call_daemon(args) -> int:
+    """`--via-daemon`: hand the selection to a warm daemon and print what it measured."""
+    path = pathlib.Path(args.socket) if args.socket else DAEMON_SOCKET
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    conn.settimeout(args.daemon_timeout)
+    try:
+        conn.connect(str(path))
+    except OSError as error:
+        print("check.py: no daemon on %s (%s). Start one with --daemon, or drop --via-daemon to "
+              "run this selection in its own process." % (path, error), file=sys.stderr)
+        return 2
+    with contextlib.closing(conn):
+        conn.sendall((json.dumps({"only": args.only, "out": args.out}) + "\n").encode("utf-8"))
+        try:
+            raw = _recv_line(conn)
+        except socket.timeout:
+            print("check.py: the daemon accepted the request and did not answer within %.0fs. "
+                  "Nothing here says whether it measured anything, so this run reports nothing."
+                  % args.daemon_timeout, file=sys.stderr)
+            return 3
+    if not raw.strip():
+        print("check.py: the daemon closed the connection without answering. It may have died "
+              "mid-check; its own stdout is the only record of how far it got.", file=sys.stderr)
+        return 3
+    answer = json.loads(raw)
+    sys.stdout.write(answer.get("output") or "")
+    sys.stdout.flush()
+    return int(answer.get("code", 3))
+
+
 def _header_printer(report: Report, selected: int) -> Callable[[str], None]:
     """Prints the run header once, on the first thing that learns the Chrome version."""
     done = []
@@ -15916,6 +16300,36 @@ def parse(argv: Optional[List[str]]):
                     help="artifact directory. Defaults under /tmp, because a harness that "
                          "dirties the tree it is measuring is one more way to measure the "
                          "wrong thing.")
+    ap.add_argument("--jobs", type=int, default=1, metavar="N",
+                    help="shard the selection across N workers, each with its own servers and "
+                         "its own Chrome. Defaults to 1, which is the serial run every recorded "
+                         "duration in this file was measured under. A check whose expectation is "
+                         "a duration measures the machine, and N browsers compete for it: "
+                         "--jobs > 1 prints that caveat into the report and is not the mode to "
+                         "quote a timing from.")
+    ap.add_argument("--changed", nargs="?", const=" ", default="", metavar="REF",
+                    help="narrow the run to the checks this working tree's edits can reach, as "
+                         "scripts/affected.py derives them from what each check's page imports. "
+                         "With REF, also count what is committed since REF. A changed path the "
+                         "mapping cannot place selects EVERY check: unknown is never read as "
+                         "unaffected, because a run narrowed by a stale mapping is the one "
+                         "failure this harness must not have.")
+    ap.add_argument("--daemon", action="store_true",
+                    help="hold one Chrome and one server set open and run named checks against "
+                         "them on request, until %.0fs pass with no request. Removes the launch, "
+                         "the profile, the bind and the preflight from every run after the "
+                         "first; removes nothing from the measuring. HOLDS THE BROWSER LOCK for "
+                         "its whole life." % DAEMON_IDLE_S)
+    ap.add_argument("--via-daemon", action="store_true",
+                    help="run this selection on a daemon started with --daemon instead of in "
+                         "this process. Refuses rather than falling back when no daemon answers: "
+                         "a silent fallback would make one invocation mean two different runs.")
+    ap.add_argument("--socket", default="", metavar="PATH",
+                    help="the daemon socket --daemon binds and --via-daemon dials. Defaults to "
+                         "%s." % DAEMON_SOCKET)
+    ap.add_argument("--daemon-timeout", type=float, default=600.0, metavar="S",
+                    help="how long --via-daemon waits for an answer before reporting that it "
+                         "does not know what the daemon measured.")
     ap.add_argument("--list", action="store_true", help="print the registry and exit")
     ap.add_argument("--controls", action="store_true",
                     help="print the control audit and exit")
@@ -16025,6 +16439,61 @@ def main(argv: Optional[List[str]] = None) -> int:
               "assertions in a world that is already broken proves nothing: the inversions "
               "'fire' because the subject is red.", file=sys.stderr)
         return 2
+    if args.changed:
+        if args.only:
+            print("check.py: --changed derives the selection and --only states one. Two "
+                  "selections cannot both be the run.", file=sys.stderr)
+            return 2
+        base = args.changed.strip()
+        paths = affected.changed_paths(base)
+        if not paths:
+            print("check.py: nothing has changed in this tree, so --changed selects nothing. "
+                  "Name a check with --only to run one anyway.", file=sys.stderr)
+            return 2
+        args.only, why, widened = affected.affected(paths)
+        print("check.py  --changed  %d path(s) changed -> %d of %d check(s)"
+              % (len(paths), len(args.only), len(registered())))
+        if widened:
+            print("  WIDENED to the whole suite: %s could not be placed in any page's import "
+                  "graph, and unplaced is not unaffected." % ", ".join(sorted(widened)[:6]))
+        else:
+            for name in args.only:
+                print("  %-10s %s" % (name, ", ".join(sorted(set(why.get(name, []))))))
+        sys.stdout.flush()
+    if args.daemon and args.via_daemon:
+        print("check.py: --daemon serves requests and --via-daemon makes one. Asking for both "
+              "names no run.", file=sys.stderr)
+        return 2
+    if args.daemon:
+        if args.only or args.negative or args.prove_failure or args.jobs > 1:
+            # The daemon's world is the normal phase over the whole registry, built once. A
+            # selection, a broken world or a shard count belongs to a REQUEST, and honouring it
+            # here would build a world that every later request then silently inherited.
+            print("check.py: --daemon takes no selection and no world flags. Those belong to the "
+                  "request: start the daemon bare, then pass --only to --via-daemon.",
+                  file=sys.stderr)
+            return 2
+        return run_daemon(args)
+    if args.via_daemon:
+        if args.negative or args.prove_failure or args.jobs > 1:
+            print("check.py: --via-daemon runs the normal phase on a warm page. A control, an "
+                  "inversion and a shard count each need their own world, so they are run in "
+                  "their own process.", file=sys.stderr)
+            return 2
+        return call_daemon(args)
+    if args.jobs < 1:
+        print("check.py: --jobs %d would run no worker, so nothing would be measured."
+              % args.jobs, file=sys.stderr)
+        return 2
+    if args.jobs > 1 and (args.negative or args.prove_failure):
+        # A gate scores an exact set of labels against an exact world. Sharding does not change
+        # which labels a check records, but it does change the machine every duration inside them
+        # was read on, and a control that fires because four browsers were competing is a control
+        # that proved nothing about the world it claims to be testing.
+        print("check.py: --jobs is refused with --negative and --prove-failure. A control has to "
+              "be scored on the machine its expectations were measured on; run those serially.",
+              file=sys.stderr)
+        return 2
     if args.negative and args.negative not in CONTROLS:
         near = ", ".join(sorted(CONTROLS))
         print("check.py: no negative control named %r. Known: %s" % (args.negative, near),
@@ -16061,6 +16530,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         "/tmp/webos-check") / datetime.datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
     mode = (MODE_NEGATIVE + " " + args.negative if args.negative
             else args.prove_failure or MODE_NORMAL)
+    # In the mode itself, not only in the phase banner: the trailer and the artifact prefix are
+    # what a later reader has, and "normal" over a four-way run names the wrong thing.
+    if args.jobs > 1:
+        mode = "%s jobs=%d" % (mode, args.jobs)
     report = Report(out=out, mode=mode)
 
     _install_signal_handlers()
@@ -16081,7 +16554,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         for phase in plan:
             try:
-                runs.append(run_phase(phase, report, header))
+                runs.append(run_phase(phase, report, header) if args.jobs <= 1
+                            else run_phase_jobs(phase, report, header, jobs=args.jobs))
             except ServeError as error:
                 header("Chrome not started")
                 print("  gate: %s" % error)
