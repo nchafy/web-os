@@ -1,0 +1,272 @@
+<!doctype html>
+<!--
+  The two answers to item 3, side by side, so the choice is made by looking rather than by reading a
+  description of a picture.
+
+  The owner's report: *"the column justification, where some columns move the cells on the right,
+  where some move the columns on the left. see mount table (TARGET vs BLOCKS)"*, and in the same
+  list *"BSIZE column cant be moved"*. Measured, those are ONE mechanism: a table's spare width all
+  lands in the single gutter where the left-flush columns meet the right-flush ones, so that one
+  boundary has to be dragged past the whole dead gutter before any ink or budget changes, while
+  every other boundary has 0 to 8 px of slack and answers at once.
+
+  What is real here and what is a PREVIEW, because the two are not the same evidence and a rig
+  that
+  blurred them would be arguing for one option by drawing it more convincingly:
+
+  - TODAY is the shipped module, resolved through `colBudgetFor` and `colSeamFrameFor`. Every
+    number is the module's.
+  - OPTION A is ALSO the shipped module. A drag is a per-division displacement -- `colLayout`'s
+    `want(i)` is `div[i]` plus that division's own offset -- so composing the same displacement
+    onto every division from the dragged one rightward IS Option A's geometry exactly, computed by
+    the module itself. Nothing here re-implements it. What this page cannot show is the GESTURE
+    wiring: in the real change one drag would compose that internally.
+  - OPTION B is a PREVIEW and is drawn by this page. It cannot be composed from offsets, because a
+    right-flush column's ink is anchored at `right - col.fromRight` -- the table's own edge -- and
+    no displacement moves that. Making it move is a change to `anchorOf` and the resting
+    divisions, which is most of implementing the option. So this strip is marked, and it shows the
+    resting layout only: it does not drag.
+
+  Drawn as SVG from the published geometry rather than replayed through `src/wm/surface.mjs`,
+  because the decision turns on where boundaries rest and what a drag moves, and those are numbers.
+  It is a decision aid and NOT a check: it has no negative control and asserts nothing. The checks
+  for this code are `bench/columns/probe.mjs` and `bench/seams/probe.mjs`.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>column options — item 3</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; padding: 18px 20px 40px;
+    background: #1b1d21; color: #d8dade;
+    font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
+  }
+  h1 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  p.lede { margin: 0 0 16px; color: #9aa0a8; max-width: 90ch; }
+  .controls { display: flex; gap: 18px; align-items: center; margin-bottom: 18px; }
+  .controls label { color: #9aa0a8; }
+  input[type=range] { width: 320px; vertical-align: middle; }
+  h2 { font-size: 13px; margin: 22px 0 6px; font-weight: 600; color: #cfd3d8; }
+  .strip { margin: 0 0 4px; }
+  .strip h3 {
+    font-size: 12px; margin: 10px 0 2px; font-weight: 600;
+    display: flex; gap: 10px; align-items: baseline;
+  }
+  .tag {
+    font: 10px/1.4 ui-monospace, monospace; padding: 1px 6px; border-radius: 3px;
+    background: #2b3a2b; color: #9ad29a; font-weight: 400;
+  }
+  .tag.preview { background: #3a342b; color: #d2bd8a; }
+  .readout { font: 11px/1.5 ui-monospace, monospace; color: #8b9098; margin: 2px 0 0; }
+  .readout b { color: #d8dade; font-weight: 600; }
+  svg { display: block; background: #121417; border: 1px solid #2a2d33; border-radius: 3px; }
+  svg text { font: 11px ui-monospace, monospace; fill: #c8ccd2; }
+  .note { color: #8b9098; max-width: 92ch; margin: 18px 0 0; }
+  code { font: 11px ui-monospace, monospace; color: #b8bec6; }
+</style>
+</head>
+<body>
+<h1>Item 3 — the two options, drawn</h1>
+<p class="lede">
+  Drag a hairline in the <b>Today</b> or <b>Option A</b> strips. <b>Option B</b> is a resting
+  preview and does not drag — the comment at the top of this file says why. The shaded block under
+  each head is that column's box; the pale block is the part of the box no character can reach,
+  which is the dead gutter.
+</p>
+
+<div class="controls">
+  <label>table width <input type="range" id="w" min="700" max="1400" step="10" value="1000"></label>
+  <span class="readout" id="wv"></span>
+  <label><button id="reset" type="button">release the drag</button></label>
+</div>
+
+<div id="out"></div>
+
+<p class="note">
+  What each option costs, stated once rather than per strip.
+  <b>Option A</b> leaves every resting position exactly as it is today and changes only what a drag
+  propagates: the dragged boundary and every one to its right move together, the table's right edge
+  stays pinned, and the slack ends up in the last column where nothing is looking for it. Figures
+  stay flush to the window's right edge. It is a rewrite of how an offset is applied in
+  <code>colLayout</code>, and it will move clauses in both probes.
+  <b>Option B</b> leaves the drag model alone and removes the dead gutter instead, by anchoring the
+  right-flush group beside the left group rather than at the table's edge. Smaller to state, but
+  every figure column stops being flush right, which is a visible change to all eight tables.
+</p>
+
+<script type="module">
+/* The arithmetic is `./options.mjs`, imported and not restated: this page is one of its two
+   readers and the node CLI is the other, and the figures a decision rests on must not have two
+   definitions. This file draws, and nothing else. */
+import {
+  TABLES, SIZE, needOf, divsOf, offsetsFor, optionB, movedBy,
+} from "./options.mjs";
+
+/** The strip's own furniture, in this page's pixels. None of it is the module's. */
+const BAND_H = 64;
+const HEAD_Y = 18;
+const BOX_Y = 26;
+const BOX_H = 22;
+
+const SVG = "http://www.w3.org/2000/svg";
+const el = (name, attrs, text) => {
+  const n = document.createElementNS(SVG, name);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+/**
+ * One strip: each column's box, the part of it no character can reach, the head at its anchor, and
+ * the boundaries.
+ *
+ * `at` arrives separately from `bud` so Option B's preview can move the anchors without pretending
+ * the module produced them -- the boxes and the boundaries come from the same override.
+ */
+function strip(w, bud, divs, at, opts) {
+  const svg = el("svg", { width: w + 2, height: BAND_H, viewBox: `0 0 ${w + 2} ${BAND_H}` });
+  const edges = [0, ...divs.map((d) => d.pos), w];
+  for (let i = 0; i < bud.length; i += 1) {
+    const b = bud[i];
+    const x0 = edges[i];
+    const x1 = edges[i + 1];
+    svg.appendChild(el("rect", {
+      x: x0 + 0.5, y: BOX_Y, width: Math.max(0, x1 - x0 - 1), height: BOX_H,
+      fill: b.right ? "#232a33" : "#232f27",
+    }));
+    /* The part of the box no character can reach. It is the box less what the column declares it
+       needs, and it is drawn because it IS the subject: a boundary with this much pale paper
+       beside it has to be dragged across all of it before anything happens. */
+    const dead = Math.max(0, (x1 - x0) - needOf(b));
+    if (dead > 2) {
+      svg.appendChild(el("rect", {
+        x: (b.right ? x0 : x1 - dead) + 0.5, y: BOX_Y, width: dead - 1, height: BOX_H,
+        fill: "#3a3f49", opacity: dead > 40 ? 0.9 : 0.45,
+      }));
+      if (dead > 44) {
+        svg.appendChild(el("text", {
+          x: (b.right ? x0 : x1 - dead) + dead / 2, y: BOX_Y + 15,
+          "text-anchor": "middle", fill: "#c8a96a", "font-size": 10,
+        }, `${Math.round(dead)} px dead`));
+      }
+    }
+    svg.appendChild(el("text", {
+      x: at[i], y: HEAD_Y, "text-anchor": b.right ? "end" : "start", fill: "#e3e6ea",
+    }, b.head));
+    /* The characters the box affords, as the run the column would cut to. */
+    svg.appendChild(el("text", {
+      x: at[i], y: BOX_Y + 16, "text-anchor": b.right ? "end" : "start",
+      fill: "#8d939b", "font-size": 10,
+    }, "#".repeat(Math.max(0, Math.min(b.chars, 40)))));
+  }
+  for (const d of divs) {
+    svg.appendChild(el("line", {
+      x1: d.pos + 0.5, y1: 4, x2: d.pos + 0.5, y2: BAND_H - 4,
+      stroke: opts.held === d.id ? "#e8b84b" : "#6f7680", "stroke-width": 1,
+    }));
+    if (opts.drag) {
+      const zone = el("rect", {
+        x: d.pos - 5, y: 0, width: 10, height: BAND_H, fill: "transparent",
+        style: "cursor: ew-resize",
+      });
+      zone.addEventListener("pointerdown", (ev) => opts.drag(d, ev));
+      svg.appendChild(zone);
+    }
+  }
+  return svg;
+}
+
+const out = document.getElementById("out");
+const wIn = document.getElementById("w");
+const wv = document.getElementById("wv");
+/** One held drag for the whole page, so both live strips always show the same gesture. `d` is a
+ *  DISPLACEMENT and never a position, which is the module's own rule for an offset. */
+let held = null;
+
+const MODELS = [
+  ["today", "Today", "the shipped module"],
+  ["a", "Option A \u2014 the drag carries every boundary to its right", "the shipped module"],
+  ["b", "Option B \u2014 the right-flush group packed beside the left one", "PREVIEW, page-drawn"],
+];
+
+function draw() {
+  const w = Number(wIn.value);
+  wv.textContent = `${w} px`;
+  out.textContent = "";
+  for (const table of TABLES) {
+    const restBud = table.bud(w, {});
+    const restDivs = divsOf(table, w, {});
+    const ids = restDivs.map((r) => r.id);
+    const b = optionB(restBud);
+
+    const sec = document.createElement("section");
+    const h2 = document.createElement("h2");
+    h2.textContent = `${table.label} \u2014 ${table.note}`;
+    sec.appendChild(h2);
+
+    for (const [model, name, tag] of MODELS) {
+      const wrap = document.createElement("div");
+      wrap.className = "strip";
+      const h3 = document.createElement("h3");
+      h3.append(name);
+      const t = document.createElement("span");
+      t.className = model === "b" ? "tag preview" : "tag";
+      t.textContent = tag;
+      h3.append(t);
+      wrap.appendChild(h3);
+      const r = document.createElement("p");
+      r.className = "readout";
+
+      if (model === "b") {
+        const divs = restDivs.map((x, i) => ({
+          id: x.id, pos: i + 1 >= b.t ? x.pos - b.shift : x.pos,
+        }));
+        wrap.appendChild(strip(w, restBud, divs, b.at, { held: null }));
+        r.textContent = `the dead gutter goes: the right-flush group moves ${
+          Math.round(b.shift)} px left and the table keeps that much right margin, so the first `
+          + "pixel of a drag counts at every boundary. Figures stop being flush to the window "
+          + "edge.";
+      } else {
+        const off = offsetsFor(model, ids, held);
+        const bud = table.bud(w, off);
+        const divs = divsOf(table, w, off);
+        wrap.appendChild(strip(w, bud, divs, bud.map((x) => x.at), {
+          held: held && held.id,
+          drag: (d, ev) => {
+            const x0 = ev.clientX;
+            const from = held && held.id === d.id ? held.d : 0;
+            held = { id: d.id, d: from };
+            const move = (e) => { held = { id: d.id, d: from + (e.clientX - x0) }; draw(); };
+            const up = () => {
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", up);
+            };
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", up);
+            draw();
+          },
+        }));
+        const got = movedBy(table, w, model, ids, held);
+        r.textContent = !held || !held.id || !held.d
+          ? "nothing dragged"
+          : `${held.id} by ${Math.round(held.d)} px: ${got.moved
+            ? `ink moved [${got.ink.join(", ") || "\u2014"}]  characters moved [${
+              got.chars.join(", ") || "\u2014"}]`
+            : "this drag moved NOTHING a reader can see"}`;
+      }
+      wrap.appendChild(r);
+      sec.appendChild(wrap);
+    }
+    out.appendChild(sec);
+  }
+}
+
+document.getElementById("reset").addEventListener("click", () => { held = null; draw(); });
+wIn.addEventListener("input", draw);
+/* The entry point sits below every declaration, at the bottom of the module: constraint 301. */
+draw();
+</script>
+</body>
+</html>
