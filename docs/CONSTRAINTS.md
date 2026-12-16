@@ -3655,8 +3655,8 @@ and
     first file still landed` beside it — the positive control that tells a reported refusal from a
     frame that died on file one.
 
-352. **READING `/dev/trace` IS A WINDOW, AND THE WINDOW'S SIZE IS THE LARGEST THAT FITS ONE REPLY —
-    DERIVED, NOT CHOSEN. N RECORDS IS N/2 *COMPLETE* CALLS BUT NOT A BOUND ON ROWS.**
+352. **Reading `/dev/trace` is a window, and the window's size is the largest that fits one reply —
+    derived, not chosen. N records is N/2 *complete* calls but not a bound on rows.**
     The ring holds 524,288 (`TRACE_FLOOR_BYTES / TRACE_RECORD_BYTES`) and one read cannot carry
     them, so `TRACE_RENDER_LIMIT` (`src/kernel/devfs.mjs`) caps it. Two records per syscall makes
     N/2 complete calls — but **the window's edge splits pairs**: an exit whose enter was overwritten
@@ -3664,25 +3664,25 @@ and
     records carries between N/2 and N rows. Measured on a real desktop through `www/m32.html`:
     **256 records, 130 rows, 3 enters lost, 3 in flight**, which turned a clause written as
     `windowCalls <= 128` red. The honest bound is `rows <= records`.
-    **THE LIMIT WAS 256 AND IS NOW DERIVED FROM `MAX_INLINE`, WHICH THIS ENTRY RECORDED AS OWED AND
-    IS THE CORRECTION.** 256 was a round number using about a third of the reply; the cost was a
+    **The limit was 256 and is now derived from `MAX_INLINE`, which this entry recorded as owed and
+    is the correction.** 256 was a round number using about a third of the reply; the cost was a
     reader's, and only a reader's — see 353. It is now
     `(MAX_INLINE - TRACE_HEAD_MAX) / TRACE_ROW_MAX`, where `TRACE_ROW_MAX` is a worst-case row the
     renderer BUILDS from its own field list. **693 records, 94 B/row, 346 complete calls: 2.7× the
     old window at 93.6% of the reply.**
-    **WIDENING THE WINDOW IS THE ONLY FIX FOR 353 THAT COSTS NO SYSCALLS** — it is more bytes in a
+    **Widening the window is the only fix for 353 that costs no syscalls** — it is more bytes in a
     read a reader already pays for, where sampling faster adds calls of the observer's own to the
     trace it is reading (`src/bin/xray.mjs`' census measures that share).
-    **AND A ROW BOUND MUST BE BUILT, NOT ADDED UP: TWO DERIVATIONS OF IT WERE WRONG BEFORE ONE WAS
-    RIGHT.** Summing eight guessed field widths came out 6 B short — `t` is `toFixed(3)` on a month
+    **And a row bound MUST be built, not added up: two derivations of it were wrong before one was
+    right.** Summing eight guessed field widths came out 6 B short — `t` is `toFixed(3)` on a month
     of uptime, 14 B and not the 10 a glance suggests — giving a limit **7.3% past `MAX_INLINE`**.
     Bounding `nr` and `pid` by the highest syscall number and process id that exist TODAY came out
     2 B short: right about this system, wrong about the record. Every field is bounded by its
     record type now. **Both were caught by `bench/m32-xray/probe.mjs`, which constructs its own
     worst row and does not import the kernel's**, and the clause that keeps them independent is
     `the kernel's own row bound is not narrower than this measurement`.
-    **WIDENING IT BROKE TWO NEGATIVE CONTROLS, AND THAT IS THE PRICE OF A WINDOW NOTHING CAN
-    OUTRUN.** The orphan clauses were about a window's EDGE, and they had been reaching one by
+    **Widening it broke two negative controls, and that is the price of a window nothing can
+    outrun.** The orphan clauses were about a window's EDGE, and they had been reaching one by
     accident: a 256-record window on a live desktop wrapped between captures, so an exit whose
     enter was gone was always there to be found. At 693 a quiet desktop never gets there.
     `scripts/check.py --negative naive-pairing` then reported *"it HELD under this control"* over a
@@ -3694,14 +3694,14 @@ and
     `www/m32.html` passes `--window 120` in every world, because a control can only move a clause
     the base world states for a real reason.
 
-353. **A TRACE READER LOSES RECORDS THE RING NEVER DROPPED, AND `dropped` CANNOT SEE IT.**
+353. **A trace reader loses records the ring never dropped, and `dropped` cannot see it.**
     `TraceRing.dropped` is derived from how far the ring has lapped, so it counts records the RING
     overwrote. A reader that samples slower than its window is wide loses records the ring still
     holds — measured in `bench/m32-xray/probe.mjs`: **256 records missed between two reads while
     `dropped` read 0**, at the 256-record window of the time; 352's widening reduces the rate and
     removes none of the mechanism, because a window of any size can be outrun. The only thing that closes it is `seq`, which is monotonic and survives the
     wrap, so the gap is `thisWindow.oldest.seq - (lastSeen.seq + 1)`.
-    **AND THE LOSS LINE OWES BOTH DIRECTIONS, EACH ASSERTED WHERE ITS WORLD EXISTS.** The page's
+    **And the loss line owes both directions, each asserted where its world exists.** The page's
     clause was *"no loss is reported when nothing was lost"* — a disjunction that a reader at an
     edge satisfies by its FIRST term, so it stopped asserting anything the moment `www/m32.html`
     started passing `--window`. The silent half is now `bench/m32-xray/drive.py`'s, over the BARE
@@ -3709,20 +3709,20 @@ and
     loud direction had no clause at all before**, and `www/m32.html`'s own reading of the census was
     two captures stale: it took the FIRST line drawn and not the newest, which is the paint from
     before any loss could have happened.
-    **THEY ARE TWO DIFFERENT LOSSES AND A VIEW OWES BOTH.** `src/bin/xray.mjs`' census publishes
+    **They are two different losses and a view owes both.** `src/bin/xray.mjs`' census publishes
     `ring dropped` and `I missed` as separate figures for that reason, and
     `scripts/check.py --negative no-census` is the world that publishes neither — which is
     `MILESTONES.md` §D7's own negative control: *"a trace view that silently drops records shows a
     clean picture of a broken system."*
 
-354. **`renderTrace` OMITS `callid`, SO A READER OF THE TEXT JOINS AN EXIT TO AN ENTER BY
-    `(pid, nr)` — AND AN ORPHAN EXIT MUST BE GIVEN NO DURATION, BECAUSE THE NAIVE READING INVENTS
-    ZERO.** The 32-byte record carries `TR_CALLID` (`src/kernel/trace.mjs`) and the rendered row
+354. **`renderTrace` omits `callid`, so a reader of the text joins an exit to an enter by
+    `(pid, nr)` — and an orphan exit MUST be given no duration, because the naive reading invents
+    zero.** The 32-byte record carries `TR_CALLID` (`src/kernel/trace.mjs`) and the rendered row
     does not print it, so two concurrent calls of the same pid and syscall cannot be told apart from
     outside. The join is correct for every overlap this kernel can produce — a process is parked in
     the one call it issued — and that assumption is DECLARED in `src/bin/xray.mjs` rather than
     hidden, because a second kernel-side issuer would break it silently.
-    **THE ORPHAN IS THE MEASURED HALF.** A window's oldest rows can be exits whose enters were
+    **The orphan is the measured half.** A window's oldest rows can be exits whose enters were
     overwritten. Dating one from the window's own start stamp gives **`0.0 µs`** — the orphan IS the
     window's oldest row, so the subtraction is its own stamp minus itself — and a `0.0 µs` cell
     reads as a call that returned instantly, where a withheld figure reads as one the window cannot
@@ -3730,13 +3730,13 @@ and
     falsified by its own run; `--negative naive-pairing` is that world, scored on `orphansDated`
     rather than `orphanExits` because an orphan EXISTS in both worlds and only one dates it.
 
-355. **`DLT_ELLIPSIS` AND A TEXT RUN'S `a5` ARE SPECIFIED BY THE ABI AND NOT IMPLEMENTED BY THE
-    RENDERER, SO EVERY `maxWidth` IN EVERY PROGRAM BOUNDS NOTHING.** `src/abi.mjs` states of a
+355. **`DLT_ELLIPSIS` and a text run's `a5` are specified by the ABI and not implemented by the
+    renderer, so every `maxWidth` in every program bounds nothing.** `src/abi.mjs` states of a
     `DL_TEXT` op that "a5 IS READ ONLY UNDER `DLT_ELLIPSIS`, where it is the run's maximum width in
     surface px". `src/wm/surface.mjs`'s text path is `this.g.fillText(got.text, op.a0, op.a1)` and
     nothing in that file reads `op.a5` for a text op — `grep -n a5 src/wm/surface.mjs` answers only
     the two `lineWidth` reads for the stroke ops.
-    **FOUR PROGRAMS PASS THE FLAG AND BELIEVE IT**, so the defect is live and visible:
+    **Four programs pass the flag and believe it**, so the defect is live and visible:
     `src/bin/files.mjs` at nine sites, including a Details column whose own comment calls the flag
     "the ABI's answer to 'this run may be wider than the room it has'", plus
     `src/bin/editor.mjs` and `src/bin/imgview.mjs`. A long filename overruns its column, its
@@ -3750,28 +3750,28 @@ and
     other. `src/bin/xray.mjs`' `clipTo` is the per-program answer until the renderer learns the
     flag, at which point it clips to the same width and nothing moves.
 
-356. **A RESULT ROW HAS SEVEN FIELD NAMES THE KERNEL OWNS, AND A PROGRAM THAT USES ONE GETS THE
-    KERNEL'S VALUE WITH NO ERROR ANYWHERE.** `src/kernel/kernel.mjs` builds a process's result row
+356. **A result row has seven field names the kernel owns, and a program that uses one gets the
+    kernel's value with no error anywhere.** `src/kernel/kernel.mjs` builds a process's result row
     as `{...m.data, pid, calls, replies, errors, sinkBytes, sinkSum, sinkWrites}` — the spread
     FIRST and the kernel's own fields LAST, under its own comment: *"THE KERNEL'S OWN FIELDS GO
     LAST, so a program cannot forge them"*. That is deliberate and correct; what it also means is
     that an account field of the same name is silently replaced.
-    **MEASURED IN M32**: `src/bin/xray.mjs` published `pid` for the process a reader had drilled
+    **Measured in M32**: `src/bin/xray.mjs` published `pid` for the process a reader had drilled
     INTO and `calls` for the number of enters in its snapshot. Both came back as the kernel's —
     `pid` read 3 where the program had set 0, and `calls` read a lifetime syscall count where the
     program meant a window's enter count. **Both are plausible integers standing where the
     program's answers should be, which is the worst shape a wrong number can take**: a clause over
     either asserts the kernel's fact while naming the program's. They are `intoPid` and `enters`
     now.
-    `src/libos/process.mjs` reserves SEVEN MORE the same way — `clock`, `realm`, `abiFingerprint`,
+    `src/libos/process.mjs` reserves seven more the same way — `clock`, `realm`, `abiFingerprint`,
     `isolated`, `exiting`, `envKeys`, `envKinds` — spread after the program's data for the same
     reason. **Fourteen names in total, and a program's account MUST avoid all of them.** The
     earlier `win`/`fd` scare was NOT this: those are the program's own and came back intact
     (`win` 3, `fd` 0); what made `fd` read oddly is that a process spawned with no fd map gets 0
     for its first descriptor, which is a different fact and is recorded where it was found.
 
-357. **A MOUNT REFUSED ON ANY ONE FAILED READ, SO ONE TRANSPORT FAILURE ANYWHERE IN THE MANIFEST
-    COST THE WHOLE FILESYSTEM.**
+357. **A mount refused on any one failed read, so one transport failure anywhere in the manifest
+    cost the whole filesystem.**
     `mountProvider` had no retry: a single `readRange` throw became a `FsError` and the mount was
     refused, which leaves `/usr` unmounted, so `seed.mjs` copies nothing, `files --desktop` exits
     and the reader sees a desktop with no icons. Constraint 350's concurrency fix removed the
@@ -3783,7 +3783,7 @@ and
     ~16 s against a 2.2 s healthy boot, which is 10,000 ms of waiting plus the `resultOf` budget,
     not a slow read. **That captured boot is the evidence for the defect**, and it does not depend
     on any rate.
-    **THE RATE IS NOT STEADY, AND THE FIRST READING OF IT WAS WRONG.** 4 of the first 22 boots
+    **The rate is not steady, and the first reading of it was wrong.** 4 of the first 22 boots
     failed, which priced the defect at ~18% and was written up as "roughly one boot in seven". A
     further **30 boots — 10 then 20 — were clean on the same unretried deployment**, so the honest
     figure is 4 in 52, with every failure inside the ~30 minutes after a deploy and none after.
@@ -3792,17 +3792,17 @@ and
     quoted. **The lesson is the one 350 already paid for once**: the first measurement of a flaky
     dependency is an upper bound taken at its worst moment, and extrapolating a per-request rate
     through it over-claims.
-    **THE ORIGIN'S OWN FAILURE IS REAL AND WAS MEASURED SEPARATELY FROM THE BOOT.**
+    **The origin's own failure is real and was measured separately from the boot.**
     `bench/m3-provider/origin-blips.py` requests every manifest row six at a time: 372 requests gave
     one transport failure with no status to read (212's shape, not a 404 with a code); a 496-request
     run and a 62-request run gave none. 1 in 930 is the pooled figure and it carries the same
     clustering caveat. **A browser User-Agent is load-bearing in that rig** — Cloudflare's bot rules
     answer `Python-urllib` with 403 on `src/bin/*.mjs`, so a rig without one measures the bot rule
     and reports it as the product (350 records that confound).
-    **THE FIX IS JUSTIFIED BY THE FAILURE MODE AND NOT BY THE RATE**, which is why the correction
+    **The fix is justified by the failure mode and not by the rate**, which is why the correction
     above changes nothing about it: a filesystem that refuses on any one of 62 reads has no margin
     at any rate above zero, and the retry costs a clean mount nothing (`report.retries` is 0).
-    **THE 62 IS THE FIGURE AT MEASUREMENT TIME AND THE COUNT ONLY GROWS.** On 2026-12-12 a boot
+    **The 62 is the figure at measurement time and the count only grows.** On 2026-12-12 a boot
     read **76** provider objects — 70 `/usr`, 2 `/etc`, 4 `/bench` — measured two ways that agree:
     `scripts/publish.py` derives 76 rows from `src/kernel/providerfs.mjs`, and the manifest work's
     wire instrumentation counted the same split per mount. The direction is what matters to the
@@ -3811,12 +3811,12 @@ and
     quoted from it. **And the count must be asked of a tool rather than grepped** — a hand-written
     regex over `providerfs.mjs`'s `path:` rows answered 86 here, over-counting by 10 against both
     real derivations, which is the arithmetic `docs/PRACTICES.md` P9 is about.
-    **THE FIX IS A BOUNDED RETRY THAT MASKS NOTHING.** `READ_ATTEMPTS` is 3 and
+    **The fix is a bounded retry that masks nothing.** `READ_ATTEMPTS` is 3 and
     `RETRY_BASE_MS` 50, doubling, because a refused connection needs its backlog to drain (212) and
     zero would retry into the same refusal. A row the provider genuinely lacks is refused on the
     FIRST ask and names its own path, so nothing is masked and nothing is delayed either.
-    **THE PROBE AND THE READS MUST AGREE ABOUT WHICH FAILURES ARE TRANSIENT, AND THE FIRST VERSION
-    OF THIS FIX DID NOT.** It retried the probe on `PROBE.UNREACHABLE` alone while a read retried
+    **The probe and the reads MUST agree about which failures are transient, and the first version
+    of this fix did not.** It retried the probe on `PROBE.UNREACHABLE` alone while a read retried
     EVERY throw. `PROBE.STATUS` covers a 503 and a 404 both, and the probe reads `entries[0]` — so
     object 0 was the one row whose transient 503 refused the whole mount, while the same 503 on any
     other row survived three attempts. That is the defect the retry was added to prevent, reachable
@@ -3827,10 +3827,10 @@ and
     verdict that names no status (`REDIRECTED`, `OVERSIZE`, `SHORT`) would read as retryable, and
     those are configuration facts that must refuse on the first ask (347). A TRANSPORT failure is
     recognised by NOT being an `FsError` at all, which is the shape `fetch` actually produces (212).
-    **THE COUNT IS PUBLISHED BECAUSE A RETRY NOTHING CAN OBSERVE IS A RETRY NO CHECK CAN ASSERT.**
+    **The count is published because a retry nothing can observe is a retry no check can assert.**
     `report.retries` is the one reading, and `a clean mount retries nothing` is the clause that stops
     it being a counter that is always non-zero.
-    **FOUR CONTROLS, EACH MOVING A DIFFERENT SUBSET**, over `bench/m3-provider/probe.mjs`'s 110
+    **Four controls, each moving a different subset**, over `bench/m3-provider/probe.mjs`'s 110
     clauses: `READ_ATTEMPTS = 1` reddens the eight retry clauses; retrying the probe on ANY failure
     reddens exactly `and a 404 probe is NOT retried`; making `readRetrying` return empty bytes
     instead of throwing reddens the four clauses about a refusal being reported, two of which
@@ -3838,34 +3838,34 @@ and
     probed row is retried, not fatal` plus the two that catch a read retrying a 404. The last is the
     one worth keeping: it is the only control whose world shipped, briefly, and passed.
 
-358. **A DEPLOY IS NOT ATOMIC ACROSS OBJECTS, SO A BOOT THAT READS 62 OF THEM CAN BE SERVED TWO
-    BUILDS AT ONCE — AND NO RETRY FIXES THAT.**
+358. **A deploy is not atomic across objects, so a boot that reads 62 of them can be served two
+    builds at once — and no retry fixes that.**
     Measured 2026-12-11, cold headless Chrome against `https://nickchafy.com/` carrying 357's retry:
     one boot of 25 failed in 0.53 s with `/www/shell.mjs did not load … '/src/abi.mjs' does not
     provide an export named 'MONO_ADVANCE_PER_PX'`. Both files exist and agree in the repository, so
     the two objects came from two different builds in ONE page load.
-    **THIS IS WHAT 357's CLUSTERING WAS, AND 357 DOES NOT CLOSE IT.** The same run still failed 4 of
+    **This is what 357's clustering was, and 357 does not close it.** The same run still failed 4 of
     25 boots, three as `no process took WROLE_DESKTOP within 10000 ms`, against 4 of 52 before the
     retry. In both measurement rounds every failure fell inside the window just after a deploy and
     the 30 and 12 boots that followed were clean. **Asking twice during a mixed deploy returns the
     same mixed state**, which is why a bounded retry moved the rate not at all — the retry answers a
     transport failure, which was measured and is real, and not this.
-    **A MODULE GRAPH IS THE WORST SHAPE FOR IT.** `www/shell.mjs` and `src/abi.mjs` are one graph
+    **A module graph is the worst shape for it.** `www/shell.mjs` and `src/abi.mjs` are one graph
     with a named-export contract, so a mismatched pair is a hard `SyntaxError` at link time rather
     than a stale byte — the page does not render at all. The failure is honest and loud, which is
     the only good thing about it.
-    **WHAT THIS CONSTRAINS: a version stamp, not a retry.** The product has no way to tell that the
+    **What this constrains: a version stamp, not a retry.** The product has no way to tell that the
     objects it is reading belong to one build. `scripts/publish.py` writes the tree verbatim and
     nothing carries a build id, so neither the preflight nor `mountProvider` can refuse a mixed
     read. Until something does, a reader who loads during a deploy may get a page that cannot link
     its own modules, and the only mitigation available is a reload.
-    **"DEPLOY-CORRELATED" IS AS FAR AS THE EVIDENCE GOES, AND A LATER RUN NARROWED IT FURTHER.**
+    **"Deploy-correlated" is as far as the evidence goes, and a later run narrowed it further.**
     25 boots started immediately AFTER a deploy was confirmed live — `curl` for a string only the new
     build carries — came back **25 of 25 clean, max 2.36 s**. So the window is not "after a deploy"
     but narrower than the time it takes to confirm one landed, and the two runs that failed had begun
     while propagation was still in flight. 37 consecutive clean boots now stand on the settled
     deployment.
-    **WHAT IS NOT KNOWN**, labelled rather than guessed: whether the three `WROLE_DESKTOP` failures
+    **What is not known**, labelled rather than guessed: whether the three `WROLE_DESKTOP` failures
     share the module mismatch's cause. The mismatch PROVES mixing happens; it does not prove mixing
     is what refused those mounts. A failing boot with `report.retries` read off it has not been
     captured, because no failure has recurred in 37 boots. Non-zero retries with EIO would mean the
@@ -3873,8 +3873,8 @@ and
     **A rate taken in the minutes after a deploy is an upper bound on the worst moment**, which is
     357's own lesson arriving a second time in the same subject.
 
-359. **A BUILD ID IS A LABEL AND A PER-OBJECT DIGEST IS THE CHECK, AND THE MODULE GRAPH IS OUTSIDE
-    BOTH.**
+359. **A build id is a label and a per-object digest is the check, and the module graph is outside
+    both.**
     358 asks for a version stamp. One stamp alone cannot answer the question it is asked: a page
     holding "this is build X" learns nothing when the object it just read came from build Y and
     carries no claim at all. So `scripts/publish.py` writes `build.json` at the published root as
@@ -3882,25 +3882,25 @@ and
     is the comparable part. `src/abi.mjs` holds the one definition — `BUILD_MANIFEST`, `DIGEST_HEX`,
     `buildKeyFor`, `parseBuildManifest` — because the kernel and the page are the two readers and
     `abi.mjs` is the only module both may import.
-    **THE ID IS DERIVED IN ONE LANGUAGE.** It is the sha256 of the sorted `path\ndigest\n` listing,
+    **The id is derived in one language.** It is the sha256 of the sorted `path\ndigest\n` listing,
     computed in `scripts/publish.py` and never recomputed in JavaScript. A derivation written twice
     across a language boundary is two renderers of one fact; this one has a publisher and readers,
     so only the publisher derives.
-    **A CONTENT ID AND NOT A GIT SHA.** `publish.py` copies the working tree, so a git sha would
+    **A content id and not a git sha.** `publish.py` copies the working tree, so a git sha would
     name a commit the published bytes may not match. Identical input gives an identical id, which is
     what makes a redeploy of unchanged bytes a no-op to every reader.
-    **AN ABSENT MANIFEST LEAVES A BOOT UNVERIFIED AND MUST NOT REFUSE IT.** `build.json` is
+    **An absent manifest leaves a boot unverified and MUST NOT refuse it.** `build.json` is
     generated and is not in the repository, so `scripts/serve.py` has none. `parseBuildManifest`
     answers `null` rather than throwing for exactly this: a gate that refuses the development server
     is a gate nobody runs.
-    **WHAT THIS DOES NOT COVER, AND IT IS THE FAILURE 358 ACTUALLY MEASURED.** The module graph is
+    **What this does not cover, and it is the failure 358 actually measured.** The module graph is
     linked by the BROWSER. `www/shell.mjs`'s `import` of `/src/abi.mjs` is not a fetch this code
     makes, so no digest can be interposed on it, and the `MONO_ADVANCE_PER_PX` link error remains
     undetectable in advance. The manifest covers what the kernel fetches — the provider mount's 62
     objects — and for the module graph the only honest move is to say, when a module fails to link,
     that a deployment mid-update is a likely cause and a reload is the fix. Detection, not
     prevention, and the distinction is the constraint.
-    **A DIGEST'S TEST IS THE HEX CLASS AND THE LENGTH, AND THE LENGTH ALONE IS A TOTAL OUTAGE.**
+    **A digest's test is the hex class and the length, and the length alone is a total outage.**
     `parseBuildManifest` first tested only `length === DIGEST_HEX`. Measured: 64 `z`s parsed, and so
     did correct digests spelled in UPPERCASE — both then disagreed with every row, refused every
     mount, and killed the desktop from a CORRECT origin. That is strictly worse than the
@@ -3910,12 +3910,12 @@ and
     now checked in one. `src/abi.mjs`'s `selfTest` refuses to load the module without it, which is
     the control: the length-only version names
     `{"id":"aaaa…","files":{"a":"zzzz…"}}` as accepted and the module does not load.
-    **A STALE MANIFEST AND ONE MIXED OBJECT ARE DIFFERENT FAULTS WITH OPPOSITE REMEDIES**, so the
+    **A stale manifest and one mixed object are different faults with opposite remedies**, so the
     read loop counts mismatches and finishes its sweep before it throws. Every row disagreeing means
     the manifest is from another build and a reload fetches the same one; a subset disagreeing means
     the deploy is in flight and a reload lands inside one build. Measured on the published tree as
     `1 of 70 | mixed-build` against `70 of 70 | every-row-disagreed`.
-    **THE PAGE AND THE KERNEL READ THE MANIFEST SEPARATELY, AND THE DISAGREEMENT IS THE DETECTION.**
+    **The page and the kernel read the manifest separately, and the disagreement is the detection.**
     Two reads of one `no-store` file in one load can land on two builds. Then every object agrees
     with the manifest beside it, every mount reports `verified`, and the page is running modules from
     somewhere else — 358 with the gate for 358 reporting success. Comparing the two ids is the only
@@ -3928,8 +3928,8 @@ and
     files. The count grows with the tree, which is the point — it is not a constant to assert
     against.
 
-360. **A DRIVER DISPATCHES A KEY'S `key` AND ITS `code` AS ONE STRING, SO THE ONE KEY WHERE THEY
-    DIFFER REACHES NO PROCESS.**
+360. **A driver dispatches a key's `key` and its `code` as one string, so the one key where they
+    differ reaches no process.**
     `scripts/cdp.py`'s `KEYS` is named by `code` and sent that one name as both fields. For every
     other row the two coincide — "Enter", "Tab", "ArrowLeft", "Home" — so the conflation never
     showed. Space is the one place they part: `code` is `Space`, `key` is a single space.
@@ -3941,11 +3941,11 @@ and
     `no virtual key code recorded for ' '`, which was the lucky half. The obvious repair — spelling
     the call `press("Space")` — is the silent one, and it is the repair a reader reaches for because
     the table is named that way.
-    **THE SPLIT IS NOT SYMMETRICAL WITH THE CHORD RULE AND MUST NOT BE COLLAPSED INTO IT.** A chord
+    **The split is not symmetrical with the chord rule and MUST NOT be collapsed into it.** A chord
     binds on `code` because a chord is a physical gesture (313); a keysym and a byte come off `key`
     because they are characters (299). A driver owes BOTH fields their own value for exactly that
     reason: it is feeding two tables that disagree on purpose.
-    **AND THE TWO DRIVERS MUST TAKE THE SAME SPELLING.** `scripts/bidi.py`'s `press` already
+    **And the two drivers MUST take the same spelling.** `scripts/bidi.py`'s `press` already
     accepted a bare single character, so `" "` worked in Firefox while Chrome needed `"Space"` — one
     clause, two spellings, two different gestures, and a second-engine gate that passes while the
     Chrome one silently does nothing. That is the engine-disagreement class arriving through the
@@ -3953,8 +3953,8 @@ and
     `KEY_FOR_CODE` holds the one override and `CODE_FOR_KEY` is DERIVED from it, so a second
     hand-kept map cannot drift from the first.
 
-361. **A PUSHED TEXT RUN IS NOT A VISIBLE TEXT RUN, SO A LAYOUT PASS OVER `Surface.runs` REPORTS
-    OVERLAPS OF PIXELS THAT WERE NEVER ON THE CANVAS.**
+361. **A pushed text run is not a visible text run, so a layout pass over `Surface.runs` reports
+    overlaps of pixels that were never on the canvas.**
     `Surface.runs` recorded `{x, y, size, text, flags}` and no clip, so it could not answer the
     only question a layout check asks. Measured 2026-12-12 on the learn view: `'121'` x=[64,104],
     `'881'` x=[176,216] and `'xray.mjs(4)'` x=[236,382] were all reported overlapping
@@ -3963,26 +3963,26 @@ and
     bottom edge, and none reached the canvas. The program draws `maxRows + 1` rows DELIBERATELY so
     the list is cut at its viewport instead of ending in a gap, which means the extra row is not a
     defect to be removed — the record was the defect.
-    **THE CLIP IS RECORDED IN THE RENDERER AND NOT RE-DERIVED IN THE CHECK.** A pass that computed
+    **The clip is recorded in the renderer and not re-derived in the check.** A pass that computed
     the clip from `XRAY_METRICS` would be a second renderer of one fact, and the first thing it
     would stop tracking is a program that changed its own viewport.
-    **IT IS THE APPLIED CLIP AND NOT THE REQUESTED ONE**, which is the opposite of `Surface.clip`'s
+    **It is the applied clip and not the requested one**, which is the opposite of `Surface.clip`'s
     rule and deliberate for the same reason. `Surface.clip` answers what the program ASKED for and
     is set even when the `noClip` control stops the pixels following; the per-run field answers
     whether a reader could SEE it, so under `noClip` it stays null and the overlap a clip was hiding
     becomes real to whoever is reading. That is what keeps `noClip` a negative control for a
     clip-aware pass rather than a world the pass agrees with silently.
-    **INTERSECTED, NEVER REPLACED**, because a canvas clip only ever narrows; a second clip stored
+    **Intersected, never replaced**, because a canvas clip only ever narrows; a second clip stored
     as a replacement widens the region a run is credited with and hands back the false positives the
     field exists to remove. An EMPTY clip answers "invisible" and not "unclipped" — a run inside a
     collapsed viewport is the most invisible run there is.
-    **AND THE PASS REFUSES RATHER THAN REVERTING.** With the field absent every clipped run reads as
+    **And the pass refuses rather than reverting.** With the field absent every clipped run reads as
     unclipped and the pass returns to its three false positives, green or red for the wrong reason
     with nothing naming the cause, so `bench/m32-xray/drive.py` prints FATAL and names
     `src/wm/surface.mjs` instead.
 
-362. **A DRIVER'S OWN TALLY COUNTED ONLY THE CLAUSES THE PAGE REPORTED, SO ITS SENTENCE
-    CONTRADICTED ITS EXIT CODE.**
+362. **A driver's own tally counted only the clauses the page reported, so its sentence
+    contradicted its exit code.**
     `bench/m32-xray/drive.py` took `good`/`bad` from `report(base, "proofs")` alone, while the
     LAYOUT and GESTURE clauses set the exit code directly. Measured 2026-12-12 against a real
     failing layout clause: the run printed `M32 drive: FAILED (54 pass, 0 fail)` — zero failures
@@ -3991,11 +3991,11 @@ and
     reads the status and nothing automated reads the sentence. A tally MUST cover every clause its
     command ran, which is 77 here and was 54.
 
-363. **A `SecurityError` FROM `createSyncAccessHandle` IS A BROWSER STORAGE MODE AND NOT A MISSING
-    CAPABILITY, AND THE PREFLIGHT MUST SAY WHICH.** A reader reported the deployed origin refusing
+363. **A `SecurityError` from `createSyncAccessHandle` is a browser storage mode and not a missing
+    capability, and the preflight MUST say which.** A reader reported the deployed origin refusing
     to boot in Firefox — in a private window AND in a normal one — with nine preflight rows present
     and exactly one missing: `OPFS sync handle MISSING SecurityError`.
-    **THE BUILD WAS NOT THE CAUSE AND WAS MEASURED NOT TO BE, AT THE SAME HOUR.**
+    **The build was not the cause and was measured not to be, at the same hour.**
     `bench/shell-landing/firefox-preflight.py --url https://nickchafy.com/` scored 7 of 7 against
     that same deployment on a throwaway profile, so nothing about the page, the headers or the
     assembled site had to be investigated.
@@ -4006,12 +4006,12 @@ and
     does NOT — clearing at shutdown leaves the handle available during the session. Each refusing
     mode takes **exactly that one row** and leaves the other nine present, which is why the reader's
     report had nine.
-    **`browser.privatebrowsing.autostart` IS WHAT MAKES "PRIVATE AND NORMAL BOTH FAIL" HAVE AN
-    EXPLANATION.** It is what Firefox's "Never remember history" sets, and it puts EVERY window in
+    **`browser.privatebrowsing.autostart` is what makes "private and normal both fail" have an
+    explanation.** It is what Firefox's "Never remember history" sets, and it puts EVERY window in
     private browsing — so a reader in that mode has no non-private window to compare against and
     reads the site as broken. Without naming it, the row's bare exception name sends them looking
     for a missing capability they have.
-    **THE REFUSAL IS CORRECT AS A READING AND WAS WRONG AS A VETO — CORRECTED BY CONSTRAINT 364.**
+    **The refusal is correct as a reading and was wrong as a veto — corrected by constraint 364.**
     As first written this clause said the gate must not be softened, on the argument that a
     filesystem needs storage outliving the tab and that constraint 28's rule applies one layer
     down. That argument holds for a volume whose bytes are SUSPECT; it does not hold here, because
@@ -4019,40 +4019,40 @@ and
     persistence is not a requirement of this product. Constraint 364 carries the device that makes
     the reading survive without the veto. What is unchanged: the row still measures, still prints,
     and is never reported as present when it was refused.
-    **THE DIAGNOSIS IS BRANCHED ON THE EXCEPTION NAME AND NOT ATTACHED TO EVERY FAILURE**, because
+    **The diagnosis is branched on the exception name and not attached to every failure**, because
     `NoModificationAllowedError` (a lock another context holds) and a plain absence are different
     worlds, and a storage-settings paragraph printed under either would be the same mistake this
     constraint is about, inverted.
 
-364. **A BROWSER THAT REFUSES SYNCHRONOUS STORAGE MUST STILL GET A DESKTOP, SO THE KERNEL CARRIES A
-    DEVICE OF ITS OWN AND THE PREFLIGHT ROW STOPS BEING A VETO.** Constraint 363 measured the
+364. **A browser that refuses synchronous storage MUST still get a desktop, so the kernel carries a
+    device of its own and the preflight row stops being a veto.** Constraint 363 measured the
     refusal and named it; this one says what the system does about it. The owner's instruction:
     *"ideally the website should not require to setup their browser in any special manner"*, and
     then *"persistence is not a requirement"*.
-    **THE DEVICE IS `src/kernel/ramdisk.mjs`**, which answers the OPFS handle surface
+    **The device is `src/kernel/ramdisk.mjs`**, which answers the OPFS handle surface
     `iocore.mjs` actually uses — `getFileHandle`/`getDirectoryHandle`/`removeEntry`/`entries` on a
     directory, `createSyncAccessHandle`/`getFile` on a file, and
     `read`/`write`/`truncate`/`getSize`/`flush`/`close` on a handle — in memory. It is a DEVICE and
     not a filesystem: `src/fs/` is unchanged, the journal is appended for real, the superblock is
     written for real, and `scripts/fsfuzz.py`'s gate is untouched. Named for Linux's `brd` because
     `tmpfs` is already taken one layer up, at `/tmp`.
-    **IT MUST THROW WHAT OPFS THROWS, BECAUSE `iocore.errnoOf` SWITCHES ON `e.name`.** A device
+    **It MUST throw what OPFS throws, because `iocore.errnoOf` switches on `e.name`.** A device
     that threw a plain `Error` would turn every refusal into the default errno, so
     `NotFoundError`, `NoModificationAllowedError` and `InvalidModificationError` are raised by
     name, via `DOMException` where the engine has one. The per-name exclusive handle is the one
     behaviour a gentler double would have dropped, and constraint 47's arbitration is written
     against it — `bench/ramdisk/probe.mjs --control no-lock` is the world without it, and it moves
     exactly the clause that names it.
-    **THE CAPABILITY IS EXERCISED AND NEVER INFERRED FROM THE API'S PRESENCE.**
+    **The capability is exercised and never inferred from the API's presence.**
     `createSyncAccessHandle` is a function in every engine this runs in and still answers
     `SecurityError` in the modes constraint 363 measured, so the kernel creates a probe file at the
     real root, takes a handle, closes it and removes it, once per boot, before the storage edge
     starts. The happy path pays one create plus one handle plus one remove — about 0.6 ms by
     constraints 22 and 24 — which is the price of not finding out by timing out.
-    **`NoModificationAllowedError` COUNTS AS WORKING.** It means another holder has the lock, so
+    **`NoModificationAllowedError` counts as working.** It means another holder has the lock, so
     handles ARE being granted; reading it as a refusal would put a reader with two tabs open onto a
     ramdisk and silently lose the files in the volume they already had.
-    **RAM MODE FORCES THE STORAGE EDGE INLINE, AND THIS IS NOT THE M0b CONTROL.** OPFS is per
+    **RAM mode forces the storage edge inline, and this is not the M0b control.** OPFS is per
     ORIGIN, which is the only reason the dispatch kernel and the I/O worker can share a volume at
     all; a ramdisk is per AGENT, so an edge in its own worker would hold a second, empty disk and
     the superblock this thread read would never be the one the journal was appended to.
@@ -4060,16 +4060,16 @@ and
     measured inline penalty (constraints 58, 59) and no second storage edge. The `bench=1` guard
     stays on `cfg.ioInline` alone: the control is still a control, and RAM mode is a product path
     that a page may not ask for.
-    **THE PREFLIGHT ROW BECOMES OPTIONAL AND `required` BECOMES DATA.** `www/index.html` had the
+    **The preflight row becomes optional and `required` becomes data.** `www/index.html` had the
     requirement as a test on the row's name (`name !== 'backdrop-filter'`); three of its ten rows
     are now optional for three unrelated reasons, so it is a fourth field on the row instead — a
     predicate spelling two reasons is where the third is forgotten.
-    **NOTHING ABOUT THE FALLBACK IS RENDERED, BY INSTRUCTION**: *"dont mention it in ui"*. The row
+    **Nothing about the fallback is rendered, by instruction**: *"dont mention it in ui"*. The row
     prints `absent` with the exception name and asks the reader for nothing, because asking them to
     change a setting that no longer changes the outcome is worse than silence. The fact is
     published as DATA for a gate instead — `report.storageRefused` on the page, and
     `fsState().store` / `storeWhy` from the kernel, which is what a check asserts against.
-    **A RAM VOLUME PUBLISHES AN UNKNOWN CAPACITY, AND THAT IS THE HONEST FIGURE.**
+    **A RAM volume publishes an unknown capacity, and that is the honest figure.**
     `navigator.storage.estimate()` is about the ORIGIN's OPFS allowance, and `statfs` turns a
     quota into `blocks` and `bfree` — so handing it to a volume living in the tab's heap tells
     `df` the whole allowance is free, and a reader about to copy a file larger than the heap is
@@ -4077,7 +4077,7 @@ and
     can allocate, which no API publishes. So `STORE.quota` is `null` under `ramMode` and `statfs`
     falls through to its own `{ usage: counted.bytes, quota: 0 }`, which `src/bin/df.mjs` already
     draws as `-` rather than 0% full. Found by a critic on the change that introduced it.
-    **A HARNESS THAT MEASURES STORAGE MUST GATE ON THE DEVICE, AND TWO DO NOT YET.** `cfg.ioInline`
+    **A harness that measures storage MUST gate on the device, and two do not yet.** `cfg.ioInline`
     refuses outright under `ramMode`, because M0b's control prices the inline edge against OPFS
     (constraints 58, 59) and on a ramdisk there is no OPFS to price — the run would publish RAM
     latencies under the other device's name with every expectation green, which is the stale-copy
