@@ -1744,6 +1744,109 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- the distance is Doom's approximation, everywhere Doom uses it (439) --
+   *
+   * `P_AproxDistance` is `dx + dy - min/2`, which OVERSTATES a diagonal by up to 11.80% -- exactly
+   * sqrt(1.25), its analytic maximum, at dy = dx/2. Every site in `p_enemy.c` and `p_mobj.c` that
+   * measures a monster's distance uses it, and this port used `Math.hypot` at four of them. The
+   * consequence was measured from OUTSIDE the engine before the change: 75 of 2,380 firing
+   * decisions over three maps flip, 3.2%, and 0 of 2,380 melee tests do in real play.
+   *
+   * **That zero is why the readings here are STRADDLE geometries and not a census.** A sample taken
+   * from the maps agrees in both worlds for the melee threshold, so the clause would invert, fire,
+   * and verify nothing -- the sample has to be chosen by what the change does, which is to move a
+   * distance across a fixed threshold. Each one puts a thing where the two functions fall on
+   * OPPOSITE sides of the threshold the site compares against.
+   */
+  {
+    // The formula itself, at the two angles that characterise it.
+    out.aproxOnAnAxis = mod.aproxDistance(100, 0);
+    out.aproxAtTheWorstAngle = Math.round(1000 * mod.aproxDistance(2, 1) / Math.hypot(2, 1)) / 1000;
+    let understates = 0;
+    for (let dx = 0; dx <= 64; dx += 1) {
+      for (let dy = 0; dy <= 64; dy += 1) {
+        if (mod.aproxDistance(dx, dy) + 1e-9 < Math.hypot(dx, dy)) understates += 1;
+      }
+    }
+    out.aproxNeverUnderstates = understates === 0 ? 1 : 0;
+
+    /** A point whose true distance is `want` and whose approximation is 11.80% more: dy = dx/2. */
+    const straddleAt = (want) => {
+      const k = want / Math.sqrt(1.25);
+      return { dx: k, dy: k / 2 };
+    };
+
+    out.meleeStraddleIsAStraddle = -1;
+    out.meleeBitesAcrossTheStraddle = -1;
+    out.lookStraddleIsAStraddle = -1;
+    out.lookSpotFound = 0;
+    out.lookWakesAcrossTheStraddle = -1;
+
+    /* The melee threshold is `MELEE_RANGE - MELEE_CHECK_SLACK + target.radius`, read off the engine
+     * rather than written as 60: a clause spelling the number would agree with a port that changed
+     * the threshold and the distance together. */
+    {
+      const ctx2 = fresh();
+      const mo = monstersOf(ctx2.w).find((m) => m.health > 0 && m.info.melee);
+      if (mo) {
+        const reach = mod.MELEE_RANGE - mod.MELEE_CHECK_SLACK + ctx2.p.radius;
+        // True distance just inside the reach; approximated distance just outside it.
+        const { dx, dy } = straddleAt(reach - 4);
+        out.meleeStraddleIsAStraddle =
+          Math.hypot(dx, dy) < reach && mod.aproxDistance(dx, dy) >= reach ? 1 : 0;
+        ctx2.p.x = mo.x + dx; ctx2.p.y = mo.y + dy;
+        const pos = mod.checkPosition(ctx2.lvl, ctx2.p, ctx2.p.x, ctx2.p.y);
+        if (pos) { ctx2.p.z = pos.floorZ; ctx2.p.floorZ = pos.floorZ; ctx2.p.sector = pos.sector; }
+        mo.target = ctx2.p;
+        mo.phase = mod.MOBJ.WALK;
+        mo.justAttacked = false;
+        mod.doAction(ctx2.w, mo, "chase");
+        // Doom declines the bite: the approximated distance is outside the reach.
+        out.meleeBitesAcrossTheStraddle = mo.phase === mod.MOBJ.ATTACK ? 1 : 0;
+      }
+    }
+
+    /* `P_LookForPlayers`' behind-the-back exception compares against `MELEERANGE` itself, so its
+     * straddle sits at a different distance from the melee one -- which is why they are two
+     * readings and not one. The player is placed BEHIND the monster, where the arc refuses and
+     * only the "if real close, react anyway" clause can wake it. */
+    {
+      const ctx3 = fresh();
+      const { dx, dy } = straddleAt(mod.MELEE_RANGE - 4);
+      out.lookStraddleIsAStraddle = Math.hypot(dx, dy) < mod.MELEE_RANGE
+        && mod.aproxDistance(dx, dy) > mod.MELEE_RANGE ? 1 : 0;
+      /* The candidate is chosen by whether the straddle spot is STANDABLE and has a clear line, not
+       * by taking the first awake monster. E1M1's first one has no sight line there, so the first
+       * version of this fixture reported "did not wake" in BOTH worlds and the control moved
+       * nothing: a rig that cannot see its subject measures the geometry, not the rule. */
+      const mo = monstersOf(ctx3.w).find((m) => {
+        if (m.health <= 0 || m.deaf) return false;
+        const back = m.angle + Math.PI;
+        const x = m.x + dx * (Math.cos(back) >= 0 ? 1 : -1);
+        const y = m.y + dy * (Math.sin(back) >= 0 ? 1 : -1);
+        const at = mod.checkPosition(ctx3.lvl, ctx3.p, x, y);
+        return Boolean(at) && at.blockedBy < 0 && mod.sightBetween(ctx3.lvl, x, y, m.x, m.y);
+      });
+      out.lookSpotFound = mo ? 1 : 0;
+      if (mo) {
+        /* Behind its back, so the arc test refuses and only the "if real close, react anyway"
+         * clause can wake it. The offset keeps the straddle's OWN dx:dy ratio and is only given
+         * the signs that put it behind -- a straddle rotated onto an axis is not a straddle, since
+         * the approximation is exact there, and that is the trap this fixture is built around. */
+        const behind = mo.angle + Math.PI;
+        ctx3.p.x = mo.x + dx * (Math.cos(behind) >= 0 ? 1 : -1);
+        ctx3.p.y = mo.y + dy * (Math.sin(behind) >= 0 ? 1 : -1);
+        const pos = mod.checkPosition(ctx3.lvl, ctx3.p, ctx3.p.x, ctx3.p.y);
+        if (pos) { ctx3.p.z = pos.floorZ; ctx3.p.floorZ = pos.floorZ; ctx3.p.sector = pos.sector; }
+        mo.target = null;
+        mo.phase = mod.MOBJ.STAND;
+        ctx3.w.soundTarget = [];
+        mod.doAction(ctx3.w, mo, "look");
+        out.lookWakesAcrossTheStraddle = mo.target ? 1 : 0;
+      }
+    }
+  }
+
   return out;
 }
 
@@ -2092,6 +2195,31 @@ ok("...and the reach is the toucher's full height above but only eight below, at
 ok("a dead reader's sliding corpse collects nothing, and a live one gets both",
   BASE.deadPlayerCollectsNothing === 1 && BASE.livePlayerStillCollects === 2,
   { dead: BASE.deadPlayerCollectsNothing, live: BASE.livePlayerStillCollects });
+
+/* The distance is Doom's approximation (439). `1.118` is sqrt(1.25) to three places -- the
+ * formula's analytic maximum, at dy = dx/2 -- and the measurement landing on the closed form is
+ * what says the transcription is right rather than merely plausible. Exact on an axis, and it
+ * never UNDERSTATES, swept over a 65x65 lattice. */
+ok("the distance function is P_AproxDistance, exact on an axis and 11.8% over at its worst",
+  BASE.aproxOnAnAxis === 100 && BASE.aproxAtTheWorstAngle === 1.118
+  && BASE.aproxNeverUnderstates === 1,
+  { onAnAxis: BASE.aproxOnAnAxis, worstRatio: BASE.aproxAtTheWorstAngle,
+    neverUnder: BASE.aproxNeverUnderstates });
+/* STRADDLE geometries and not a census, because 0 of 2,380 melee tests flip in real play: a sample
+ * drawn from the maps agrees in both worlds, so the clause would invert, fire, and verify nothing.
+ * Each fixture asserts it IS a straddle first -- `...IsAStraddle` -- so a change to the threshold
+ * or to the formula cannot leave the clause testing a point both functions agree about. */
+ok("a monster declines a bite the true distance would have allowed",
+  BASE.meleeStraddleIsAStraddle === 1 && BASE.meleeBitesAcrossTheStraddle === 0,
+  { isAStraddle: BASE.meleeStraddleIsAStraddle, bit: BASE.meleeBitesAcrossTheStraddle });
+/* `P_LookForPlayers`' behind-the-back exception compares against `MELEERANGE` itself, a different
+ * threshold from the melee reach, so its straddle is at a different distance and it is a second
+ * reading rather than the same one twice. */
+ok("...and stays asleep to a player behind it that the true distance would have woken it to",
+  BASE.lookStraddleIsAStraddle === 1 && BASE.lookSpotFound === 1
+  && BASE.lookWakesAcrossTheStraddle === 0,
+  { isAStraddle: BASE.lookStraddleIsAStraddle, spot: BASE.lookSpotFound,
+    woke: BASE.lookWakesAcrossTheStraddle });
 
 /* ---- the breaks ----------------------------------------------------------------------------- */
 
@@ -2825,6 +2953,33 @@ const BREAKS = {
     mustMove: ["deadPlayerCollectsNothing", "livePlayerStillCollects"],
     mustHold: ["pickupAcrossALedge", "reachAtFullHeight",
       "reachOneAboveFullHeight", "reachAtTheFloorBelowLimit", "reachOneBelowTheLimit"],
+  },
+/* The tree as it shipped at these four sites: a real Euclidean distance where Doom approximates.
+   * Measured before the conversion, from outside the engine: 3.2% of firing decisions differ. */
+  "distance-by-hypot": {
+    why: "the four sites `p_enemy.c` and `p_mobj.c` measure with `P_AproxDistance` use "
+      + "`Math.hypot` instead, so every monster reads as up to 11.8% NEARER than Doom thinks it is "
+      + "on a diagonal -- it bites and fires from further out. 75 of 2,380 firing decisions over "
+      + "three maps differ, and no count of shots or kills can see which world it is",
+    find: [
+      "    const dist = aproxDistance(dx, dy);\n    // Melee first",
+      "    const dist = aproxDistance(dx, dy);   // `p_enemy.c:545`, against `MELEERANGE`",
+      "  const dist = aproxDistance(dx, dy);   // `P_CheckMeleeRange`, `p_enemy.c:183`",
+      "  const dist = Math.max(1, aproxDistance(dx, dy));",
+    ],
+    with: [
+      "    const dist = Math.hypot(dx, dy);\n    // Melee first",
+      "    const dist = Math.hypot(dx, dy);",
+      "  const dist = Math.hypot(dx, dy);",
+      "  const dist = Math.max(1, Math.hypot(dx, dy));",
+    ],
+    mustMove: ["meleeBitesAcrossTheStraddle", "lookWakesAcrossTheStraddle"],
+    /* The three formula readings HOLD, and that is the informative half: `aproxDistance` is still
+     * there and still correct, so a clause about the FUNCTION cannot see a world where no site
+     * calls it. The straddle assertions hold too -- they are arithmetic over both functions and
+     * say nothing about which one the engine uses. */
+    mustHold: ["aproxOnAnAxis", "aproxAtTheWorstAngle", "aproxNeverUnderstates",
+      "meleeStraddleIsAStraddle", "lookStraddleIsAStraddle", "lookSpotFound"],
   },
 };
 

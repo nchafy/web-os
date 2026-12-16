@@ -6788,3 +6788,51 @@ and
     ones.
 
     `bench/m37-doom/fight.mjs` is the gate: 87 clauses and three controls.
+
+439. **Four sites measured a monster's distance with a real Euclidean length where Doom
+    approximates.** `P_AproxDistance` (`p_maputl.c:49-57`) is
+
+        dx = abs(dx); dy = abs(dy);
+        if (dx < dy) return dx+dy-(dx>>1);
+        return dx+dy-(dy>>1);
+
+    and `p_enemy.c` and `p_mobj.c` use it at every site that compares a monster's distance against
+    a threshold: `P_CheckMeleeRange` (`:183`), `P_CheckMissileRange` (`:216`),
+    `P_LookForPlayers`' behind-the-back exception (`:545`) and `P_SpawnMissile`'s travel time
+    (`p_mobj.c:917`). This port used `Math.hypot` at all four, so every monster read as NEARER than
+    Doom thinks it is on a diagonal — it bit and fired from further out.
+
+    **The consequence was measured before the conversion, from outside the engine, with no source
+    edit**: `checkMissileRange` takes its distance as an argument, so both verdicts can be taken off
+    one saved RNG index. Over three maps and 350 tics, **75 of 2,380 firing decisions flip, 3.2%**,
+    and **0 of 2,380 melee-reach tests do**.
+
+    **That zero decides the shape of every clause here.** A sample drawn from the maps agrees in
+    both worlds for the melee threshold, so a census would invert, fire, and verify nothing — the
+    sample has to be chosen by what the change does, which is to move a distance across a fixed
+    threshold. Each fixture is a STRADDLE: a point whose true distance is inside the threshold and
+    whose approximation is outside it, at dy = dx/2 where the overestimate is widest. Each asserts
+    it IS a straddle first, so a later change to either the threshold or the formula cannot leave
+    the clause testing a point both functions agree about. The thresholds are read off the engine
+    rather than written as numbers, because a clause spelling 60 would agree with a port that moved
+    the threshold and the distance together.
+
+    **The overestimate's maximum is 11.80%, which is exactly sqrt(1.25), at dy = dx/2** —
+    maximising `(1 + k/2)/sqrt(1 + k²)` gives `k = 1/2` and `sqrt(1.25)`. The measurement landing
+    on the closed form is what says the transcription is right rather than merely plausible; an
+    earlier hand-check put the maximum at the 45-degree diagonal and got 6.07%, which is the value
+    at `k = 1` and not the maximum.
+
+    **The look fixture measured the map before it measured the rule.** It took the first awake
+    monster, and E1M1's first has no sight line at the straddle offset, so it reported "did not
+    wake" in BOTH worlds and `--control distance-by-hypot` moved only one of its two declared
+    readings. The candidate is now chosen by whether the spot is standable and has a clear line, and
+    `lookSpotFound` is asserted beside the verdict.
+
+    **Two sites are deliberately still `Math.hypot` and neither has a counterpart in the original.**
+    `sightBetween3D`'s `span` is a slope denominator, where `P_CheckSight` uses the intercept
+    FRACTION and no distance at all; and the renderer's seg length answers `R_PointToDist`, which is
+    a real distance in the original too. `P_SlideMove`'s `movelen` (`p_map.c:625`) is the one
+    genuine omission left, and `P_SlideMove` proper is owed as a whole.
+
+    `bench/m37-doom/fight.mjs` is the gate: 90 clauses.

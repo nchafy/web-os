@@ -4233,10 +4233,17 @@ function teleportThing(world, lineIndex, thing, side) {
  * float branch compares a distance against `delta * 3` and the comparison is only Doom's if the
  * distance is.
  *
- * **The port's other distances are still `Math.hypot`**, which is a separate departure with its
- * own consequences -- `P_CheckMissileRange` rolls against one, so converting those sites changes
- * how often a monster fires and owes its own measurement. Stated rather than left to look like an
- * omission.
+ * **Every site Doom measures with this now uses it** (439): `P_CheckMeleeRange`
+ * (`p_enemy.c:183`), `P_CheckMissileRange` (`:216`), `P_LookForPlayers`' behind-the-back test
+ * (`:545`) and `P_SpawnMissile`'s travel time (`p_mobj.c:917`). The measurement that was owed was
+ * taken before the conversion, from outside the engine: 75 of 2,380 firing decisions over three
+ * maps flip, 3.2%, and 0 of 2,380 melee-reach tests do.
+ *
+ * **Two sites are deliberately still `Math.hypot` and neither has a counterpart here.**
+ * `sightBetween3D`'s `span` is a slope denominator, where `P_CheckSight` uses the intercept
+ * FRACTION and no distance at all; and the renderer's seg length answers `R_PointToDist`, which is
+ * a real distance in the original too. `P_SlideMove`'s `movelen` (`p_map.c:625`) is the one
+ * genuine omission left, and `P_SlideMove` proper is owed as a whole.
  */
 export function aproxDistance(dx, dy) {
   const ax = Math.abs(dx), ay = Math.abs(dy);
@@ -5312,7 +5319,7 @@ export function doAction(world, mo, action) {
      * notice them, which is what a reader reports as an enemy standing there doing nothing (400).
      */
     const dx = player.x - mo.x, dy = player.y - mo.y;
-    const dist = Math.hypot(dx, dy);
+    const dist = aproxDistance(dx, dy);   // `p_enemy.c:545`, against `MELEERANGE`
     /* **No distance cap.** `P_CheckSight` has no range term at all and `P_LookForPlayers` uses
      * `dist` for exactly one thing -- the `MELEERANGE` exception inside the behind-the-back branch.
      * `SIGHT_RANGE` was `MISSILERANGE`, which belongs to `P_LineAttack`, and capping sight with it
@@ -5346,7 +5353,11 @@ export function doAction(world, mo, action) {
       else mo.threshold -= 1;
     }
     const dx = mo.target.x - mo.x, dy = mo.target.y - mo.y;
-    const dist = Math.hypot(dx, dy);
+    /* `P_AproxDistance` and not `Math.hypot`, because `P_CheckMeleeRange` (`p_enemy.c:183`) and
+     * `P_CheckMissileRange` (`:216`) both measure with it and both compare the answer against a
+     * threshold. The approximation OVERSTATES, by up to 11.80% -- exactly sqrt(1.25), its maximum,
+     * at dy = dx/2 -- so a monster reads as further away than it is and fires less often (439). */
+    const dist = aproxDistance(dx, dy);
     // Melee first, then missile: a monster with both prefers the claw when it can reach.
     /* `P_CheckMeleeRange`: `dist >= MELEERANGE - 20*FRACUNIT + pl->info->radius`. The TARGET's
      * radius only -- the attacker's does not appear -- so against a 16-radius player the threshold
@@ -5683,7 +5694,7 @@ export function attackPlayer(world, mo) {
   const row = ATTACK_DAMAGE[mo.type];
   if (!row) return { hit: false, why: "no attack" };
   const dx = player.x - mo.x, dy = player.y - mo.y;
-  const dist = Math.hypot(dx, dy);
+  const dist = aproxDistance(dx, dy);   // `P_CheckMeleeRange`, `p_enemy.c:183`
   /* `P_CheckMeleeRange`: `MELEERANGE - 20 + pl->info->radius`, the TARGET's radius only, so a flat
    * 60 against a 16-radius player for every monster (405). This read
    * `MELEE_RANGE + mo.radius + player.radius` and then subtracted the slack from THAT, which both
@@ -7175,7 +7186,8 @@ export function spawnMissile(world, source, target, kind) {
   const dx = target.x - source.x;
   const dy = target.y - source.y;
   const angle = Math.atan2(dy, dx);
-  const dist = Math.max(1, Math.hypot(dx, dy));
+  // `P_SpawnMissile`: `dist = P_AproxDistance (dest->x - source->x, ...)` (`p_mobj.c:917`).
+  const dist = Math.max(1, aproxDistance(dx, dy));
   const z = source.z + MISSILE_Z_OFFSET;
   const missile = {
     kind, info, owner: source,
