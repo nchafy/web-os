@@ -686,6 +686,291 @@ TREE_MUTANTS = (
 )
 
 
+# ---------------------------------------------------------------------------
+# S3's autofix. The detector above is reused verbatim; only the editability test is new.
+# ---------------------------------------------------------------------------
+
+#: S3 is the one scored rule a machine can repair. S1 needs the sentence rewritten to lose a
+#: pronoun and S6 needs it rewrapped, and both are judgement; de-shouting is a case transform over
+#: a span the detector already located. So `--fix` takes S3 and refuses to pretend about the rest.
+FIXABLE = ("S3",)
+
+#: The verbs `NOT` may negate into an RFC 2119 keyword. Anything else before a capital `NOT`
+#: makes it emphasis, which S3 scores.
+MODAL_VERBS = frozenset({"MUST", "SHOULD", "MAY", "SHALL"})
+
+#: A possessive `'S` immediately after a shouted run. One letter, so `SHOUT` cannot reach it.
+POSSESSIVE = re.compile(r"'S\b")
+
+
+def _verbatim_mask(text: str) -> bytearray:
+    """True at every index inside a backtick or double-quote span, computed over the WHOLE file.
+
+    A quoted span is a citation of someone else's text — a drawn column header, a served header
+    value, an error string — so its capitals are the cited thing's and not this file's emphasis.
+    Rewriting one leaves a comment that misquotes the code beside it, which no gate can catch
+    because both sides read as prose.
+
+    The parity is file-wide and MUST NOT be per line. A span that wraps is invisible to a per-line
+    mask: `src/bin/xray.mjs:159` opens a backtick quoting the program's own `STEP SEQ PROCESS
+    OPERATION RESULT us` header and closes it on the line below, so a per-line reader sees two
+    unquoted fragments and rewrites the header's capitals in a comment that claims to quote them.
+    """
+    mask = bytearray(len(text))
+    i, n = 0, len(text)
+    delim = None
+    while i < n:
+        c = text[i]
+        if delim is None:
+            if c in "`\"":
+                delim = c
+                i += 1
+                continue
+            i += 1
+            continue
+        if c == "\\":
+            mask[i] = 1
+            if i + 1 < n:
+                mask[i + 1] = 1
+            i += 2
+            continue
+        if c == delim:
+            delim = None
+            i += 1
+            continue
+        mask[i] = 1
+        i += 1
+    return mask
+
+
+def editable_spans(path: str, text: str) -> list[tuple[int, int]]:
+    """The half-open character ranges `--fix` may rewrite, which is NOT what the gate scores.
+
+    The two differ on purpose and the asymmetry is the design. `prose_lines` counts a string
+    literal as prose, correctly: a drawn `"STEP"` header is text a reader sees, so it belongs in
+    the S3 total. But the fixer may not touch it, because lowercasing it changes what the program
+    PUTS ON SCREEN while leaving every gate green — the count falls and the product changes.
+
+    So: a prose file is editable throughout, a code file only inside its comments, and in neither
+    case inside a verbatim span. Everything refused here is reported for a human instead of being
+    silently skipped.
+    """
+    ext = path[path.rfind("."):] if "." in path.rsplit("/", 1)[-1] else ""
+    spans: list[tuple[int, int]] = []
+    if ext in PROSE_EXT:
+        spans.append((0, len(text)))
+    else:
+        marker = LINE_COMMENT.get(ext)
+        if marker:
+            at = 0
+            for line in text.splitlines(keepends=True):
+                found = line.find(marker)
+                if found >= 0:
+                    spans.append((at + found, at + len(line)))
+                at += len(line)
+        for m in BLOCK_RE.finditer(text):
+            spans.append((m.start(), m.end()))
+    return spans
+
+
+def sentence_case(run: str, lead_capital: bool = False, prev_word: str = "") -> str:
+    """`run` with its non-keyword words lowercased, byte for byte the same length.
+
+    An RFC 2119 keyword and an acronym stay capital: they are why `shouted` discounts them, and
+    lowercasing `MUST` inside a de-shouted phrase would delete an obligation. `lead_capital` keeps
+    the first letter where the run opens a sentence.
+    """
+    out = []
+    prev = prev_word
+    for word in re.split(r"([ '])", run):
+        if word in (" ", "'"):
+            out.append(word)
+            continue
+        # `NOT` is half of a keyword, never a keyword alone. `MUST NOT` is an obligation and a
+        # lone capital `NOT` is emphasis wearing one's clothes, so it is kept capital only where
+        # the word before it is the verb it negates.
+        keep = word in SHOUT_EXEMPT and not (word == "NOT" and prev not in MODAL_VERBS)
+        out.append(word if keep else word.lower())
+        prev = word
+    new = "".join(out)
+    if lead_capital and new and new[0].islower():
+        new = new[0].upper() + new[1:]
+    return new
+
+
+def propose(paths: list[str] | None = None) -> tuple[list[tuple], list[tuple]]:
+    """`(edits, refused)` for every S3 run in the tree, without writing anything.
+
+    An edit is `(path, lineno, run, replacement, start)`; a refusal is `(path, lineno, run, why)`.
+    """
+    edits: list[tuple] = []
+    refused: list[tuple] = []
+    for path in sorted(paths if paths is not None else tracked()):
+        name = path.rsplit("/", 1)[-1]
+        ext = path[path.rfind("."):] if "." in name else ""
+        if ext not in PROSE_EXT | CODE_EXT and name not in ("LICENSE",):
+            continue
+        if exempt_from(path, "S3"):
+            continue
+        p = pathlib.Path(path)
+        if not p.is_absolute():
+            p = REPO / path
+        if not p.exists():
+            refused.append((path, 0, "", "not on disk"))
+            continue
+        try:
+            # STRICT, where `scan` reads with `errors="replace"`. A replacement character is fine
+            # in a count and fatal in a rewrite: writing the decoded text back would replace every
+            # undecodable byte with U+FFFD and silently corrupt the file.
+            text = p.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, IsADirectoryError, OSError) as exc:
+            refused.append((path, 0, "", "not readable as utf-8: %s" % type(exc).__name__))
+            continue
+        verbatim = _verbatim_mask(text)
+        scored = {run for _, fragment in prose_lines(path, text) for run in shouted(fragment)}
+        # The scan walks the EDITABLE spans and not `prose_lines`' fragments, because a block
+        # comment is attributed to its opening line and its runs sit lines below — searching the
+        # attributed line alone refused 4,145 repairable runs, all of them ordinary decoration.
+        # `scored` keeps the gate as the authority on what counts: a run this would rewrite but
+        # the gate does not score is not S3's business and is left alone.
+        for lo, hi in editable_spans(path, text):
+            for m in SHOUT.finditer(text, lo, hi):
+                run, at = m.group(), m.start()
+                # Absorb a trailing possessive. `SHOUT` needs `[A-Z]{2,}` per word, so the lone
+                # `S` of `THE CONTROL'S OWN PAGE` ends the run at `CONTROL` and the apostrophe-S
+                # is left behind: the rewrite reads `The control'S own page`, which is worse than
+                # the shouting it replaced and is invisible to every gate, the count having
+                # fallen. Three such strandings are already committed in this tree, one of them
+                # from a different transform, so this is the class and not one slip.
+                # `scored` is tested with the run the GATE saw, not the extended one: the gate
+                # scores `THE SEARCH FIELD` and the possessive is this function's extension, so
+                # testing membership with `...FIELD'S` matches nothing and skips every run that
+                # carries one.
+                base = run
+                tail = POSSESSIVE.match(text, at + len(run), hi)
+                if tail:
+                    run = text[at:tail.end()]
+                if at + len(run) > hi:
+                    continue
+                lineno = text.count("\n", 0, at) + 1
+                if not shouted(base) or base not in scored:
+                    continue
+                if is_doc_heading(path, text[_offset_of_line(text, lineno):at + len(run)]):
+                    continue
+                if any(verbatim[i] for i in range(at, at + len(run))):
+                    refused.append((path, lineno, run, "inside a verbatim quotation"))
+                    continue
+                new = sentence_case(run, opens_a_sentence(text, at), _word_before(text, at))
+                if new == run:
+                    refused.append((path, lineno, run, "every word is a keyword or an acronym"))
+                    continue
+                edits.append((path, lineno, run, new, at))
+        # Every scored run this did not reach is rendered text: a string literal or an HTML text
+        # node, which `prose_lines` counts and `editable_spans` refuses. Reported, never silent.
+        reached = {e[2] for e in edits if e[0] == path} | {r[2] for r in refused if r[0] == path}
+        for run in sorted(scored - reached):
+            refused.append((path, 0, run, "outside a comment: it is rendered text"))
+    return edits, refused
+
+
+#: What ends a sentence, and the comment furniture that is not text. A run after any of these, or
+#: at the start of its span, keeps its first capital — `/** THE SEARCH FIELD'S WIDTH` becomes
+#: `/** The search field's width` and not `/** the search field's width`.
+_SENTENCE_END = frozenset(".!?:;•")
+_FURNITURE = frozenset(" \t\n*/#-|>—–(\"'`[")
+
+
+def _word_before(text: str, at: int) -> str:
+    """The capitalised word immediately before `at`, or "" if there is none."""
+    m = re.search(r"([A-Z]{2,})[ ']$", text[max(0, at - 32):at])
+    return m.group(1) if m else ""
+
+
+def opens_a_sentence(text: str, at: int) -> bool:
+    i = at - 1
+    while i >= 0 and text[i] in _FURNITURE:
+        if text[i] == "\n" and i > 0 and text[i - 1] == "\n":
+            return True
+        i -= 1
+    return i < 0 or text[i] in _SENTENCE_END
+
+
+def _offset_of_line(text: str, lineno: int) -> int:
+    at = 0
+    for _ in range(lineno - 1):
+        nxt = text.find("\n", at)
+        if nxt < 0:
+            return at
+        at = nxt + 1
+    return at
+
+
+def apply_edits(edits: list[tuple]) -> list[str]:
+    """Write every edit, asserting each file's rewrite is case-only and the same length.
+
+    The assertion is per FILE and after the fact, because that is the property a reviewer checks
+    in the diff: equal line counts, equal bytes, same text lowercased.
+    """
+    problems: list[str] = []
+    by_file: dict[str, list[tuple]] = {}
+    for e in edits:
+        by_file.setdefault(e[0], []).append(e)
+    for path, group in sorted(by_file.items()):
+        p = pathlib.Path(path)
+        before = p.read_text()
+        after = before
+        for _, _, run, new, at in sorted(group, key=lambda e: -e[4]):
+            after = after[:at] + new + after[at + len(run):]
+        if len(after) != len(before) or after.lower() != before.lower():
+            problems.append("%s: the rewrite is not case-only and byte-length identical, so it "
+                            "was NOT written" % path)
+            continue
+        p.write_text(after)
+    return problems
+
+
+def _assert_the_fixer_refuses_rendered_text() -> None:
+    """The fixer MUST NOT reach a string literal or a quotation, asserted at module load.
+
+    Three fixtures, one per refusal. Without this the guard is an assertion over a constant: the
+    transform runs, the count falls, and whether it rewrote a comment or a drawn header is
+    invisible in a total.
+    """
+    import tempfile
+    cases = [
+        # SINGLE-quoted, so `_verbatim_mask` does not cover it and `editable_spans` is the only
+        # guard on trial. A double-quoted literal is refused by both, which tests neither alone:
+        # dropping the comment restriction still produced a refusal, and the control passed over
+        # a tree where a fixer had been handed every string in the repository.
+        ("a.mjs", "const COLS = [{ head: 'STEP SEQ PROCESS' }];\n", "outside a comment"),
+        ("b.mjs", "/* drawn as `STEP SEQ PROCESS\n * OPERATION RESULT us` across the track. */\n",
+         "verbatim"),
+        ("c.mjs", "// THE SEARCH FIELD'S WIDTH, in css px.\n", None),
+    ]
+    with tempfile.TemporaryDirectory() as d:
+        for name, body, want in cases:
+            f = pathlib.Path(d) / name
+            f.write_text(body)
+            edits, refused = propose([str(f)])
+            if want is None:
+                if not edits:
+                    raise SystemExit("check_style: the fixer proposes nothing for %s, so --fix "
+                                     "cannot repair a plain comment at all" % name)
+                continue
+            if edits:
+                raise SystemExit(
+                    "check_style: the fixer would REWRITE rendered text in %s (%r). A string "
+                    "literal and a quoted span are the program's output, not this file's "
+                    "emphasis." % (name, edits[0][2]))
+            if not any(want in why for *_, why in refused):
+                raise SystemExit("check_style: %s was skipped without being reported as %s, and a "
+                                 "silent skip is how a refusal becomes a wrong total"
+                                 % (name, want))
+
+
+_assert_the_fixer_refuses_rendered_text()
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--count", action="store_true",
@@ -694,7 +979,17 @@ def main(argv: list[str]) -> int:
                     help="print every violation of RULE (S1, S3, S6) with its address")
     ap.add_argument("--prove-failure", action="store_true",
                     help="inject a violation per mutant and require each to be caught")
+    ap.add_argument("--fix", action="store_true",
+                    help="print the S3 de-shouting this would do; writes nothing without --apply")
+    ap.add_argument("--apply", action="store_true",
+                    help="with --fix, write the edits")
+    ap.add_argument("paths", nargs="*",
+                    help="with --fix, limit to these files (default: the whole tree)")
     args = ap.parse_args(argv[1:])
+
+    if args.apply and not args.fix:
+        print("--apply means nothing without --fix", file=sys.stderr)
+        return 2
 
     if not DOC.exists():
         print("docs/STYLE.md is absent", file=sys.stderr)
@@ -716,6 +1011,28 @@ def main(argv: list[str]) -> int:
         for path, lineno, evidence in found[rule]:
             print("%s:%d\t%s" % (path, lineno, evidence))
         print("\n%s: %d violation(s), ceiling %s" % (rule, len(found[rule]), budget.get(rule)))
+        return 0
+
+    if args.fix:
+        edits, refused = propose(args.paths or None)
+        for path, lineno, run, new, _ in edits:
+            print("%s:%d\t%s\t->\t%s" % (path, lineno, run, new))
+        print("\n%d edit(s) in %d file(s); %d run(s) refused"
+              % (len(edits), len({e[0] for e in edits}), len(refused)))
+        by_why: dict[str, int] = {}
+        for *_, why in refused:
+            by_why[why] = by_why.get(why, 0) + 1
+        for why, n in sorted(by_why.items(), key=lambda kv: -kv[1]):
+            print("  refused %4d  %s" % (n, why))
+        if not args.apply:
+            print("\nnothing was written. Re-run with --apply.")
+            return 0
+        problems = apply_edits(edits)
+        for p in problems:
+            print(p, file=sys.stderr)
+        if problems:
+            return 3
+        print("\nwritten. The gate is the check, so run it: python3 scripts/check_style.py")
         return 0
 
     if args.count:

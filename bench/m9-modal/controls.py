@@ -11,15 +11,15 @@ about its own subject.
 
 from __future__ import annotations
 
-import argparse
-import json
 import pathlib
-import subprocess
+import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "_driver"))
+
+import mutate  # noqa: E402  - path set above
 SUBJECT = REPO / "src" / "kernel" / "wins.mjs"
 PROBE = REPO / "bench" / "m9-modal" / "probe.mjs"
-NODE = "node"
 
 MUTATIONS = {
     "backwards-subtree": dict(
@@ -174,101 +174,9 @@ MUTATIONS = {
     ),
 }
 
-
-def run_probe() -> tuple:
-    out = subprocess.run([NODE, str(PROBE)], capture_output=True, text=True, cwd=str(REPO))
-    text = out.stdout.strip()
-    start = text.find("{")
-    if start < 0:
-        return None, out.stderr.strip()
-    return json.loads(text[start:]), out.stderr.strip()
-
-
-def failures_of(report: dict) -> set:
-    return {row["name"] for row in report.get("failures", [])}
-
-
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--only", action="append", default=[],
-                    help="run one mutation by name; repeatable")
-    args = ap.parse_args(argv)
-
-    original = SUBJECT.read_text(encoding="utf-8")
-    print("subject  %s (%d bytes)" % (SUBJECT.relative_to(REPO), len(original)))
-
-    baseline, err = run_probe()
-    if baseline is None:
-        raise SystemExit("the probe printed no JSON report, so no mutation means anything:\n%s"
-                         % err)
-    if baseline["failed"]:
-        print("BASELINE IS NOT CLEAN: %d of %d checks already fail.\n%s"
-              % (baseline["failed"], baseline["total"],
-                 json.dumps(baseline["failures"], indent=2)))
-        return 2
-    print("baseline %d checks, 0 failed\n" % baseline["total"])
-
-    names = args.only or list(MUTATIONS)
-    problems = []
-    try:
-        for name in names:
-            if name not in MUTATIONS:
-                print("no mutation named %r; have %s" % (name, ", ".join(MUTATIONS)))
-                return 2
-            spec = MUTATIONS[name]
-            if not spec["moves"]:
-                problems.append("%s: declares no checks to move, so it cannot verify anything. "
-                                "Give the probe a case this mutation breaks, or delete it." % name)
-                print("%-22s MIS-SCORED (declares nothing to move)" % name)
-                print()
-                continue
-            if spec["needle"] not in original:
-                problems.append("%s: its needle is not in the subject any more, so the mutation "
-                                "was never applied. The anchor moved; re-point it." % name)
-                print("%s: NEEDLE NOT FOUND - not applied" % name)
-                continue
-            SUBJECT.write_text(original.replace(spec["needle"], spec["replacement"], 1),
-                               encoding="utf-8")
-            report, stderr = run_probe()
-            if report is None:
-                problems.append("%s: the probe died: %s"
-                                % (name, stderr.splitlines()[-1] if stderr else "no stderr"))
-                print("%-22s MIS-SCORED (the probe died)" % name)
-                print()
-                continue
-            moved = failures_of(report)
-            want = set(spec["moves"])
-            missing = sorted(want - moved)
-            extra = sorted(moved - want)
-            ok = not missing and not extra
-            print("%-22s %s" % (name, "ok" if ok else "MIS-SCORED"))
-            print("    %d declared to move, %d moved, %d other checks held"
-                  % (len(want), len(want & moved), report["total"] - len(moved)))
-            if missing:
-                print("    declared and HELD: %s" % ", ".join(missing))
-                problems.append("%s: %s held, so the control's own subject is not asserted"
-                                % (name, ", ".join(missing)))
-            if extra:
-                print("    moved and NOT declared: %s" % ", ".join(extra))
-                problems.append("%s: %s moved and is not declared, so this mutation also breaks "
-                                "something it is not about" % (name, ", ".join(extra)))
-            print()
-    finally:
-        SUBJECT.write_text(original, encoding="utf-8")
-        if SUBJECT.read_text(encoding="utf-8") != original:
-            print("THE SUBJECT WAS NOT RESTORED. Fix %s before trusting anything."
-                  % SUBJECT.relative_to(REPO))
-            return 3
-    after, _ = run_probe()
-    if after is None or after["failed"]:
-        print("the subject was restored byte-for-byte but the probe now fails; that is a bug in "
-              "this harness, not a result")
-        return 3
-    if problems:
-        print("MIS-SCORED:\n  - " + "\n  - ".join(problems))
-        return 1
-    print("every mutation moved exactly its declared checks; wins.mjs restored clean")
-    return 0
+    return mutate.run(subject=SUBJECT, probe=PROBE, mutations=MUTATIONS, repo=REPO,
+                      doc=__doc__, total_key='total', failure_key='name', argv=argv)
 
 
 if __name__ == "__main__":

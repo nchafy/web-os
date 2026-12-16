@@ -200,7 +200,7 @@ question back down.
 
 **Why:** the M25 switchover agent stopped with no files changed, because `~/Desktop` is empty —
 every current icon is a synthetic published row — so a `files` process pointed at it would draw
-zero and three registered clauses would fall (`scripts/check.py:18314`, `scripts/check.py:17406`,
+zero and three registered clauses would fall (`scripts/checks/m9.py:37`, `scripts/checks/m5.py:46`,
 `www/m14.html:757-764`). Rather than guess a directory, it narrowed "what do the five shortcuts
 become" to one question — which directory does the desktop visualize — and found that
 `src/wm/taskbar.mjs:1375-1393` already keeps the shortcuts reachable as start-menu places, so the
@@ -307,7 +307,7 @@ which `docs/PRACTICES.md` P11's own `m16` entry already does by hand.
 
 ---
 
-## P14 — `pgrep -f` / `pkill -f` MUST NOT DECIDE WHETHER A RUN IS LIVE, FOR ANY VERB
+## P14 — `pgrep -f` / `pkill -f` MUST NOT decide whether a run is live, for any verb
 
 A test of whether a harness is running MUST NOT be a `-f` pattern match. It MUST test the EXECUTING
 argv and the ancestry:
@@ -319,20 +319,20 @@ ps -ax -ww -o pid=,ppid=,command= | awk '$3=="python3" && $4 ~ /^(scripts|bench)
 One line is one driver. This applies to KILLING, ATTRIBUTING and WAITING alike — a hold loop is the
 same test wearing a different verb.
 
-**THE DISCRIMINATOR IS THE ARGUMENT'S POSITION AND DIRECTORY, NEVER ITS NAME.** `$3=="python3"`
+**The discriminator is the argument's position and directory, never its name.** `$3=="python3"`
 with `$4` under `scripts/` or `bench/` is blind to `python3 -c` and to a wrapper shell, because
 neither has a script path in `$4`. **A name allowlist was tried and failed**: a first form matching
 `(probe|drive|shell|scan)\.py` missed **41 of 86** browser-driving files, every `firefox-*.py`
 second-engine gate among them, while answering SEEN for the four names it listed. Enumerating names
 cannot be kept true; the directory can.
 
-**THE CONTENDED RESOURCE IS THE BROWSER, NOT THE SWEEP.**
+**The contended resource is the browser, not the sweep.**
 `grep -rl "cdp.Browser\|showup-firefox-" bench scripts` is the population — **86** files, of which
 `scripts/check.py` is one — and both contention incidents this project has recorded were
 browser-vs-browser. A rule naming only the sweep reports "nothing live" while someone holds a
 harness Chrome, which is what `bench/m31-bin/probe.py` did, twice, during another agent's run.
 
-**AND THE FAILURE DIRECTION INVERTS WITH THE VERB.** For killing and attributing the hazard is
+**And the failure direction inverts with the verb.** For killing and attributing the hazard is
 OVER-counting: a reader or a wrapper mistaken for a runner, and someone cancels a live run. For
 WAITING it is UNDER-counting: a waiter that clears early launches a second browser onto a machine
 somebody else is driving. So the pattern is deliberately WIDE — it matches a `bench/` rig that drives
@@ -369,11 +369,11 @@ must be 0. A driver added anywhere else falsifies the pattern, not the rule.
 **Added:** 2026-12-11.
 
 
-## P15 — A CLAUSE MUST NOT COMPARE A FIGURE FROM ONE PROCESS AGAINST THE PIXELS OF ANOTHER
+## P15 — A clause MUST NOT compare a figure from one process against the pixels of another
 
 A clause that reads a figure out of process A's account and looks for it in process B's drawing MUST
 be rewritten to assert a SHAPE rather than an identity, or to take both readings from one process. A
-cross-process identity comparison is unsound HOWEVER IT COMES OUT — a red is not evidence of a
+cross-process identity comparison is unsound however it comes out — a red is not evidence of a
 defect and a green is not evidence of correctness.
 
 **Why:** `www/m32.html` runs the program under test TWICE, because an account arrives on a process's
@@ -403,7 +403,7 @@ the pixels can come from one process and the comparison becomes sound.
 
 ---
 
-## P16 — A HARNESS MUST TELL "MY SUBJECT IS ABSENT" FROM "MY SUBJECT IS CORRECT"
+## P16 — A harness MUST tell "my subject is absent" from "my subject is correct"
 
 A proof MUST assert the fault it injected, and the existence of the thing it is about MUST itself be
 assertable. Two clauses, because the failure runs in both directions, and a rule naming one
@@ -535,7 +535,7 @@ optimised checker is cross-checked against the slow form it replaced.
 
 ---
 
-## P17 — AN AUDIT MUST BE TAKEN AGAINST THE MERGE-BASE, AND RE-TAKEN AFTER A REBASE
+## P17 — An audit MUST be taken against the merge-base, and re-taken after a rebase
 
 A diff or integrity audit MUST name the merge-base of the two revisions it compares, not the commit
 a branch was originally cut from. After a rebase the audit MUST be re-run: the base has moved and
@@ -596,7 +596,7 @@ above it, and 754 came to point at an unrelated `textarea` — the citation stil
 looked precise, and named the wrong thing. `scripts/check_links.py` caught it because it verifies an
 anchor against the identifier its own sentence names; re-anchoring to `#wirePointer` and dropping
 the number makes that citation immune to every future insertion. The same week, `380` was written
-carrying `scripts/check.py:20321` against a branch that was about to add ~400 lines, and a third
+carrying a line anchor into `scripts/check.py` against a branch about to add ~400 lines, and a third
 session re-aimed its anchors for a 203-line insertion whose real figure turned out to be ~400 —
 **a branch quoting a number about itself while it is still growing**, which has no fix other than
 re-deriving after the merge.
@@ -685,7 +685,7 @@ a list that grows is P9's own subject. Count the rows:
 - **A number taken twice.** Two branches appended constraint 365 independently. Caught at the
   rebase.
 - **A line anchor moved by someone else's insertion into a file you both only append to.** This one
-  has NO SYMPTOM until a third party merges, which is what separates it from the other three.
+  has no symptom until a third party merges, which is what separates it from the other three.
 - **A gap both parties correctly declined to duplicate.** This is the only form where neither
   party is wrong about a fact. One session named a hazard in a commit message and a conversation;
   the other, applying one fact one renderer, declined to write a second copy — and there was no
