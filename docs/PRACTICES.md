@@ -877,6 +877,38 @@ work starts as a matter of course.
 
 **Added:** 2026-12-15.
 
+## P24 — A gate over other checks reads whether they RAN, never whether they agreed
+
+A check whose subject is other checks MUST decide "did it reach its subject" from evidence that a
+failing-but-complete run does not produce — a stack trace, a timeout, a crash. It MUST NOT read the
+exit code, and it MUST NOT match the subject's report for a verdict string. Both are readings of
+whether the subject AGREED, which is the subject's own business and not a second check's.
+
+**Why:** measured 2026-12-16. Five node probes sat on `origin/main` reaching zero clauses between
+them — 358 expectations and clauses unreachable — while all 34 registered checks stayed green,
+because nothing asked whether a probe got far enough to have a verdict. A switchable colour scheme
+gave every program three new demands on its `env` and the surface pin gave `Surface` a fourth, and
+the doubles in five probes met none of them, so each died building its fixture.
+
+The gate written for it got the test wrong twice, and both wrong forms are the rule:
+
+- **The exit code.** `bench/m3-provider/probe.mjs` exits 1 on a failing size clause having measured
+  everything, on this tree and before the commits in question. Reading the exit code made the gate a
+  second, worse copy of every probe's verdict — red for a reason that was not its subject, and a
+  pre-existing red at that, which is how a new gate arrives untrustworthy on its first run.
+- **The verdict string.** The 20 probes share no reporter: `48 ok, 0 failed`, `37 of 37 ok`,
+  `99/99 expectations`, a JSON body with a `clean` count. A pattern over them asserts a contract
+  none of them signed, and the first draft called five healthy probes dead on it.
+
+This is a seventh species of the lever-defect class in `CLAUDE.md` §Verification, and the only one
+whose failure is a FALSE RED rather than a false green. It belongs with them because the mechanism
+is the same: a lever reporting about something other than what it names.
+
+**Stale when:** the probes grow one reporter with a declared success contract, which would make a
+verdict match a reading of that contract rather than a guess about it.
+
+**Added:** 2026-12-16.
+
 ## Retired
 
 None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.

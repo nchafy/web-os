@@ -23,6 +23,7 @@
 import { run as runFiles, FILES_METRICS } from "../../src/bin/files.mjs";
 import * as std from "../../src/libos/std.mjs";
 import { VFS, FsError } from "../../src/fs/vfs.mjs";
+import { procDouble } from "../doubles.mjs";
 import {
   E, S_IFMT, S_IFDIR, S_IFREG, S_IFLNK, O_DIRECTORY, O_CREAT, O_EXCL, O_ACCMODE, O_RDONLY,
   O_TRUNC, POLLIN, WEV_KEY, WEV_POINTER, WEV_ITEM, WEV_DROP, WEV_DRAG_ENTER, WEV_DRAG_DONE,
@@ -351,7 +352,7 @@ async function drive(fs, data, argv, script) {
     fs,
     data,
     win,
-    proc: { spawn: () => 42, nanosleep: () => 0 },
+    proc: procDouble(),
     tty: { poll: () => ({ fds: [{ revents: POLLIN }] }) },
     std,
     write: (fd, bytes) => { out.push(std.text(bytes)); return bytes.length; },
@@ -636,7 +637,7 @@ const occupied = async (argv) => {
     fs,
     data,
     win,
-    proc: { spawn: () => 42, nanosleep: () => 0 },
+    proc: procDouble(),
     tty: {
       poll: () => {
         if (win.script.length === 2 && !removed) {
@@ -672,7 +673,7 @@ const occupied = async (argv) => {
     fs,
     data,
     win,
-    proc: { spawn: () => 42, nanosleep: () => 0 },
+    proc: procDouble(),
     tty: {
       poll: () => {
         if (!removed) { removed = true; fs.unlink(`${HOME}/doomed.txt`); }

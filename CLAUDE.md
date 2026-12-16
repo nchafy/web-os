@@ -1139,6 +1139,29 @@ scripts/check_modules.py             # EVALUATE every module under src/ and www/
                                      # substring of the throw it owes
 scripts/check_modules.py --prove-failure   # ...three mutants in real files, each caught by its own
                                      # clause, reverted in a `finally`
+scripts/check_probes.py              # DOES EVERY NODE PROBE THAT DRIVES A PROGRAM STILL REACH ITS
+                                     # SUBJECT? 20 probes, ~28 s, no browser. Not their verdicts —
+                                     # each owns its own — but the one question none can ask about
+                                     # itself: did it get far enough to have a verdict. Five sat on
+                                     # main reaching ZERO clauses between them, 358 expectations
+                                     # unreachable, while every registered check stayed green: a
+                                     # switchable scheme gave every program three new demands on its
+                                     # `env` and the pin gave `Surface` a fourth, and the doubles met
+                                     # none of them. **THE EXIT CODE IS NOT THE TEST** — a probe that
+                                     # fails a clause exits non-zero having measured everything, as
+                                     # `bench/m3-provider/probe.mjs` does and did before this — so
+                                     # the test is the STACK TRACE. A verdict-string match was tried
+                                     # first and called five healthy probes dead: the 20 share no
+                                     # reporter, so a pattern over them is a contract none signed.
+                                     # The set is DERIVED from which probes mention `src/bin/`, and
+                                     # `FLOOR` refuses one that has shrunk, an empty set passing
+                                     # everything being this file's own failure mode
+scripts/check_probes.py --prove-failure   # ...two controls, each re-breaking one double in a real
+                                     # file and reverting in a `finally`, each declaring the probes
+                                     # it makes unreachable: `no-sigaction` moves 4, `no-owner-
+                                     # document` moves 1. Both guards are shown able to REFUSE — a
+                                     # drifted needle exits rather than passing over a control that
+                                     # reached nothing, and a shrunken set exits 2
 scripts/check_practices.py           # docs/PRACTICES.md carries an incident and a staleness test
 scripts/check_practices.py --prove-failure   # ...and it MUST catch the five bad rules it injects,
                                      # each scored against the clause it is about and not on

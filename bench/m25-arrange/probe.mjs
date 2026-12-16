@@ -32,6 +32,7 @@
 // checked. It exits 0 when the proof SUCCEEDED.
 import { run as runFiles, FILES_METRICS } from "../../src/bin/files.mjs";
 import * as std from "../../src/libos/std.mjs";
+import { procDouble } from "../doubles.mjs";
 import {
   E, S_IFDIR, S_IFREG, O_DIRECTORY, O_ACCMODE, O_RDONLY, POLLIN,
   WEV_KEY, WEV_POINTER, WEV_DROP, WPTR_DOWN, WPTR_MOVE, WPTR_CLICK2, WKEY_F5,
@@ -239,7 +240,7 @@ async function drive(fs, data, argv, script, hooks = {}) {
     fs,
     data,
     win,
-    proc: { spawn: () => 42, nanosleep: () => 0 },
+    proc: procDouble(),
     tty: {
       poll: () => {
         if (hooks.beforePoll) hooks.beforePoll(win);
