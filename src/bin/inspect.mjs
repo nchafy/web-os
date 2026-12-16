@@ -41,6 +41,8 @@ import {
   DL_FILL_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_CENTER, DLT_MONO, clipTo, encodeTextRun, monoFit, textOpCount,
   DL_MAX_OPS,
+  SCHEME_DEFAULT,
+  SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
 import { SEAM_SEED } from "/src/views/seams.mjs";
@@ -56,12 +58,13 @@ const POLL_MS = 120;
 const REFRESH_MS = 1000;
 
 /* The strip's colours come from the views' own published palette rather than from five new
- * literals -- `VIEW_INK` in `src/views/xray.mjs`, which all four views declare identically. */
-const STRIP_BG = XRAY.VIEW_INK.BAND_PAPER;
-const TAB_ON = XRAY.VIEW_INK.CURSOR_FILL;
-const TAB_OFF = XRAY.VIEW_INK.RULE;
-const INK_ON = XRAY.VIEW_INK.INK;
-const INK_OFF = XRAY.VIEW_INK.INK_DIM;
+ * literals -- `VIEW_INK` in `src/views/xray.mjs`, which the four views' colour names agree with.
+ *
+ * THEY ARE READ WHERE THEY ARE DRAWN AND NEVER HOISTED TO MODULE SCOPE. A scheme is a setting, so
+ * `VIEW_INK` is rebuilt whenever the view rebinds its palette; five `const`s read once at load
+ * would pin the strip to whichever scheme this process started in and draw it beside panes that
+ * had moved, with nothing raised anywhere. `stripOps` is a function body, so the read costs
+ * nothing a repaint does not already pay. */
 
 /** The strip's own geometry, in CSS px. */
 const STRIP_H = 26;
@@ -648,17 +651,18 @@ export function run(env) {
    *  test cannot come apart. The clip is reset first because the view it is drawn over may have
    *  left one set, and a clip left set would make every op below draw nothing. */
   const stripOps = () => {
+    const ink = XRAY.VIEW_INK;
     const top = px(hCss - STRIP_H);
     const ops = [
       { op: DL_CLIP, flags: DLC_RESET, a0: 0, a1: 0, a2: 0, a3: 0 },
-      { op: DL_FILL_RECT, a0: 0, a1: top, a2: px(wCss), a3: px(STRIP_H), a4: STRIP_BG },
+      { op: DL_FILL_RECT, a0: 0, a1: top, a2: px(wCss), a3: px(STRIP_H), a4: ink.BAND_PAPER },
     ];
     for (const box of tabBoxes(wCss)) {
       const on = box.id === account.tab;
       ops.push({
         op: DL_FILL_RECT,
         a0: px(box.x), a1: top + px(2), a2: px(box.w), a3: px(STRIP_H - 4),
-        a4: on ? TAB_ON : TAB_OFF,
+        a4: on ? ink.CURSOR_FILL : ink.RULE,
       });
       /* Centred in its own box and CUT to it. A tab is as wide as the window divided four ways, so
        * a label pinned to the left pad sits in the corner of a wide button; and at the frame's
@@ -669,7 +673,7 @@ export function run(env) {
       ops.push(...encodeTextRun(
         clipTo(box.label, Math.min(LABEL_MAX, monoFit(box.w - TAB_PAD * 2, LABEL_PX))), {
           x: px(box.x + box.w / 2), y: top + px(LABEL_DY), size: px(LABEL_PX),
-          rgba: on ? INK_ON : INK_OFF,
+          rgba: on ? ink.INK : ink.INK_DIM,
           flags: DLT_CENTER | (on ? DLT_BOLD : DLT_MONO),
         },
       ));
@@ -753,6 +757,44 @@ export function run(env) {
   std.say(env, `tabs: ${TABS.map((t) => t.id).join(", ")}`
     + " — Tab switches; every other key is the view's own\n");
 
+  /* ---- THE COLOUR SCHEME THIS PROCESS DRAWS IN ------------------------------------------------
+   *
+   * THE PATH IS RESOLVED ONCE AND THE VALUE IS RE-READ. `sessionDir` is a `stat`, so resolving it
+   * per signal would charge a syscall for an answer that cannot change inside one process; the FILE
+   * is what changes. `src/bin/editor.mjs` carries the full argument for all of this.
+   *
+   * `prefersDark` IS FALSE AND THAT IS STATED RATHER THAN DEFAULTED: `auto` means "follow the
+   * browser" and `matchMedia` does not exist in a process realm, so a process resolves it to light
+   * and the page's own chrome resolves it properly.
+   *
+   * ALL FOUR VIEWS ARE REBOUND AND NOT ONLY THE ACTIVE ONE. This window holds four panes behind one
+   * tab strip and a reader switches between them without the program re-reading anything, so a
+   * rebind confined to the tab on screen would leave the other three drawing the previous scheme
+   * the moment they were shown -- and the switch that caused it would be several keystrokes behind.
+   * Each view owns its own colours, so this is four calls and not one; a loop over the modules would
+   * need them in a table, and `TABS` holds a tab's readings rather than its module.
+   */
+  const schemePath = std.schemePathFor(std.sessionDir(env).dir);
+  let scheme = SCHEME_DEFAULT;
+
+  /** Re-read the setting and rebind every pane. Answers whether the scheme actually CHANGED. */
+  const applyScheme = () => {
+    const got = std.readScheme(env, schemePath);
+    if (got.scheme === scheme) return false;
+    scheme = got.scheme;
+    SYSCOUNT.bindPalette(scheme, false);
+    DEBUGFS.bindPalette(scheme, false);
+    WCHAN.bindPalette(scheme, false);
+    XRAY.bindPalette(scheme, false);
+    return true;
+  };
+
+  /* ARMED BEFORE THE FIRST READ, so a switch thrown between the two is not lost: `SIGUSR1` is
+   * absent from `FATAL_DEFAULT`, so a process still on `SIG_DFL` DISCARDS it at the next syscall
+   * entry and would stay on the old scheme until something else woke it. */
+  env.proc.sigaction(SIGUSR1, SIG_HANDLE);
+  applyScheme();
+
   /* ── the loop ──────────────────────────────────────────────────────────────────────────────── */
   let lastWake = performance.now();
   let why = "";
@@ -773,7 +815,12 @@ export function run(env) {
     }
     const got = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
     if (typeof got === "number") {
-      if (got === -EINTR) continue;
+      if (got === -EINTR) {
+        // A SIGNAL MEANS THE SETTING MAY HAVE MOVED. `applyScheme` answers whether it
+        // DID, so an unrelated signal costs a file read and not a repaint.
+        if (applyScheme()) paint();
+        continue;
+      }
       if (got < 0) { why = `poll: ${std.errnoName(got)}`; break; }
       continue;
     }

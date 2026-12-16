@@ -28,6 +28,7 @@ import {
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, rowsCapFor, textOpCount, NAME_MAX, MONO_ADVANCE_PER_PX,
   S_IFMT, S_IFDIR, S_IFREG, S_IFLNK,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 import {
   SEAM_OPS_EACH, applySeamVerb, seamFrame, seamOps, seamPressVerb,
@@ -104,27 +105,53 @@ export const TABLE_W = 820;
 export const ROWS_WANTED = 18;
 export const DEFAULT_H = STEPS_TOP + ROWS_WANTED * ROW_H + FOOT_H;
 
-const PAPER = 0x0e1217ff;
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x9aa5b4ff;
-const HEAD_INK = 0xbcc8d6ff;
-const RULE = 0x29313cff;
-const BAND_PAPER = 0x141a21ff;
-const CURSOR_FILL = 0x2d4a6bff;
-const OUTLINE = 0x9fc6f0ff;
-/** A row that carries the finding this view is about: an inode with more than one name, a journal
- *  that stopped mid-replay, a mount that is read-only when the volume is not. One warm colour, as
- *  `src/bin/top.mjs` gives a zombie, because the colour is the only way a table says so at a
- *  glance. */
-const MARK_INK = 0xe8946cff;
-/** A figure that is not a reading. Dimmer than `INK_DIM`, so a column of em dashes reads as a
- *  column that is withholding rather than as a column that is broken. */
-const UNKNOWN_INK = 0x6b7684ff;
-/** A description, in the two views that carry one. The same dim as a withheld figure, and the
- *  reuse is deliberate rather than a shortage of tokens: both are text a reader reads only when
- *  they have a question, and neither is a reading. A sentence at full `INK_DIM` beside its own
- *  term makes the term the quieter of the two, which inverts what the view is for. */
-const PROSE_INK = UNKNOWN_INK;
+/* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
+ * chrome read. The local names are what keep each draw site reading as prose about its own
+ * surfaces.
+ *
+ * The seed call below is module-scope work this file's header forbids, and it is permitted on the
+ * measurement `src/views/syscount.mjs`' own palette comment carries. */
+let pal = paletteFor(SCHEME_DEFAULT);
+let PAPER, INK, INK_DIM, HEAD_INK, RULE, BAND_PAPER, CURSOR_FILL, OUTLINE;
+let MARK_INK, UNKNOWN_INK, PROSE_INK;
+
+/**
+ * BIND THIS MODULE'S COLOUR NAMES TO `scheme`'S PALETTE. THE ONE PLACE THE MAPPING IS WRITTEN.
+ *
+ * `let` AND NOT `const`, WHICH IS WHAT MAKES A SCHEME A SETTING RATHER THAN A DEFAULT: these were
+ * read once at module load, so a reader who switched got it on the next program they opened and on
+ * nothing already on screen. `src/bin/editor.mjs`'s own `bindPalette` carries the full argument.
+ * A declaration split from its assignment is not a second copy -- each role is written here once.
+ *
+ * IT IS EXPORTED BECAUSE THE PROCESS OWNS THE SIGNAL AND THIS FILE OWNS THE COLOURS. A view issues
+ * no syscall and reads no setting, so `src/bin/debugfs.mjs` and `src/bin/inspect.mjs` each read the
+ * scheme and call this; the drawing stays one definition and neither program holds a colour.
+ */
+export function bindPalette(scheme, prefersDark = false) {
+  pal = paletteFor(scheme, prefersDark);
+  PAPER = pal.PAPER;
+  INK = pal.INK;
+  INK_DIM = pal.INK_DIM;
+  HEAD_INK = pal.HEAD_INK;
+  RULE = pal.RULE;
+  BAND_PAPER = pal.PLATE;
+  CURSOR_FILL = pal.SELECT_PLATE;
+  OUTLINE = pal.FOCUS_RING;
+  /** A row that carries the finding this view is about: an inode with more than one name, a journal
+   *  that stopped mid-replay, a mount that is read-only when the volume is not. One warm colour, as
+   *  `src/bin/top.mjs` gives a zombie, because the colour is the only way a table says so at a
+   *  glance. */
+  MARK_INK = pal.FAIL_INK;
+  /** A figure that is not a reading. Dimmer than `INK_DIM`, so a column of em dashes reads as a
+   *  column that is withholding rather than as a column that is broken. */
+  UNKNOWN_INK = pal.SELF_INK;
+  /** A description, in the two views that carry one. The same dim as a withheld figure, and the
+   *  reuse is deliberate rather than a shortage of tokens: both are text a reader reads only when
+   *  they have a question, and neither is a reading. A sentence at full `INK_DIM` beside its own
+   *  term makes the term the quieter of the two, which inverts what the view is for. */
+  PROSE_INK = UNKNOWN_INK;
+}
+bindPalette(SCHEME_DEFAULT);
 
 /**
  * The mark for a figure this program has no reading for, and it is `src/bin/top.mjs`' and

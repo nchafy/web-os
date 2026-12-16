@@ -5119,6 +5119,7 @@ and
     a whole-file copy-on-write, `realpath` would answer -ENOSYS there by `LEXICAL_REALPATH`'s own
     rule, and its `VFS` stamps real mtimes where `www/m19.html` specifies the Date column over `/usr`
     as the unknown mark BECAUSE a provider inode publishes mtime 0.
+
 398. **A monster was drawn at its SPAWN point for the whole of M37, animating and turning, while
     the mobj that could see and shoot the player walked away from it — and 140 clauses held over
     it.** `placeThings` bins THING objects, whose `x`/`y` are the map entry's and never change.
@@ -7230,3 +7231,201 @@ and
     `docs/research/gap-07-fork.md`, and two colour matrices in `docs/designs/fidelity-first.md`.
     `docs/research/` is append-only, so a rename reaching it is a corruption of evidence and not
     only of a figure.
+
+448. **A colour is owed a floor against what it is DRAWN ON, and two of them were derived from a
+    surface they are not drawn on — so a light default made a desktop name and a selected row's
+    icon unreadable, both found by a reader looking at the screen.**
+    Both are the palette's own defect and neither is a scheme's: the roles were correct for the
+    window body and wrong for the thing under them.
+    **A desktop label sits on the WALLPAPER, which no scheme changes.** `.aero-desktop`'s gradient
+    is `#3a74ab` / `#1b4a78` / `#0d2944`, and `DESKTOP_PAPER` is transparent so the label is
+    composited over it. Bound to `INK`, the light scheme drew `#10212f` names there: 3.33 / 1.79 /
+    1.11 against SC 1.4.3's 4.5 <https://www.w3.org/TR/WCAG22/#contrast-minimum>. `DESKTOP_INK` is
+    `#fbfdff` in BOTH schemes and measures 4.83 / 8.97 / 14.53 — and so is also a floor the
+    near-white it replaces never met, which was 4.18 at the top of the column.
+    **No shadow, though Windows 7 draws one.** A second offset `DL_TEXT` run per label would put
+    two runs of identical text under every icon, and `www/deskgrid.mjs` looks a name up by its run.
+    **A dim ink on that wallpaper is not available, so the desktop LOSES the cut mark**, stated
+    where the branch is: white itself clears 4.5 by 0.33 at the lightest stop, so the dimmest ink
+    that still clears it is about `#f0f3f6` — a dim nobody can see.
+    **A notch is a fill of the BACKGROUND over a fill of the foreground**, there being no path op,
+    so the colour it takes is what is behind THAT ROW and not what the surface was cleared to. It
+    read `surfacePaper()`, which is right for a row nothing was drawn under and wrong for every
+    selected or lit one: a selected file got a white square cut into its dog-ear over the
+    selection's green band. `behindRow` is the one expression, and it is the same decision
+    `detailRow` and `cellItem` already make to draw the band itself.
+    **Neither is assertable the same way, and that is why `bench/theme/legibility.py` is one probe
+    with two instruments.** `Surface.report().runs` records a run's box, text and flags and NOT its
+    colour, so no display-list reading of an ink exists; `rects` does carry `rgba`, so the notch is
+    read off the renderer's own record (`bench/text-select/editor.py`'s precedent) where a pixel
+    sample would be worst — the two colours are near-identical in brightness in the dark scheme.
+    **The label's contrast is read off TWO photographs of one load**, the product and the same page
+    with the desktop frame hidden (`bench/m26-desktop/probe.py`'s own `HIDE_DESKTOP_FRAME`): a pixel
+    the label did not touch is identical in both, so the ink is found BY DIFFERENCE and the backdrop
+    is the second photograph at the same pixel.
+    **Two cheaper readings were tried and both measure nothing.** A relative reading of the canvas
+    band: `getImageData` does not premultiply, so an antialiased white glyph is `255,255,255` at
+    every alpha from 8 to 255 and the band's min, median and max are one number — "the ink departs
+    upward from its own skirt" is 0 for a correct drawing and for the defect alike. And the
+    wallpaper's DECLARED stops, parsed from the computed `background-image`: white measures 3.27
+    against the top-right radial's composite and 2.45 against its raw stop, so a clause over every
+    stop is RED over a correct desktop. That layer fades to transparent 74.4% of the width from its
+    centre at 78%, which is to say it never reaches the icon column the labels are in. **The
+    backdrop of a clause is the backdrop the subject sits on**, which is not the same statement as
+    the narrowing a control's sample must not make.
+    **`notch-in-the-paper` moves exactly one clause and the precision is the point.**
+    `anUnselectedRowStillNotchesInThePaper` HOLDS in that world, because an unselected row's
+    background IS the paper — a fix that painted every notch in the band's colour would be the same
+    defect pointing the other way.
+
+449. **A setting reaches a process by a signal and the chrome by a poll, and the two are one
+    switch on screen — so a probe that reads "the screen changed" passes with either half dead.**
+    `color-scheme` writes `~/.config/color-scheme` and then walks `/proc` raising `SIGUSR1`; each
+    program's `poll` answers -EINTR, re-reads the file and repaints. The page cannot be signalled —
+    it is not a process — so `www/shell.mjs` asks the kernel's `scheme-read` once a second and
+    re-skins when the answer moves. Measured in Firefox at dpr 1, `bench/theme/firefox-switch.py`:
+    the program half lands in **0.00–0.25 s** and the chrome's in **0.51–1.02 s**, which is the two
+    mechanisms visible as two latencies.
+    **The two halves are separable at the prompt and ENTANGLED at the tray, and that was measured
+    rather than assumed.** `bench/theme/switch.py --control no-signal` was first declared to move
+    only the three "a program repaints" clauses, on the theory that the chrome polls and is
+    untouched. The run refused the declaration and was right: the tray row's LABEL is
+    `src/bin/desktop.mjs`' own reading of the same file, re-published on -EINTR, so with no signal
+    the switch offers the scheme already in force, the press writes it again, and nothing downstream
+    moves — chrome included. So a switch whose label is a program's reading depends on the signal
+    even though its effect does not. Seven clauses, not three.
+    **`pointerAt(ev)` returns `{x, y, buttons}` and carries no `mods`.** `src/bin/control.mjs`
+    tested `pointerAt(ev).mods & WPTR_DOWN`, which is `undefined & n` — always 0 — so every press
+    fell through to the hover branch: the panel drew a correct row, lit it under the pointer, and
+    chose nothing. A clause that the panel OPENS held throughout. `src/bin/files.mjs` reads
+    `ev.mods` directly and that is the spelling.
+    **A fixed sleep after a switch is an instrument that manufactures its own flake.** Three
+    seconds covered the prompt every time and the control panel most of the time, because the two
+    halves do not arrive in a fixed order — so one run in three scored a working panel red. The
+    cure is a bounded wait on BOTH halves with each latency latched at first sighting and reported;
+    a longer timer was never the answer, the panel's chrome having moved in 0.51 s against the
+    prompt's 0.76 s.
+    **A clause comparing two readings of "every window's body colour" passes whenever a window
+    OPENED.** The editor is staged between the two readings, so the map gains a member and the
+    comparison is true however the colours fall — it held under `--control no-chrome-watch`, which
+    deletes the re-skin. `chrome_moved` compares the INTERSECTION and answers false for an empty
+    overlap: two readings with no program in common say nothing about colour.
+
+450. **`node --check` parses and does not execute, so a module that throws the instant it is
+    evaluated is invisible to every fast gate in this repository.** Constraint 301 recorded this for
+    a page's entry point and 288 for an inline module; this is the same hole one layer down, and it
+    cost a desktop. A `let BAND;` placed BELOW the `bindPalette()` call that assigns it left the
+    assignment inside the declaration's temporal dead zone, and `www/index.html` came up as
+    `state: error` with `/www/shell.mjs did not load, so there is no desktop: Cannot access 'BAND'
+    before initialization` — while `node --check`, `scripts/check_pages.py`, `scripts/check_links.py`
+    and `scripts/fsfuzz.py` were all green over it. **Five modules in one change**, four of exactly
+    that shape (`files`, `desktop`, `paint`, `xray`) and one importing an export the ABI does not
+    have (`control`), which is the same class: a name error only a linker sees, and this project's
+    linker is the browser.
+    `scripts/check_modules.py` evaluates every module under `src/` and `www/*.mjs` in ONE node
+    process through the m20 loader, in about a second, and its three mutants fire. **The m20 loader
+    gained `/www/` for it**, which is not a widening: `www/shell.mjs` imports
+    `/www/pagekernel.mjs` by the same root-relative spelling a program uses for the ABI, and the two
+    prefixes together are exactly "a server-absolute path means this repository".
+    **`src/kernel/` and `www/*.html` are out of scope with reasons rather than for convenience** —
+    the kernel touches `self` at module scope BY DESIGN (constraint 1) and a page's inline module
+    needs a DOM — and the one in-scope exemption, `src/libos/process.mjs`, names the substring of
+    the throw it owes, so a module excused once that starts failing differently still fails.
+
+451. **A count derived once and then SPELLED is a count nothing re-derives, and the sentence saying
+    where it came from is what stops anyone checking.** `bench/m19a-seed/probe.py` asserted
+    `walk.get("files") == 39` under a docstring reading *"39 files is `USR_ENTRIES.length`, not a
+    figure chosen here."* That sentence was true when it was written and is the whole defect: it
+    reads as a derivation and is a literal, so a reader who meets it stops looking. The base is 123
+    rows on this branch, so the clause was wrong by 84.
+    **IT IS WRONG BY A DIFFERENT AMOUNT ON EVERY BRANCH, WHICH IS WHAT MAKES IT A CLASS AND NOT AN
+    INCIDENT.** Reported by the `web-os teaching gaps audit` session and not measured here: the same
+    line is verbatim on its branch with 118 rows, so it is wrong by 79 there against 84 here — one
+    defect, two wrong numbers, neither throwing. The fix is `base_file_count()`, which parses
+    `USR_ENTRIES` at import and REFUSES on a renamed table, on zero `name:` rows and on a duplicate
+    name. Proven capable of failing rather than capable of returning 123: two mutants into the real
+    `src/kernel/providerfs.mjs`, each caught by its own message, tree restored.
+    **AND THE PARSE MUST BE NARROWED TO THE TABLE'S BODY, which is a second false reading the first
+    one hides.** Measured here: a bare `name: "` matches **132** times in
+    `src/kernel/providerfs.mjs` and only **123** of them are `/usr` rows, so an un-narrowed count
+    over-reports by 9 — and the peer reports 127 against 118 on its branch, 9 false positives drawn
+    from a different set of rows. A count taken without narrowing is wrong on both trees, in the
+    same direction, and raises nothing: it would have replaced a literal that was too small with a
+    derivation that is too big, and the clause would have gone green on neither.
+    **This probe is not a registered check, so no sweep said any of it.** `www/m19a.html`'s own
+    `BASE_FILES` is the registered half and it failed loudly the same day (449, 450's company) —
+    the difference between the two is a sweep, not a better comment.
+
+452. **A drift gate keyed by NAME is blind to a renumber keyed by ID, and the comment saying
+    otherwise named a check that did not exist.** `scripts/mkicons.py`'s `DRAWINGS` carried, for as
+    long as it had more than one reader, the sentence that it and `src/libos/std.mjs`'s `ICON_ART`
+    *"are checked against each other by `scripts/check.py`'s `the icon artwork covers every icon id`
+    rather than kept in step by hand."* Measured: `scripts/check.py` contains neither that string
+    nor any reference to `ICON_ART`. The agreement was kept by hand for exactly as long as the
+    comment denied it — 400's shape, one file over.
+    **THE TWO GATES ARE KEYED DIFFERENTLY AND THAT IS WHY NEITHER COVERS THIS.** `--check` iterates
+    `sorted(DRAWINGS)`, which is leaf NAMES, so moving `WICON_SEARCH` from 11 to 14 changes no
+    artwork, no byte and no row of that gate's output. `src/wm/icons.mjs`' `selfTest` iterates
+    `0..WICON_LIMIT` and catches the missing DRAWING. Nothing caught the missing `ICON_ART` ROW:
+    `iconArtPath(id)` answers `null` for an id the table was not moved to, and a desktop row falls
+    back to its path's icon with nothing raised anywhere — a correct-looking picture of the wrong
+    thing, which is this repository's most expensive failure mode.
+    `art_coverage` in `scripts/mkicons.py --check` is the gate, and it fires four ways: an
+    `ICON_ART` name the ABI does not define, a name outside `0..WICON_LIMIT`, a row whose leaf has
+    no drawing, and a drawing no row names. Each was proven against the real files, each caught by
+    its own clause.
+    **AND THE ONE EXEMPTION NAMES ITS OWNER RATHER THAN BEING A SKIP.** `doom` has no drawing here
+    because `scripts/mkdoomicon.mjs` reads `M_DOOM` out of the WAD — id Software's logo is not
+    redistributable, so the wordmark is Freedoom's own bytes and not a transcription, and that needs
+    a WAD directory this file cannot open. `ELSEWHERE` asserts the named script still EXISTS, so an
+    exemption cannot outlive its owner; that is the fourth clause above and it fires.
+    **The collision this was found next to is worth the address.** Three branches each claim icon
+    id 11 — `origin/main` and the Doom work as `WICON_DOOM`, a sibling session's as `WICON_SEARCH`,
+    with `WICON_LIMIT: 11` on both — while this branch is dense over 0..13. Whichever moves,
+    `WICON_LIMIT` is the MAX ID and not a count, asserted three ways in `src/abi.mjs`' `selfTest`
+    (`Math.max(...icons) !== WICON_LIMIT`, `icons.length !== WICON_LIMIT + 1`, and no duplicates),
+    so a renumber that sets the limit to the row count fails at module load.
+
+453. **A canvas sized `width: 100%` is a LIVE BINDING to a box that moves before its backing store
+    does, so every frame of a resize drag RESAMPLES a 1:1 surface — and three instruments reported
+    that nothing moved.** `src/wm/surface.mjs` styles every surface canvas `width: 100%;
+    height: 100%`, which is load-bearing for the kernel's area accounting (D31) and the governor's
+    ring (49). During a resize the body's box changes the instant the drag handler writes the
+    frame's size, while the store only changes when the kernel grants a new surface and the process
+    repaints — one frame later. For a surface meant to be 1:1 the browser spends that frame scaling
+    the old pixels into the new box, so the whole picture moves by (box / store).
+    **Measured** at dpr 2 on a 5 CSS px per frame drag of the control panel's south-east grip, with
+    an in-page `requestAnimationFrame` recorder: **40 of 136 animation frames scaled, worst 2.10%,
+    in ALTERNATING SINGLE FRAMES** — a ~30 Hz pulse through every glyph on the window, which is
+    what a reader reported as text undulating. It is every resizable 1:1 surfaced program and not
+    one: `files`, `editor`, `top`, `xray`, `wchan`, `debugfs`, and `inspect` and `syscount` on a
+    sibling branch.
+    **THE RULE IS MEASURED AND NOT DECLARED.** `win-surface` carries a width and a height and has no
+    field for intent, so the constructor compares the grant to the box AFTER the append: equal means
+    1:1 and the CSS box is pinned to the backing store; smaller means the stretch IS the picture and
+    the fill stays. `src/bin/doom.mjs` asks for 320x200 inside a 960x600 window and
+    `src/bin/imgview.mjs` for a fixed first surface, so a rule that pinned everything would draw
+    both small in a corner. The tolerance is one device pixel per axis, because a client box is
+    fractional and a program asks in whole device pixels.
+    **The accounting claim is strengthened, not weakened**: a pinned box equals its container's at
+    the grant, so the settled rendering is identical to the fill's, and what changes is the
+    TRANSIENT — where the accounted area and the rendered rectangle used to disagree.
+    **THE INSTRUMENT IS THE MORE USEFUL HALF.** Three successive harnesses printed `0.0%` and could
+    not have printed anything else. A per-sample `page.evaluate` is a 15-18 ms CDP round trip on
+    this machine, so a Python polling loop takes ONE SAMPLE PER FRAME and cannot resolve a
+    one-frame artefact; the first two also slept 250-300 ms after each pointer move and so sampled
+    only the settled state. This is `CLAUDE.md`'s lever species one level out — not a lever that
+    cannot move, but an instrument whose sampling rate is below the frequency of its subject, which
+    reports a clean zero in both worlds. What resolved it was moving the sampler INSIDE the page,
+    onto `requestAnimationFrame`, and reading the log out once at the end.
+    **And the obvious clause is tautological after the fix.** "The store equals the box times the
+    dpr" samples the canvas's own box against its own store, and the fix sets the first from the
+    second. `bench/surface-pin/probe.py` therefore asserts the three readings that are not: the
+    settled canvas still FILLS the body (a pin is a snapshot where the fill was a binding, so a
+    permanent gap is how this change fails), a SCALING surface is still stretched, and the rule
+    SEPARATES two surfaces in ONE document at ONE dpr — `files` at `1264px` / `flex: 0 0 auto`
+    beside `doom` at `100%` / `1 1 auto`. A rule that pinned everything or nothing satisfies the
+    first two and fails the third. `--control no-pin` is the tree as it shipped and moves exactly
+    those three.
+
+

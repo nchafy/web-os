@@ -7751,7 +7751,7 @@ _M22_TRAY = (
     # and `isPinnedRow` are exclusive over all 256 flag words and the bit between them is
     # `WITEM_MENU`, so a status icon carrying it is drawn in the BAND. A different picture rather
     # than an error.
-    ("the tray drew exactly one status icon", "theTrayDrewExactlyOneStatusIcon",
+    ("the tray drew every status icon and no more", "theTrayDrewEveryStatusIconAndNoMore",
      ("trayRows", "icons")),
     ("and the row is the desktop process's own", "theRowIsTheDesktopProcesses",
      ("before", "desk")),
@@ -21002,11 +21002,18 @@ def _landing_facts() -> Dict[str, Any]:
     a hand-written feature list relocates that promise instead of removing it.
     """
     desktop = _landing_source("src/bin/desktop.mjs")
-    name = re.search(r'const\s+NAME\s*=\s*"([^"]*)"', desktop)
-    if name is None:
+    # EVERY MODULE-SCOPE STRING CONSTANT, not an allowlist of the ones a past milestone needed.
+    # `OPENS_OWN_WINDOW` carried `NAME` alone for a long time, so this resolved exactly that one
+    # name and `landing` went BROKEN the moment a second const joined the set (`CONTROL_PROG`,
+    # M-theme) — a refusal that was CORRECT and whose repair is a parser that reads the file rather
+    # than a list that grows beside it. It is not a weakening: a token that is not a local string
+    # const still raises below, so a call, a template literal or an imported name is refused as
+    # before.
+    consts = dict(re.findall(r'^const\s+([A-Za-z_$][\w$]*)\s*=\s*"([^"]*)"\s*;?\s*$',
+                             desktop, re.M))
+    if "NAME" not in consts:
         raise Unmeasurable("src/bin/desktop.mjs declares no `const NAME`, and both sets below "
                            "name it, so neither could be resolved")
-    consts = {"NAME": name.group(1)}
     launchers = _js_set_members(desktop, "OPENS_OWN_WINDOW", consts, "src/bin/desktop.mjs")
     hidden = _js_set_members(desktop, "HIDDEN_FROM_MENU", consts, "src/bin/desktop.mjs")
 

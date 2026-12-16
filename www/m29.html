@@ -88,6 +88,13 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
 import { setHostControls } from '/src/wm/winhost.mjs'
 import { setSurfaceControls } from '/src/wm/surface.mjs'
 import { EDITOR_METRICS } from '/src/bin/editor.mjs'
+/* THE INKS THIS PAGE LOOKS FOR, FROM THE PALETTE THE PROGRAM DRAWS WITH. They were two hex
+ * literals here, which is one scheme change away from a page hunting for a colour nothing
+ * paints and reporting the caret as "not drawn at all". The page's claim is about WHICH
+ * rectangle is the caret, not about what black is — so deriving the ink is not the page
+ * grading its own homework, and `src/abi.mjs` asserts the palette's own shape at load. */
+import { paletteFor, SCHEME_DEFAULT } from '/src/abi.mjs'
+const PAL = paletteFor(SCHEME_DEFAULT)
 /* THE SESSION TREE'S ROOT, IMPORTED AND NEVER WRITTEN — `www/m25.html`'s precedent: a page may
  * import `src/libos/std.mjs` because it is pure userland convention, and `/home/nchafy` spelled
  * here would be the second copy that puts the fixture somewhere the editor does not save to. */
@@ -285,15 +292,35 @@ function caretSaid (entry) {
   return { ln: Number(m[1]), col: Number(m[2]), text: run.text, x: run.x, y: run.y }
 }
 
-/** THE DRAWN DOCUMENT, as `[{idx, text, x, y}]` in draw order. The index comes out of the fixture's
- *  own prefix (see `LINES`), so a run whose text no longer starts with one — which is every
- *  possibility this page did not create — is reported as `idx: -1` rather than guessed at. */
+/**
+ * THE DRAWN DOCUMENT, as `[{idx, text, x, y, segments}]` in draw order. The index comes out of the
+ * fixture's own prefix (see `LINES`), so a run whose text no longer starts with one — which is every
+ * possibility this page did not create — is reported as `idx: -1` rather than guessed at.
+ *
+ * A LINE IS ITS SEGMENTS JOINED, AND THAT IS NOT A CONVENIENCE. `DL_TEXT` carries one colour per
+ * run, so a line with a filled mark under part of it is drawn as up to three runs — before, marked,
+ * after — because the glyphs over a mark are the paper's colour and the rest are the ink's. Reading
+ * each run as a line reported the two fragments of the caret's own line as `idx: -1`, which is the
+ * page saying "that is not one of mine" about a line the program had drawn correctly.
+ *
+ * GROUPED BY `y` AND ORDERED BY `x`: two runs of one line share the baseline the program placed
+ * them on, and the segments are emitted left to right. `segments` is published because the count is
+ * the one reading that says a mark was drawn with glyphs over it rather than over nothing.
+ */
 function drawnLines (entry) {
-  const got = []
+  const byY = new Map()
   for (const run of entry.surface.report().runs) {
     if (STATUS_RE.test(run.text)) continue
-    const m = /^M29-(\d\d)-/.exec(run.text)
-    got.push({ idx: m ? Number(m[1]) : -1, text: run.text, x: run.x, y: run.y })
+    const row = byY.get(run.y) ?? []
+    row.push(run)
+    byY.set(run.y, row)
+  }
+  const got = []
+  for (const [y, row] of byY) {
+    row.sort((a, b) => a.x - b.x)
+    const text = row.map((r) => r.text).join('')
+    const m = /^M29-(\d\d)-/.exec(text)
+    got.push({ idx: m ? Number(m[1]) : -1, text, x: row[0].x, y, segments: row.length })
   }
   return got
 }
@@ -316,7 +343,7 @@ function drawnLines (entry) {
  * `rects` records the op's own coordinates and not the half-pixel offset a stroke renders with,
  * which is why this can be compared against an arithmetic the page did.
  */
-const CARET_RGBA = 0x000000ff
+const CARET_RGBA = PAL.MARK_INK
 function caretRect (entry) {
   const rects = entry.surface.report().rects
   for (let i = rects.length - 1; i >= 0; i -= 1) {
@@ -341,7 +368,7 @@ function caretRect (entry) {
  * for the same measured reason (`Surface.extent` reads a `DOMRect` double against an integer
  * `clientWidth`).
  */
-const THUMB_RGBA = 0x3a3f48ff
+const THUMB_RGBA = PAL.BAR_THUMB
 function thumbsOf (entry) {
   const S = scaleOf(entry)
   const ext = entry.surface.extent()

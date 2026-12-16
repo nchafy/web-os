@@ -110,6 +110,8 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/paint", path: "src/bin/paint.mjs" }),
   Object.freeze({ name: "bin/editor", path: "src/bin/editor.mjs" }),
   Object.freeze({ name: "bin/clip", path: "src/bin/clip.mjs" }),
+  Object.freeze({ name: "bin/color-scheme", path: "src/bin/color-scheme.mjs" }),
+  Object.freeze({ name: "bin/control", path: "src/bin/control.mjs" }),
   Object.freeze({ name: "bin/files", path: "src/bin/files.mjs" }),
   Object.freeze({ name: "bin/imgview", path: "src/bin/imgview.mjs" }),
   Object.freeze({ name: "bin/desktop", path: "src/bin/desktop.mjs" }),
@@ -145,6 +147,7 @@ export const USR_ENTRIES = Object.freeze([
    * a page about no program, are both otherwise silent. */
   Object.freeze({ name: "doc/cat.txt", path: "src/doc/cat.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/clip.txt", path: "src/doc/clip.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/control.txt", path: "src/doc/control.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/cp.txt", path: "src/doc/cp.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/df.txt", path: "src/doc/df.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/echo.txt", path: "src/doc/echo.txt", mode: DATA_MODE }),
@@ -296,6 +299,8 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "icons/editor.png", path: "src/icons/editor.png", mode: DATA_MODE }),
   Object.freeze({ name: "icons/files.png", path: "src/icons/files.png", mode: DATA_MODE }),
   Object.freeze({ name: "icons/computer.png", path: "src/icons/computer.png", mode: DATA_MODE }),
+  Object.freeze({ name: "icons/theme.png", path: "src/icons/theme.png", mode: DATA_MODE }),
+  Object.freeze({ name: "icons/control.png", path: "src/icons/control.png", mode: DATA_MODE }),
   Object.freeze({
     name: "icons/user-trash.png", path: "src/icons/user-trash.png", mode: DATA_MODE,
   }),

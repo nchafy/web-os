@@ -7,7 +7,9 @@ cannot be built in a browser without breaking something. This script answers the
 real volume:
 
   THE COST    constraint 22 prices `createSyncAccessHandle` at 495 us, 100x a syscall, so a seed
-              pays one per file. 39 files is `USR_ENTRIES.length`, not a figure chosen here. The
+              pays one per file. The file count is READ OUT OF `USR_ENTRIES` at import
+              (`base_file_count`) rather than spelled: it was `39` here beside a sentence saying
+              39 was not a figure chosen here, and by then the base held 123. The
               per-file OPEN time is printed beside the total, because that is the term that scales
               and the mean hides a single slow open.
   THE STATES  boot 1 meets an empty OPFS (`scripts/cdp.py` hands every run a fresh
@@ -45,6 +47,39 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 from cdp import Browser, CDPError  # noqa: E402
 from serve import Handler  # noqa: E402
+
+
+def base_file_count() -> int:
+    """How many files `/usr` mounts, READ OUT OF `USR_ENTRIES` and never written here.
+
+    THE FIGURE WAS A LITERAL AND IT WENT STALE SILENTLY. The clause below was `== 39` beside a
+    docstring saying 39 "is `USR_ENTRIES.length`, not a figure chosen here" — which was true when
+    it was written and is the whole defect: a count derived once and then spelled is a count
+    nothing re-derives. Manual pages took the base to 118 and the light-default change to 123,
+    and this probe is not a registered check, so no sweep said so. `scripts/publish.py` derives
+    `PROVIDER_MANIFEST` from these same `name:` rows; this is that parse, narrowed to a count.
+
+    AN EMPTY PARSE IS A REFUSAL. A regex that stops matching would make this clause `== 0` over a
+    walk that found files, which inverts the defect rather than removing it.
+    """
+    text = (REPO / "src/kernel/providerfs.mjs").read_text(encoding="utf-8")
+    body = re.search(r"USR_ENTRIES\s*=\s*Object\.freeze\(\[(.*?)\]\)", text, re.S)
+    if body is None:
+        raise SystemExit("bench/m19a-seed/probe.py: no `USR_ENTRIES = Object.freeze([..])` in "
+                         "src/kernel/providerfs.mjs, so the base's file count could not be read. "
+                         "If it moved, point this parser at it")
+    names = re.findall(r'name:\s*"([^"]+)"', body.group(1))
+    if not names:
+        raise SystemExit("bench/m19a-seed/probe.py: USR_ENTRIES parsed to no `name:` rows, and a "
+                         "count of zero is an expectation the page cannot fail")
+    if len(names) != len(set(names)):
+        raise SystemExit("bench/m19a-seed/probe.py: USR_ENTRIES has a duplicate `name:`, so a "
+                         "count of rows is not a count of files")
+    return len(names)
+
+
+#: The base's file count, derived at import so a drifted parse fails before a browser is launched.
+BASE_FILES = base_file_count()
 
 READ = """(() => {
   const M = globalThis.M19A || {}
@@ -190,7 +225,8 @@ def report(got: dict, *, ungated: bool) -> int:
            and boot1.get("mode") == "rw", boot1)
     clause("boot 2 of the same OPFS reports rw and NOT fresh",
            boot2.get("mountable") == "rw" and boot2.get("mode") == "rw", boot2)
-    clause("the walk found every row in USR_ENTRIES", walk.get("files") == 39, walk.get("files"))
+    clause("the walk found every row in USR_ENTRIES", walk.get("files") == BASE_FILES,
+           {"walked": walk.get("files"), "USR_ENTRIES": BASE_FILES})
     clause("the copy wrote every file", copy.get("ok") is True
            and copy.get("files") == walk.get("files"), {"ok": copy.get("ok"),
                                                         "why": copy.get("why")})

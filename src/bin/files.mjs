@@ -65,6 +65,8 @@ import {
   DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE, DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
   O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
   MONO_ADVANCE_PER_PX,
+  paletteFor, SCHEME_DEFAULT,
+  SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
 const NAME = "files";
@@ -1127,9 +1129,61 @@ const MENU_PAD = 4;
  * module throws `Cannot access 'SELECT_FILL' before initialization` on import — constraint 301's
  * rule at another door: an entry point goes below every declaration it reads.
  */
-const SELECT_FILL = 0x9fd4a8ff;
-const SELECT_FILL_DIR = 0xe8aa3cff;
-const LIT_FILL = 0x1e2630ff;
+/* THE PALETTE THIS PROGRAM DRAWS WITH, and it is no longer this program's. `PALETTE` in
+ * `src/abi.mjs` is the one definition — the only module `PROGRAM_IMPORTS` admits — so the editor,
+ * the task manager, the trace viewer and the chrome all read these same roles. It is bound here,
+ * ABOVE `FILES_METRICS` for that object's own reason: it is an object literal evaluated at module
+ * load, so everything it names must already be initialised. */
+let pal = paletteFor(SCHEME_DEFAULT);
+/* `BAND` IS DECLARED WITH THESE AND NOT BELOW THE TABLE IT FEEDS. `bindPalette`
+ * ASSIGNS it and is CALLED at module scope, so a `let BAND;` after that call left the
+ * assignment inside the declaration's temporal dead zone: `Cannot access 'BAND' before
+ * initialization`, thrown at load, which took the whole desktop down. `node --check`
+ * parses and does not execute and `scripts/check_pages.py` does the same, so NOTHING in
+ * the fast gates can see it (301). */
+let BAND;
+let SELECT_FILL, SELECT_FILL_DIR, LIT_FILL, PAPER, DESKTOP_PAPER, DESKTOP_INK, OUTLINE, BAND_UNKNOWN, INK, INK_DIM, INK_SELECTED, HEAD_INK, HEAD_RULE, BAND_DIR, FOCUS_RING, BAND_WASH, BAND_EDGE, CRUMB_FILL, CRUMB_LIT, THUMB_PLATE;
+
+/**
+ * BIND THIS MODULE'S COLOUR NAMES TO `scheme`'S PALETTE. THE ONE PLACE THE MAPPING IS WRITTEN.
+ *
+ * `let` AND NOT `const`, WHICH IS WHAT MAKES A SCHEME A SETTING RATHER THAN A DEFAULT — see
+ * `src/bin/editor.mjs`'s `bindPalette`, which carries the argument. A declaration split from its
+ * assignment is not a second copy: each role is still written here exactly once.
+ *
+ * `BAND` IS REBUILT AND NOT REBOUND, because it is a TABLE of colours rather than a name for one.
+ * Reassigning its three values in place would work and would also leave a frozen-looking object
+ * mutating under its readers; a fresh object per scheme is the same shape as `paletteFor`'s own.
+ */
+function bindPalette(scheme, prefersDark = false) {
+  pal = paletteFor(scheme, prefersDark);
+  SELECT_FILL = pal.SELECT_FILL;
+  SELECT_FILL_DIR = pal.SELECT_FILL_DIR;
+  LIT_FILL = pal.LIT_FILL;
+  PAPER = pal.PAPER;
+  DESKTOP_PAPER = pal.DESKTOP_PAPER;
+  DESKTOP_INK = pal.DESKTOP_INK;
+  OUTLINE = pal.OUTLINE;
+  BAND_UNKNOWN = pal.BAND_UNKNOWN;
+  INK = pal.INK;
+  INK_DIM = pal.INK_DIM;
+  INK_SELECTED = pal.INK_SELECTED;
+  HEAD_INK = pal.HEAD_INK;
+  HEAD_RULE = pal.RULE;
+  BAND_DIR = pal.BAND_DIR;
+  FOCUS_RING = pal.FOCUS_RING;
+  BAND_WASH = pal.BAND_WASH;
+  BAND_EDGE = pal.BAND_EDGE;
+  CRUMB_FILL = pal.PLATE;
+  CRUMB_LIT = pal.PLATE_LIT;
+  THUMB_PLATE = pal.PLATE;
+  BAND = Object.freeze({
+    [DOBJ_PNG]: pal.BAND_PNG,
+    [DOBJ_BITMAP]: pal.BAND_BITMAP,
+    [DOBJ_TEXT]: pal.BAND_TEXT,
+  });
+}
+bindPalette(SCHEME_DEFAULT);
 
 export const FILES_METRICS = Object.freeze({
   ROW_H, ROW_GAP, ROW_STRIDE, PAD, HEAD_H, VIEW_TOP, FOOT_H, NAME_X, GLYPH_W, TEXT_PX, FOCUS_INSET,
@@ -1160,56 +1214,38 @@ export const FILES_METRICS = Object.freeze({
   MONO_ADVANCE_PER_PX,
   crumbSegments, crumbHit,
   searchMatch, SEARCH_MAX_DEPTH, SEARCH_MAX_ENTRIES, SEARCH_CHUNK,
-  SELECT_FILL, SELECT_FILL_DIR, LIT_FILL,
+  /* THE BAND COLOURS AS AN ACCESSOR AND NOT AS THREE VALUES, because this object is FROZEN AT
+   * MODULE LOAD and the scheme is not. `www/deskgrid.mjs` and `www/m14.html` read a drawn rect's
+   * rgba and ask this which band it was, which is the right coupling — a page with its own copy of
+   * the green would be a second definition of the program's ink — and three frozen integers would
+   * answer for the scheme the program STARTED in, so every cell would read as unselected one
+   * switch later. A function reads the live binding. */
+  bandColours: () => Object.freeze({
+    select: SELECT_FILL, selectDir: SELECT_FILL_DIR, lit: LIT_FILL,
+  }),
 });
 
-const PAPER = 0x12161cff;
-/**
- * A DESKTOP'S PAPER, AND IT IS NO PAPER AT ALL: fully transparent, so the WALLPAPER is what a
- * reader sees between the icons.
- */
-const DESKTOP_PAPER = 0x00000000;
-const OUTLINE = 0xdde3ebff;
-/** A row's colour IS ITS FORMAT, because that is the only thing a reader can see without text. */
-const BAND = {
-  [DOBJ_PNG]: 0x4a9bd8ff,
-  [DOBJ_BITMAP]: 0x9fd4a8ff,
-  [DOBJ_TEXT]: 0x8a8f98ff,
-};
-const BAND_UNKNOWN = 0x3a3f48ff;
 /* THE INK. A list is read, so the contrast between these and `PAPER` is the whole of whether it
    works — and the selected row inverts, which is what every file manager does. */
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x97a1afff;
-const INK_SELECTED = 0x0b1118ff;
-const HEAD_INK = 0xbcc8d6ff;
-const HEAD_RULE = 0x2a313bff;
 /** A DIRECTORY'S BAND, which is a kind rather than a format: amber, because that is the colour the
  *  shell's folder icon is drawn in (`src/wm/icons.mjs`) and a reader should see one thing. */
-const BAND_DIR = 0xe8aa3cff;
 /** THE KEYBOARD CURSOR'S RING, and it is its own HUE rather than its own brightness: the selection
  *  already owns a filled band outlined in `OUTLINE`, so a second near-white rectangle would make
  *  "focused" and "selected" the same picture — which is the state a press on the header produces,
  *  and the one a reader most needs to tell apart. */
-const FOCUS_RING = 0x8fd0ffff;
 /**
  * THE HOVER'S BAND, AND IT IS A FILL RATHER THAN AN INK.
  */
 /** THE RUBBER BAND: a translucent wash inside a solid edge, which is what makes a band over a lit
  *  or selected row read as a band over it rather than as a third selection colour. The alpha is the
  *  low byte and `cssColor` is what turns it into a canvas `rgba()` (constraint 224). */
-const BAND_WASH = 0x4a9bd83c;
-const BAND_EDGE = 0x8fd0ffff;
 /** THE ADDRESS STRIP'S OWN TWO TONES: the strip is one step off the paper so a reader can see
  *  where it ends, and a segment under the pointer is one step off that. `CRUMB_FILL` doubles as the
  *  search field's and the view button's ground, because they are the same strip. */
-const CRUMB_FILL = 0x1a2027ff;
-const CRUMB_LIT = 0x27313cff;
 /** WHAT A LETTERBOXED THUMBNAIL SITS ON. `thumbFit` keeps the aspect ratio, so a non-square
  *  picture leaves bars inside its cell — and a bar of `PAPER` makes a 64x16 strip read as a drawing
  *  that stopped rather than as the shape of the image. One step off the paper, like `LIT_FILL`:
  *  a plate is a statement about the cell, not a second selection colour. */
-const THUMB_PLATE = 0x1a2027ff;
 
 /**
  * HOW FAR THE POINTER MUST MOVE BEFORE A PRESS BECOMES A DRAG, in CSS pixels.
@@ -2538,11 +2574,25 @@ export async function run(env) {
     });
   };
 
-  /** WHAT THIS PROCESS'S SURFACE IS CLEARED TO, and so what "the backdrop" means inside its own
-   *  drawing. ONE DEFINITION AND TWO READERS — `paint`'s `DL_CLEAR` and the notch `glyph` cuts out
-   *  of a page — because a notch filled in a colour the surface is not cleared to is a dark square
-   *  on the wallpaper rather than a missing corner. See `DESKTOP_PAPER`. */
+  /** WHAT THIS PROCESS'S SURFACE IS CLEARED TO, and so what "the backdrop" means for a row NOTHING
+   *  was drawn under. ONE DEFINITION AND TWO READERS — `paint`'s `DL_CLEAR` and `behindRow` —
+   *  because a notch filled in a colour the surface is not cleared to is a dark square on the
+   *  wallpaper rather than a missing corner. See `DESKTOP_PAPER`. */
   const surfacePaper = () => (desktop ? DESKTOP_PAPER : PAPER);
+
+  /**
+   * WHAT IS ACTUALLY BEHIND ONE ROW'S GLYPH, which is the surface only for a row that was not
+   * filled first. A selected row has a band under it and a lit one a wash, so `glyph`'s notch —
+   * a fill of the background over a fill of the foreground, there being no path op — must be
+   * cut in the band's colour and not in the paper's: a notch in `PAPER` over `SELECT_FILL` is a
+   * white dog-ear on a green row, reported by a reader. ONE EXPRESSION AND TWO CALLERS, and it
+   * is the same decision `detailRow` and `cellItem` already make to draw the band itself.
+   */
+  const behindRow = (row, selected, isLit) => {
+    if (selected) return row.dir ? SELECT_FILL_DIR : SELECT_FILL;
+    if (isLit) return LIT_FILL;
+    return surfacePaper();
+  };
 
   /**
    * A FOLDER OR A PAGE, OUT OF RECTANGLES. There is no image op either, so a 16x16 glyph is what
@@ -2551,7 +2601,7 @@ export async function run(env) {
    * amber a reader learned to read as "directory" is still amber (`src/wm/icons.mjs` draws the
    * shell's folder in the same colour).
    */
-  const glyph = (ops, row, x, y, colour, cell = GLYPH_W) => {
+  const glyph = (ops, row, x, y, colour, cell, behind) => {
     const k = cell / GLYPH_W;
     if (row.dir) {
       fill(ops, x, y + 4 * k, cell, 10 * k, colour);
@@ -2559,9 +2609,9 @@ export async function run(env) {
       return;
     }
     fill(ops, x + 2 * k, y + 1 * k, cell - 5 * k, 13 * k, colour);
-    // The corner, cut back out in the paper colour: the display list has no path op, so a
-    // notch is a fill of the background over a fill of the foreground.
-    fill(ops, x + cell - 6 * k, y + 1 * k, 3 * k, 3 * k, surfacePaper());
+    // The corner, cut back out in WHAT IS BEHIND THIS ROW: the display list has no path op, so a
+    // notch is a fill of the background over a fill of the foreground. `behindRow` says which.
+    fill(ops, x + cell - 6 * k, y + 1 * k, 3 * k, 3 * k, behind);
   };
 
   /**
@@ -2580,7 +2630,7 @@ export async function run(env) {
   /**
    * THE PICTURE FOR ONE ROW: its own bytes if there is a thumbnail, else THE TYPE ICON.
    */
-  const picture = (ops, row, x, y, cell, inkWhenIcon) => {
+  const picture = (ops, row, x, y, cell, inkWhenIcon, behind) => {
     /* THE MODE DECIDES FIRST, AND READING THE CACHE WITHOUT ASKING WAS THE DEFECT. A view change
      * repaints at once and the cache is released on the NEXT fill pass, so the frame drawn
      * immediately after a step down into Details blitted a 96-device-px payload into a 16 CSS px
@@ -2611,7 +2661,7 @@ export async function run(env) {
       drewArt += 1;
       return;
     }
-    glyph(ops, row, x, y, inkWhenIcon, cell);
+    glyph(ops, row, x, y, inkWhenIcon, cell, behind);
     drewIcons += 1;
   };
 
@@ -2647,14 +2697,12 @@ export async function run(env) {
    */
   const detailRow = (rowOps, i, row, selected, cols) => {
     const top = rowTop(i, scroll);
-    if (selected) {
-      fill(rowOps, PAD, top, clientW - PAD * 2, ROW_H,
-        row.dir ? SELECT_FILL_DIR : SELECT_FILL);
-    } else if (i === lit) {
-      fill(rowOps, PAD, top, clientW - PAD * 2, ROW_H, LIT_FILL);
+    const behind = behindRow(row, selected, i === lit);
+    if (selected || i === lit) {
+      fill(rowOps, PAD, top, clientW - PAD * 2, ROW_H, behind);
     }
     const kind = row.dir ? BAND_DIR : (BAND[row.format] || BAND_UNKNOWN);
-    picture(rowOps, row, PAD + 2, top + 2, GLYPH_W, selected ? INK_SELECTED : kind);
+    picture(rowOps, row, PAD + 2, top + 2, GLYPH_W, selected ? INK_SELECTED : kind, behind);
     /* A CUT ROW IS DIMMED, which is Explorer's own statement that a move is pending — and
      * the only one available: the clipboard cannot be asked "is this row's path on you" per
      * frame, so the membership set `toClipboard` kept is what this reads. It changes the NAME's
@@ -2700,20 +2748,25 @@ export async function run(env) {
    * ONE GRID OR LIST CELL: a picture, and the name under it or beside it.
    */
   const cellItem = (rowOps, i, row, selected, cell) => {
-    if (selected) {
-      fill(rowOps, cell.x, cell.y, cell.w, cell.h, row.dir ? SELECT_FILL_DIR : SELECT_FILL);
-    } else if (i === lit) {
-      fill(rowOps, cell.x, cell.y, cell.w, cell.h, LIT_FILL);
+    const behind = behindRow(row, selected, i === lit);
+    if (selected || i === lit) {
+      fill(rowOps, cell.x, cell.y, cell.w, cell.h, behind);
     }
     const kind = row.dir ? BAND_DIR : (BAND[row.format] || BAND_UNKNOWN);
     const cutOut = !!clip && clip.intent === V_CUT && clip.marked.has(row.path);
     const iconX = view.below ? cell.x + (cell.w - view.icon) / 2 : cell.x + 2;
     const iconY = cell.y + (view.below ? 0 : (cell.h - view.icon) / 2);
-    picture(rowOps, row, iconX, iconY, view.icon, selected ? INK_SELECTED : kind);
+    picture(rowOps, row, iconX, iconY, view.icon, selected ? INK_SELECTED : kind, behind);
     const labelX = view.below ? cell.x + 2 : cell.x + view.icon + 6;
     const labelW = view.below ? cell.w - 4 : Math.max(1, cell.w - view.icon - 8);
     const labelY = view.below ? cell.y + view.icon : cell.y + (cell.h - view.lines * LABEL_H) / 2;
-    const ink = selected ? INK_SELECTED : (cutOut ? INK_DIM : INK);
+    /* A DESKTOP'S LABEL TAKES `DESKTOP_INK` AND LOSES THE CUT MARK, and the loss is measured rather
+     * than overlooked: the wallpaper's lightest stop is `#3a74ab`, where white itself measures only
+     * 4.83 against SC 1.4.3's 4.5, so the dimmest ink that still clears the floor there is about
+     * `#f0f3f6` — a dim nobody can see. A selected desktop icon has the band under it and so takes
+     * `INK_SELECTED` like any other row. */
+    const ink = selected ? INK_SELECTED
+      : (desktop ? DESKTOP_INK : (cutOut ? INK_DIM : INK));
     /* AN OPEN RENAME REPLACES THE NAME with the field, in the cell's own label box. The icon stays,
      * which is `detailRow`'s rule for the same reason: the file being renamed is still the file. */
     const field = !!editing && editing.row === i;
@@ -4290,6 +4343,36 @@ export async function run(env) {
 
   markDirStamp();
 
+
+  /* ---- THE COLOUR SCHEME THIS PROCESS DRAWS IN ------------------------------------------------
+   *
+   * THE PATH IS RESOLVED ONCE AND THE VALUE IS RE-READ. `sessionDir` is a `stat`, so resolving it
+   * per signal would charge a syscall for an answer that cannot change inside one process; the FILE
+   * is what changes. `src/bin/editor.mjs` carries the full argument for all of this.
+   *
+   * `prefersDark` IS FALSE AND THAT IS STATED RATHER THAN DEFAULTED: `auto` means "follow the
+   * browser" and `matchMedia` does not exist in a process realm, so a process resolves it to light
+   * and the page's own chrome resolves it properly.
+   */
+  const schemePath = env.std.schemePathFor(env.std.sessionDir(env).dir);
+  let scheme = SCHEME_DEFAULT;
+
+  /** Re-read the setting and rebind. Answers whether the scheme actually CHANGED. */
+  const applyScheme = () => {
+    const got = env.std.readScheme(env, schemePath);
+    account.schemeWhy = got.why;
+    if (got.scheme === scheme) return false;
+    scheme = got.scheme;
+    bindPalette(scheme, false);
+    return true;
+  };
+
+  /* ARMED BEFORE THE FIRST READ, so a switch thrown between the two is not lost: `SIGUSR1` is
+   * absent from `FATAL_DEFAULT`, so a process still on `SIG_DFL` DISCARDS it at the next syscall
+   * entry and would stay on the old scheme until something else woke it. */
+  env.proc.sigaction(SIGUSR1, SIG_HANDLE);
+  applyScheme();
+
   for (;;) {
     if (performance.now() - t0 > ceilingMs) {
       account.why = `ceiling ${ceilingMs} ms reached`;
@@ -4313,9 +4396,14 @@ export async function run(env) {
      * decodes of a view switch would make the icons take most of a second to appear; decoding them
      * all in one turn is what made `scripts/check.py --only m23` read `"l"` for a typed `log`. */
     const waitMs = (walk || artPending > 0) ? 0 : POLL_MS;
-    const r = env.std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], waitMs));
+    const r = env.tty.poll([{ fd: made.fd, events: POLLIN }], waitMs);
     if (typeof r === "number") {
-      if (r === -EINTR) continue;
+      if (r === -EINTR) {
+        // A SIGNAL MEANS THE SETTING MAY HAVE MOVED. `applyScheme` answers whether it
+        // DID, so an unrelated signal costs a file read and not a repaint.
+        if (applyScheme()) paint();
+        continue;
+      }
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }

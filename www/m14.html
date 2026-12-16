@@ -784,10 +784,11 @@ async function proofMouse (k, host) {
   evidence.rects = desk.surface.report().rects.map((r) => ({
     fill: r.fill, x: r.x, y: r.y, w: r.w, h: r.h, rgba: r.rgba.toString(16),
   }))
+  const band = FILES_METRICS.bandColours()
   evidence.wantFills = {
-    select: FILES_METRICS.SELECT_FILL.toString(16),
-    selectDir: FILES_METRICS.SELECT_FILL_DIR.toString(16),
-    lit: FILES_METRICS.LIT_FILL.toString(16),
+    select: band.select.toString(16),
+    selectDir: band.selectDir.toString(16),
+    lit: band.lit.toString(16),
     cell0: boxOfCellCss(geom, { lane: 0, run: 0 }),
     scale: Math.round(scaleOf(desk) * 1000) / 1000,
   }

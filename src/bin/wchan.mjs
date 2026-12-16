@@ -57,6 +57,8 @@ import {
   SYS_NAME, unpackI64,
   F_SINK, F_FILE, F_PIPE_R, F_PIPE_W, F_TTY, F_WIN, F_SYNTH, F_TMP, F_PTY_M, F_DATA,
   REARM_MS, HB_MISS_LIMIT, HB_PERIOD_MS,
+  SCHEME_DEFAULT,
+  SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
 import {
@@ -67,6 +69,7 @@ import {
   parseKeyed, parseTrace, pressVerb, releaseVerb, rendezvous, treeOrder, verbOf,
   visibleRows,
   render,
+  bindPalette,
 } from "/src/views/wchan.mjs";
 
 export function run(env) {
@@ -303,6 +306,35 @@ export function run(env) {
   /* ── the loop ──────────────────────────────────────────────────────────────────────────────── */
   let lastWake = performance.now();
   let why = "";
+
+  /* ---- THE COLOUR SCHEME THIS PROCESS DRAWS IN ------------------------------------------------
+   *
+   * THE PATH IS RESOLVED ONCE AND THE VALUE IS RE-READ. `sessionDir` is a `stat`, so resolving it
+   * per signal would charge a syscall for an answer that cannot change inside one process; the FILE
+   * is what changes. `src/bin/editor.mjs` carries the full argument for all of this.
+   *
+   * `prefersDark` IS FALSE AND THAT IS STATED RATHER THAN DEFAULTED: `auto` means "follow the
+   * browser" and `matchMedia` does not exist in a process realm, so a process resolves it to light
+   * and the page's own chrome resolves it properly.
+   */
+  const schemePath = env.std.schemePathFor(env.std.sessionDir(env).dir);
+  let scheme = SCHEME_DEFAULT;
+
+  /** Re-read the setting and rebind. Answers whether the scheme actually CHANGED. */
+  const applyScheme = () => {
+    const got = env.std.readScheme(env, schemePath);
+    if (got.scheme === scheme) return false;
+    scheme = got.scheme;
+    bindPalette(scheme, false);
+    return true;
+  };
+
+  /* ARMED BEFORE THE FIRST READ, so a switch thrown between the two is not lost: `SIGUSR1` is
+   * absent from `FATAL_DEFAULT`, so a process still on `SIG_DFL` DISCARDS it at the next syscall
+   * entry and would stay on the old scheme until something else woke it. */
+  env.proc.sigaction(SIGUSR1, SIG_HANDLE);
+  applyScheme();
+
   for (;;) {
     if (performance.now() - lastWake > ceiling) {
       why = `idle for ${ceiling} ms`;
@@ -315,7 +347,12 @@ export function run(env) {
     }
     const got = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
     if (typeof got === "number") {
-      if (got === -EINTR) continue;
+      if (got === -EINTR) {
+        // A SIGNAL MEANS THE SETTING MAY HAVE MOVED. `applyScheme` answers whether it
+        // DID, so an unrelated signal costs a file read and not a repaint.
+        if (applyScheme()) paint();
+        continue;
+      }
       if (got < 0) { why = `poll: ${std.errnoName(got)}`; break; }
       continue;
     }

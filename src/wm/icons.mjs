@@ -18,7 +18,7 @@
 import {
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM, WICON_TERMINAL,
   WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_DOOM,
-  WICON_SEARCH, WICON_LIMIT,
+  WICON_THEME, WICON_CONTROL, WICON_SEARCH, WICON_LIMIT,
 } from "../abi.mjs";
 
 /**
@@ -34,6 +34,7 @@ const ICON_BY_PROG = Object.freeze({
   imgview: WICON_IMAGE,
   desktop: WICON_COMPUTER,
   clip: WICON_TEXT,
+  control: WICON_CONTROL,
   /* The observability window. Without this row the Inspector's desktop launcher draws the glass
    * and its caption, taskbar button and jump list draw the generic executable, because an
    * `Icon=` in a `.desktop` entry reaches the DESKTOP's row and nothing the shell draws. */
@@ -95,6 +96,8 @@ export const ICON_NAME = Object.freeze({
   [WICON_TRASH]: "Recycle Bin",
   [WICON_SEARCH]: "Search",
   [WICON_DOOM]: "Doom",
+  [WICON_THEME]: "Appearance",
+  [WICON_CONTROL]: "Control Panel",
 });
 
 /**
@@ -305,6 +308,53 @@ const DRAWINGS = {
       <path d="M22 20h3v8h-3zM26 20h3v8h-3zM23 20h5v2h-5zM23 26h5v2h-5z"/>
       <path d="M31 20h3v8h-3zM35 20h3v8h-3zM32 20h5v2h-5zM32 26h5v2h-5z"/>
     </g>`,
+
+  /**
+   * THE SCHEME ITSELF: one square, cut on the diagonal, light on one side and dark on the other.
+   *
+   * IT IS NOT A SUN AND NOT A MOON. Those stand for the two STATES, so whichever one is drawn names
+   * the state the reader is not in — and a tray icon that changes picture when the scheme changes is
+   * one more thing for a re-skin to keep in step. A split square is the SUBJECT and is the same
+   * drawing in both schemes, which is what `scripts/mkicons.py` has to reproduce byte for byte.
+   *
+   * The split runs top-left to bottom-right so the light half is under a window's own light, which
+   * is the direction every other drawing here is lit from.
+   */
+  [WICON_THEME]: (u) => `
+    <defs>
+      <clipPath id="c-theme-${u}">
+        <rect x="7" y="10" width="34" height="28" rx="3"/>
+      </clipPath>
+    </defs>
+    <g clip-path="url(#c-theme-${u})">
+      <rect x="7" y="10" width="34" height="28" fill="#f4f8fc"/>
+      <path d="M41 10v28H7z" fill="#2b3a4a"/>
+    </g>
+    <rect x="7" y="10" width="34" height="28" rx="3" fill="none" stroke="#5b7d9c"
+      stroke-width="1.2"/>
+    <path d="M7 38 41 10" fill="none" stroke="#5b7d9c" stroke-width="1.2"/>`,
+
+  /* TWO SLIDERS AND NOT THREE, and the count is a legibility decision rather than a drawing one.
+   * These are rendered at 16 px in a start-menu row and at 32 in a jump list, so a third track
+   * would put three 1.2-wide strokes inside 10 px of height and the gaps close up. The KNOB is
+   * taller than its track for the same reason: at 16 px a knob the track's height is a thicker
+   * patch of line and not a control. Its frame is `WICON_THEME`'s box and stroke, which is what
+   * says the two belong to one family while the contents say they are different things. */
+  [WICON_CONTROL]: (u) => `
+    <defs>
+      <linearGradient id="g-ctl-${u}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef4fa"/>
+        <stop offset="1" stop-color="#d8e4f0"/>
+      </linearGradient>
+    </defs>
+    <rect x="7" y="10" width="34" height="28" rx="3" fill="url(#g-ctl-${u})" stroke="#5b7d9c"
+      stroke-width="1.2"/>
+    <path d="M13 20h22M13 29h22" fill="none" stroke="#8ea4bd" stroke-width="1.2"
+      stroke-linecap="round"/>
+    <rect x="18" y="16" width="5" height="8" rx="1.5" fill="#2b6cb0" stroke="#1f4e7a"
+      stroke-width="1"/>
+    <rect x="27" y="25" width="5" height="8" rx="1.5" fill="#2b6cb0" stroke="#1f4e7a"
+      stroke-width="1"/>`,
 };
 
 /** The id to draw for anything unknown. A row whose icon this file does not have must still be

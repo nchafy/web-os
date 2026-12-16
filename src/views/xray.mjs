@@ -28,6 +28,7 @@ import {
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME, errName,
   monoFit as abiMonoFit, clipTo as abiClipTo,
+  paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
 import {
@@ -228,29 +229,15 @@ function colFrameOf(box, off) {
     XRAY_METRICS.tableRightFor(box.w, off), TEXT_PX - 1);
 }
 
-const PAPER = 0x0e1217ff;
-const INK = 0xe8edf4ff;
-const INK_DIM = 0x9aa5b4ff;
-const HEAD_INK = 0xbcc8d6ff;
-const RULE = 0x29313cff;
-const CURSOR_FILL = 0x2d4a6bff;
-
-const OUTLINE = 0x9fc6f0ff;
-/** The bottom band's paper and the right pane's, a shade off `PAPER` so a split reads as two
- *  regions without a second rule. */
-const BAND_PAPER = 0x141a21ff;
-/** THE TIMELINE'S TRACK: darker than the band so the refusal ticks on it read. */
-const TRACK_FILL = 0x1d242dff;
-/** A FAILED CALL'S INK. A negative `r0` is an errno and is the one thing in the list a reader
- *  scans for, so it gets the one warm colour — `src/bin/top.mjs`' zombie ink, for the same
- *  reason: the colour is the only way a table says that at a glance. */
-const FAIL_INK = 0xe8946cff;
-/** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise, so
- *  they are drawn rather than hidden — but a reader looking for what the SYSTEM did should not have
- *  to subtract this program by eye. */
-const SELF_INK = 0x6b7684ff;
-/** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
-const INSIDE_INK = 0xc8b06cff;
+/* THE PALETTE, BOUND AND NOT OWNED. `PALETTE` in `src/abi.mjs` holds these roles once, for every
+ * program and for the chrome; this file names them locally so each draw site still reads as prose
+ * about its own surfaces.
+ *
+ * The seed call below is module-scope work this file's header forbids, and it is permitted on the
+ * measurement `src/views/syscount.mjs`' own palette comment carries. */
+let pal = paletteFor(SCHEME_DEFAULT);
+let PAPER, INK, INK_DIM, HEAD_INK, RULE, CURSOR_FILL, OUTLINE, BAND_PAPER, TRACK_FILL;
+let FAIL_INK, SELF_INK, INSIDE_INK;
 
 /**
  * The palette the observability views share, published so a second drawer over the same pictures
@@ -259,10 +246,12 @@ const INSIDE_INK = 0xc8b06cff;
  * All four views declare these five privately and identically. This exports that fact rather than
  * closing the duplication: closing it needs one module all four import, and the remaining copies
  * are recorded in `CLAUDE.md` under known second copies.
+ *
+ * IT IS REBUILT PER BIND AND NOT SNAPSHOTTED AT MODULE SCOPE, for the reason `VERDICTS` carries: a
+ * frozen object made once holds the FIRST scheme's colours, so a reader of it draws last scheme's
+ * strip beside this scheme's panes with nothing raised anywhere.
  */
-export const VIEW_INK = Object.freeze({
-  PAPER, INK, INK_DIM, HEAD_INK, RULE, CURSOR_FILL, BAND_PAPER,
-});
+export let VIEW_INK;
 
 /**
  * THE FOUR VERDICTS AND THEIR MARKS, which are `docs/LEARNING-MODE.md` §7's own — `● live
@@ -277,12 +266,59 @@ export const VIEW_INK = Object.freeze({
  * from a native system — not missing, not faithful, reversed. It gets its own ink because a reader
  * who read it as `live` would carry the wrong lesson away.
  */
-const VERDICTS = Object.freeze({
-  live: { mark: "●", ink: 0x8fd49bff },
-  partial: { mark: "◐", ink: 0xe3cc74ff },
-  inverted: { mark: "◑", ink: 0xd99adeff },
-  absent: { mark: "○", ink: 0x8f9aa8ff },
-});
+let VERDICTS;
+
+/**
+ * BIND THIS MODULE'S COLOUR NAMES TO `scheme`'S PALETTE. THE ONE PLACE THE MAPPING IS WRITTEN.
+ *
+ * `let` AND NOT `const`, WHICH IS WHAT MAKES A SCHEME A SETTING RATHER THAN A DEFAULT: these were
+ * read once at module load, so a reader who switched got it on the next program they opened and on
+ * nothing already on screen. `src/bin/editor.mjs`'s own `bindPalette` carries the full argument.
+ * A declaration split from its assignment is not a second copy -- each role is written here once.
+ *
+ * IT IS EXPORTED BECAUSE THE PROCESS OWNS THE SIGNAL AND THIS FILE OWNS THE COLOURS. A view issues
+ * no syscall and reads no setting, so `src/bin/xray.mjs` and `src/bin/inspect.mjs` each read the
+ * scheme and call this; the drawing stays one definition and neither program holds a colour.
+ */
+export function bindPalette(scheme, prefersDark = false) {
+  pal = paletteFor(scheme, prefersDark);
+  /* THE VERDICT TABLE HOLDS ONE SCHEME-DEPENDENT FIELD PER ROW, so it is rebuilt here for
+   * `src/bin/files.mjs`'s `BAND` reason. The MARKS are not the scheme's — `●` is `●` in either —
+   * and `XRAY_METRICS` publishes this object, so a reader that cached the old one would draw last
+   * scheme's inks beside this scheme's paper. */
+  VERDICTS = Object.freeze({
+    live: { mark: "●", ink: pal.VERDICT_LIVE },
+    partial: { mark: "◐", ink: pal.VERDICT_PARTIAL },
+    inverted: { mark: "◑", ink: pal.VERDICT_INVERTED },
+    absent: { mark: "○", ink: pal.VERDICT_ABSENT },
+  });
+  PAPER = pal.PAPER;
+  INK = pal.INK;
+  INK_DIM = pal.INK_DIM;
+  HEAD_INK = pal.HEAD_INK;
+  RULE = pal.RULE;
+  CURSOR_FILL = pal.SELECT_PLATE;
+  OUTLINE = pal.FOCUS_RING;
+  /** The bottom band's paper and the right pane's, a shade off `PAPER` so a split reads as two
+   *  regions without a second rule. */
+  BAND_PAPER = pal.PLATE;
+  /** THE TIMELINE'S TRACK: darker than the band so the refusal ticks on it read. */
+  TRACK_FILL = pal.PLATE_LIT;
+  /** A FAILED CALL'S INK. A negative `r0` is an errno and is the one thing in the list a reader
+   *  scans for, so it gets the one warm colour — `src/bin/top.mjs`' zombie ink, for the same
+   *  reason: the colour is the only way a table says that at a glance. */
+  FAIL_INK = pal.FAIL_INK;
+  /** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise,
+   *  so they are drawn rather than hidden — but a reader looking for what the SYSTEM did should
+   *  not have to subtract this program by eye. */
+  SELF_INK = pal.SELF_INK;
+  /** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
+  INSIDE_INK = pal.INSIDE_INK;
+  VIEW_INK = Object.freeze({
+    PAPER, INK, INK_DIM, HEAD_INK, RULE, CURSOR_FILL, BAND_PAPER,
+  });
+}
+bindPalette(SCHEME_DEFAULT);
 
 /** THE THREE HONESTY CATEGORIES, `docs/LEARNING-MODE.md` §2's own. A claim about THE VIEW. An
  *  array because the order is the document's and a lesson's value is matched against it. */
@@ -1069,7 +1105,15 @@ export const XRAY_METRICS = Object.freeze({
   COLUMNS, colX, ARG0_IS,
   columnOfX: (xCss, right) => COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5) || null,
   monoFit, clipTo, wrap, parseTrace, parseKeyed, pairCalls, stateAt, sentenceFor,
-  VERDICTS, HONESTIES,
+  /* THE VERDICT TABLE AS AN ACCESSOR AND NOT AS A VALUE, because this object is FROZEN AT MODULE
+   * LOAD and the scheme is not. `bindPalette` rebuilds `VERDICTS`, so a shorthand property here
+   * would hold the table the FIRST scheme built and every verdict would be inked for the scheme
+   * the program started in. A getter reads the live binding and leaves `www/m32.html` and
+   * `bench/m32-xray/probe.mjs` reading `XRAY_METRICS.VERDICTS` exactly as they already do —
+   * `src/bin/files.mjs`' `bandColours` is the same fix, as a function because its readers were
+   * new. `HONESTIES` is a frozen list of words and carries no colour, so it stays a value. */
+  get VERDICTS() { return VERDICTS; },
+  HONESTIES,
 });
 
 /**

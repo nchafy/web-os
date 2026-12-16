@@ -18,6 +18,9 @@ import { FILES_METRICS } from "/src/bin/files.mjs";
  * figure is the program's to declare, not this table's to restate. */
 import { INTERVAL_MS_DEFAULT } from "/src/bin/fbtest.mjs";
 import { HOME_DIR } from "/src/libos/std.mjs";
+/* THE DEFAULT SCHEME, for a boot report that carried none. From the ABI because that is its
+ * one definition and the page is one of its three readers. */
+import { SCHEME_DEFAULT } from "/src/abi.mjs";
 import {
   bootKernel, spawnProgram, until, sleep, gestureAsker, resultOf, ask,
 } from "/www/pagekernel.mjs";
@@ -132,6 +135,13 @@ export const PROGRAMS = Object.freeze({
   xray: {
     url: "/src/bin/xray.mjs",
     argv: (ms) => ["xray", "-c", String(ms)],
+  },
+  /** The control panel: one page, Appearance, which is a window over `color-scheme`. Staged by a
+   *  page that wants to drive the third switch; the shell reaches it from the desktop's own context
+   *  menu and the start menu without a row here. */
+  control: {
+    url: "/src/bin/control.mjs",
+    argv: (ms) => ["control", "-c", String(ms)],
   },
   /**
    * The filesystem's own structure: which inode a name reaches, which names reach one inode, which
@@ -379,6 +389,120 @@ export function seedState(up, say = () => {}, report = null) {
     store, storeWhy: (up && up.fs && up.fs.storeWhy) || "" };
 }
 
+/* ---- the colour scheme, as the chrome reads it ----------------------------------------------- */
+
+/**
+ * WHAT SCHEME THE CHROME MUST DRAW IN, out of the boot report: `{scheme, fromFile, why, prefersDark}`.
+ *
+ * `seedState`'s shape and for its reason: the kernel publishes what it found and the page reads it
+ * in ONE place, so a second reader of the boot report is not a second thing to keep in step.
+ *
+ * `prefersDark` IS THE PAGE'S OWN AND IS READ HERE AND NOT IN THE KERNEL. `SCHEME_NO_PREFERENCE`
+ * resolves against the browser's preference and `matchMedia` exists on the page and nowhere else —
+ * not in a kernel worker and not in a process realm (M6 strips it). So `auto` means the browser's
+ * answer for the chrome, and `SCHEME_DEFAULT` for every program, and that asymmetry is stated rather
+ * than hidden: a reader on `auto` with a dark browser gets dark frames around light interiors until
+ * a process has a way to ask, which needs a syscall nobody has argued for.
+ *
+ * It is SAID only when something was wrong, because a scheme that loaded is not news.
+ */
+export function schemeState(up, say = () => {}, report = null) {
+  const got = (up && up.scheme) || null;
+  const scheme = got && Number.isInteger(got.scheme) ? got.scheme : SCHEME_DEFAULT;
+  const why = (got && got.why) || "";
+  if (why) {
+    say(`SCHEME: ${why}`);
+    if (report && Array.isArray(report.notes)) report.notes.push(`scheme: ${why}`);
+  }
+  return {
+    scheme,
+    fromFile: !!(got && got.fromFile),
+    why,
+    path: (got && got.path) || "",
+    prefersDark: prefersDarkNow(),
+  };
+}
+
+/** Whether the BROWSER prefers dark, right now. Asked per call and never cached, `#focusKeyboard`'s
+ *  rule (370): a reader can change their system theme while this page is open, and a value read at
+ *  load says nothing about one read an hour later. `matchMedia`'s absence answers false rather than
+ *  throwing — a page with no media query still has to draw. */
+export function prefersDarkNow() {
+  return typeof matchMedia === "function"
+    && matchMedia("(prefers-color-scheme: dark)").matches === true;
+}
+
+/**
+ * Hand the chrome a scheme, and say whether anything moved: `{scheme, prefersDark, sheets}`.
+ *
+ * THE ONE ROUTE FROM A SETTING TO A FRAME. `aero.applyScheme` rebinds the module's palette and
+ * rewrites every generated `style#aero-skin`; this wraps it so the page has one call to make from
+ * three places — the boot, the poll below, and a switch.
+ */
+export function wearScheme(state, doc = document) {
+  const sheets = aero.applyScheme(state.scheme, state.prefersDark, doc);
+  return { scheme: state.scheme, prefersDark: state.prefersDark, sheets: sheets.length };
+}
+
+/**
+ * HOW OFTEN THE CHROME RE-READS THE SETTING, in ms.
+ *
+ * A POLL AND NOT AN EVENT, AND THE REASON IS THE DIVISION THIS OS IS BUILT ON. The setting is
+ * changed by a PROCESS — `color-scheme` at a prompt, or the control panel — and a process reaches
+ * the system only through the syscall channel, which has no route to the page. The kernel could be
+ * made to notice a write to one path and post about it, and that would be the kernel holding a
+ * userland convention: it would have to know which file is a colour scheme.
+ *
+ * So the page asks. One `scheme-read` per second, the interval the Superbar's clock already ticks
+ * at, because a reader who types `color-scheme dark` should not watch the frames lag the windows by
+ * longer than it takes to look up. The cost is one `postMessage` pair and one 256-byte read per
+ * second; what it buys is that the chrome has no second source for this fact.
+ */
+export const SCHEME_POLL_MS = 1000;
+
+/**
+ * Watch the setting and re-skin the chrome when it moves. Returns `{stop, state, reskins}` — a live
+ * object, because a caller that wants to know whether the poll ever fired has nowhere else to read
+ * it and a check that cannot see the count would pass over a poll that never ran.
+ *
+ * THE POLL IS SKIPPED WHILE ONE IS IN FLIGHT. `expect` splices the first matching message out of a
+ * shared queue, so two overlapping `scheme-read` waits would race for one reply and leave the loser
+ * to time out on a reply that had already been delivered and consumed — `resultOf`'s own hazard, one
+ * verb along.
+ */
+export function watchScheme(k, state, opts = {}) {
+  const doc = opts.doc || document;
+  const every = opts.everyMs || SCHEME_POLL_MS;
+  const out = { stop: () => {}, state, reskins: 0, polls: 0, failures: 0 };
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      k.post({ t: "scheme-read" });
+      const m = await k.expect("scheme-read", every * 4);
+      out.polls += 1;
+      const next = schemeState({ scheme: m.scheme });
+      // THE BROWSER'S PREFERENCE IS PART OF THE TEST AND NOT ONLY THE FILE'S WORD: a reader on
+      // `auto` who flips their system theme has changed what the chrome must draw without touching
+      // the file at all, and a comparison on `scheme` alone would never notice.
+      if (next.scheme !== out.state.scheme || next.prefersDark !== out.state.prefersDark) {
+        out.state = next;
+        wearScheme(next, doc);
+        out.reskins += 1;
+      }
+    } catch (e) {
+      // COUNTED AND NOT SWALLOWED. A poll that stopped answering means the chrome is frozen at
+      // whatever it last wore, which is a working-looking desktop with a dead switch.
+      out.failures += 1;
+    } finally {
+      busy = false;
+    }
+  }, every);
+  out.stop = () => clearInterval(timer);
+  return out;
+}
+
 /* ---- the provider mounts, and whether their bytes are one build (358) ----------------------- */
 
 /** The provider mounts a boot makes, as DATA: where each lands, and its field in `m3-state`.
@@ -549,9 +673,18 @@ export async function bootShell(opts) {
   const host = new WinHost({ into, post: (m) => k.post(m) });
   k.on((m) => { host.handle(m); });
   aero.install(into);
+  /* THE STORED SCHEME, WORN BEFORE THE FIRST FRAME AND AFTER `install`. `aero.applyScheme` rewrites
+   * the generated sheet, so there has to be one to rewrite; and it runs before any window exists so
+   * no frame is ever painted in a scheme the reader did not choose and then corrected on screen. */
+  report.scheme = schemeState(k.events.find((m) => m.t === "up"), say, report);
+  report.schemeWorn = wearScheme(report.scheme);
   const shell = taskbar ? new Taskbar({ into, host }) : null;
   report.host = host;
   if (shell) report.shell = shell;
+  /* AND THEN THE CHROME FOLLOWS THE FILE. Started here rather than in `stageDesktop` because a page
+   * that boots a shell without staging programs still has frames to re-skin, and stopped by nobody:
+   * it is one timer for the life of the document, as the Superbar's clock is. */
+  report.schemeWatch = watchScheme(k, report.scheme);
   return { k, host, shell };
 }
 
