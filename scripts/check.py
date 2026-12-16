@@ -35,6 +35,7 @@ import datetime
 import difflib
 import functools
 import http.server
+import inspect
 import io
 import itertools
 import json
@@ -16330,6 +16331,10 @@ def parse(argv: Optional[List[str]]):
     ap.add_argument("--daemon-timeout", type=float, default=600.0, metavar="S",
                     help="how long --via-daemon waits for an answer before reporting that it "
                          "does not know what the daemon measured.")
+    ap.add_argument("--where", action="append", default=[], metavar="NAME",
+                    help="print where a check is defined - file, first line, last line - and "
+                         "exit. This file is 24,000 lines and every agent that wants one "
+                         "milestone greps all of them; the registry already knows the answer.")
     ap.add_argument("--list", action="store_true", help="print the registry and exit")
     ap.add_argument("--controls", action="store_true",
                     help="print the control audit and exit")
@@ -16362,6 +16367,31 @@ def select(only: List[str]) -> Tuple[Tuple[Check, ...], Tuple[Check, ...]]:
     wanted = {by_name(name).name for name in only}
     return (tuple(c for c in registered() if c.name in wanted),
             tuple(c for c in registered() if c.name not in wanted))
+
+
+def _where(names: List[str]) -> int:
+    """Each named check's definition as an address a reader can open.
+
+    Derived from the function object, never a recorded table: a table of line numbers in a file
+    this size is wrong by the next commit, and a wrong address is worse than no address.
+    """
+    for name in names:
+        try:
+            candidate = by_name(name)
+        except UnknownCheck as error:
+            print("check.py: %s" % error, file=sys.stderr)
+            return 2
+        try:
+            lines, first = inspect.getsourcelines(candidate.func)
+        except (OSError, TypeError) as error:
+            print("check.py: %s is registered but its source could not be read: %s"
+                  % (name, error), file=sys.stderr)
+            return 3
+        source = inspect.getsourcefile(candidate.func) or "?"
+        print("%s  %s:%d-%d  (%d lines, milestone %s, document %s)"
+              % (name, _relative(pathlib.Path(source)), first, first + len(lines) - 1,
+                 len(lines), candidate.milestone, candidate.document))
+    return 0
 
 
 def _list() -> None:
@@ -16428,6 +16458,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(error, file=sys.stderr)
         return 3
 
+    if args.where:
+        return _where(args.where)
     if args.list:
         _list()
         return 0
