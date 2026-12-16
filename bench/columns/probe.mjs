@@ -207,7 +207,8 @@ async function clauses(C, views = {}) {
   /* ...and the self-check is a THROW and not a returned complaint. A module that collected its
      failures and loaded anyway would publish a table it had itself refused. */
   const refusal = await loadsWith([
-    ["      chars: c.max === undefined ? fit : Math.min(fit, c.max),", "      chars: fit,"],
+    ["      chars: charsOf(c, room, Boolean(c.right) && facingAt(i)),",
+      "      chars: colChars(Math.max(0, room), size),"],
   ]);
   clauseThat("the module refuses to load when a cell may outgrow its column's max",
     typeof refusal === "string" && refusal.includes("src/views/columns.mjs"),
@@ -261,6 +262,24 @@ async function clauses(C, views = {}) {
   clause("...while a cell that fits is returned whole", colCell("ab", tight[0]), "ab");
   clause("an empty budget draws NOTHING rather than one glyph of a figure",
     colCell("12345", { chars: 0 }), "");
+
+  /* Two columns facing in one gap, at the narrowest a bound will admit for such a pair: each keeps
+     the floor, and the RIGHT-aligned one is what gives. `colGapFloor(2)` holds two floors and
+     neither column's max, so a first pass that took its max there left the other 3 characters where
+     the floor is 4 -- measured as `xray`'s `RESULT` and `syscount`'s `CALL`, at the exact positions
+     their own bounds admit.
+     A fixture and not a view, deliberately: this is the clause that tells the SPLIT apart from the
+     bound, and the two are separate repairs. `greedy-first-pass` moves it; `anchor-gap-only`, which
+     breaks the bound instead, leaves it intact. */
+  const pairGap = C.colGapFloor(2);
+  const split = colFrame(
+    [{ head: "NAME", x: 0, right: false, max: 20 },
+      { head: "N", fromRight: 0, right: true, max: 8 }],
+    [{ id: "col:N", pos: pairGap }], pairGap, 11,
+  );
+  clauseThat("two columns facing in one gap each keep the floor, and the right-aligned one gives",
+    split.every((c) => c.chars >= COL_MIN_CHARS) && split[1].chars < 8,
+    `${split.map((c) => `${c.head}:${c.chars}`).join(" ")} in ${pairGap} px`);
 
   /* A clipped cell must SAY it was clipped, which is the one reading this feature could otherwise
      invent. `clock_nanosleep` cut to `clock_nano` is a syscall name a reader can believe, and
@@ -320,6 +339,10 @@ async function clauses(C, views = {}) {
     }
     const W = 900;
     const H = 560;
+    /* The narrow extreme, for the clauses that are about the table rather than about the module. A
+       layout verified at one width is verified at one width, and a `fromRight` anchor moves with
+       the edge: 700 px is the narrowest all three views still resolve a full table at. */
+    const NARROW_W = 700;
     const bud = M.colBudgetFor(W, H, {});
     clauseThat(`${v.id} publishes a budget for every column it draws`,
       bud.length === M.COLUMNS.length && bud.every((c) => Number.isFinite(c.chars)),
@@ -467,6 +490,30 @@ async function clauses(C, views = {}) {
     clauseThat(`...and every ${v.id} boundary keeps a zone a finger or pointer can hit`,
       fr.every((r) => r.grab >= C.COL_GRAB_MIN),
       fr.map((r) => `${r.id}:${r.grab}`).join(" "));
+    /* ...and every boundary it DRAWS can be moved. A hairline drawn in the header, sitting in a
+       grab zone, whose two bounds have collapsed onto its own resting anchor is the live-looking
+       control that silently does nothing -- and `colSeams` already omits the column anchored at the
+       table's right edge for exactly that reason, so a boundary with nowhere to go belongs with it.
+       Asked in the reader's own unit and never in pixels: the test is whether dragging to either
+       bound re-cuts some cell, because a boundary with four pixels of travel moves one column's ink
+       by less than a glyph and changes no figure anywhere.
+       At BOTH widths, because the narrow one is a different table: a `fromRight` column's left gap
+       shrinks with the window, so `syscount`'s `col:CALLS` was immovable at 700 px and movable at
+       900 -- 8 of the 15 against 7, two readings of one tree. `shipped-reserve` is that world. */
+    const immovable = [];
+    for (const w of [W, NARROW_W]) {
+      const rest = M.colBudgetFor(w, H, {}).map((c) => c.chars).join(",");
+      for (const r of M.seamFrameFor(w, H, {}).filter((s) => s.id.startsWith("col:"))) {
+        const moves = [r.lo - r.pos, r.hi - r.pos].some((d) => M.colBudgetFor(w, H, { [r.id]: d })
+          .map((c) => c.chars).join(",") !== rest);
+        if (!moves) immovable.push(`${r.id}@${w} room ${(r.hi - r.lo).toFixed(1)}`);
+      }
+    }
+    clauseThat(`...and every ${v.id} boundary it draws can be moved`,
+      immovable.length === 0,
+      immovable.slice(0, 4).join("; ")
+      || `${fr.length} boundaries at ${W} and at ${NARROW_W}, room at ${W} `
+      + fr.map((r) => Math.round(r.hi - r.lo)).join(","));
     /* A drag moves the picture. The boundary is dragged hard enough to pass the neighbour's own
        content, so the budget has to move -- a small drag is absorbed by the slack between a
        column's max and its room, which is the sample that agrees in both worlds. */
@@ -522,7 +569,8 @@ const CONTROLS = [
   {
     name: "budget-ignores-max",
     mod: await patched(
-      ["      chars: c.max === undefined ? fit : Math.min(fit, c.max),", "      chars: fit,"],
+      ["      chars: charsOf(c, room, Boolean(c.right) && facingAt(i)),",
+        "      chars: colChars(Math.max(0, room), size),"],
       /* A SECOND needle, because the module's own `selfTest` refuses to load in this world -- which
          is the stronger guarantee and is asserted as its own clause below. Without it the control
          cannot be imported and scores nothing. */
@@ -532,14 +580,19 @@ const CONTROLS = [
       + "op budget is `textOpCount(c.max)` a cell, so a row can cost more ops than it was priced "
       + "for, and a batch one op past `DL_MAX_OPS` draws nothing at all (293) -- a blank window "
       + "with no error anywhere",
-    /* TWO clauses, and the third is deliberately NOT declared -- the control named it and the run
-       refused, which is what established the distinction. The refusal clause patches the REAL
-       module through `loadsWith` rather than reading the control's, so it answers the same in every
-       world by construction: it is a clause about the module's self-check, not about this needle.
-       Declaring it scored a world it cannot see. */
+    /* The refusal clause is deliberately NOT declared -- the control named it and the run refused,
+       which is what established the distinction. That clause patches the REAL module through
+       `loadsWith` rather than reading the control's, so it answers the same in every world by
+       construction: it is a clause about the module's self-check, not about this needle. Declaring
+       it scored a world it cannot see.
+       The facing split IS declared, and it is a real consequence rather than slack: a right-aligned
+       column with no cap takes every character the gap holds, so the column facing it keeps no
+       floor
+       either. Two symptoms of one missing cap. */
     moves: [
       "a capped column is never given more than its max",
       "the module's own selfTest is empty",
+      "two columns facing in one gap each keep the floor, and the right-aligned one gives",
     ],
   },
   {
@@ -613,18 +666,68 @@ const CONTROLS = [
   {
     name: "anchor-gap-only",
     ...await patchedViews([
-      "  if (!intruder || !intruder.right) return 0;\n  return colInk(",
-      "  if (!intruder || !intruder.right) return 0;\n  return 0 * colInk(",
+      "dir * colGapFloor(floorsIn(before, after));",
+      "dir * colGapFloor(0 * floorsIn(before, after));",
     ]),
-    why: "a bound floors the distance between two ANCHORS and not the room a column gets, "
-      + "which is the tree a reader met: a right-aligned column's ink falls to the LEFT of its own "
-      + "boundary, so dragging `col:CALLS` to a position its own `lo` admits left `CALL` with 0 "
-      + "characters and the column drew nothing at all",
+    why: "a bound floors the distance between two ANCHORS -- at the grab zones alone -- and "
+      + "not the room a column gets, which is the tree a reader met: a right-aligned column's "
+      + "ink falls to the LEFT of its own boundary, so dragging `col:CALLS` to a position its "
+      + "own `lo` admits left `CALL` with 0 characters and it drew nothing at all. It leaves the "
+      + "facing split intact, which is what tells it apart from `greedy-first-pass`",
     moves: [
       "...and every syscount boundary dragged to its own bound keeps every column",
       "...and every wchan boundary dragged to its own bound keeps every column",
       "...and every xray boundary dragged to its own bound keeps every column",
     ],
+  },
+  {
+    name: "greedy-first-pass",
+    ...await patchedViews([
+      ["  const facingAt = (i) => i > 0 && !ordered[i - 1].right;",
+        "  const facingAt = (i) => i > 0 && !ordered[i - 1].right && false;"],
+      /* A SECOND needle, for `budget-ignores-max`' reason: the module's own `selfTest` refuses to
+         load in this world, which is the stronger guarantee and is declared below as its own
+         moved clause. Without it the control cannot be imported and scores nothing. */
+      THROW_NEEDLE,
+    ]),
+    why: "the first pass takes what its column DECLARES, so a right-aligned column keeps its max "
+      + "in a gap that holds two floors and the left-aligned one facing it takes the remainder. "
+      + "The bound is correct in this world and the split is not: every gap is wide enough, and "
+      + "at its own bound `syscount`'s `CALL` draws 3 characters where the floor is 4, `xray`'s "
+      + "`RESULT` 1 and `wchan`'s `PROCESS` 3 -- a marked clip where the table had room for the "
+      + "figure",
+    /* The fixture clause is what separates this from `anchor-gap-only`: that control widens the
+       bound and leaves the split alone, this one leaves every bound correct and mis-splits. Both
+       move the three view clauses, because both end with a column under the floor at an admitted
+       position -- so without a clause over the split alone the two breaks would prove one fact
+       twice. */
+    moves: [
+      "the module's own selfTest is empty",
+      "two columns facing in one gap each keep the floor, and the right-aligned one gives",
+      ...VIEWS.map((v) => `...and every ${v.id} boundary dragged to its own bound keeps every `
+        + "column"),
+    ],
+  },
+  {
+    name: "shipped-reserve",
+    ...await patchedViews([
+      "  const want = anchorOf(neighbour, right) + dir * colGapFloor(floorsIn(before, after));",
+      "  const want = anchorOf(neighbour, right) + dir * (COL_MIN_GAP\n"
+      + "    + (after && after.right\n"
+      + "      ? colInk(after.max === undefined ? after.head.length : after.max, COL_SIZE_MAX)\n"
+      + "      : 0));",
+    ]),
+    why: "the arithmetic as it shipped: one column's floor PLUS the gap's other column at its "
+      + "declared max, summed. It asks 79 px of the 50 px between `CALLS` and `FAIL`, so both of "
+      + "that boundary's bounds collapse onto its resting anchor -- 7 of the 15 boundaries the "
+      + "three tables draw become a hairline that is drawn, zoned, and unable to move. Nothing "
+      + "throws, no column is starved and no figure is wrong; a reader grabs the line and the "
+      + "picture does not change, which is the one defect a correct-looking table can hide",
+    /* Only the three, and the narrowness is the point: every other clause here is about what a drag
+       PRODUCES, and this world produces nothing at all. An over-reservation is safe in every
+       direction a floor is asserted in, so the 63 clauses that preceded this one were all green
+       over it. */
+    moves: VIEWS.map((v) => `...and every ${v.id} boundary it draws can be moved`),
   },
   {
     name: "section-floor-only",

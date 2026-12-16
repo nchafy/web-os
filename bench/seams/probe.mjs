@@ -36,7 +36,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { DL_FILL_RECT } from "../../src/abi.mjs";
+import {
+  DL_FILL_RECT, DL_TEXT, DLT_CENTER, DLT_RIGHT, MONO_ADVANCE_PER_PX, textOfOps,
+} from "../../src/abi.mjs";
 
 const AT = new URL("../../src/views/seams.mjs", import.meta.url);
 
@@ -374,6 +376,106 @@ const FIXTURE_TABLE = {
   }],
 };
 
+/**
+ * The least state each view's `render` reads to reach its own drawing, at dpr 1.
+ *
+ * `px` is `Math.round` and the ratio is one, so every op below is in CSS px and the rectangles
+ * read against the geometry a view declares. A second fixture to `FIXTURE_TABLE` because the two
+ * answer different questions -- that one feeds `pressVerb`, this one feeds `render` -- and
+ * `bench/columns/probe.mjs` carries a third of its own for the same reason: completing a view's
+ * render contract in another file is the duplication this project refuses, so each probe carries
+ * only what its own clauses reach.
+ */
+const RENDER_STATE = {
+  syscount: () => ({
+    account: { lastSampleMs: 1000, spanMs: 10 }, cursor: 0, excludeSelf: false,
+    counter: { openCalls: () => [], census: () => ({ newestT: 0, dropped: 0, records: 0 }) },
+    fmt: { count: String, us: String, pct: String }, gridW: 900, made: 0, maxRows: 10,
+    mib: () => 0, noCensus: false, procRows: [], px: Math.round, scroll: 0, seamHeld: null,
+    seamOffset: {}, selfPid: 5, sortAt: 0, viewH: 560,
+    table: [{ call: "read", calls: 4, fails: 0, timed: 2, latMs: 1.2, maxUs: 90, usPerCall: 60 }],
+  }),
+  wchan: () => ({
+    account: { parked: 1, procs: 3, edges: 1, joined: 1, samples: 2, intervalMs: 500, minePct: 1 },
+    assumeEnter: false, cursorPid: -1, cursorRow: () => null, edges: [], made: 0, maxRows: 10,
+    noPeers: false, parkedOnly: false, paused: false, px: Math.round, rows: [], scroll: 0,
+    seamHeld: null, seamOffset: {}, selfPid: 5, std: { errnoName: String, docPathFor: () => "/x" },
+    tableW: 900, viewH: 560,
+    visible: () => [{
+      pid: 7, prog: "sh", pgid: 7, sid: 7, state: "running", waited: 12, resourceKey: "pipe:4",
+      acct: { call: "read", kind: "parked", waited: 12, object: { means: "pipe", a0: 3 } },
+    }],
+  }),
+  xray: () => ({
+    account: { spanMs: 10 }, anatomy: { path: "", lines: [], errno: 0 }, bandH: 48,
+    bandTop: () => 400, filterPid: -1, intoPid: -1, learn: false, lessonAt: () => null,
+    lessonScroll: 0, lessons: [], made: 0, maxRows: 10, mode: "steps", noCensus: false,
+    paneCursor: 0, paused: false, pinnedSubject: null, procList: () => [], procs: [],
+    progOf: () => "sh", px: Math.round, records: [], scroll: 0, seamHeld: null, seamOffset: {},
+    selfPid: 5, std: { errnoName: String, docPathFor: () => "/x" }, step: 0, tableW: 900,
+    tookAt: [], viewH: 560, visible: () => [],
+  }),
+};
+
+/**
+ * A text run's own rectangle, in CSS px.
+ *
+ * Width from `MONO_ADVANCE_PER_PX` and the alignment, which is `bench/columns/probe.mjs`' `inkOf`
+ * one axis further on and is deliberately NOT the writer's expression. Height from the size,
+ * because `Surface.replay` sets `textBaseline = "top"`, so a run occupies its own size downward
+ * from `a1`. A proportional run is priced at the same advance, which over-states its width and
+ * under-states nothing -- for a collision reading, an upper bound is the honest direction.
+ */
+function textRect(ops, i) {
+  const head = ops[i];
+  const got = textOfOps(ops, i);
+  if (!got) return null;
+  const w = got.text.length * head.a2 * MONO_ADVANCE_PER_PX;
+  const x = head.flags & DLT_RIGHT ? head.a0 - w
+    : head.flags & DLT_CENTER ? head.a0 - w / 2 : head.a0;
+  return { text: got.text, records: got.records, x, y: head.a1, w, h: head.a2 };
+}
+
+/** The overlap of two rectangles, or null. Touching edges are not an overlap: a run that begins
+ *  where another ends shares a boundary and no pixel. */
+function overlapOf(a, b) {
+  const x = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const y = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return x > 0 && y > 0 ? { x, y } : null;
+}
+
+/** Every seam rectangle a view's own `render` emitted, told apart from the rest of the drawing by
+ *  its INK -- the one field only `seamOps` writes. */
+const SEAM_INKS = new Set(Object.values(SEAMS.SEAM_INK));
+
+function collisionsIn(ops) {
+  const marks = [];
+  const texts = [];
+  for (let i = 0; i < ops.length; i += 1) {
+    const o = ops[i];
+    if (o.op === DL_FILL_RECT && SEAM_INKS.has(o.a4 >>> 0)) {
+      marks.push({ x: o.a0, y: o.a1, w: o.a2, h: o.a3 });
+    } else if (o.op === DL_TEXT) {
+      const r = textRect(ops, i);
+      if (r) {
+        texts.push(r);
+        i += r.records - 1;
+      }
+    }
+  }
+  const bad = [];
+  for (const m of marks) {
+    for (const t of texts) {
+      const hit = overlapOf(m, t);
+      if (hit) {
+        bad.push(`[${m.x},${m.y} ${m.w}x${m.h}] over ${JSON.stringify(t.text.slice(0, 12))} `
+          + `by ${hit.x.toFixed(1)}x${hit.y.toFixed(1)}`);
+      }
+    }
+  }
+  return { marks: marks.length, texts: texts.length, bad };
+}
+
 async function wiringClauses(swap) {
   const out = [];
   const clause = (name, pass, detail) => out.push({ name, pass: Boolean(pass), detail });
@@ -393,6 +495,27 @@ async function wiringClauses(swap) {
     clause(`${v.id} publishes a seam frame`,
       Array.isArray(frame) && frame.length >= 1 && frame.every((r) => Number.isFinite(r.pos)),
       JSON.stringify((frame || []).map((r) => [r.id, r.pos])));
+    /* ...and the mark a reader is shown does not sit on the words it divides. The owner's report:
+     * *"the icon signifying this is draggable is interfering with the column names"*. A column
+     * boundary divides a band that is full of text, so a mark centred in that band crosses every
+     * head -- measured through these three views' own `render` at dpr 1 before the gutter existed:
+     * 18 rectangles over six syscount heads, 18 over five wchan heads and 15 over four xray heads,
+     * the grip reaching 5 px into the words either side and the hairline landing on a left-aligned
+     * head's first glyph, the two sharing an x by construction.
+     *
+     * Asked of the whole display list and not of the head row, because a cell is a text run too
+     * and a band that reached one row down would collide with the figures rather than the names.
+     * The rectangles are the view's OWN ops; what this file supplies is the intersection. */
+    let drew = null;
+    try {
+      drew = collisionsIn(v.mod.render(RENDER_STATE[v.id]()));
+    } catch (e) {
+      drew = { marks: 0, texts: 0, bad: [`render threw ${e.constructor.name}: ${e.message}`] };
+    }
+    clause(`${v.id}'s seam marks are clear of every word it draws`,
+      drew.bad.length === 0,
+      drew.bad.slice(0, 3).join(" | ")
+      || `${drew.marks} seam rectangle(s) against ${drew.texts} text run(s), none intersecting`);
     if (!Array.isArray(frame) || !frame.length) continue;
     for (const seam of frame) {
       /* A state object carrying the fields each view's OWN press path reads, plus the two the seam
@@ -647,6 +770,45 @@ const CONTROLS = [
           `...and wchan keeps the ${id} grab when the pointer leaves the zone`,
         ],
       ),
+    ],
+  },
+  {
+    name: "mark-across-the-heads",
+    /* The three views as they SHIPPED: a band with no gutter declared, so the mark is drawn over
+       the whole of it. A VIEW's declaration and not the module's arithmetic, because that is where
+       the fact lives -- `src/views/seams.mjs` cannot know where a band's words are, and a control
+       patching the module would be asserting that `seamOps` reads a field the base run already
+       proves it reads. Three swaps and not one: each view declares its own band, so a control over
+       one would leave the other two correct and score a two-thirds-fixed tree as the broken one. */
+    swap: {
+      syscount: await patchedView(
+        "syscount",
+        "  COLHEAD_Y - 3, RULE_Y + 1, COLHEAD_Y + TEXT_PX - 1, RULE_Y + 1,",
+        "  COLHEAD_Y - 3, RULE_Y + 1,",
+      ),
+      wchan: await patchedView(
+        "wchan",
+        "  COLHEAD_Y - 3, ROWS_TOP - 1, COLHEAD_Y + TEXT_PX - 1, ROWS_TOP - 1,",
+        "  COLHEAD_Y - 3, ROWS_TOP - 1,",
+      ),
+      xray: await patchedView(
+        "xray",
+        "  COLHEAD_Y - 3, STEPS_TOP - 1, COLHEAD_Y + TEXT_PX - 1, STEPS_TOP - 1,",
+        "  COLHEAD_Y - 3, STEPS_TOP - 1,",
+      ),
+    },
+    why: "a column boundary's mark is drawn over the whole head band, so the hairline and the "
+      + "grip's three ticks cross the names the boundary divides -- the defect as it was reported: "
+      + "\"the icon signifying this is draggable is interfering with the column names\". Nothing "
+      + "raises, every geometry is correct, and the boundary is grabbable exactly where it is now.",
+    /* THREE clauses and only three, which is the precision worth stating: dropping the gutter
+       changes nothing a press, a drag or a release can see -- `from` and `to` are untouched -- so
+       every wiring clause in all three views holds. A control that moved them too would be
+       breaking the band rather than the mark. */
+    moves: [
+      "syscount's seam marks are clear of every word it draws",
+      "wchan's seam marks are clear of every word it draws",
+      "xray's seam marks are clear of every word it draws",
     ],
   },
   {

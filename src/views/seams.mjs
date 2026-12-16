@@ -57,7 +57,7 @@ export const SEAM_INK = Object.freeze({
   GRIP: 0x6a7f94ff,
 });
 
-/** The grip's marks: how many, how long along the seam, how far apart. */
+/** The grip's marks: how many, how wide they are across the seam, and their pitch along it. */
 const GRIP_MARKS = 3;
 const GRIP_LEN = 10;
 const GRIP_GAP = 4;
@@ -80,9 +80,27 @@ const GRIP_GAP = 4;
  * table's press. Without it the second seam is grabbable from the first section, measured: a press
  * at x = 10 on the census seam's own y answered `census` across the whole table.
  *
- * Returns one frozen row per seam: `{ id, axis, pos, lo, hi, at, from, to }`, where `pos` is the
- * clamped position and `at` is the unclamped default, so a caller can tell a seam at its floor
- * from one that was never moved.
+ * `span` MAY return two more numbers, `[from, to, inkFrom, inkTo]`: the part of the band the mark
+ * is DRAWN in, where the whole band stays grabbable. A section divider declares no such pair --
+ * nothing sits along it -- but a COLUMN boundary divides a band that is full of text, so a mark
+ * centred in that band crosses every head it divides. The owner's words: *"the icon signifying
+ * this is draggable is interfering with the column names"*. Measured through each view's own
+ * `render` at dpr 1:
+ * 51 seam rectangles intersected a head's own rectangle, 42 of them grip marks reaching 5 px into
+ * the words either side and 9 of them the hairline itself, which a left-aligned head starts at the
+ * same x as. Shortening the mark cannot fix that and neither can moving it sideways -- the two
+ * alignments put their text on opposite sides of the same line -- so the one place clear of the
+ * text is the band's own gutter, and the view is what knows where that is.
+ *
+ * It arrives on `span` and not as a field of its own because `src/views/columns.mjs` builds a
+ * boundary's row and passes the view's band through verbatim: the band is the only channel a
+ * column boundary has. The pair is CLAMPED into `[from, to]` here, so a view cannot draw a mark
+ * where its seam cannot be grabbed -- which is the live-looking control this file already refuses
+ * in the other direction.
+ *
+ * Returns one frozen row per seam: `{ id, axis, pos, lo, hi, at, from, to, inkFrom, inkTo }`,
+ * where `pos` is the clamped position and `at` is the unclamped default, so a caller can tell a
+ * seam at its floor from one that was never moved.
  */
 function bound(v, box, fallback) {
   const n = typeof v === "function" ? v(box) : v;
@@ -108,8 +126,20 @@ export function seamFrame(seams, box, offsets) {
     const want = at + (Number.isFinite(off[s.id]) ? off[s.id] : 0);
     const across = s.axis === "x" ? box.h : box.w;
     const span = s.span ? s.span(box) : [0, across];
+    /* Clamped into the grabbable band and never trusted as given, because a mark outside the zone
+       it belongs to is a control that does nothing along the part a reader can see -- the defect
+       `seamOps` names one axis over. An absent or non-finite pair is the whole band, which is
+       every section divider and every view that has not been told where its gutter is. */
+    const inkLo = Number.isFinite(span[2]) ? Math.max(span[0], span[2]) : span[0];
+    const inkHi = Number.isFinite(span[3]) ? Math.min(span[1], span[3]) : span[1];
+    /* Ordered as well as clamped, and in that order: a pair whose ends are the wrong way round
+       answers a negative length, which draws nothing and reports nothing -- a mark that vanished
+       is the same picture as a seam that was never there. `inkFrom` is capped at the band's far
+       end first, so the floor under `inkTo` cannot carry it back outside. */
+    const inkFrom = Math.min(inkLo, span[1]);
     return Object.freeze({
       id: s.id, axis: s.axis, at, lo, hi, from: span[0], to: span[1],
+      inkFrom, inkTo: Math.max(inkHi, inkFrom),
       /* A row MAY declare a narrower zone than `SEAM_GRAB`, and only one kind of seam does. Two
          section dividers are never close together, but COLUMN boundaries can be: a right-aligned
          column followed by a left-aligned one puts their anchors 10 to 12 px apart with their ink
@@ -172,25 +202,35 @@ export function seamOps(frame, box, px, held) {
   const thick = Math.max(1, px(SEAM_W));
   for (const s of frame) {
     const ink = s.id === held ? SEAM_INK.HELD : SEAM_INK.LINE;
-    /* Drawn over the span it is GRABBABLE in, and never over the box: a line longer than its hit
-     * zone is a control that does nothing along most of its length, which is the live-looking
-     * button this repo treats as the defect. */
-    const along = s.to - s.from;
+    /* Drawn over `inkFrom`..`inkTo`, which `seamFrame` has already clamped inside the zone the
+     * seam is grabbable in: a line longer than its hit zone is a control that does nothing along
+     * most of its length, which is the live-looking button this repo treats as the defect. The
+     * other direction -- a zone longer than the mark -- is `SEAM_GRAB`'s own rule across the
+     * seam, applied along it, and is what keeps a 3 px gutter mark hittable. */
+    const along = s.inkTo - s.inkFrom;
     if (s.axis === "x") {
       ops.push({
-        op: DL_FILL_RECT, a0: px(s.pos), a1: px(s.from), a2: thick, a3: px(along), a4: ink,
+        op: DL_FILL_RECT, a0: px(s.pos), a1: px(s.inkFrom), a2: thick, a3: px(along), a4: ink,
       });
     } else {
       ops.push({
-        op: DL_FILL_RECT, a0: px(s.from), a1: px(s.pos), a2: px(along), a3: thick, a4: ink,
+        op: DL_FILL_RECT, a0: px(s.inkFrom), a1: px(s.pos), a2: px(along), a3: thick, a4: ink,
       });
     }
-    /* The grip, centred along the seam. Its marks run ALONG the seam and are offset ACROSS it, so
-     * the mark for an `"x"` seam is a short horizontal tick and the seam is vertical. */
-    const mid = s.from + along / 2;
-    const span = GRIP_MARKS * GRIP_GAP;
+    /* The grip, centred in the drawn band. Its marks reach ACROSS the seam and are spaced ALONG
+     * it, so the mark for an `"x"` seam is a short horizontal tick and the seam is vertical.
+     *
+     * The pitch is the declared gap or as much of it as the band can hold, whichever is smaller,
+     * so the marks are always INSIDE the band they belong to. Without that a gutter three pixels
+     * deep is drawn with marks six pixels above and below it -- back over the text the band was
+     * chosen to clear, with the module reporting nothing. At a long span it is the declared gap
+     * and the picture is unchanged; at a short one the marks close up into one block, which is
+     * the honest degrade: a handle a reader can see is better than three they cannot. */
+    const mid = s.inkFrom + along / 2;
+    const gap = Math.min(GRIP_GAP, Math.max(0, along - SEAM_W) / GRIP_MARKS);
+    const span = GRIP_MARKS * gap;
     for (let i = 0; i < GRIP_MARKS; i += 1) {
-      const a = mid - span / 2 + i * GRIP_GAP;
+      const a = mid - span / 2 + i * gap;
       if (s.axis === "x") {
         ops.push({
           op: DL_FILL_RECT, a0: px(s.pos - GRIP_LEN / 2), a1: px(a),
@@ -302,6 +342,30 @@ export function selfTest() {
     bad.push(`a seam with no legal position must sit at its floor, not at ${tiny[0].pos}`);
   }
   if (GRIP_LEN <= 0 || GRIP_MARKS <= 0) bad.push("the grip must have marks");
+  /* A drawn band is clamped into the grabbable one, and a mark drawn in it stays inside it. Both
+   * are asserted over a band DEEPER than the grip's own reach and one SHALLOWER than it, because
+   * the two are different arithmetic: the first is a clamp and the second is the pitch. A view's
+   * gutter is three pixels deep and the declared pitch spans twelve, so a module that drew the
+   * marks at their nominal spacing would put two of three back over the text. */
+  const band = (lo, hi) => seamFrame(
+    [{ id: "g", axis: "x", of: () => 50, span: () => [0, 100, lo, hi] }], { w: 200, h: 200 }, {},
+  )[0];
+  for (const [lo, hi] of [[-40, 400], [400, 500], [80, 20]]) {
+    const row = band(lo, hi);
+    if (row.inkFrom < row.from || row.inkTo > row.to || row.inkTo < row.inkFrom) {
+      bad.push(`a drawn band of ${lo}..${hi} was published as ${row.inkFrom}..${row.inkTo} inside `
+        + `${row.from}..${row.to}, which is not a span the seam can be grabbed over`);
+    }
+  }
+  for (const [lo, hi] of [[40, 43], [10, 90]]) {
+    const row = band(lo, hi);
+    const out = seamOps([row], { w: 200, h: 200 }, (n) => n, null)
+      .filter((o) => o.a4 === SEAM_INK.GRIP)
+      .filter((o) => o.a1 < row.inkFrom || o.a1 + o.a3 > row.inkTo);
+    if (out.length) {
+      bad.push(`${out.length} of ${GRIP_MARKS} grip marks fall outside a ${hi - lo} px drawn band`);
+    }
+  }
   return bad;
 }
 

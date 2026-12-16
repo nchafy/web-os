@@ -72,12 +72,14 @@ import {
   JOURNAL_ROWS, MOUNTS_PATH, NAME, POLL_MS,
   ROWS_WANTED, ROW_H, STEPS_TOP, SUPER_ROWS,
   TABLE_W, UNKNOWN_CELL, VIEWS,
-  WALK_MAX, applyVerb, blobRows, factRows, indexByInode, pressVerb, verbOf,
+  WALK_MAX, applyVerb, blobRows, factRows, indexByInode, pressVerb, releaseVerb, verbOf,
   keyCell, maxScrollFor, mountRows, nameRows,
   parseBlobTable, parseKeyed, parseMounts, render,
   underLinkedIn, walk,
   reread as viewReread,
 } from "/src/views/debugfs.mjs";
+import { SEAM_SEED } from "/src/views/seams.mjs";
+import { COL_SEED } from "/src/views/columns.mjs";
 
 export function run(env) {
   const std = env.std;
@@ -157,6 +159,10 @@ export function run(env) {
     wheels: 0, wheelsCoalesced: 0, wheelPages: 0, clampTop: 0, clampEnd: 0, scrolledPx: 0,
     presses: 0, tabPresses: 0,
     resurfaces: 0, refusedSurface: 0, clientW: 0, clientH: 0, dpr: 1,
+    /* What a reader did to a column boundary. `src/views/seams.mjs` and `src/views/columns.mjs`
+       INCREMENT these, so they are seeded here rather than published as NaN at the first drag. */
+    ...SEAM_SEED,
+    ...COL_SEED,
   };
 
   /* ── the state a read produces ────────────────────────────────────────────────────────────────
@@ -265,9 +271,17 @@ export function run(env) {
    * record below that performs no syscall. This is the ONE place a window fd meets it,
    * which is what lets the unified window draw the same picture into a window of its own.
    */
+  /* The boundaries a reader has dragged, and the one being held. A LIVING object and not a fresh
+   * literal per press: `src/views/seams.mjs` makes a drag sticky by storing the held id, so a state
+   * rebuilt each sample would grab a hairline and forget it between two records. The view draws the
+   * grips whether or not this exists, so without it they would be drawn and would not move -- a
+   * live-looking control that does nothing. */
+  const seam = { seamOffset: {}, seamHeld: null, account };
+
   const paint = () => env.win.draw(made.fd, render({
     account, cursorByView, facts, made, maxRows, px, root,
-    learn, rows, scroll, std, tableW, view, viewAt, viewH,
+    learn, rows, scroll, seamHeld: seam.seamHeld, seamOffset: seam.seamOffset,
+    std, tableW, view, viewAt, viewH,
     walkMax,
   }));
 
@@ -370,15 +384,36 @@ export function run(env) {
          * (`WPTR_LEAVE` in src/abi.mjs). Tested before the press, because `mods` is exactly that
          * bit and matches neither of the other shapes. */
         if (ev.mods & WPTR_LEAVE) continue;
-        if (!(ev.mods & WPTR_DOWN)) continue;
+        /* A press OR a drag sample. `WPTR_DOWN` is on the down record only and a move with the
+         * button still held carries `event.buttons` in `ev.c` (`pointerAt` in src/abi.mjs), so the
+         * bit alone drops every motion sample -- a boundary that cannot be dragged. The buttonless
+         * record is the RELEASE, and it is the only thing that ends a sticky grab. */
+        if (!(ev.mods & WPTR_DOWN) && !(ev.c | 0)) {
+          const up = releaseVerb(seam);
+          if (up && applyVerb(seam, up).changed) paint();
+          continue;
+        }
         /* CSS pixels, and `pressVerb` has no other unit. A `WEV_POINTER` carries surface
          * pixels (constraint 223) and this program's rows are CSS px, so an undivided y aims at the
          * wrong row by a margin that grows down the table. `std.cssPointAt` is the one converter
          * and it restores the sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
-        const verb = pressVerb({ viewAt, cursorByView, rowsByView, scroll, maxRows, learn },
-          at.x, at.y);
+        /* `seam` IS the state object here, carrying the view's own fields beside its two: the
+         * reducer owns both, so a press on a boundary and a press on a row come back as two verbs
+         * from one call. Two state objects would mean two calls and a press answered twice. */
+        const verb = pressVerb(
+          Object.assign(seam, {
+            viewAt, cursorByView, rowsByView, scroll, maxRows, learn, tableW, viewH,
+          }),
+          at.x, at.y, (ev.mods & WPTR_DOWN) !== 0,
+        );
         if (!verb) continue;
+        /* A seam verb goes to the LIVING object and not through `navigate`, whose state is rebuilt
+           per call -- a held id stored on a copy is forgotten by the next sample. */
+        if (verb.startsWith("seam")) {
+          if (applyVerb(seam, verb).changed) paint();
+          continue;
+        }
         if (verb.startsWith("viewAt:")) account.tabPresses += 1;
         else account.presses += 1;
         if (navigate(verb)) paint();

@@ -38,6 +38,30 @@
  * and no arithmetic can produce an overlap because the budget each cell is clipped to IS the
  * distance to the next boundary.
  *
+ * ── What a gap must hold, and the model this rejected ──────────────────────────────────────────
+ *
+ * The prediction above came true, and in the shape the survey missed. A bound reserved the gap's
+ * other column's declared `max` on top of a one-column floor, which asks 79 px of the 50 px between
+ * `CALLS` and `FAIL`: both of that boundary's bounds then collapsed onto its resting anchor and the
+ * hairline was drawn, zoned and immovable. Seven of the fifteen boundaries the three real tables
+ * draw were in that state at a 900 px window and eight at 700 -- a `fromRight` column's left gap
+ * shrinks with the edge, so the count is a reading at a width and not a property of the tables.
+ * The live-looking control that silently does nothing, either way.
+ *
+ * What a gap owes is the FLOOR of each column whose ink falls inside it, counted, and separately
+ * enough width for two grab zones. Two requirements on one quantity, so `colGapFloor` takes their
+ * max and never their sum, and the count is 0, 1 or 2 -- all three occur. A gap at its floor then
+ * holds both columns at the floor rather than one at its max, which is what `colFrame`'s first pass
+ * had to stop being greedy about.
+ *
+ * The rejected model was to keep reserving the max and move the anchors in the three views' own
+ * `COLUMNS` tables until every gap had slack at rest. It would have cost every reader's default
+ * layout -- three hand-tuned tables re-spaced to buy room for a drag -- and it does not generalise:
+ * a fourth view would arrive with the same inert boundaries and need the same hand-tuning. It also
+ * cannot reach `wchan`'s `SID`, whose neighbour is 12 px away because `SID` and `WCHAN` are aligned
+ * in opposite directions and share no ink; those anchors are right and the arithmetic was wrong.
+ * Clipping is what the drag is for, so the module is where the repair belongs.
+ *
  * Which column the grip belongs to is worth stating, because both answers are defensible and only
  * one is built. A reader grabbing the line under `CALLS` is moving `CALLS`; what they SEE is the
  * column to the left of it getting wider or narrower, because that is the side with the slack.
@@ -117,19 +141,29 @@ export const colInk = (n, size) => n * size * MONO_ADVANCE_PER_PX;
 export const COL_SIZE_MAX = 13;
 
 /**
- * The least two boundaries may be apart, in CSS px. DERIVED from both bounds that constrain it, and
- * the derivation is the point: choosing it broke `selfTest` at once, because the two bounds are
- * within a few pixels of each other and which one binds depends on the text size.
+ * The least two adjacent boundaries may be apart, in CSS px, given how many columns' ink falls
+ * between them. DERIVED from both requirements that constrain it, and the derivation is the point:
+ * choosing it broke `selfTest` at once, because the two are within a few pixels of each other and
+ * which one binds depends on the text size.
  *
  *   - Twice the grab zone, plus one. `seamAt` walks the rows in order and answers the FIRST whose
  *     zone holds the point, so two boundaries inside one zone leave the later one drawn where a
- *     reader can see it and grabbable nowhere.
- *   - The character floor at the largest size any view draws: 3 characters at size 13 is 23.5 px,
- *     which is wider than the 17 px the grab zone asks for. A gap at 17 would let a column be
- *     squeezed below the floor this file declares.
+ *     reader can see it and grabbable nowhere. This is the term that binds a gap holding no ink.
+ *   - The character floor at the largest size any view draws, once per column inside: 4 characters
+ *     at size 13 is 31.4 px. A gap at 17 would let a column be squeezed below the floor this file
+ *     declares.
+ *
+ * They are requirements on one quantity and not terms of a sum, so this is a `max`. Summing them
+ * is the arithmetic that left most of these tables' boundaries immovable, and it summed the wrong
+ * second term as well: the gap's other column at its declared `max`, where what the gap owes is
+ * that column's floor. The header above carries the count and the width it was read at.
  */
-export const COL_MIN_GAP = Math.max(2 * SEAM_GRAB + 1,
-  Math.ceil(colInk(COL_MIN_CHARS, COL_SIZE_MAX)));
+export const colGapFloor = (floors) => Math.max(2 * SEAM_GRAB + 1,
+  Math.ceil(colInk(floors * COL_MIN_CHARS, COL_SIZE_MAX)));
+
+/** The least two boundaries may be apart with ONE column's ink between them -- the common case, and
+ *  the figure the views publish. `colGapFloor` carries the derivation. */
+export const COL_MIN_GAP = colGapFloor(1);
 
 /** How many whole characters fit in `w` CSS px at `size`. The inverse of `colInk`, floored, because
  *  a partial glyph is a glyph the reader cannot identify. */
@@ -222,49 +256,37 @@ export const anchorOf = (col, right) => (col.fromRight === undefined
 function bound(ordered, at, self, right, dir) {
   const edge = dir > 0 ? ordered[0] : ordered[ordered.length - 1];
   const neighbour = ordered[at] || edge;
-  const want = anchorOf(neighbour, right)
-    + dir * (COL_MIN_GAP + reserved(dir > 0 ? self : neighbour));
+  const before = dir > 0 ? neighbour : self;
+  const after = dir > 0 ? self : neighbour;
+  const want = anchorOf(neighbour, right) + dir * colGapFloor(floorsIn(before, after));
   const mine = anchorOf(self, right);
   return dir > 0 ? Math.min(want, mine) : Math.max(want, mine);
 }
 
 /**
- * The ink the OTHER column in a bound's gap puts inside it, as an upper bound in CSS px.
+ * How many columns' ink falls inside the gap between two adjacent anchors, which is exactly what
+ * that gap has to hold.
  *
- * A bound leaves one column its floor, and the gap it measures is shared with a second column whose
- * ink can fall inside it. A right-aligned column draws LEFTWARD from its anchor, so its ink sits
- * between that anchor and the boundary before it. Without this term a bound is a floor on the
- * distance between two ANCHORS and not on the room a column actually gets, which is a floor that
- * does not floor anything.
+ * `before` is the column anchored at the gap's left end and `after` the one at its right end. A
+ * LEFT-aligned `before` draws rightward into the gap; a RIGHT-aligned `after` draws leftward into
+ * it. Without this a bound is a floor on the distance between two ANCHORS and not on the room a
+ * column actually gets, which is a floor that does not floor anything -- measured on `syscount`
+ * through the real view at its real window width, where `col:CALLS` declared `lo: 40` and dragging
+ * it to 48 left `CALL` a budget of 0 characters: no head, no cells, 26 rows of table gone, with the
+ * boundary at a position the module said was legal. `bench/inspect/probe.py`'s
+ * `aDragOnAColumnBoundaryNarrowsThatColumn` found it over a tree where all 60 of this file's own
+ * clauses were green, because each of them scored a drag the view chose rather than the extreme
+ * the bound admits. The far bound was found the same way one fix later, by the clause the near one
+ * bought: dragging `wchan`'s `col:PROCESS` to its own `hi` left `PROCESS` at 0 characters, and
+ * `xray`'s `col:RESULT` likewise.
  *
- * Which column intrudes is the direction's, and the pair is not symmetric:
- *
- *   near (`dir > 0`)  protects the column BEFORE the boundary; the intruder is the boundary's own
- *   far  (`dir < 0`)  protects the boundary's own column; the intruder is the one AFTER it
- *
- * Measured on `syscount`, through the real view at its real window width: `col:CALLS` declares
- * `lo: 40`, and dragging it to 48 -- eight px INSIDE its own declared bound -- leaves `CALL` a
- * budget of 0 characters. The column drew nothing at all: no head, no cells, 26 rows of table gone,
- * with the boundary resting at a position the module said was legal. `bench/inspect/probe.py`'s
- * `aDragOnAColumnBoundaryNarrowsThatColumn` is what found it, over a tree where every one of this
- * file's own 60 clauses was green, because every one of them scored a drag the view chose rather
- * than the extreme the bound admits.
- *
- * `COL_SIZE_MAX` and the column's declared `max`, so it is an upper bound and never a reading: the
- * real figure depends on the budget the second pass of `colFrame` has not computed yet, and a floor
- * derived from the thing it constrains is no floor. A table whose anchors are closer than the sum
- * simply has a boundary that cannot be dragged that way -- `bound`'s own relaxation above keeps the
- * resting position admissible either way.
- *
- * The far bound was found the same way one fix later, by the clause the near one bought: dragging
- * `wchan`'s `col:PROCESS` to its own `hi` left `PROCESS` at 0 characters, and `xray`'s `col:RESULT`
- * likewise. Only a left-aligned column shrinks when its boundary moves right, and only a
- * right-aligned successor's ink is there to shrink it into.
+ * All three counts occur in the real tables, and the zero is the one a `reserved`-the-max reading
+ * could not express: `wchan`'s `SID` is right-aligned and `WCHAN` left-aligned, so the 12 px
+ * between their anchors holds no ink at all and only the grab zones constrain it. `CALL` and
+ * `CALLS` in `src/views/syscount.mjs` are the two.
  */
-function reserved(intruder) {
-  if (!intruder || !intruder.right) return 0;
-  return colInk(intruder.max === undefined ? intruder.head.length : intruder.max, COL_SIZE_MAX);
-}
+const floorsIn = (before, after) =>
+  (before && !before.right ? 1 : 0) + (after && after.right ? 1 : 0);
 
 /**
  * The columns resolved against a box and a reader's drags: where each is anchored NOW, and how many
@@ -285,10 +307,18 @@ function reserved(intruder) {
  * the anchors alone hands the same span to both and their ink can sum to twice it. Measured before
  * the second pass existed: `syscount`'s `CALL` and `CALLS` overlapped by 5.9 px after a 30 px drag
  * and 35.9 px after 60, breaking the invariant `bench/syscount/probe.mjs` asserts at rest, in a
- * state no check covered. The right-aligned column is resolved first and takes what it declares,
- * and the left-aligned one gets the remainder up to that column's own INK edge -- a figure is
- * fixed-width and only means anything whole, while prose absorbs slack, which is `src/views/
- * xray.mjs`' own stated rule for `OPERATION`.
+ * state no check covered. The right-aligned column is resolved first and the left-aligned one gets
+ * the remainder up to that column's own INK edge -- a figure is fixed-width and only means anything
+ * whole, while prose absorbs slack, which is `src/views/xray.mjs`' own stated rule for `OPERATION`.
+ *
+ * What the first pass may NOT do is take what it declares. A gap at its own `colGapFloor(2)` holds
+ * both columns at the floor and neither at its max, so a right-aligned column that took its max
+ * there left the left-aligned one 3 characters where the floor is 4 -- `xray`'s `RESULT` 3 and
+ * `syscount`'s `CALL` 3, at the exact positions their bounds admit. It therefore leaves the facing
+ * column the floor before taking what it declares, and gives up characters down to its own floor
+ * and no further. In an over-subscribed gap -- one too narrow for two floors -- the right-aligned
+ * column keeps its floor and the left one takes what is left, because something there is clipped
+ * whatever is chosen and erasing the figure is the worse of the two.
  *
  * It does NOT make every overlap unreachable, and the module used to claim it did. A table can be
  * over-subscribed at rest: `xray` declares `RESULT` 14 characters and `us` 8 in a gap of 86 px
@@ -304,16 +334,25 @@ export function colFrame(columns, frame, right, size) {
   const ordered = [...columns];
   const at = ordered.map((c, i) => (i === 0 ? anchorOf(c, right) : posOf(c.head)));
   const anchors = ordered.map((c, i) => (at[i] === null ? anchorOf(c, right) : at[i]));
-  const charsOf = (c, room) => {
+  /* The ONE expression for a column's budget, read by both passes. Pass one prices a right-aligned
+     column's ink from it and the row below publishes it, so two readings of it would mean a left
+     column budgeted against an ink edge its neighbour does not draw at. `facing` is set when a
+     left-aligned column draws into the same gap and so has a floor to keep inside it. */
+  const charsOf = (c, room, facing) => {
     const fit = colChars(Math.max(0, room), size);
-    return c.max === undefined ? fit : Math.min(fit, c.max);
+    const share = facing
+      ? Math.min(fit, Math.max(COL_MIN_CHARS, colChars(room - colInk(COL_MIN_CHARS, size), size)))
+      : fit;
+    return c.max === undefined ? share : Math.min(share, c.max);
   };
+  /** Whether the column before `i` draws rightward into the same gap this one draws leftward in. */
+  const facingAt = (i) => i > 0 && !ordered[i - 1].right;
   /* Pass one: the right-aligned columns, whose room depends only on the anchor before them. Their
      left ink edge is what pass two reads, so it is computed here and not inferred there. */
   const inkLeft = ordered.map((c, i) => {
     if (!c.right) return null;
     const prev = i === 0 ? anchors[i] - colInk(c.max || c.head.length, size) : anchors[i - 1];
-    return anchors[i] - colInk(charsOf(c, anchors[i] - prev), size);
+    return anchors[i] - colInk(charsOf(c, anchors[i] - prev, facingAt(i)), size);
   });
   return Object.freeze(ordered.map((c, i) => {
     const mine = anchors[i];
@@ -325,7 +364,6 @@ export function colFrame(columns, frame, right, size) {
        draws leftward into the same gap. */
     const next = i + 1 < anchors.length && inkLeft[i + 1] !== null ? inkLeft[i + 1] : nextAnchor;
     const room = c.right ? mine - prev : next - mine;
-    const fit = colChars(Math.max(0, room), size);
     return Object.freeze({
       head: c.head,
       at: mine,
@@ -335,7 +373,7 @@ export function colFrame(columns, frame, right, size) {
          (`textOpCount(c.max)` a cell), so a cell allowed to grow past it would cost ops the row
          was never priced for and a batch one op over `DL_MAX_OPS` draws NOTHING (293). A column
          with no `max` -- every `debugfs` column -- is bounded by the room alone. */
-      chars: c.max === undefined ? fit : Math.min(fit, c.max),
+      chars: charsOf(c, room, Boolean(c.right) && facingAt(i)),
     });
   }));
 }
@@ -449,6 +487,25 @@ export function selfTest() {
       if (colInk(colChars(w, size), size) > w + 1e-9) {
         fail(`colChars(${w}, ${size}) re-inks to ${colInk(colChars(w, size), size)}, over ${w}`);
       }
+    }
+  }
+  /* The bound and the first pass MUST agree, and this is the one invariant that spans them: a gap
+     at `colGapFloor(2)` is the narrowest a facing pair's boundary admits, so both of its columns
+     have to come out at or above the floor there. Either side can be edited without the other --
+     the bound counts floors and the pass splits them -- and a tree where the two disagree draws a
+     marked clip over a table that had room for the figure. At every size a view may draw at,
+     because the gap is fixed at `COL_SIZE_MAX` and the split is priced at the drawing size. */
+  const facingPair = [
+    { head: "L", x: 0, right: false, max: 20 },
+    { head: "R", fromRight: 0, right: true, max: 8 },
+  ];
+  const gap2 = colGapFloor(2);
+  for (let size = 1; size <= COL_SIZE_MAX; size += 1) {
+    const got2 = colFrame(facingPair, [{ id: "col:R", pos: gap2 }], gap2, size);
+    if (got2.some((c) => c.chars < COL_MIN_CHARS)) {
+      fail(`at size ${size} a facing pair in a ${gap2} px gap draws `
+        + `${got2.map((c) => `${c.head}:${c.chars}`).join(" ")}, under the floor of `
+        + `${COL_MIN_CHARS}`);
     }
   }
   /* A column with no `max` takes the room, and one with a `max` is never given more than it. Both

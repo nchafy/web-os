@@ -307,7 +307,15 @@ const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.
    `const` read above its own declaration is a temporal dead zone (constraint 301). The band is the
    column head's row: a divider down every row turns a list into a ruled grid.
    `src/views/columns.mjs` carries the rest. */
-const COL_BAND = Object.freeze([COLHEAD_Y - 3, ROWS_TOP - 1]);
+/* The whole head row is GRABBABLE and only its gutter is DRAWN in -- the two last numbers. A mark
+   centred in the band crosses every head it divides, measured through this view's own `render` at
+   dpr 1: 15 grip rectangles plus three hairlines over five heads, the hairline landing on a
+   left-aligned head's first glyph because the two share an x. The gutter is below the head text
+   and over the header rule, the one strip of the band no column's name is in.
+   `src/views/seams.mjs` carries why the pair rides the span. */
+const COL_BAND = Object.freeze([
+  COLHEAD_Y - 3, ROWS_TOP - 1, COLHEAD_Y + TEXT_PX - 1, ROWS_TOP - 1,
+]);
 const SEAM_COLS = colSeams(COLUMNS, (box) => Math.max(TABLE_W, box.w) - PAD, () => COL_BAND);
 
 /* Every seam this view draws and hit-tests, the SECTION divider first so a press where a column

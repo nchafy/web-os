@@ -48,8 +48,36 @@ KEYS
   home end         the first and last row
   wheel            scroll the list
   click a row      put the cursor on it
+  drag a boundary  re-divide two columns, in the three table views
   r                read everything again, and walk again
   q                close the window
+
+
+THE COLUMN BOUNDARIES
+
+Any boundary between two columns can be dragged. The hairline under a head is
+the anchor of the column to its right, so dragging it moves that column and
+changes the width of the one to its left. A column narrowed past its content
+clips and the cut cell ends in three dots; four characters is the floor, one of
+content plus the mark.
+
+The three table views have them and the two fact views do not. A fact view is a
+term, its value and a sentence about it -- the sentence is indented under the
+term it defines, so the three are not a grid and a divider between them would
+divide nothing. This window has no seam between SECTIONS either, for the same
+reason: it is one table, and a grip on a one-section window is a control that
+does nothing.
+
+A boundary whose two neighbours leave it nowhere legal to go is not drawn at
+all. Two of the seventeen are in that position at the designed width, and both
+are the same shape: the `NAMES` column ends the directory listing and the blob
+map, is anchored from the LEFT, and so has nothing beyond it to borrow from. A
+hairline a reader can see and cannot move would be the worse answer.
+
+An offset is stored against the column's HEAD, so the two listings that both
+carry `INO`, `SIZE` and `NAMES` share what a reader did to them: widening `SIZE`
+in the directory listing widens it in the blob map too, clamped to what that
+table's own neighbours allow.
 
 
 THREE VIEWS, AND TWO MORE IN LEARNING MODE

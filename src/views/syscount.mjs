@@ -742,7 +742,16 @@ const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.
 
    `rightOf` reads `box.right` -- put there by `seamFrameOf`'s pane stage -- and falls back to the
    design edge for a caller that resolves these rows on their own. */
-const COL_BAND = Object.freeze([COLHEAD_Y - 3, RULE_Y + 1]);
+/* The whole head row is GRABBABLE and only its gutter is DRAWN in -- the two last numbers. A mark
+   centred in the band crosses every head it divides, measured through this view's own `render` at
+   dpr 1: 18 grip rectangles over six heads, each reaching 5 px into the words either side. The
+   gutter is below the head text and over the header rule, which is the one strip of the band no
+   column's name is in. `COLHEAD_Y + TEXT_PX - 1` is the text's own foot: a head is drawn at
+   `TEXT_PX - 1` and `Surface.replay` puts the baseline at the TOP of the run, so the run occupies
+   its own size downward. `src/views/seams.mjs` carries why the pair rides the span. */
+const COL_BAND = Object.freeze([
+  COLHEAD_Y - 3, RULE_Y + 1, COLHEAD_Y + TEXT_PX - 1, RULE_Y + 1,
+]);
 const SEAM_COLS = colSeams(
   COLUMNS,
   (box) => (Number.isFinite(box.right) ? box.right : box.w - PAD - PANE_W - PANE_GAP),
