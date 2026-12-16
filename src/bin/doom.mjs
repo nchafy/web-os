@@ -157,7 +157,7 @@ export function readPlaypal(wad) {
   return pals;
 }
 
-/** The light tables. This is Doom'S LIGHTING, and there is no other: `COLORMAP` is 34 rows of 256
+/** The light tables. This is Doom's lighting, and there is no other: `COLORMAP` is 34 rows of 256
  *  bytes, each row a remap of every palette index to a darker one. Rows 0..31 are the light ramp,
  *  32 is the invulnerability inverse, 33 is all-black. The renderer picks a row from the sector's
  *  light level and the distance, and then every pixel is one array read. Nothing is multiplied,

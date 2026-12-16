@@ -699,6 +699,9 @@ FIXABLE = ("S3",)
 #: makes it emphasis, which S3 scores.
 MODAL_VERBS = frozenset({"MUST", "SHOULD", "MAY", "SHALL"})
 
+#: A possessive `'S` immediately after a shouted run. One letter, so `SHOUT` cannot reach it.
+POSSESSIVE = re.compile(r"'S\b")
+
 
 def _verbatim_mask(text: str) -> bytearray:
     """True at every index inside a backtick or double-quote span, computed over the WHOLE file.
@@ -833,10 +836,24 @@ def propose(paths: list[str] | None = None) -> tuple[list[tuple], list[tuple]]:
         for lo, hi in editable_spans(path, text):
             for m in SHOUT.finditer(text, lo, hi):
                 run, at = m.group(), m.start()
+                # Absorb a trailing possessive. `SHOUT` needs `[A-Z]{2,}` per word, so the lone
+                # `S` of `THE CONTROL'S OWN PAGE` ends the run at `CONTROL` and the apostrophe-S
+                # is left behind: the rewrite reads `The control'S own page`, which is worse than
+                # the shouting it replaced and is invisible to every gate, the count having
+                # fallen. Three such strandings are already committed in this tree, one of them
+                # from a different transform, so this is the class and not one slip.
+                # `scored` is tested with the run the GATE saw, not the extended one: the gate
+                # scores `THE SEARCH FIELD` and the possessive is this function's extension, so
+                # testing membership with `...FIELD'S` matches nothing and skips every run that
+                # carries one.
+                base = run
+                tail = POSSESSIVE.match(text, at + len(run), hi)
+                if tail:
+                    run = text[at:tail.end()]
                 if at + len(run) > hi:
                     continue
                 lineno = text.count("\n", 0, at) + 1
-                if not shouted(run) or run not in scored:
+                if not shouted(base) or base not in scored:
                     continue
                 if is_doc_heading(path, text[_offset_of_line(text, lineno):at + len(run)]):
                     continue
