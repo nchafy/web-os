@@ -1312,6 +1312,236 @@ function readingsOf(mod) {
     out.painTypes = types.length;
   }
 
+  /* ---- the mark a bullet leaves (436) --
+   *
+   * Before this existed a shot put nothing at all on screen: the damage landed and the impact was
+   * invisible, which was a reader's own report. Every reading below is one a plausible port gets
+   * wrong while still drawing something, so none of them is "a puff appeared".
+   *
+   * The two that matter most are the PULL-BACK and the ENTRY STATE. A puff spawned at the
+   * intersection itself is half inside the wall, and a chain started at its head makes a punch
+   * spark like a bullet -- both draw a sprite, so neither is visible from a screenshot.
+   */
+  {
+    const ctx = fresh();
+    const { w, p } = ctx;
+    const rr = mod.makeRenderer(wad, ctx.lvl);
+
+    // Absent values first, for `dropVissprites`' reason: an unassigned key reads as "also moved".
+    out.wallPuffs = -1;
+    out.wallPuffPullBack = -1;
+    out.wallPuffFirstFrame = "";
+    out.meleePuffFirstFrame = "";
+    out.puffChainFrames = "";
+    out.puffLifeTics = -1;
+    out.puffRose = -1;
+    out.bloodLanded = -1;
+    out.bloodFell = -1;
+    out.puffZSpread = -1;
+    out.puffZWithinJitter = -1;
+    out.splatVissprites = -1;
+    out.splatPixels = -1;
+
+    /* A ray the map itself shortens, chosen by asking rather than by picking a heading: the clause
+     * is about what happens AT a wall, so a heading with no wall in range measures nothing. */
+    let shot = null;
+    for (let i = 0; i < 64 && !shot; i += 1) {
+      const ang = (i / 64) * Math.PI * 2;
+      w.splats = [];
+      const r = mod.lineAttack(w, p, ang, mod.ATTACK_RANGE, 0, 0);
+      if (r.wall === undefined || r.sky) continue;
+      shot = { ang, r, splats: w.splats.slice() };
+    }
+    if (shot) {
+      out.wallPuffs = shot.splats.length;
+      const s = shot.splats[0];
+      if (s) {
+        /* The pull-back, measured against the port's OWN `reach` rather than against a remembered
+         * distance: 4 units is `p_map.c:951`'s `FixedDiv(4*FRACUNIT, attackrange)`, and a reading
+         * derived from the same expression the renderer uses would agree with a wrong one. */
+        out.wallPuffPullBack = Math.round(shot.r.reach - Math.hypot(s.x - p.x, s.y - p.y));
+        out.wallPuffFirstFrame = s.frame;
+      }
+    }
+
+    /* The punch: `attackrange == MELEERANGE` enters at `S_PUFF3`, so the chain shows C and D and
+     * never sparks. The range IS the test in the original -- there is no melee argument. */
+    {
+      const c2 = fresh();
+      let first = "";
+      out.meleeSpotFound = 0;
+      /* A fist reaches 64 units, and there is no wall within 64 of E1M1's spawn in any direction --
+       * measured, 0 of 64 headings. So the fixture WALKS to a wall first: cast the full attack
+       * range, step to just inside arm's reach of what it found, and punch along the same heading.
+       * Without this the reading is the empty string in both worlds and the clause verifies
+       * nothing, which is what it did on its first run. */
+      for (let i = 0; i < 64 && !first; i += 1) {
+        const ang = (i / 64) * Math.PI * 2;
+        const far = mod.lineAttack(c2.w, c2.p, ang, mod.ATTACK_RANGE, 0, 0);
+        if (far.wall === undefined || far.sky) continue;
+        const back = far.reach - mod.MELEE_RANGE / 2;
+        if (back <= 0) continue;
+        const x = c2.p.x + Math.cos(ang) * back, y = c2.p.y + Math.sin(ang) * back;
+        const pos = mod.checkPosition(c2.lvl, c2.p, x, y);
+        if (!pos || pos.blockedBy >= 0) continue;
+        c2.p.x = x; c2.p.y = y; c2.p.sector = pos.sector;
+        c2.p.z = pos.floorZ; c2.p.floorZ = pos.floorZ; c2.p.ceilZ = pos.ceilZ;
+        out.meleeSpotFound = 1;
+        c2.w.splats = [];
+        const r = mod.lineAttack(c2.w, c2.p, ang, mod.MELEE_RANGE, 0, 0);
+        if (r.wall === undefined || r.sky) continue;
+        if (c2.w.splats[0]) first = c2.w.splats[0].frame;
+      }
+      out.meleePuffFirstFrame = first;
+    }
+
+    /* The chain, walked a tic at a time off a spawned puff. Frames in STATE order, which for blood
+     * is not sprite order -- so a port that read the sprite's own letters runs it backwards. */
+    {
+      const c3 = fresh();
+      const puff = mod.spawnSplat(c3.w, "puff", c3.p.x, c3.p.y, c3.p.z + 20, 0);
+      const seen = [];
+      let tics = 0;
+      const z0 = puff ? puff.z : 0;
+      for (let i = 0; i < 64 && c3.w.splats.length; i += 1) {
+        const cur = c3.w.splats[0];
+        if (!seen.length || seen[seen.length - 1] !== cur.frame) seen.push(cur.frame);
+        mod.runSplats(c3.w);
+        tics += 1;
+      }
+      out.puffChainFrames = seen.join("");
+      out.puffLifeTics = tics;
+      // `MF_NOGRAVITY` and `momz = FRACUNIT`: it rises and never comes down.
+      out.puffRose = puff && puff.z > z0 ? 1 : 0;
+    }
+
+    /* Blood has no `MF_NOGRAVITY`, so it is thrown up at two and falls to the floor. The two halves
+     * are separate readings: a drop that never rose and a drop that never landed are different
+     * defects and "it moved" cannot tell them apart. */
+    {
+      const c4 = fresh();
+      const drop = mod.spawnSplat(c4.w, "blood", c4.p.x, c4.p.y, c4.p.floorZ + 40, 0);
+      let peak = drop ? drop.z : 0;
+      for (let i = 0; i < 64 && c4.w.splats.length; i += 1) {
+        mod.runSplats(c4.w);
+        if (drop) peak = Math.max(peak, drop.z);
+      }
+      out.bloodFell = drop && drop.z < peak ? 1 : 0;
+      out.bloodLanded = drop && Math.abs(drop.z - drop.floorZ) < 0.001 ? 1 : 0;
+    }
+
+    /* The vertical jitter: `z += ((P_Random()-P_Random())<<10)`, a sixty-fourth of a unit a count.
+     * Two readings, because a port that drops the jitter and one that scales it wrongly are both
+     * wrong and only one of them is flat: the SPREAD says it varies, the bound says by how much. */
+    {
+      const c5 = fresh();
+      const zs = [];
+      for (let i = 0; i < 48; i += 1) {
+        const s5 = mod.spawnSplat(c5.w, "puff", c5.p.x, c5.p.y, 100, 0);
+        if (s5) zs.push(s5.z);
+      }
+      /* The empty sample is guarded rather than left to `Math.min()`'s Infinity and `[].every()`'s
+       * vacuous true: a world with no splats at all would otherwise report the bound as HELD, so a
+       * control that removes every mark would be declared against a reading it did not move. */
+      if (zs.length) {
+        const lo = Math.min(...zs), hi = Math.max(...zs);
+        out.puffZSpread = Math.round((hi - lo) * 100) / 100;
+        // 255 counts at a sixty-fourth each, either way: nothing may land outside +/-3.985.
+        const bound = (255 * mod.SPLAT_Z_SHIFT) / 65536;
+        out.puffZWithinJitter = zs.every((z) => Math.abs(z - 100) <= bound + 1e-9) ? 1 : 0;
+      }
+      out.puffZSamples = zs.length;
+    }
+
+    /* And it is DRAWN. The difference is taken against the same frame with the list emptied, so a
+     * renderer that ignores `view.splats` and one that has no splats to draw are one reading. */
+    {
+      const c6 = fresh();
+      const pos = mod.checkPosition(c6.lvl, c6.p, c6.p.x, c6.p.y);
+      const eye = (pos ? pos.floorZ : 0) + 41;
+      const ahead = 96;
+      const sx = c6.p.x + Math.cos(c6.p.angle) * ahead;
+      const sy = c6.p.y + Math.sin(c6.p.angle) * ahead;
+      const mark = mod.spawnSplat(c6.w, "puff", sx, sy, eye, 0);
+      const frameAt = (list) => {
+        mod.renderFrame(rr, {
+          x: c6.p.x, y: c6.p.y, z: eye, angle: c6.p.angle,
+          sector: pos ? pos.sector : c6.p.sector, player: c6.p,
+          missiles: [], mobjs: [], drops: [], splats: list,
+        });
+        return Uint8Array.from(rr.frame);
+      };
+      if (mark) {
+        const drawn = frameAt(c6.w.splats);
+        const withIt = rr.vissprites.length;
+        const gone = frameAt([]);
+        out.splatVissprites = withIt - rr.vissprites.length;
+        let diff = 0;
+        for (let i = 0; i < drawn.length; i += 1) if (drawn[i] !== gone[i]) diff += 1;
+        out.splatPixels = diff;
+      }
+    }
+
+    /* Puff or blood, decided by `MF_NOBLOOD` -- which in episode one is the barrel alone. Asked by
+     * shooting a real monster and a real barrel, because the flag lives on the row and a reading
+     * taken off `markHit` with a hand-built thing would test the fixture. */
+    {
+      const c7 = fresh();
+      const mon = monstersOf(c7.w).find((x) => x.monster && x.health > 0);
+      const bar = c7.w.mobjs.find((x) => x.type === 2035);
+      out.bloodOnAMonster = -1;
+      out.puffOnABarrel = -1;
+      if (mon) {
+        c7.w.splats = [];
+        mod.markHit(c7.w, mon, { x: mon.x, y: mon.y, z: mon.z + 20 }, 20);
+        out.bloodOnAMonster = c7.w.splats.filter((s) => s.kind === "blood").length;
+      }
+      if (bar) {
+        c7.w.splats = [];
+        mod.markHit(c7.w, bar, { x: bar.x, y: bar.y, z: bar.z + 20 }, 20);
+        out.puffOnABarrel = c7.w.splats.filter((s) => s.kind === "puff").length;
+      }
+      out.barrelFound = bar ? 1 : 0;
+    }
+
+    /* The three damage bands, as the frame each starts on. One reading and not three clauses of
+     * "it is smaller", because the bands are discrete and the boundary is the thing a port gets
+     * wrong: 13 is the first big one and 9 the first middling one. */
+    {
+      const c8 = fresh();
+      const mon8 = monstersOf(c8.w).find((x) => x.monster && x.health > 0);
+      /* Asked through `markHit` and not through `spawnSplat` with `bloodStepFor` applied here.
+       * The first version did the latter, and the control that collapses the bands patches
+       * `markHit`'s call -- so the reading shared no code with the patch and reported a collapsed
+       * engine as correct. "Attached to nothing", the second species in `CLAUDE.md`'s list. */
+      const at = (dmg) => {
+        c8.w.splats = [];
+        if (!mon8) return "?";
+        mod.markHit(c8.w, mon8, { x: mon8.x, y: mon8.y, z: mon8.z + 20 }, dmg);
+        const s8 = c8.w.splats[0];
+        return s8 ? s8.frame : "?";
+      };
+      out.bloodBands = [20, 13, 12, 9, 8, 1].map((d) => `${d}:${at(d)}`).join(" ");
+      out.bloodBandTargetFound = mon8 ? 1 : 0;
+    }
+
+    /* The fullbright state. `FF_FULLBRIGHT` sits on `S_PUFF1` alone, so the answer is a step and
+     * not a kind: a port carrying it as a per-kind flag lights all four frames of every puff. */
+    {
+      const c9 = fresh();
+      const s9 = mod.spawnSplat(c9.w, "puff", c9.p.x, c9.p.y, c9.p.z + 20, 0);
+      const full = [];
+      for (let i = 0; i < 32 && c9.w.splats.length; i += 1) {
+        full.push(mod.splatIsFull(c9.w.splats[0]) ? "1" : "0");
+        mod.runSplats(c9.w);
+      }
+      out.puffFullByTic = full.join("");
+      const b9 = mod.spawnSplat(c9.w, "blood", c9.p.x, c9.p.y, c9.p.z + 20, 0);
+      out.bloodIsNeverFull = b9 && !mod.splatIsFull(b9) ? 1 : 0;
+      void s9;
+    }
+  }
+
   return out;
 }
 
@@ -1558,6 +1788,55 @@ ok("and a reader can pick it up off the floor, once",
     ammo: BASE.ammoFromTheDrop, marked: BASE.dropMarkedTaken,
     secondTouch: BASE.secondTouchOfTheDrop });
 
+/* The mark a bullet leaves (436). `A` and `C` are state letters, not guesses: `S_PUFF1` is frame 0
+ * and `S_PUFF3` is frame 2, and the second is where "don't make punches spark on the wall" sends a
+ * fist. Four units is `p_map.c:951`'s pull-back, measured against the port's own `reach`. */
+ok("a shot at a wall leaves a puff, four units short of the surface it hit",
+  BASE.wallPuffs === 1 && BASE.wallPuffPullBack === 4 && BASE.wallPuffFirstFrame === "A",
+  { puffs: BASE.wallPuffs, pullBack: BASE.wallPuffPullBack,
+    frame: BASE.wallPuffFirstFrame });
+ok("...and a punch enters the chain two states in, so a fist does not spark",
+  BASE.meleeSpotFound === 1 && BASE.meleePuffFirstFrame === "C",
+  { spot: BASE.meleeSpotFound, frame: BASE.meleePuffFirstFrame });
+/* 14 and not 16: `tics -= P_Random()&3` with a floor of 1 takes up to three tics off the FIRST
+ * state, so four states of four run 13 to 16. The figure is this RNG sequence's, which is
+ * deterministic per world -- `makeRandom()` starts at a fixed index. */
+ok("a puff walks its four states and is gone",
+  BASE.puffChainFrames === "ABCD" && BASE.puffLifeTics === 14 && BASE.puffRose === 1,
+  { frames: BASE.puffChainFrames, tics: BASE.puffLifeTics, rose: BASE.puffRose });
+/* Two halves of one mobj flag, asserted apart: `MF_NOGRAVITY` is absent from `MT_BLOOD`, so the
+ * drop is thrown up at two and falls. A port that gave it `MF_NOGRAVITY` leaves it hanging, and a
+ * port that dropped its `momz` never lifts it -- "it moved" cannot tell those apart. */
+ok("blood is thrown up and falls to the floor, where a puff rises and never lands",
+  BASE.bloodFell === 1 && BASE.bloodLanded === 1,
+  { fell: BASE.bloodFell, landed: BASE.bloodLanded });
+/* The spread is `(P_Random()-P_Random())<<10` read as fixed point: a sixty-fourth of a unit per
+ * count, so +/-3.98 at the extremes. Asserted as a RANGE and a BOUND, because a flat zero and a
+ * jitter scaled by 65536 are both wrong and only one of them looks flat. */
+ok("the impact height is jittered the way both spawners jitter it",
+  BASE.puffZSamples === 48 && BASE.puffZSpread > 1 && BASE.puffZSpread < 8
+  && BASE.puffZWithinJitter === 1,
+  { samples: BASE.puffZSamples, spread: BASE.puffZSpread,
+    withinBound: BASE.puffZWithinJitter });
+ok("and the mark is drawn, through the vissprite path a missile uses",
+  BASE.splatVissprites === 1 && BASE.splatPixels > 0,
+  { sprites: BASE.splatVissprites, pixels: BASE.splatPixels });
+/* `MF_NOBLOOD`, which in episode one is the barrel alone. Both halves, because a port that drew
+ * blood on everything is right about all 29 monsters and wrong about the 22 barrels. */
+ok("a monster bleeds and a barrel does not",
+  BASE.barrelFound === 1 && BASE.bloodOnAMonster === 1 && BASE.puffOnABarrel === 1,
+  { barrel: BASE.barrelFound, blood: BASE.bloodOnAMonster, puff: BASE.puffOnABarrel });
+/* `p_mobj.c:855-857`'s two thresholds, asserted at both edges of each: 13 and 12 straddle the first
+ * and 9 and 8 the second. A clause sampling one damage per band would pass over a port whose
+ * boundary is off by one, which is the defect available here. */
+ok("blood starts further down its chain the less the shot did, at Doom's own two thresholds",
+  BASE.bloodBands === "20:C 13:C 12:B 9:B 8:A 1:A", { bands: BASE.bloodBands });
+/* `FF_FULLBRIGHT` is on `S_PUFF1` and on no other puff or blood state, so the run of 1s must be at
+ * the HEAD and must end. A per-kind flag lights all four frames, which is a string of 1s. */
+ok("only a puff's first state is its own light",
+  /^1+0+$/.test(BASE.puffFullByTic) && BASE.bloodIsNeverFull === 1,
+  { byTic: BASE.puffFullByTic, bloodFull: BASE.bloodIsNeverFull });
+
 /* ---- the breaks ----------------------------------------------------------------------------- */
 
 const BREAKS = {
@@ -1786,8 +2065,17 @@ const BREAKS = {
      * was hurt. "Hit something" and "hit the thing aimed at" are two readings and only the second
      * sees this. */
     mustMove: ["slopeAimFound", "slopeLevelHitLevel", "slopeLevelHitAimed"],
+    /* `walkedFromSpawn` and `livePixels` were declared here and have been withdrawn, which is the
+     * FOURTH wrong declaration on this one control and the only one caused by a later change
+     * rather than by a misreading. A hitscan now spawns a puff or a blood drop (436), and each
+     * spawner reads `P_Random` three times -- so reordering which intercept a shot resolves
+     * changes how many marks the woken map makes over 400 tics, and every later roll lands on a
+     * different byte. The monsters still walk and are still drawn where they are; they take a
+     * different path. That coupling is `PTR_ShootTraverse`'s own and is not withdrawable, so the
+     * declaration is what moves. Neither reading is this control's subject and neither is left
+     * unasserted: `sprite-at-spawn` is the control they belong to. */
     mustHold: ["someRayWasShortened", "raysHitAWall", "ignoresBehind", "green", "pullsToKill",
-      "hiddenSurvived", "shootEyeAbove", "slopeOffHitLevel", "walkedFromSpawn", "livePixels"],
+      "hiddenSurvived", "shootEyeAbove", "slopeOffHitLevel"],
   },
   /* The tree as it shipped: a hitscan with no `z`. The thing tests in `PTR_ShootTraverse` are what
    * make a bullet have a height at all, and without them the shot is level and the aim pass is
@@ -2072,6 +2360,91 @@ const BREAKS = {
     mustMove: ["solidsPlacedAtTheirOwnZ", "solidsOffTheGround"],
     mustHold: ["bystanderAtLevelHurt", "bystanderInPitHurt", "kinStoppedTheShot",
       "missileReachedTheFloor", "furnitureStoppedTheShot"],
+  },
+  /* The tree as it shipped for the whole of M37: a shot landed, the monster flinched, and the
+   * impact itself was invisible. A reader firing at a wall got nothing whatever, which is the one
+   * defect in this file that was reported from the product rather than found by a rig. */
+  "no-mark-at-all": {
+    why: "neither spawner makes anything, so a shot puts nothing at the impact: 1 puff at a wall "
+      + "against 0, and 55 changed pixels against none. Every figure about damage is unmoved, "
+      + "which is why no clause about hitting or killing can see this",
+    find: "  const info = SPLATS[kind];",
+    with: "  const info = null; void SPLATS; void kind;",
+    mustMove: ["wallPuffs", "wallPuffPullBack", "wallPuffFirstFrame", "meleePuffFirstFrame",
+      "puffChainFrames", "puffLifeTics", "puffRose", "bloodFell", "bloodLanded", "puffZSpread",
+      "puffZSamples", "splatVissprites", "splatPixels", "bloodOnAMonster", "puffOnABarrel",
+      "bloodBands", "puffFullByTic", "bloodIsNeverFull",
+      /* And three readings with nothing to do with a puff, which is a measured finding and not a
+       * leak: both spawners read `P_Random` THREE times -- twice for the height jitter and once
+       * for the state's length -- so a tree that makes no marks does not consume those reads and
+       * every later roll in the game lands on a different byte. The original is coupled the same
+       * way: it is one sequence and `P_SpawnPuff` is in it. The kill clause asserts a RANGE off
+       * the target's hit points for exactly this reason, so 12 pulls against 13 is inside it. */
+      "pullsToKill", "ammoSpent", "livePixels"],
+    /* `meleeSpotFound` and `barrelFound` HOLD, and that is the informative half: both fixtures
+     * still reach their subject, so a clause that only checked the rig was pointed at a wall and
+     * at a barrel would pass over a world where nothing is ever drawn. */
+    mustHold: ["meleeSpotFound", "barrelFound", "bloodBandTargetFound", "raysHitAWall",
+      "shotgunPellets"],
+  },
+  /* The pull-back dropped: the mark goes at the intersection itself. It still draws, and from most
+   * angles it still looks like a puff -- half its columns are simply behind the wall. */
+  "a-mark-in-the-wall": {
+    why: "the impact point is the ray's own intersection with no pull-back, so a puff is buried in "
+      + "the surface it marks: 4 units short against 0. `p_map.c:951` and `:997` pull it back by 4 "
+      + "at a wall and 10 at a thing, in MAP units, so the correction is the same at every range",
+    find: "    const f = frac - back / range;",
+    with: "    const f = frac; void back;",
+    mustMove: ["wallPuffPullBack"],
+    /* Everything else holds, including the drawing: the sprite is still projected and still lit,
+     * just four units deeper. A clause counting puffs or pixels cannot see this at all, which is
+     * why the pull-back has a reading of its own. */
+    mustHold: ["wallPuffs", "wallPuffFirstFrame", "meleePuffFirstFrame", "puffChainFrames",
+      "splatVissprites", "bloodOnAMonster", "puffOnABarrel", "bloodBands", "puffFullByTic"],
+  },
+  /* "don't make punches spark on the wall" -- the original's own comment, as a control. */
+  "a-punch-sparks": {
+    why: "a fist enters the chain at its head like a bullet, so a punch sparks against the wall: "
+      + "frame C against frame A. Four frames instead of two, with no error anywhere and a picture "
+      + "that looks like a gunshot because it IS one",
+    find: "        const at = range === MELEE_RANGE ? 2 : 0;",
+    with: "        const at = 0; void MELEE_RANGE;",
+    mustMove: ["meleePuffFirstFrame"],
+    mustHold: ["meleeSpotFound", "wallPuffs", "wallPuffPullBack", "wallPuffFirstFrame",
+      "puffChainFrames", "puffLifeTics", "bloodBands", "splatPixels"],
+  },
+  /* The three damage bands collapsed to one. Every mark still appears and every one is the big
+   * one, so a shotgun pellet leaves what a rocket leaves. */
+  "blood-by-no-band": {
+    why: "every blood drop starts at `S_BLOOD1` whatever the damage, so a 1-damage graze leaves "
+      + "the same mark as a 20-damage slug: `20:C 13:C 12:B 9:B 8:A 1:A` against all six on C. "
+      + "`p_mobj.c:855-857` has two thresholds and this has none",
+    find: "  if (spawnSplat(world, \"blood\", spot.x, spot.y, spot.z, bloodStepFor(damage))) {",
+    with: "  if (spawnSplat(world, \"blood\", spot.x, spot.y, spot.z, 0)) { void bloodStepFor;",
+    mustMove: ["bloodBands"],
+    /* `bloodOnAMonster` holds: a drop is still made and still counted. The band is a STATE INDEX,
+     * so only a reading of the frame can see it -- which is what makes this control worth having
+     * beside `no-mark-at-all`. */
+    mustHold: ["bloodOnAMonster", "puffOnABarrel", "bloodFell", "bloodLanded",
+      "wallPuffs", "puffChainFrames", "splatPixels"],
+  },
+  /* `MF_NOGRAVITY` given to blood as well as to the puff. The drop hangs in the air where it was
+   * made, which reads as a smaller, stiller version of the right picture. */
+  "blood-does-not-fall": {
+    why: "blood carries `MF_NOGRAVITY` like a puff, so a drop hangs at the height it was made "
+      + "instead of falling to the floor: landed 1 against 0. `MT_BLOOD`'s flags are "
+      + "`MF_NOBLOCKMAP` alone (`info.c:2117`) and the absence of the gravity flag is the whole "
+      + "of why it falls",
+    find: "    noGravity: !info.gravity,",
+    with: "    noGravity: true,",
+    mustMove: ["bloodLanded", "bloodFell"],
+    /* Both halves move here, measured, and the first declaration said `bloodFell` would hold on
+     * the reasoning that `momz` still decays. It does not: `MF_NOGRAVITY` is what decays it, so
+     * with the flag on the drop rises at +2 for ever and never turns round. The two readings are
+     * still separable and a different world shows it -- a port that spawns blood with `momz: 0`
+     * lands it at once, moving `bloodFell` while `bloodLanded` holds at 1. */
+    mustHold: ["puffRose", "puffChainFrames", "puffLifeTics", "wallPuffs",
+      "bloodBands", "bloodOnAMonster", "splatPixels"],
   },
 };
 

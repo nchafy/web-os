@@ -2693,8 +2693,12 @@ const BREAKS = {
   },
   "door-to-own-ceiling": {
     why: "a door opens to its own ceiling, so it moves nothing and raises nothing",
-    find: "  const top = lowestCeilingSurrounding(level, world.secLines, secIndex) - 4;",
-    with: "  const top = sec.ceil;",
+    /* Repointed: 435 split this expression in two so a `closeWaitOpen` door reopens to the ceiling
+     * it closed from, and the old one-line needle matched nothing. The rig REFUSED the run rather
+     * than patching nothing (exit 4), so no reading was taken over an unpatched tree -- which is
+     * what a needle-count gate is for. */
+    find: "    : lowestCeilingSurrounding(level, world.secLines, secIndex) - 4;",
+    with: "    : sec.ceil;",
     mustMove: ["doorPeak", "doorOpenTics", "doorSectorHeadroomOpen"],
     mustHold: ["liftBottom", "lockedRefused", "onceSecond"],
   },

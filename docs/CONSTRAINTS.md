@@ -6621,3 +6621,73 @@ and
     **Both of those are unexercised here, and the census is the evidence.** Episode one carries no
     special 16 and no 76, counted in the same sweep that found 7 of special 36 and 9 of 71, so the
     zero is a reading rather than an absence of one.
+
+436. **A shot left no mark on the world, and nothing in the engine could see it.** `P_SpawnPuff`
+    (`p_mobj.c:811-831`) and `P_SpawnBlood` (`p_mobj.c:838-858`) are what `PTR_ShootTraverse` calls
+    at an impact (`p_map.c:968`, `:1006-1008`), and this port called neither. The damage landed,
+    the monster flinched, and the point of impact was blank — a reader firing at a wall got no
+    feedback at all, which was reported from the product. Every figure about hitting and killing
+    was correct, which is why no existing clause saw it.
+
+    `MT_PUFF` and `MT_BLOOD` (`info.c:2070-2119`) are mobjs with `MF_NOBLOCKMAP`, so neither is in
+    the blockmap and neither collides with anything. They are kept on `world.splats`, a fourth list
+    beside `mobjs`, `missiles` and `drops`, and drawn through the vissprite path a missile already
+    uses — the same drawsegs clip them and the same sector lights them. `runSplats` has no
+    collision pass, and the height goes through `zMovement` rather than a local integrator so the
+    floor and ceiling clauses have one definition.
+
+    Five details are each a quiet failure, and a port that drops any one of them still draws a
+    sprite:
+
+    - **The impact is pulled back along the ray**, 4 units at a wall and 10 at a thing
+      (`p_map.c:951`, `:997`). Doom writes it as a correction to the fraction —
+      `in->frac - FixedDiv(4*FRACUNIT, attackrange)` — so the distance is in map units and the same
+      at every range. Spawned at the intersection itself the mark is buried in the surface, with
+      half its columns behind the wall (`--control a-mark-in-the-wall`, which moves
+      `wallPuffPullBack` alone and leaves the pixel count untouched).
+    - **A punch enters the chain two states in.** `if (attackrange == MELEERANGE)
+      P_SetMobjState(th, S_PUFF3)`, with the comment "don't make punches spark on the wall". The
+      RANGE is the test; there is no melee argument (`--control a-punch-sparks`).
+    - **Blood starts further down its chain the less the shot did**, at two thresholds:
+      13 and up at `S_BLOOD1`, 9 to 12 at `S_BLOOD2`, under 9 at `S_BLOOD3` (`p_mobj.c:855-857`).
+      So a shotgun pellet leaves the smallest mark in the game. Both edges of both thresholds are
+      asserted, because an off-by-one boundary is the defect available (`--control
+      blood-by-no-band`).
+    - **`FF_FULLBRIGHT` is on `S_PUFF1` and on no other state of either.** `info.c` writes that
+      frame as `32768`. So it is a STEP and not a per-kind flag: carried as a flag it lights all
+      four frames of every puff.
+    - **Blood falls and a puff does not.** `MT_BLOOD`'s flags are `MF_NOBLOCKMAP` alone and
+      `MT_PUFF`'s add `MF_NOGRAVITY`, so a drop is thrown up at two and lands while a puff rises at
+      one and expires in the air (`--control blood-does-not-fall`).
+
+    **The frame letters are the STATE chain's and not the sprite's**, which differ for blood:
+    `S_BLOOD1` is frame 2 and `S_BLOOD3` is frame 0, so the drop shrinks. Written in sprite order
+    it runs backwards, growing, and still draws.
+
+    **A hitscan now consumes `P_Random`, and that re-coupled three unrelated readings.** Each
+    spawner reads the table three times — twice for the height jitter
+    (`z += ((P_Random()-P_Random())<<10)`, a sixty-fourth of a unit a count) and once for
+    `tics -= P_Random()&3`. So a world that makes no marks does not take those reads and every
+    later roll lands on a different byte. `--control no-mark-at-all` therefore moves `pullsToKill`,
+    `ammoSpent` and `livePixels` as well as its own eighteen, and `--control wall-after-thing` —
+    which changes which intercept a shot resolves — stopped holding `walkedFromSpawn` and
+    `livePixels`, its FOURTH wrong declaration and the only one caused by a later change rather
+    than a misreading. The coupling is `PTR_ShootTraverse`'s own and is not withdrawable; the
+    declarations are what moved. The kill clause asserts a RANGE off the target's hit points, which
+    is why 12 pulls against 13 is inside it.
+
+    **A reading taken beside the patch instead of through it verified nothing.** `bloodBands` first
+    called `bloodStepFor` in the rig and handed the answer to `spawnSplat`, while the control that
+    collapses the bands patches `markHit`'s call — so the reading shared no code with the patch and
+    scored a collapsed engine as correct. "Attached to nothing", the second species in
+    `CLAUDE.md`'s list, found by running the control rather than by reading it.
+
+    **The melee fixture measured nothing on its first run.** A fist reaches 64 units and E1M1's
+    spawn has no wall within 64 in any of 64 headings, so `meleePuffFirstFrame` was the empty
+    string in both worlds. It now casts the full attack range, steps to inside arm's reach of what
+    it found, and punches along the same heading; `meleeSpotFound` is the reading that says it got
+    there, and it HOLDS under every control.
+
+    `bench/m37-doom/fight.mjs` is the gate: 80 clauses and five new controls. `door-to-own-ceiling`
+    in `bench/m37-doom/specials.mjs` was repointed in the same change — 435 split the expression its
+    needle named, and the rig refused the run (exit 4) rather than reading an unpatched tree.

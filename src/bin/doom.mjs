@@ -841,12 +841,23 @@ export function renderFrame(r, view) {
    * cheaper half of that trade at these counts, and it keeps the renderer stateless about them:
    * `view.missiles` is the whole input and a frame with none costs one empty Map. */
   const flying = new Map();
-  for (const m of view.missiles || []) {
-    const s = m.sector;
-    if (s === undefined || s < 0) continue;
+  const bin = (s, rec) => {
+    if (s === undefined || s < 0) return;
     let list = flying.get(s);
     if (!list) { list = []; flying.set(s, list); }
-    list.push(m);
+    list.push(rec);
+  };
+  for (const m of view.missiles || []) {
+    // An explosion is its own light in Doom; a fireball in flight is not lit by the room either.
+    bin(m.sector, { spr: missileSprite(m), frame: m.frame, x: m.x, y: m.y, z: m.z, full: true });
+  }
+  /* The puffs and blood drops, binned into the SAME map as the missiles: both are run-time mobjs
+   * with one rotation, so they project, clip and light identically and a second pass here would be
+   * a second set of clipping bugs. The only per-item difference is the light, which is why `full`
+   * rides the record rather than being `addFlying`'s own constant. */
+  for (const s of view.splats || []) {
+    bin(s.sector,
+      { spr: s.info.spr, frame: s.frame, x: s.x, y: s.y, z: s.z, full: splatIsFull(s) });
   }
   r.coverage.fill(0);
   r.ceilClip.fill(-1);
@@ -1224,7 +1235,7 @@ export function renderFrame(r, view) {
     if (!list) return;
     const sec = level.sectors[secIndex];
     for (const m of list) {
-      const def = r.spriteDefs.get(missileSprite(m));
+      const def = r.spriteDefs.get(m.spr);
       if (!def) continue;
       const fr = def.frames[m.frame.charCodeAt(0) - 65];
       if (!fr) continue;
@@ -1247,8 +1258,7 @@ export function renderFrame(r, view) {
         x1, x2, z: tz, scale, patch, mirror: false,
         yTop: HALF_H - (gzt - view.z) * scale,
         light: sec.light,
-        // An explosion is its own light in Doom; a fireball in flight is not lit by the room.
-        full: true,
+        full: m.full,
       });
     }
   };
@@ -2956,6 +2966,10 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
      * time and has no thing in `level.things` to hang off -- the renderer is handed it per frame
      * rather than finding it in `thingsBySector`. */
     missiles: [],
+    /* The puffs and blood drops a bullet leaves, for `missiles`' reason: spawned at run time with
+     * no row in `level.things`. A separate list from `missiles` because a splat has
+     * `MF_NOBLOCKMAP` and collides with nothing, so `runMissiles`' whole body is wrong for it. */
+    splats: [],
     /* `P_Random`'s index. Per world rather than per module: `bench/m37-doom/` renders several
      * levels in one process and a shared sequence would make each depend on the last. */
     rnd: makeRandom(),
@@ -2971,6 +2985,10 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
        * `missilesOnKin` is a detonation that deals NO damage, so it is not a hit. */
       missilesOnFloor: 0, missilesOnCeiling: 0, missilesOverhead: 0, missilesUnderneath: 0,
       missilesOnKin: 0, missilesOnFurniture: 0,
+      /* The marks a bullet left, by kind. Three readings and not one, because `PTR_ShootTraverse`
+       * reaches `P_SpawnPuff` from two unrelated branches -- a wall, and a thing that does not
+       * bleed -- and a port that drew blood on a barrel would be right about the count. */
+      puffsOnWalls: 0, puffsOnThings: 0, bloodDrops: 0, splatsSpent: 0,
       /* `P_ChangeSwitchTexture`'s two halves, counted apart: a press and the swap back a
        * repeatable switch makes `BUTTONTIME` later (423). */
       switchesFlipped: 0, switchesReset: 0,
@@ -4281,6 +4299,8 @@ export function runTic(world) {
   }
   // The missiles, after the things that fire them, so one spawned this tic moves on the next.
   runMissiles(world);
+  // The splats, after the missiles for the same reason: an explosion's puff is this tic's.
+  runSplats(world);
   return world.thinkers.length;
 }
 
@@ -4557,6 +4577,9 @@ const monster = (spr, opts) => Object.freeze({
   melee: opts.melee || 0,
   missile: opts.missile || 0,
   mass: opts.mass || 100,
+  /** `MF_NOBLOOD`: a bullet leaves a puff here and not blood. The barrel is the only row in
+   *  episode one that carries it (`info.c:1910`), and `markHit` is the only reader. */
+  noBlood: opts.noBlood === true,
 });
 
 /**
@@ -4664,7 +4687,7 @@ export const MONSTERS = Object.freeze({
   2035: monster("BAR1", {
     stand: "AB", standTics: 6, walk: "A", mon: false,
     atk: [], pain: "", painChance: 0, speed: 0, mass: 100, reaction: 0,
-    deathSpr: "BEXP", deathFull: true,
+    deathSpr: "BEXP", deathFull: true, noBlood: true,
     deathChain: [["A", 5, null], ["B", 5, "scream"], ["C", 5, null],
       ["D", 10, "explode"], ["E", 10, null]],
     xdeath: "",
@@ -6013,13 +6036,30 @@ export function bulletSlope(world, mo) {
  *
  * `damage` of 0 is the original's own test trace: it traces and reports and hurts nothing.
  *
- * **Still owed on this path:** `P_ShootSpecialLine`, so a shootable switch cannot be shot; the
- * puff and blood mobjs; and `P_DamageMobj`'s target switching, so a monster hit by another
- * monster's bullet does not turn on it.
+ * **The impact point is pulled back along the ray**, by 4 units at a wall and 10 at a thing
+ * (`p_map.c:951`, `:997`). Doom writes it as a correction to the FRACTION -- `in->frac -
+ * FixedDiv(4*FRACUNIT, attackrange)` -- so the pull-back is in map units and the same at every
+ * range. Spawning the mark at `frac` itself buries it in the surface, where half the sprite's
+ * columns are behind the wall.
+ *
+ * **Still owed on this path:** `P_ShootSpecialLine`, so a shootable switch cannot be shot; and
+ * `P_DamageMobj`'s target switching, so a monster hit by another monster's bullet does not turn
+ * on it.
  */
+/** `PTR_ShootTraverse`'s two pull-backs, in map units (`p_map.c:951`, `:997`). */
+export const PUFF_WALL_BACKOFF = 4;
+export const PUFF_THING_BACKOFF = 10;
+
 export function lineAttack(world, from, angle, range, slope, damage) {
   const level = world.level;
   const sz = shootZ(from);
+  const cosT = Math.cos(angle), sinT = Math.sin(angle);
+  /** Where the mark goes: the ray's own point at a fraction pulled back by `back` map units. */
+  const impact = (frac, back) => {
+    const f = frac - back / range;
+    const along = range * f;
+    return { x: from.x + cosT * along, y: from.y + sinT * along, z: sz + slope * along };
+  };
   let reach = range;
   for (const it of pathIntercepts(world, from, angle, range, from)) {
     const dist = range * it.frac;
@@ -6043,12 +6083,31 @@ export function lineAttack(world, from, angle, range, slope, damage) {
         if (!wall && fs.ceil !== bs.ceil && (openTop - sz) / dist < slope) wall = true;
       }
       if (!wall) continue;
-      return { hit: false, reach: dist, wall: it.line };
+      const spot = impact(it.frac, PUFF_WALL_BACKOFF);
+      /* "don't shoot the sky!" (`p_map.c:955-964`). Two separate refusals: a shot that landed ABOVE
+       * a sky ceiling leaves no mark, and so does one on a line whose far side is also sky -- the
+       * "sky hack wall" that fakes an outdoor horizon. Either way the shot stops, which is why this
+       * sits between the wall verdict and the puff and not inside it. */
+      const front = level.sectors[level.sides[L.right].sector];
+      const backIdx = L.left >= 0 ? level.sides[L.left].sector : -1;
+      const back = backIdx >= 0 ? level.sectors[backIdx] : null;
+      const intoSky = front.ceilPic === SKY_FLAT
+        && (spot.z > front.ceil || (back && back.ceilPic === SKY_FLAT));
+      if (!intoSky) {
+        /* The punch's own case: `if (attackrange == MELEERANGE) P_SetMobjState(th, S_PUFF3)`, so a
+         * fist shows the chain's last two frames and does not spark. The range IS the test in the
+         * original -- there is no melee flag on the call. */
+        const at = range === MELEE_RANGE ? 2 : 0;
+        if (spawnSplat(world, "puff", spot.x, spot.y, spot.z, at)) world.stats.puffsOnWalls += 1;
+      }
+      return { hit: false, reach: dist, wall: it.line, sky: intoSky };
     }
     const th = it.thing;
     if (th.health <= 0 || th.phase === MOBJ.GONE) continue;
     if ((th.z + th.height - sz) / dist < slope) continue;  // shot over the thing
     if ((th.z - sz) / dist > slope) continue;              // shot under the thing
+    const spot = impact(it.frac, PUFF_THING_BACKOFF);
+    markHit(world, th, spot, damage);
     if (th === world.player) {
       const r = damagePlayer(world, th, damage);
       return { hit: true, at: dist, target: th, player: true, took: r.took, dead: r.dead };
@@ -7204,6 +7263,157 @@ export function runMissiles(world) {
   return world.missiles.length;
 }
 
+/**
+ * `MT_PUFF` and `MT_BLOOD` (`info.c:2070-2119`), and the four states of each
+ * (`info.c:226-232`): the mark a bullet leaves where it landed.
+ *
+ * Until this existed a shot was invisible -- the damage landed, the monster flinched, and nothing
+ * at all appeared at the impact. A reader firing at a wall got no feedback whatever, which was a
+ * direct report.
+ *
+ * `run` is the state chain's FRAME LETTERS in state order, which is not sprite order for blood:
+ * `S_BLOOD1` is frame 2 and `S_BLOOD3` is frame 0, so the drop shrinks. Writing the sprite's own
+ * order here would run it backwards, growing, which still draws.
+ *
+ * `fullAt` is the ONE state with `FF_FULLBRIGHT`: `S_PUFF1`'s frame is written `32768` in
+ * `info.c`, the high bit, and no other puff or blood state has it. So a puff's first frame is its
+ * own light and its other three are lit by the room -- which is why this is a step index and not a
+ * per-kind flag. `-1` is "no state in this chain is fullbright".
+ *
+ * `gravity` is the absence of `MF_NOGRAVITY`: a puff rises forever at one unit a tic and expires in
+ * the air, a blood drop is thrown up at two and falls. Both carry `MF_NOBLOCKMAP`, so neither is in
+ * the blockmap and neither collides with anything -- `runSplats` has no collision pass at all.
+ */
+export const SPLATS = Object.freeze({
+  // S_PUFF1..S_PUFF4, four tics each, momz = FRACUNIT, MF_NOBLOCKMAP|MF_NOGRAVITY.
+  puff: Object.freeze({
+    spr: "PUFF", run: "ABCD", tics: 4, momz: 1, gravity: false, fullAt: 0,
+    radius: 20, height: 16,
+  }),
+  // S_BLOOD1..S_BLOOD3, eight tics each, momz = FRACUNIT*2, MF_NOBLOCKMAP (so it falls).
+  blood: Object.freeze({
+    spr: "BLUD", run: "CBA", tics: 8, momz: 2, gravity: true, fullAt: -1,
+    radius: 20, height: 16,
+  }),
+});
+
+/** The vertical jitter both spawners open with: `z += ((P_Random()-P_Random())<<10)`. A shift of
+ *  ten on a fixed-point z is a sixty-fourth of a unit per count, so the spread is +/-3.98 units.
+ *  Derived from the shift rather than written as 64, which is what makes it the original's. */
+export const SPLAT_Z_SHIFT = 1 << 10;
+export function splatJitter(rnd) {
+  return (pRandomSpread(rnd) * SPLAT_Z_SHIFT) / 65536;
+}
+
+/**
+ * `P_SpawnPuff` (`p_mobj.c:811-831`) and `P_SpawnBlood` (`p_mobj.c:838-858`), which are one
+ * function with three differences: the kind, the upward momentum, and where in the chain it starts.
+ *
+ * **The start is the whole of the damage and melee behaviour.** A punch enters at `S_PUFF3`, so it
+ * shows two frames and not four -- "don't make punches spark on the wall", the original's own
+ * comment. Blood enters at `S_BLOOD2` for 9 to 12 damage and `S_BLOOD3` under 9, so a pellet leaves
+ * a smaller mark than a rocket. Starting every one at the head is the obvious shape and it loses
+ * both, with a picture that looks correct in each individual case.
+ *
+ * `tics -= P_Random()&3` with a floor of 1 is the spawner's third read, after the jitter's two. The
+ * order matters: it is one sequence, so a port that jitters with one read desynchronises every
+ * later roll in the game.
+ */
+export function spawnSplat(world, kind, x, y, z, step = 0) {
+  const info = SPLATS[kind];
+  if (!info) return null;
+  const sector = sectorAt(world.level, x, y);
+  if (sector < 0) return null;
+  const sec = world.level.sectors[sector];
+  const at = Math.max(0, Math.min(info.run.length - 1, step));
+  let tics = info.tics - (pRandom(world.rnd) & 3);
+  if (tics < 1) tics = 1;
+  const splat = {
+    kind, info, sector,
+    x, y, z: z + splatJitter(world.rnd),
+    radius: info.radius, height: info.height,
+    momz: info.momz,
+    noGravity: !info.gravity,
+    float: false, target: null,
+    floorZ: sec.floor, ceilZ: sec.ceil,
+    step: at, frame: info.run[at], tics,
+  };
+  world.splats.push(splat);
+  return splat;
+}
+
+/**
+ * One tic of every splat: let its height run, age its chain, drop it at `S_NULL`.
+ *
+ * The height goes through `zMovement` and not through a local `z += momz`, because a blood drop
+ * landing is `P_ZMovement`'s floor clause and a puff stopping under a low ceiling is its ceiling
+ * clause -- a second integrator here would be a second copy of both, and the `--control`s that
+ * patch `zMovement` would not reach it.
+ *
+ * `P_MobjThinker`'s own gate applies: a thing at rest on the floor with no momentum is not
+ * integrated, which is what a landed blood drop is for most of its life.
+ */
+export function runSplats(world) {
+  const keep = [];
+  for (const s of world.splats) {
+    if (s.z !== s.floorZ || s.momz) zMovement(world, s);
+    s.tics -= 1;
+    if (s.tics <= 0) {
+      s.step += 1;
+      if (s.step >= s.info.run.length) {   // S_NULL: `P_RemoveMobj`
+        world.stats.splatsSpent += 1;
+        continue;
+      }
+      s.frame = s.info.run[s.step];
+      s.tics = s.info.tics;
+    }
+    keep.push(s);
+  }
+  world.splats = keep;
+  return world.splats.length;
+}
+
+/** Whether a splat's current state is the fullbright one. A step and not a flag, because
+ *  `FF_FULLBRIGHT` is set on `S_PUFF1` alone and cleared on the three states after it. */
+export function splatIsFull(s) {
+  return s.step === s.info.fullAt;
+}
+
+/**
+ * `P_SpawnBlood`'s damage thresholds (`p_mobj.c:855-857`), as the state the chain starts at.
+ *
+ * Three bands and not a scale: 13 and up starts at `S_BLOOD1` and shows all three frames, 9 to 12
+ * starts at `S_BLOOD2`, under 9 at `S_BLOOD3` and shows one. So a shotgun pellet leaves the
+ * smallest mark in the game and a rocket's direct hit the largest, off the same three sprites.
+ */
+export const BLOOD_BIG_AT = 13;
+export const BLOOD_MID_AT = 9;
+export function bloodStepFor(damage) {
+  if (damage >= BLOOD_BIG_AT) return 0;
+  if (damage >= BLOOD_MID_AT) return 1;
+  return 2;
+}
+
+/**
+ * `PTR_ShootTraverse`'s thing branch (`p_map.c:1003-1008`): "Spawn bullet puffs or blod spots,
+ * depending on target type."
+ *
+ * The test is `MF_NOBLOOD`, which in episode one is the exploding barrel alone. A port that drew
+ * blood on everything shootable is right about every monster and wrong about the one thing a reader
+ * shoots deliberately, so the two are counted apart as well as drawn apart.
+ */
+export function markHit(world, th, spot, damage) {
+  const info = th.info || MONSTERS[th.type];
+  if (info && info.noBlood) {
+    if (spawnSplat(world, "puff", spot.x, spot.y, spot.z, 0)) world.stats.puffsOnThings += 1;
+    return "puff";
+  }
+  if (spawnSplat(world, "blood", spot.x, spot.y, spot.z, bloodStepFor(damage))) {
+    world.stats.bloodDrops += 1;
+  }
+  return "blood";
+}
+
 
 /* ---- §8 the program -------------------------------------------------------------------------- */
 
@@ -8135,6 +8345,8 @@ export async function run(env) {
       // ride the same way, for the same reason.
       player,
       missiles: world.missiles,
+      // The marks a bullet left, which is the only thing a shot at a wall puts on screen (436).
+      splats: world.splats,
       // The live monsters, so each is drawn where it is rather than where it was placed (398).
       mobjs: world.mobjs,
       // What dead monsters left on the floor, drawn beside the level's own things (430).
