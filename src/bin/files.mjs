@@ -110,17 +110,17 @@ const PRINTABLE_HI = 0x7e;
 
 const POLL_MS = 200;
 /**
- * HOW LONG THIS PROCESS PARKS BEFORE IT GIVES UP, and it is a DEFAULT and not a limit.
+ * How long this process parks before it gives up, and it is a DEFAULT and not a limit.
  */
 const CEILING_MS = 300000;
 
-/* THERE IS NO DEFAULT DIRECTORY CONSTANT HERE. It was `/usr/share` — a READ-ONLY provider mount,
+/* There is no default directory constant here. It was `/usr/share` — a READ-ONLY provider mount,
  * which is the whole of what D40 fixed: every mutating verb would be unreachable
  * from the one directory this program showed. The default is now the session's own tree, resolved
  * by `std.sessionDir` — one definition, beside the other userland conventions, read by this program
  * and by `src/bin/desktop.mjs`. */
 
-/* ONE ROW, IN CSS PIXELS — the unit a list view's metrics are reasoned about in, and the unit
+/* One row, in CSS pixels — the unit a list view's metrics are reasoned about in, and the unit
  * every constant below shares. A surface coordinate is `S` times one of these and is produced
  * nowhere but `px`.
  */
@@ -128,17 +128,17 @@ const ROW_H = 20;
 const ROW_GAP = 2;
 const PAD = 6;
 /**
- * THE ADDRESS STRIP, CSS px — the breadcrumb, the search field and the view button (R28, R31,
+ * The address strip, CSS px — the breadcrumb, the search field and the view button (R28, R31,
  * R27).
  */
 let CRUMB_H = 22;
 /** How far inside the address strip a segment's text sits, and the gap between two segments. */
 const CRUMB_PAD = 4;
-/** THE SEARCH FIELD'S WIDTH, CSS px, at the right of the address strip — Explorer's own place for
+/** The search field's width, CSS px, at the right of the address strip — Explorer's own place for
  *  it. Fixed rather than proportional, because a field that shrank with the window would stop
  *  holding a query a reader could read back. */
 const SEARCH_W = 132;
-/** THE VIEW BUTTON, CSS px: a square at the far right of the address strip that steps the view
+/** The view button, CSS px: a square at the far right of the address strip that steps the view
  *  mode. It exists because Ctrl+wheel is otherwise the ONLY gesture route to a mode — Windows'
  *  Ctrl+Shift+1..7 cannot reach a program here (`bytesForKey` answers null for a Ctrl chord that is
  *  not a C0 letter), so a reader with no wheel would have no route at all. */
@@ -146,15 +146,15 @@ const VIEWBTN_W = 26;
 /** The column header, and it is still the TOP band of the client area.
  */
 let HEAD_H = 28;
-/** WHERE THE ADDRESS STRIP STARTS, CSS px — below the column header. Exported, because it is the
+/** Where the address strip starts, CSS px — below the column header. Exported, because it is the
  *  offset `www/m19.html`'s `caretOf` would need to move the strip above the header (see
  *  `CRUMB_H`). */
 let CRUMB_TOP = HEAD_H;
 /**
- * THE PAPER LEFT BETWEEN THE STRIP'S PLATE AND THE VIEWPORT'S TOP EDGE, CSS px.
+ * The paper left between the strip's plate and the viewport's top edge, CSS px.
  */
 const CRUMB_SKIRT = 2;
-/** THE STATUS STRIP, CSS px: the bottom line of the client area, below the viewport, carrying the
+/** The status strip, CSS px: the bottom line of the client area, below the viewport, carrying the
  *  position statement and the selection count. It is Windows 7's status bar, and it exists because
  *  a header holding four column labels has no room left for a sentence.
  */
@@ -174,7 +174,7 @@ const TEXT_DY = 4;
 const START_W = 420;
 /** How many rows the window OPENS tall. 24 rows plus a header is about 560 CSS px, which fits the
  *  work area on the smallest screen this has been opened on and leaves the taskbar reachable. It
- *  decides the OPENING HEIGHT ONLY and caps nothing: the list scrolls, so a longer directory is
+ *  decides the opening height only and caps nothing: the list scrolls, so a longer directory is
  *  reachable at this height and a taller window shows more of it at once. */
 const START_ROWS = 24;
 
@@ -188,21 +188,21 @@ const ROW_STRIDE = ROW_H + ROW_GAP;
 let VIEW_TOP = CRUMB_H + HEAD_H;
 
 /**
- * THE MIDDLE OF THE COLUMN-HEADER BAND, CSS px — what a driver that wants to press "the header"
+ * The middle of the column-header band, CSS px — what a driver that wants to press "the header"
  * should aim at, and the reason it exists is in `CRUMB_H`'s docstring: with the address strip above
  * the column band, `VIEW_TOP / 2` is a point whose band depends on an inequality between two
  * constants. This names the band instead.
  */
 let HEADER_MID = HEAD_H / 2;
 
-/** THE MIDDLE OF THE ADDRESS STRIP, CSS px — the other half of the same argument, so a driver
+/** The middle of the address strip, CSS px — the other half of the same argument, so a driver
  *  aiming at a breadcrumb segment or the search field does not derive a y of its own. */
 let CRUMB_MID = CRUMB_TOP + CRUMB_H / 2;
 
 /**
- * THE CHROME BANDS AS A PURE FUNCTION OF THE ROLE, and it is the ONE definition of them.
+ * The chrome bands as a pure function of the role, and it is the ONE definition of them.
  *
- * A DESKTOP HAS NO CHROME. It is a folder visualized (D43), but an address strip, a column header
+ * A desktop has no chrome. It is a folder visualized (D43), but an address strip, a column header
  * and a status footer are a WINDOW's furniture and a desktop is not in a window — and the cost of
  * drawing them anyway is not cosmetic: `CRUMB_H + HEAD_H` at the top and `FOOT_H` at the bottom
  * take **76 of 760 px, which is one whole icon row (8 -> 7)** on a 1280x760 grid (constraint 323).
@@ -236,7 +236,7 @@ const useDesktopChrome = () => {
 };
 
 /**
- * THE BREADCRUMB'S SEGMENTS for `path`, inside an address strip `wCss` wide — `{ label, path, x, w }`
+ * The breadcrumb's segments for `path`, inside an address strip `wCss` wide — `{ label, path, x, w }`
  * per segment, in order, left to right, with the ROOT first.
  */
 const crumbSegments = (path, wCss) => {
@@ -244,7 +244,7 @@ const crumbSegments = (path, wCss) => {
   const parts = trimmed === "" ? [] : trimmed.split("/").filter((p) => p !== "");
   const boxes = [];
   let at = "";
-  // THE ROOT IS A SEGMENT. `files /` is a directory a reader can be in, and a trail that began at
+  // The root is a segment. `files /` is a directory a reader can be in, and a trail that began at
   // the first NAMED component would give them nothing to press to get back to it.
   const all = [{ label: "/", path: "/" }].concat(parts.map((p) => {
     at = `${at}/${p}`;
@@ -267,7 +267,7 @@ const crumbSegments = (path, wCss) => {
 };
 
 /**
- * WHAT A CSS-PX POINT IN THE ADDRESS STRIP IS AIMED AT: `{ kind, index }`, where `kind` is
+ * What a CSS-px point in the address strip is aimed at: `{ kind, index }`, where `kind` is
  * `"segment"`, `"search"`, `"view"` or `"empty"` and `index` is the segment's.
  */
 const crumbHit = (xCss, path, wCss) => {
@@ -279,16 +279,16 @@ const crumbHit = (xCss, path, wCss) => {
 };
 
 /**
- * WHETHER `name` MATCHES `query` — a CASE-FOLDED SUBSTRING, and nothing cleverer.
+ * Whether `name` matches `query` — a case-folded substring, and nothing cleverer.
  */
 const searchMatch = (name, query) =>
   query === "" || String(name).toLowerCase().includes(query.toLowerCase());
 
 /**
- * HOW DEEP A SEARCH WALK MAY GO, and HOW MANY ENTRIES IT MAY READ. Both are hard refusals with the
+ * How deep a search walk MAY go, and how many entries it MAY read. Both are hard refusals with the
  * figure named, never a silent stop.
  *
- * THE ENTRY CEILING IS WHAT MAKES THE WALK FINITE IN PRACTICE. Depth alone bounds nothing useful: a
+ * The entry ceiling is what makes the walk finite in practice. Depth alone bounds nothing useful: a
  * tree 3 deep and 10,000 wide is inside every depth limit and is 10,000 `readdir` entries plus one
  * `lstat` per MATCH. 20,000 at roughly 85 µs per directory component (constraint 24) is the figure
  * the strip reports; a reader who hits it is told, with the count.
@@ -301,7 +301,7 @@ const SEARCH_MAX_ENTRIES = 20000;
  */
 const SEARCH_CHUNK = 256;
 
-/** The y of a row's top, CSS px, measured inside the client area and MINUS THE SCROLL OFFSET.
+/** The y of a row's top, CSS px, measured inside the client area and minus the scroll offset.
  *  `scroll` defaults to 0, the unscrolled layout.
  */
 const rowTop = (i, scroll = 0) => VIEW_TOP + PAD + i * ROW_STRIDE - scroll;
@@ -310,7 +310,7 @@ const rowMid = (i, scroll = 0) => rowTop(i, scroll) + ROW_H / 2;
 
 /**
  * The row index a CSS-px `y` falls in at scroll offset `scroll`, or `-1` for the header, a gap
- * between two rows, or anything above the list. THE DECLARED INVERSE OF `rowTop`, which is what
+ * between two rows, or anything above the list. The declared inverse of `rowTop`, which is what
  * makes a press land on the row a reader sees.
  */
 const rowAt = (yCss, scroll = 0) => {
@@ -326,7 +326,7 @@ const rowAt = (yCss, scroll = 0) => {
  *  `focusBox` is the only reader. */
 const FOCUS_INSET = 1;
 
-/** THE KEYBOARD CURSOR'S RING as a rectangle, CSS px — the ONE definition of where it is drawn.
+/** The keyboard cursor's ring as a rectangle, CSS px — the ONE definition of where it is drawn.
  *  `paint` strokes it and anything outside the process that wants to read its pixels asks here, for
  *  `rowTop`'s reason: a second copy of an inset is a check sampling one pixel off the ring. */
 const focusBox = (i, scroll = 0, wCss = 0) => ({
@@ -337,7 +337,7 @@ const focusBox = (i, scroll = 0, wCss = 0) => ({
 });
 
 /**
- * THE CLIPPED VIEWPORT, CSS px, inside a client area `wCss` x `hCss`. One rectangle, read in three
+ * The clipped viewport, CSS px, inside a client area `wCss` x `hCss`. One rectangle, read in three
  * places — the `DL_CLIP` op, the hit test's bound, and whatever outside the process wants to aim
  * inside it — so a driver cannot pick a point the program would clip away.
  */
@@ -348,7 +348,7 @@ const viewBox = (wCss, hCss) => ({
 /** The largest legal scroll offset for `n` rows in a client area `hCss` tall, CSS px: the offset at
  *  which the last row's bottom sits on the viewport's. ZERO when everything fits, which is the top
  *  clamp and the bottom clamp being the same number — a window taller than its content cannot
- *  scroll at all. The DECLARED PARTNER of `rowTop`: `rowTop(n - 1, scrollMax(n, h)) + ROW_H` is the
+ *  scroll at all. The declared partner of `rowTop`: `rowTop(n - 1, scrollMax(n, h)) + ROW_H` is the
  *  viewport's bottom. */
 const scrollMax = (n, hCss) =>
   Math.max(0, (n > 0 ? rowTop(n - 1) + ROW_H : 0) + PAD + FOOT_H - hCss);
@@ -365,7 +365,7 @@ const rowsThatFit = (hCss) =>
 const clientHeightFor = (n) => VIEW_TOP + PAD * 2 + FOOT_H + n * ROW_STRIDE - ROW_GAP;
 
 /**
- * A RUBBER BAND AS A RECTANGLE, CSS px, from the two corners it was dragged between. The corners
+ * A rubber band as a rectangle, CSS px, from the two corners it was dragged between. The corners
  * are in CONTENT coordinates — `y` measured down the whole list rather than down the window —
  * which is what lets a band keep hold of the rows it was drawn over while the list scrolls.
  */
@@ -377,7 +377,7 @@ const bandBox = (band) => ({
 });
 
 /**
- * THE ROWS A BAND TOUCHES, BY INTERSECTION — not by containment, which is the rule every file
+ * The rows a band touches, by intersection — not by containment, which is the rule every file
  * manager uses: a band drawn across the middle of a list selects the rows it crosses rather than
  * only the ones it swallowed whole.
  */
@@ -400,7 +400,7 @@ const bandRows = (band, n, wCss) => {
 const toSurface = (vCss, scale) => Math.round(vCss * scale);
 
 /**
- * THREE FLOWS AND NOT SEVEN LAYOUTS. Windows 7 ships seven view modes on a continuum, and the thing
+ * Three flows and not seven layouts. Windows 7 ships seven view modes on a continuum, and the thing
  * that actually differs between them is the CELL and which way the overflow runs:
  *
  *   `rows`    one item per line, the full width of the viewport: Details, and only Details, because
@@ -428,7 +428,7 @@ const VIEW_TILES = "tiles";
 const VIEW_DESKTOP = "desktop";
 
 /**
- * THE MODIFIERS THAT TOGGLE ONE ROW INTO A SELECTION, as one mask.
+ * The modifiers that toggle one row into a selection, as one mask.
  */
 const MULTI_SELECT_MODS = WMOD_CTRL | WMOD_META;
 
@@ -440,7 +440,7 @@ const CELL_GAP = 6;
 const LABEL_H = 16;
 
 /**
- * THE SEVEN MODES. One row each: what it is called, how it flows, how big its icon is, how wide its
+ * The seven modes. One row each: what it is called, how it flows, how big its icon is, how wide its
  * cell is, whether a picture is drawn in it, how many label lines it has, and whether the label sits
  * BELOW the icon or beside it.
  */
@@ -462,7 +462,7 @@ const VIEWS = Object.freeze([
 ]);
 
 /**
- * THE EIGHTH ROW, AND IT IS DELIBERATELY NOT IN `VIEWS` (D43's amendment, 2026-12-03).
+ * The eighth row, and it is deliberately not in `VIEWS` (D43's amendment, 2026-12-03).
  */
 const DESKTOP_VIEW = Object.freeze({
   id: VIEW_DESKTOP, label: "Desktop", flow: FLOW_COLUMNS,
@@ -476,24 +476,24 @@ const DESKTOP_VIEW = Object.freeze({
 const VIEW_BY_ID = Object.freeze(Object.assign(Object.create(null),
   Object.fromEntries([...VIEWS, DESKTOP_VIEW].map((v) => [v.id, v]))));
 
-/** THE MODE A WINDOW OPENS IN, and it is Details for the reason every file manager opens in it: it
+/** The mode a window opens in, and it is Details for the reason every file manager opens in it: it
  *  is the only mode that shows a date, a type and a size, which is what a reader opening a folder
  *  they do not know is looking for (PRD R7). */
 const VIEW_DEFAULT = VIEW_DETAILS;
 
 /**
- * ONE CELL'S HEIGHT, CSS px, DERIVED from the icon and the label.
+ * One cell's height, CSS px, DERIVED from the icon and the label.
  */
 const cellHOf = (view) => (view.flow === FLOW_ROWS ? ROW_H
   : (view.below ? view.icon + view.lines * LABEL_H
-    // `ROW_H` IS THE FLOOR FOR A LABEL BESIDE AN ICON, because a one-line cell with a name in it IS
+    // `ROW_H` is the floor for a label beside an icon, because a one-line cell with a name in it IS
     // a row — a 16 px cell holding a 12 px run leaves two pixels above and below, which reads as
     // text jammed against its neighbours. Small icons and List are that cell, and `ROW_H` is the
     // height the Details view already gives one line of a name.
     : Math.max(ROW_H, view.icon, view.lines * LABEL_H)));
 
 /**
- * HOW MANY CELLS FIT ALONG THE FIXED AXIS, and the pitch on both — for `view` in a viewport `box`.
+ * How many cells fit along the fixed axis, and the pitch on both — for `view` in a viewport `box`.
  */
 const lanesOf = (view, box) => {
   if (view.flow === FLOW_ROWS) {
@@ -503,18 +503,18 @@ const lanesOf = (view, box) => {
   const pitchH = cellHOf(view) + CELL_GAP;
   const along = view.flow === FLOW_COLUMNS ? box.h : box.w;
   const pitch = view.flow === FLOW_COLUMNS ? pitchH : pitchW;
-  // `+ CELL_GAP` BECAUSE THE LAST CELL IN A LANE NEEDS NO GUTTER AFTER IT: without it a viewport
+  // `+ CELL_GAP` because the last cell in a lane needs no gutter after it: without it a viewport
   // exactly wide enough for three cells fits two, and a reader sees a column of empty paper.
   return { lanes: Math.max(1, Math.floor((along - PAD * 2 + CELL_GAP) / pitch)), pitchW, pitchH };
 };
 
-/** WHICH WAY A MODE SCROLLS: `"x"` for the List and `"y"` for everything else. The one place that
+/** Which way a mode scrolls: `"x"` for the List and `"y"` for everything else. The one place that
  *  is decided, because `scroll` is an offset along this axis and a second opinion about which axis
  *  it is would scroll the content one way and hit-test it the other. */
 const axisOf = (view) => (view.flow === FLOW_COLUMNS ? "x" : "y");
 
 /**
- * WHERE ITEM `i` SITS, CSS px, with `scroll` taken off the mode's own axis — the ONE definition,
+ * Where item `i` sits, CSS px, with `scroll` taken off the mode's own axis — the ONE definition,
  * read by the drawing, by the hit test, by the band and by anything outside the process.
  */
 const itemBox = (view, i, scroll, wCss, hCss) => {
@@ -538,7 +538,7 @@ const itemBox = (view, i, scroll, wCss, hCss) => {
 };
 
 /**
- * THE ITEM UNDER A CSS-PX POINT, or `-1` — THE DECLARED INVERSE OF `itemBox`, which is what makes a
+ * The item under a CSS-px point, or `-1` — the declared inverse of `itemBox`, which is what makes a
  * press land on the cell a reader is looking at.
  */
 const itemAtPoint = (view, xCss, yCss, scroll, wCss, hCss) => {
@@ -561,12 +561,12 @@ const itemAtPoint = (view, xCss, yCss, scroll, wCss, hCss) => {
 };
 
 /**
- * HOW MANY CELLS FIT ACROSS THE FLOW, for a window of this size — `lanesOf` without the pitches.
+ * How many cells fit across the flow, for a window of this size — `lanesOf` without the pitches.
  */
 const lanesIn = (view, wCss, hCss) => lanesOf(view, viewBox(wCss, hCss)).lanes;
 
 /**
- * HOW MANY RUNS FIT ACROSS THE OTHER AXIS — `lanesIn` with the two axes swapped.
+ * How many runs fit across the other axis — `lanesIn` with the two axes swapped.
  */
 const runsIn = (view, wCss, hCss) => {
   if (view.flow === FLOW_ROWS) return 1;
@@ -578,7 +578,7 @@ const runsIn = (view, wCss, hCss) => {
 };
 
 /**
- * THE GRID AN ARRANGEMENT MAY USE: the lanes a window has, and every run a DROP CAN REACH.
+ * The grid an arrangement MAY use: the lanes a window has, and every run a drop can reach.
  */
 const gridOf = (view, n, wCss, hCss) => {
   const lanes = lanesIn(view, wCss, hCss);
@@ -591,18 +591,18 @@ const gridOf = (view, n, wCss, hCss) => {
 const cellKey = (cell) => `${cell.lane},${cell.run}`;
 
 /**
- * A CELL AND ITS AUTO-LAYOUT SLOT, in both directions — DECLARED INVERSES.
+ * A cell and its auto-layout slot, in both directions — declared inverses.
  */
 const slotOfCell = (cell, lanes) => cell.run * lanes + cell.lane;
 const cellOfSlot = (slot, lanes) => ({ lane: slot % lanes, run: Math.floor(slot / lanes) });
 
-/** WHERE A CELL IS, CSS px — `itemBox` AT THE CELL'S OWN SLOT and nothing else, so an arranged
+/** Where a cell is, CSS px — `itemBox` at the cell's own slot and nothing else, so an arranged
  *  item and an auto-laid-out one cannot disagree about where a square is. */
 const cellBox = (view, cell, scroll, wCss, hCss) =>
   itemBox(view, slotOfCell(cell, lanesIn(view, wCss, hCss)), scroll, wCss, hCss);
 
 /**
- * WHERE AN ARRANGEMENT ENTRY IS, CSS px — a CELL, or the raw point `--arrange-loose` stored.
+ * Where an arrangement entry is, CSS px — a CELL, or the raw point `--arrange-loose` stored.
  */
 const boxOfCell = (view, cell, scroll, wCss, hCss) => {
   if (!cell.loose) return cellBox(view, cell, scroll, wCss, hCss);
@@ -616,7 +616,7 @@ const boxOfCell = (view, cell, scroll, wCss, hCss) => {
 };
 
 /**
- * THE CELL A DROP ASKED FOR — ROUNDED and CLAMPED, so every point in the window answers one.
+ * The cell a drop asked for — rounded and clamped, so every point in the window answers one.
  */
 const cellAtPoint = (view, xCss, yCss, scroll, wCss, hCss, n) => {
   if (view.flow === FLOW_ROWS) return null;
@@ -635,7 +635,7 @@ const cellAtPoint = (view, xCss, yCss, scroll, wCss, hCss, n) => {
 };
 
 /**
- * THE NEAREST FREE CELL TO THE ONE A DROP ASKED FOR, by Euclidean distance over `lane`/`run`.
+ * The nearest free cell to the one a drop asked for, by Euclidean distance over `lane`/`run`.
  */
 const nearestFreeCell = (want, taken, grid) => {
   if (!taken.has(cellKey(want))) return want;
