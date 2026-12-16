@@ -200,7 +200,7 @@ question back down.
 
 **Why:** the M25 switchover agent stopped with no files changed, because `~/Desktop` is empty —
 every current icon is a synthetic published row — so a `files` process pointed at it would draw
-zero and three registered clauses would fall (`scripts/check.py:18314`, `scripts/check.py:17406`,
+zero and three registered clauses would fall (`scripts/checks/m9.py:37`, `scripts/checks/m5.py:46`,
 `www/m14.html:757-764`). Rather than guess a directory, it narrowed "what do the five shortcuts
 become" to one question — which directory does the desktop visualize — and found that
 `src/wm/taskbar.mjs:1375-1393` already keeps the shortcuts reachable as start-menu places, so the
@@ -596,7 +596,7 @@ above it, and 754 came to point at an unrelated `textarea` — the citation stil
 looked precise, and named the wrong thing. `scripts/check_links.py` caught it because it verifies an
 anchor against the identifier its own sentence names; re-anchoring to `#wirePointer` and dropping
 the number makes that citation immune to every future insertion. The same week, `380` was written
-carrying `scripts/check.py:20321` against a branch that was about to add ~400 lines, and a third
+carrying a line anchor into `scripts/check.py` against a branch about to add ~400 lines, and a third
 session re-aimed its anchors for a 203-line insertion whose real figure turned out to be ~400 —
 **a branch quoting a number about itself while it is still growing**, which has no fix other than
 re-deriving after the merge.

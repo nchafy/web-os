@@ -5,7 +5,7 @@ author's own, and unmodified below this docstring so a fix there can be re-copie
 
 Needs `websocket-client`; everything else is stdlib.
 
-ONE EXCEPTION to the verbatim rule: the browser lock (`BROWSER_LOCK_*`, `take_browser_lock`,
+One exception to the verbatim rule: the browser lock (`BROWSER_LOCK_*`, `take_browser_lock`,
 `release_browser_lock` and their two calls in `Browser`). Several agent sessions drive this
 machine at once and Show Up NYC has exactly one driver, so there is nothing there to re-copy it
 from.
@@ -48,7 +48,7 @@ CHROME_CANDIDATES = (
 )
 
 
-#: One harness driving a browser at a time. MACHINE-WIDE AND NOT REPO-RELATIVE: each concurrent
+#: One harness driving a browser at a time. MACHINE-wide and not repo-RELATIVE: each concurrent
 #: agent session works in its own git worktree under `.claude/worktrees/`, so a path resolved from
 #: the repo root is a different file per worktree and would serialize nothing. Measured without it:
 #: load average 13.35 on 12 cores, and `scripts/check.py --list` — which launches no browser at
@@ -73,7 +73,7 @@ def find_chrome() -> str | None:
     return next((path for path in CHROME_CANDIDATES if path and Path(path).exists()), None)
 
 
-#: The lock is held ONCE PER PROCESS, not once per `Browser`. THE DIVISION: the flock bounds
+#: The lock is held Once per process, not once per `Browser`. the division: the flock bounds
 #: concurrent harness PROCESSES — one agent's harness drives at a time — and a harness that opens
 #: several browsers inside that one process (`scripts/check.py --jobs N`) bounds its own
 #: parallelism, unlocked, behind the flock its process already holds. A lock per instance would

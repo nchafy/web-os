@@ -31,7 +31,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 #: `from "/src/abi.mjs"`, a bare `import "/src/x.mjs"`, `import("/src/x.mjs")`, and `src=`/`href=`
 #: on an element.
 #:
-#: RELATIVE SPECIFIERS ARE FOLLOWED TOO, and leaving them out was a defect: `src/wm/winhost.mjs:17`
+#: Relative specifiers are followed too, and leaving them out was a defect: `src/wm/winhost.mjs:17`
 #: imports `./surface.mjs`, and `www/m10.html:83` imports only `/src/wm/winhost.mjs`. A closure
 #: that stopped at root-relative targets therefore placed `src/wm/surface.mjs` in 10 checks and not
 #: in m10, m11 or m12 - and because the file IS directly imported by some pages, it was "placed"

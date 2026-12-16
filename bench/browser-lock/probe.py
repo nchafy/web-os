@@ -9,7 +9,7 @@ positive is exclusion, negative is overlap.
     unlocked    two processes, lock off      windows MUST overlap
     threads     two browsers in ONE process  windows MUST overlap
 
-THE UNLOCKED CASE IS NOT OPTIONAL and the run is worthless without it. A control that cannot fail
+The unlocked case is not optional and the run is worthless without it. A control that cannot fail
 proves nothing: if the windows do not overlap with the lock disabled, this probe says so and makes
 NO claim about the lock.
 

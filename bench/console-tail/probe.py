@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
               "against.")
         return 0
     if not baseline["late"]:
-        print("\nTHE FULL WINDOW ITSELF MISSED THE LATE LOG at %d ms, so this run says nothing "
+        print("\nThe full window itself missed the late log at %d ms, so this run says nothing "
               "about any narrower policy. The page, the delay or the drain is wrong - fix that "
               "before reading the rows above." % args.delay_ms)
         return 1

@@ -151,7 +151,7 @@ def check_anchors(authored, override=None):
 SUSPECT_ANCHORS = {}
 
 
-def blame_times(path, lines):
+def blame_times(path, lines, unreadable):
     """author-time per requested line, in ONE git call.
 
     Per-line blame costs 13.8 s over this corpus against 0.14 s for the rest of the gate, which
@@ -165,13 +165,36 @@ def blame_times(path, lines):
     args += ['--', path]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode != 0:
-        return {}
-    # Porcelain repeats a commit's header ONLY on its first line, so a second line from the same
-    # commit carries the sha and no `author-time`. Mapping line->sha and sha->time separately is
-    # what makes a batched blame equivalent to one call per line: parsing them together silently
-    # dropped 19 of 35 anchors, and the run still said ok.
+        # A BATCHED BLAME FAILS ENTIRELY IF ANY ONE `-L` IS OUT OF RANGE. `git blame` exits 128 for
+        # the whole call, so returning {} here disabled the freshness arm for EVERY citation into
+        # this file on account of one citation past EOF - and the gate still printed ok. Measured:
+        # two citations into scripts/check.py went past EOF when the check bodies moved to
+        # scripts/checks/, and the anchors this gate timed fell from 52 to 46 with no report.
+        # Falling back to one call per line costs seconds on a path that is meant to be rare, and
+        # it is what lets the unreadable lines be NAMED instead of taking the readable ones with
+        # them.
+        out = {}
+        for n in sorted(lines):
+            one = subprocess.run(['git', 'blame', '--porcelain', '-L', f'{n},{n}', '--', path],
+                                 capture_output=True, text=True)
+            if one.returncode != 0:
+                unreadable.append((path, n, (one.stderr or '').strip().split('\n')[0]))
+                continue
+            out.update(_porcelain_times(one.stdout))
+        return out
+    return _porcelain_times(r.stdout)
+
+
+def _porcelain_times(stdout):
+    """line -> author-time, from one porcelain blame.
+
+    Porcelain repeats a commit's header ONLY on its first line, so a second line from the same
+    commit carries the sha and no `author-time`. Mapping line->sha and sha->time separately is
+    what makes a batched blame equivalent to one call per line: parsing them together silently
+    dropped 19 of 35 anchors, and the run still said ok.
+    """
     by_line, by_sha, sha = {}, {}, None
-    for line in r.stdout.split('\n'):
+    for line in stdout.split('\n'):
         m = re.match(r'^([0-9a-f]{40}) \d+ (\d+)', line)
         if m:
             sha = m.group(1)
@@ -203,7 +226,8 @@ def check_anchor_age(authored, ages=None):
                     continue
                 want.setdefault(doc, set()).add(n)
                 want.setdefault(t, set()).add(cited)
-    times = {f: blame_times(f, ls) for f, ls in want.items()}
+    unreadable = []
+    times = {f: blame_times(f, ls, unreadable) for f, ls in want.items()}
     for f, rows in (ages or {}).items():
         times.setdefault(f, {}).update(rows)
     seen = 0
@@ -221,7 +245,7 @@ def check_anchor_age(authored, ages=None):
                 seen += 1
                 if tt > dt:
                     suspects.append((f'{doc}:{n}', f'{t}:{cited}'))
-    return suspects, seen
+    return suspects, seen, unreadable
 
 
 def guard_exclusions(router_text, excluded):
@@ -280,7 +304,7 @@ def main() -> int:
                  if d not in AUTHORED and d not in NOT_AUTHORED]
     stale = guard_exclusions(open(ROUTER).read(), NOT_AUTHORED)
     drifted, judged, skipped = check_anchors(AUTHORED)
-    suspects, timed = check_anchor_age(AUTHORED)
+    suspects, timed, unreadable = check_anchor_age(AUTHORED)
     new_suspects = [(w, t) for w, t in suspects if w not in SUSPECT_ANCHORS]
     fixed_excuses = sorted(set(SUSPECT_ANCHORS) - {w for w, _ in suspects})
 
@@ -288,6 +312,8 @@ def main() -> int:
         print(f"  MISSING DOC  {doc}")
     for doc, target in sorted(set(broken)):
         print(f"  BROKEN       {doc} -> {target}")
+    for path, n, why in sorted(set(unreadable)):
+        print(f"  UNBLAMEABLE  {path}:{n} - {why}")
     for doc in unguarded:
         print(f"  UNGUARDED    {doc} is authored prose and no gate reads it")
     for doc in stale:
@@ -313,11 +339,15 @@ def main() -> int:
         here = os.path.isdir(os.path.join(parent, 'webxp'))
         state = 'present' if here else 'NOT CLONED — see CLAUDE.md, Path conventions'
         print(f"sibling repo refs: {len(sibling)} into ../webxp ({state})")
-    if broken or missing_docs or unguarded or stale or drifted or new_suspects or fixed_excuses:
+    # `unreadable` fails the run. A citation git cannot blame is a citation this gate did not
+    # check, and reporting ok over a line it could not read is the one outcome a harness must
+    # never produce.
+    if (broken or missing_docs or unguarded or stale or drifted or new_suspects
+            or fixed_excuses or unreadable):
         print(f"FAIL: {len(broken)} broken, {len(missing_docs)} missing, "
               f"{len(unguarded)} unguarded, {len(stale)} stale excuse(s), "
               f"{len(drifted)} drifted anchor(s), {len(new_suspects)} new suspect(s), "
-              f"{len(fixed_excuses)} fixed excuse(s)")
+              f"{len(fixed_excuses)} fixed excuse(s), {len(unreadable)} unblameable line(s)")
         return 1
     print("ok")
     return 0
@@ -392,7 +422,7 @@ def prove_failure(root):
     # With the excuse withdrawn, the known-suspect anchor must be REPORTED as new. This asserts
     # the age test still reads two timestamps rather than having quietly stopped: a batched blame
     # parsed wrongly dropped 19 of 35 anchors and the run still said ok.
-    base, timed = check_anchor_age(AUTHORED)
+    base, timed, _ = check_anchor_age(AUTHORED)
     pair = None
     for doc in AUTHORED:
         if pair or not os.path.exists(doc):
@@ -405,7 +435,7 @@ def prove_failure(root):
                     break
             if pair:
                 break
-    suspects, _ = check_anchor_age(AUTHORED, {pair[1]: {pair[2]: 2 ** 40}})
+    suspects, _, _ = check_anchor_age(AUTHORED, {pair[1]: {pair[2]: 2 ** 40}})
     gained = sorted(set(suspects) - set(base))
     ok = timed > 0 and gained == [(pair[0], f'{pair[1]}:{pair[2]}')]
     print(f"  {'ok  ' if ok else 'MISS'}  {MUTANTS[5][0]} -> {MUTANTS[5][1]} "
