@@ -3035,7 +3035,7 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
        * has now switched away. The second is the figure a reader feels -- it is pressure coming
        * off them -- and a single count cannot distinguish it from two monsters who never had
        * anything to do with the reader quarrelling in a far room (437). */
-      infights: 0, infightsTurned: 0,
+      infights: 0, infightsTurned: 0, grunted: 0,
       /* `P_ChangeSwitchTexture`'s two halves, counted apart: a press and the swap back a
        * repeatable switch makes `BUTTONTIME` later (423). */
       switchesFlipped: 0, switchesReset: 0,
@@ -5007,6 +5007,10 @@ export const DIRS = Object.freeze([
   0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4,
   Math.PI, 5 * Math.PI / 4, 3 * Math.PI / 2, 7 * Math.PI / 4,
 ]);
+const TAU = 2 * Math.PI;
+/** `ANG45` and `ANG90/2`: the grid a direction sits on, and the step `A_Chase` turns by (441). */
+const ANG45 = Math.PI / 4;
+const ANG_TURN = Math.PI / 8;
 const DI_NODIR = -1;
 /* `dirtype_t`'s named members, so the transcription of `P_NewChaseDir` reads as the original does
  * and the sweep's bounds are the original's `DI_EAST` to `DI_SOUTHEAST` rather than 0 to 7. */
@@ -5282,7 +5286,10 @@ export function newChaseDir(world, mo) {
     mo.moveDir = d;
     if (!stepDir(world, mo, d)) return false;
     mo.moveCount = pRandom(world.rnd) & 15;
-    if (mo.moveDir !== DI_NODIR) mo.angle = DIRS[mo.moveDir];
+    /* **No angle is set here, and that is the original.** `P_Move` and `P_TryWalk` touch
+     * `actor->angle` nowhere; the only thing that turns a chasing monster is `A_Chase`'s own
+     * "turn towards movement direction if not there yet" block, 22.5 degrees a tic. Snapping the
+     * angle to the new direction here instead is what made a monster pivot instantly (441). */
     return true;
   };
 
@@ -5330,6 +5337,37 @@ export function newChaseDir(world, mo) {
   // The turnaround, last of all and only here.
   if (turnaround !== DI_NODIR && tryWalk(turnaround)) return;
   mo.moveDir = DI_NODIR;   // "can not move"
+}
+
+/**
+ * `P_LookForPlayers` (`p_enemy.c:496-560`), with the `allaround` parameter the original carries.
+ *
+ * **The four-slot `lastlook` rotation collapses here because there is one player.** The original
+ * walks `playeringame[]` from `actor->lastlook`, giving up after two live slots or a full circle;
+ * with a single player every pass checks that one player and returns, so the rotation is a
+ * multiplayer concern and not a behaviour this drops.
+ *
+ * **`allaround` is a PARAMETER and was a proxy.** `A_Look` passes false and `A_Chase` passes true,
+ * which is how a monster whose target died comes round to the player standing behind it. This port
+ * had no parameter and stood in for it with `mo.health === hp` -- "not yet hurt" -- which is a
+ * different question: it made a monster that had been hurt and healed blind to its own back, and a
+ * monster re-looking after a kill see only the 180 degrees in front (441).
+ */
+export function lookForPlayers(world, mo, allaround) {
+  const player = world.player;
+  if (!player || player.health <= 0) return false;
+  if (!sightBetween3D(world.level, mo, player)) return false;
+  if (!allaround) {
+    /* The arc is only consulted beyond `MELEERANGE`: "if real close, react anyway". Without the
+     * inner test a player touching a monster from behind is never noticed (400). */
+    const dx = player.x - mo.x, dy = player.y - mo.y;
+    const dist = aproxDistance(dx, dy);   // `p_enemy.c:545`, against `MELEERANGE`
+    if (dist > MELEE_RANGE && angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) {
+      return false;                       // behind back
+    }
+  }
+  mo.target = player;
+  return true;
 }
 
 /**
@@ -5385,18 +5423,12 @@ export function doAction(world, mo, action) {
      * up to a monster from its side or its back is standing against something that will never
      * notice them, which is what a reader reports as an enemy standing there doing nothing (400).
      */
-    const dx = player.x - mo.x, dy = player.y - mo.y;
-    const dist = aproxDistance(dx, dy);   // `p_enemy.c:545`, against `MELEERANGE`
     /* **No distance cap.** `P_CheckSight` has no range term at all and `P_LookForPlayers` uses
      * `dist` for exactly one thing -- the `MELEERANGE` exception inside the behind-the-back branch.
      * `SIGHT_RANGE` was `MISSILERANGE`, which belongs to `P_LineAttack`, and capping sight with it
      * meant a monster in plain view across any space wider than 2,048 units never woke: a player
      * could walk to an invisible ring before anything noticed them (402). */
-    if (mo.health === (THING_SPRITES[mo.type] || {}).hp && dist > MELEE_RANGE) {
-      if (angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) return;
-    }
-    if (!sightBetween3D(world.level, mo, player)) return;
-    mo.target = player;
+    if (!lookForPlayers(world, mo, false)) return;   // `A_Look` passes false
     world.stats.woke += 1;
     setPhase(mo, MOBJ.WALK);
     return;
@@ -5408,7 +5440,28 @@ export function doAction(world, mo, action) {
   }
 
   if (action === "chase") {
-    if (!mo.target) { setPhase(mo, MOBJ.STAND); return; }
+    /* `A_Chase`'s head, in the original's own order (`p_enemy.c:671-713`): the reaction time, then
+     * the threshold, then the turn, then the shootable-target test. The order is not cosmetic --
+     * `mo.reaction <= 0` gates the missile test below, so decrementing it after that test instead
+     * of before delays every monster's first shot by one tic, and the threshold must be counted
+     * down before an early return can skip it (441). */
+    if (mo.reaction > 0) mo.reaction -= 1;
+
+    /* `A_Chase`'s FIRST test is not "is there a target" but "is there a SHOOTABLE one"
+     * (`p_enemy.c:704-713`), and the difference is a monster milling round a corpse for ever.
+     *
+     *     if (!actor->target || !(actor->target->flags&MF_SHOOTABLE)) {
+     *         if (P_LookForPlayers(actor,true)) return;   // got a new target
+     *         P_SetMobjState (actor, actor->info->spawnstate);
+     *         return;
+     *     }
+     *
+     * The all-round look is what brings it back to the player, and the fall-back to the spawn
+     * state is a monster giving up and standing still -- correct, and NOT what this port did: with
+     * only a null test, the survivor of a quarrel went on chasing the thing it had killed and never
+     * noticed the player at all. Measured over three maps with half of each level's monsters left
+     * holding a dead target: 13 of 15, 45 of 47 and 48 of 49 survivors still chasing a corpse after
+     * 300 tics, 1 of each on the player (441). */
     /* `A_Chase`'s "modify target threshold" (`p_enemy.c:680-690`), verbatim. The threshold is how
      * long a monster stays intent on whatever last hurt it: `P_DamageMobj` sets it to
      * `BASETHRESHOLD` and this counts it down one per chase tic. A dead target clears it at once
@@ -5418,6 +5471,36 @@ export function doAction(world, mo, action) {
     if (mo.threshold) {
       if (!mo.target || mo.target.health <= 0) mo.threshold = 0;
       else mo.threshold -= 1;
+    }
+
+    /* "turn towards movement direction if not there yet" (`p_enemy.c:692-701`):
+     *
+     *     if (actor->movedir < 8) {
+     *         actor->angle &= (7<<29);
+     *         delta = actor->angle - (actor->movedir << 29);
+     *         if (delta > 0)      actor->angle -= ANG90/2;
+     *         else if (delta < 0) actor->angle += ANG90/2;
+     *     }
+     *
+     * `angle &= (7<<29)` keeps the top three bits, which SNAPS the angle down to a multiple of 45
+     * degrees; the adjustment is then 22.5, so a turning monster sits on a 22.5-degree grid and
+     * takes two tics to come round one step. `delta` is a signed `int` (`p_enemy.c:674`) over
+     * `angle_t`'s wraparound, so the test is the shortest way round and not the numeric one.
+     *
+     * **`movedir < 8` is "a real direction": `DI_NODIR` IS 8 in `dirtype_t`**, where this port
+     * spells it -1. */
+    if (mo.moveDir !== DI_NODIR) {
+      const snapped = Math.floor(((mo.angle % TAU) + TAU) % TAU / ANG45) * ANG45;
+      let delta = snapped - DIRS[mo.moveDir];
+      if (delta > Math.PI) delta -= TAU;
+      else if (delta < -Math.PI) delta += TAU;
+      mo.angle = snapped + (delta > 0 ? -ANG_TURN : delta < 0 ? ANG_TURN : 0);
+    }
+
+    if (!mo.target || mo.target.health <= 0) {
+      if (lookForPlayers(world, mo, true)) { world.stats.woke += 1; return; }
+      setPhase(mo, MOBJ.STAND);
+      return;
     }
     const dx = mo.target.x - mo.x, dy = mo.target.y - mo.y;
     /* `P_AproxDistance` and not `Math.hypot`, because `P_CheckMeleeRange` (`p_enemy.c:183`) and
@@ -5475,10 +5558,19 @@ export function doAction(world, mo, action) {
       if (act) doAction(world, mo, act);
       return;
     }
-    if (mo.reaction > 0) mo.reaction -= 1;
     mo.moveCount -= 1;
     if (mo.moveCount < 0 || !stepDir(world, mo, mo.moveDir)) newChaseDir(world, mo);
     else world.stats.chased += 1;
+
+    /* `A_Chase`'s last act: `if (actor->info->activesound && P_Random () < 3) S_StartSound(...)`.
+     *
+     * **There is no sound output here and the ROLL is still taken**, because `P_Random` is one
+     * shared table with one cursor: a read nobody hears still advances it, and dropping it moves
+     * every later roll in the game -- which pain chance fires, which direction a sweep searches,
+     * how much a shotgun does. Every monster in `THING_SPRITES` has an `activesound` in `info.c`,
+     * so the roll is unconditional here; a species without one would need the test. `grunted`
+     * counts what would have been heard, so the read is visible rather than silent (441). */
+    if (pRandom(world.rnd) < 3) world.stats.grunted += 1;
     return;
   }
 

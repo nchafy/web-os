@@ -6890,3 +6890,88 @@ and
     `the-angle-picks-the-direction` (the tree as it shipped, 11% to 64%), `no-turnaround-refusal`,
     `no-diagonal-refusal`, `no-last-resort`, `no-dead-zone` and `the-swap-test-reordered`, each
     declaring the subset it moves.
+
+441. **`A_Chase`'s head is four mechanisms and an order, and this port had none of them.**
+    `p_enemy.c:671-775`. The order is `reactiontime`, then the threshold, then the turn, then the
+    shootable-target test — and each of the four was either absent or in the wrong place.
+
+    **The opening test is `!target || !(target->flags & MF_SHOOTABLE)`, not "is there a target".**
+    A monster that kills another holds a pointer to the corpse; Doom looks all round for a player
+    and, failing that, sets `spawnstate` — a monster giving up and standing still. This port tested
+    only for null, so a survivor went on chasing what it had killed for ever. Measured over three
+    maps with half of each level's monsters left holding a dead target, 300 tics: **13 of 15, 44 of
+    47 and 46 of 49 survivors still walking at a corpse, against 0, 0 and 0 after.** This is what a
+    reader reports as enemies milling about ignoring them, and infighting (437) is what made it
+    common. **The reading is the PHASE and not the pointer** — `P_SetMobjState` does not clear
+    `target`, so a census of dead pointers counts the correct behaviour too, and moved by 2 where
+    the phase census moves by 13.
+
+    **`A_Look` passes `allaround: false`, always** (`p_enemy.c:626`). The all-round look is
+    `A_Chase`'s argument. This port had no parameter at all and stood in for it with
+    `mo.health === hp` — "not yet hurt" — which is a different question: it made a monster that had
+    been hurt and healed blind to its own back, and gave a re-looking monster only the 180 degrees
+    in front. `lookForPlayers(world, mo, allaround)` is now the one definition, with the parameter
+    the original carries. **The four-slot `lastlook` rotation collapses because there is one
+    player**, and that is a multiplayer concern rather than a behaviour dropped.
+
+    **A hurt monster's awareness comes from `P_DamageMobj`, not from a longer-sighted `A_Look`.**
+    The clause that covered it was testing the invention: it subtracted a point of health, nulled
+    the target and ran `A_Look`. It is now two readings, and the second is what makes the first mean
+    anything — the look alone must still fail from behind, and the damage must succeed where it did.
+
+    **`P_Move` and `P_TryWalk` set no angle; `A_Chase` turns 22.5 degrees a tic.**
+    `actor->angle &= (7<<29)` snaps down to a multiple of 45 and the adjustment is `ANG90/2`, so a
+    turning monster sits between two directions for a tic and takes two to come round one step.
+    `delta` is a signed `int` over `angle_t`'s wraparound (`p_enemy.c:674`), so the test is the
+    shortest way round. This port snapped the angle the moment a direction was taken.
+    **Asserting the 45-degree grid is what a snapping port passes**, so the pair is read both ways:
+    `turnsOnTheHalfGrid` HOLDS under `--control snap-to-the-direction` and only
+    `offTheFortyFiveGrid` moves. A multiple of 45 is also a multiple of 22.5.
+
+    **The active sound's `P_Random () < 3` is read even though nothing plays a sound.** `P_Random`
+    is one table with one cursor, so a read nobody hears still advances it: dropping it moves every
+    later roll in the game — which pain chance fires, which way a direction sweep searches, what a
+    shotgun does. `world.stats.grunted` counts what would have been heard, so the read is visible
+    rather than silent. `--control no-active-sound-roll` moves `offTheFortyFiveGrid` as a
+    side-effect, and that coupling is the control's point.
+
+    **The order is not cosmetic and a clause caught it.** `mo.reaction <= 0` gates the missile test,
+    so decrementing it after that test instead of at the top delays every monster's first shot by a
+    tic; and the threshold must count down before an early return can skip it. The first draft put
+    the turn and the shootable test above the threshold block, and
+    `thresholdClearedOnADeadTarget` went red over it.
+
+    **What was measured and found FAITHFUL, so it is not to be re-investigated:** the noise alert's
+    call site (`P_FireWeapon`, once, every weapon including the fist), `P_RecursiveSound`,
+    `P_GroupLines`' both-sides line list, the REJECT lookup, and `thing.sector` maintenance in
+    `P_TryMove`. The remaining idle monsters on E1M1 are Doom's own: with the player standing 64 to
+    96 units away and firing, 23 of 29 wake; of the six, three are `MTF_AMBUSH` and blind, and three
+    are out of earshot behind a shut door. The map is fully connected by two-sided lines (182 of
+    182) and the flood reaches 38 of 182 from spawn because 64 of its two-sided lines have a zero
+    opening.
+    **0 of 9 maps draw any shootable thing from a map entry**, so 398 and 407 closed that class.
+
+    `bench/m37-doom/fight.mjs` is the gate: 102 clauses and four controls —
+    `chase-a-corpse-for-ever` (the tree as it shipped), `no-active-sound-roll`,
+    `snap-to-the-direction` and `a-look-that-sees-all-round`.
+
+442. **One application has one picture, and the two tables that decide it are keyed differently.**
+    The desktop shortcut carries `Icon=doom` and resolves through `ICON_BY_NAME` to `WICON_DOOM`;
+    the taskbar button and the start-menu row name a RUNNING program and resolve through
+    `ICON_BY_PROG` in `src/wm/icons.mjs`, which had no `doom` row and fell back to
+    `WICON_PROGRAM`. So the game wore the Freedoom wordmark on the desktop and a generic program
+    box in the taskbar, which a reader meets as the application not being recognised.
+
+    **A program is not a page.** `files` reads `row.exec` off `st.mode & 0o111`, which is false for
+    a row that has not been statted, so `iconForPath` fell past `isProgram` to `WICON_GENERIC` —
+    the blank document — and a `/usr/bin` listing drew every program as a text file. `mjs` is now a
+    row in `ICON_BY_EXT`, because an extension answers without a stat and the picture has to be
+    right before the mode is known.
+
+    **`kindOf` already answered `APP` and that half was right** (409): the Type cell tests
+    `row.argv` before `row.format`, so a launcher reads as an application and not as its bytes.
+    What was wrong was only the artwork, in the two places keyed by program name and by extension.
+
+    `scripts/mkicons.py --check` and `src/wm/icons.mjs`'s `selfTest` are unchanged by this —
+    `{drawn: 12, limit: 11}` before and after — because no icon id was added, only two rows
+    pointing at ids that already had artwork.

@@ -157,17 +157,26 @@ function readingsOf(mod) {
     if (n) mod.doAction(b.w, n, "look");
     out.ignoresBehind = n && !n.target ? 1 : 0;
 
-    // A hurt monster sees all round, which is what stops a player shooting one in the back for
-    // ever. Hurting it is what changes the answer, and nothing else.
+    /* A monster shot in the back comes after whatever shot it -- and the MECHANISM is
+     * `P_DamageMobj` assigning the target, not `A_Look` seeing further.
+     *
+     * **The earlier fixture tested an invention.** It subtracted a point of health, nulled the
+     * target and ran `A_Look`, which passed only because this port gave `A_Look` all-round sight
+     * whenever `mo.health === hp` was false. `A_Look` passes `allaround: false` ALWAYS
+     * (`p_enemy.c:626`); the all-round look belongs to `A_Chase`, and a hurt monster's awareness
+     * comes from the damage itself (441). So the clause is now two readings, and the second is
+     * what makes the first mean anything: the look alone must still FAIL from behind, and the
+     * damage must succeed where it failed. */
     const c = fresh();
     const k = facing(c, true);
     out.hurtFixtureFound = k ? 1 : 0;
     if (k) {
-      k.health -= 1;
       k.target = null;
       mod.doAction(c.w, k, "look");
+      out.lookAloneStillMissesTheBack = k.target ? 0 : 1;
+      mod.damageMobj(c.w, k, 1, c.p);
+      out.hurtSeesBehind = k.target === c.p ? 1 : 0;
     }
-    out.hurtSeesBehind = k && k.target ? 1 : 0;
   }
 
   /* ---- chasing ------------------------------------------------------------------------------- */
@@ -186,9 +195,22 @@ function readingsOf(mod) {
     const d1 = Math.hypot(m.x - p.x, m.y - p.y);
     out.chaseClosed = d1 < d0 ? 1 : 0;
     out.chaseMoved = Math.abs(d1 - d0) > 1 ? 1 : 0;
-    // A monster only walks Doom's eight directions, so its angle is always a multiple of 45.
-    const eighth = Math.abs(((m.angle / (Math.PI / 4)) % 1 + 1) % 1);
-    out.walksEightDirections = eighth < 1e-9 || Math.abs(eighth - 1) < 1e-9 ? 1 : 0;
+    /* A monster MOVES in one of eight directions and TURNS on a 22.5-degree grid, which are two
+     * facts and used to be read as one. `A_Chase` snaps the angle down to a multiple of 45 and
+     * then steps `ANG90/2` towards the direction it wants, so a turning monster sits halfway
+     * between two directions for a tic (`p_enemy.c:692-701`).
+     *
+     * **Asserting the 45-degree grid is what a port that SNAPS passes**, so the pair is read both
+     * ways: the angle must be on the 22.5 grid, and it must not always be on the 45 one -- the
+     * second clause is the one a snapping implementation fails. The direction itself is still
+     * one of eight and is read separately, off `moveDir`. */
+    const onGrid = (step) => {
+      const r = Math.abs(((m.angle / step) % 1 + 1) % 1);
+      return r < 1e-9 || Math.abs(r - 1) < 1e-9;
+    };
+    out.walksEightDirections = m.moveDir >= 0 && m.moveDir <= 7 ? 1 : 0;
+    out.turnsOnTheHalfGrid = onGrid(Math.PI / 8) ? 1 : 0;
+    out.offTheFortyFiveGrid = onGrid(Math.PI / 4) ? 0 : 1;
   }
 
   /* ---- being hit -------------------------------------------------------------------------- */
@@ -1962,6 +1984,52 @@ function readingsOf(mod) {
     out.packReversalPercent = Math.round((100 * reversals) / Math.max(1, changes));
   }
 
+  /* ---- `A_Chase`'s head, in the original's order (441) ---------------------------------------
+   *
+   * Four mechanisms this port did not have, all in `p_enemy.c:671-775`, and the first is the one a
+   * reader meets: `A_Chase`'s opening test is `!target || !(target->flags&MF_SHOOTABLE)`, not
+   * "is there a target". A monster that kills another holds a pointer to the corpse, and with only
+   * a null test it chases that corpse for ever and never notices the player.
+   */
+  {
+    const { w, p } = fresh();
+    p.health = 100000;            // the player survives, so the only deaths are the monsters'
+    const ms = monstersOf(w).filter((x) => x.health > 0);
+    for (const m of ms) { m.target = p; mod.setPhase(m, mod.MOBJ.WALK); }
+    /* Every even monster is pointed at its odd neighbour, then that one dies -- which is what
+     * infighting leaves behind, and the state the null test cannot get out of. */
+    for (let i = 0; i < ms.length - 1; i += 2) {
+      ms[i].target = ms[i + 1];
+      mod.damageMobj(w, ms[i + 1], 1000, ms[i]);
+    }
+    for (let i = 0; i < 300; i += 1) {
+      for (const q of w.mobjs) { const act = mod.runMobjTic(q); if (act) mod.doAction(w, q, act); }
+    }
+    const alive = ms.filter((m) => m.health > 0);
+    const dead = alive.filter((m) => m.target && m.target !== p && m.target.health <= 0);
+    out.corpseFixtureSurvivors = alive.length > 4 ? 1 : 0;
+    /* **The reading is the PHASE and not the pointer.** A monster that gives up keeps pointing at
+     * what it killed -- `P_SetMobjState(actor, spawnstate)` does not clear `target` -- so a census
+     * of dead pointers counts the correct behaviour too and moved by 2 where this moves by 13. */
+    out.walkingAtACorpse = dead.filter((m) => m.phase !== mod.MOBJ.STAND).length;
+    out.gaveUpAtACorpse = dead.filter((m) => m.phase === mod.MOBJ.STAND).length > 4 ? 1 : 0;
+  }
+
+  /* The active sound's roll. There is no sound output, and the READ is still taken: `P_Random` is
+   * one table with one cursor, so a read nobody hears still advances it and dropping it moves
+   * every later roll in the game. The reading is what one chase tic costs. */
+  {
+    const { w, p } = fresh();
+    const m = monstersOf(w).find((x) => x.health > 0);
+    m.target = p;
+    mod.setPhase(m, mod.MOBJ.WALK);
+    m.moveDir = 0; m.moveCount = 99;      // a direction and a counter, so no `P_NewChaseDir` runs
+    const before = w.rnd.index;
+    mod.doAction(w, m, "chase");
+    out.chaseTicRolls = w.rnd.index - before;
+    out.chaseGrunts = w.stats.grunted >= 0 ? 1 : 0;
+  }
+
   return out;
 }
 
@@ -1992,12 +2060,17 @@ ok("a monster wakes to a player in front of it", BASE.wakesInFront === 1,
   { woke: BASE.wakesInFront });
 ok("and ignores one behind it while unhurt", BASE.ignoresBehind === 1,
   { ignored: BASE.ignoresBehind });
-ok("but sees all round once hurt", BASE.hurtSeesBehind === 1, { saw: BASE.hurtSeesBehind });
+ok("but comes after whatever shot it in the back, where the look alone does not",
+  BASE.hurtSeesBehind === 1 && BASE.lookAloneStillMissesTheBack === 1,
+  { tookTheShooter: BASE.hurtSeesBehind, lookAloneMissed: BASE.lookAloneStillMissesTheBack });
 ok("a woken monster closes the distance",
   BASE.chaseClosed === 1 && BASE.chaseMoved === 1,
   { closed: BASE.chaseClosed, moved: BASE.chaseMoved });
-ok("and walks only Doom's eight directions", BASE.walksEightDirections === 1,
-  { eighth: BASE.walksEightDirections });
+ok("and moves in one of Doom's eight directions, turning on the 22.5-degree grid between them",
+  BASE.walksEightDirections === 1 && BASE.turnsOnTheHalfGrid === 1
+  && BASE.offTheFortyFiveGrid === 1,
+  { dirInRange: BASE.walksEightDirections, onHalfGrid: BASE.turnsOnTheHalfGrid,
+    offTheFortyFive: BASE.offTheFortyFiveGrid });
 ok("damage with no armour comes off health whole",
   BASE.unarmoredTook === 30 && BASE.unarmoredHealth === 70,
   { took: BASE.unarmoredTook, health: BASE.unarmoredHealth });
@@ -2367,6 +2440,15 @@ ok("so a pack walking at the player rarely reverses: under a sixth of its direct
   BASE.packChanges === 1 && BASE.packReversalPercent < 17,
   { monsters: BASE.packMonsters, reversalPercent: BASE.packReversalPercent });
 
+/* `A_Chase`'s head, in the original's order (441). */
+ok("the fixture leaves survivors standing over things they killed",
+  BASE.corpseFixtureSurvivors === 1 && BASE.gaveUpAtACorpse === 1,
+  { survivors: BASE.corpseFixtureSurvivors, gaveUp: BASE.gaveUpAtACorpse });
+ok("and not one of them goes on chasing a corpse", BASE.walkingAtACorpse === 0,
+  { stillChasing: BASE.walkingAtACorpse });
+ok("one chase tic costs exactly the active sound's roll", BASE.chaseTicRolls === 1,
+  { rolls: BASE.chaseTicRolls });
+
 /* ---- the breaks ----------------------------------------------------------------------------- */
 
 const BREAKS = {
@@ -2464,8 +2546,13 @@ const BREAKS = {
       + "E1M1: 25 of 28 monsters notice a player against their back, and 1 of 28 without the "
       + "exception. Every arc clause in this file held over it, each asking from in front or from "
       + "well behind -- the defect is in the overlap of behind AND touching.",
-    find: "    if (mo.health === (THING_SPRITES[mo.type] || {}).hp && dist > MELEE_RANGE) {",
-    with: "    if (mo.health === (THING_SPRITES[mo.type] || {}).hp) {",
+    /* Repointed when `A_Look`'s sight half became `lookForPlayers` and the `mo.health === hp`
+     * proxy was replaced by the `allaround` parameter the original carries (441). The needle's old
+     * form named the proxy, so it matched 0 times and the rig REFUSED the run rather than scoring
+     * an unpatched tree -- which is the behaviour that made this repoint a repoint and not a
+     * silent pass. The mechanism is unchanged: the inner `dist > MELEERANGE` exception. */
+    find: "    if (dist > MELEE_RANGE && angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) {",
+    with: "    if (angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) {",
     mustMove: ["wokeTouchedFromBehind"],
     mustHold: ["touchedFromBehind", "wakesInFront", "ignoresBehind", "hurtSeesBehind",
       "wokeWhileSilent", "pullsToKill"],
@@ -2557,9 +2644,10 @@ const BREAKS = {
     why: "a monster's 180-degree field is dropped, so it wakes to a player standing behind it. In "
       + "an open room this plays identically -- the player is usually in front -- and it is only "
       + "wrong in the corridor where a reader expected to sneak.",
-    find: "      if (angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) return;",
-    with: "      if (false) return;",
-    mustMove: ["ignoresBehind"],
+    /* Repointed with its neighbour above, for the same reason and in the same change (441). */
+    find: "  if (!allaround) {",
+    with: "  if (false) {",
+    mustMove: ["ignoresBehind", "lookAloneStillMissesTheBack", "lookWakesAcrossTheStraddle"],
     mustHold: ["wakesInFront", "hurtSeesBehind", "pullsToKill", "green", "corpseStoppedBlocking"],
   },
   "wall-after-thing": {
@@ -3190,6 +3278,62 @@ const BREAKS = {
     mustHold: ["routeNorthEast", "routeNorthWest", "routeSouthEast", "routeSouthWest",
       "routeReads", "deadZoneReads", "deadZoneOnY", "deadZoneOnX", "awayFromAnOldDir",
       "towardWithNoOldDir", "turnaroundTakenLast", "diagonalRefusedAsTurnaround"],
+  },
+  "chase-a-corpse-for-ever": {
+    why: "`A_Chase`'s opening test asks only whether a target EXISTS, which is the tree as it "
+      + "shipped. A monster that kills another holds the corpse and chases it for ever -- 13 of 15 "
+      + "survivors on E1M1 after 300 tics, 0 of them on the player -- and a reader meets that as "
+      + "enemies milling about ignoring them. Nothing throws and no count of kills can see it",
+    find: "    if (!mo.target || mo.target.health <= 0) {\n"
+      + "      if (lookForPlayers(world, mo, true))",
+    with: "    if (!mo.target) {\n      if (false && lookForPlayers(world, mo, true))",
+    mustMove: ["walkingAtACorpse", "gaveUpAtACorpse"],
+    mustHold: ["corpseFixtureSurvivors", "chaseTicRolls", "chaseClosed", "chaseMoved",
+      "walksEightDirections", "turnsOnTheHalfGrid"],
+  },
+  "no-active-sound-roll": {
+    why: "`A_Chase`'s closing `P_Random () < 3` is dropped because nothing here plays a sound. "
+      + "The roll is not the sound: `P_Random` is one table with one cursor, so every later "
+      + "roll in "
+      + "the game comes from a different place -- which pain chance fires, which way a direction "
+      + "sweep searches, what a shotgun does. Every monster still chases, fires and dies",
+    find: "    if (pRandom(world.rnd) < 3) world.stats.grunted += 1;",
+    with: "",
+    /* `offTheFortyFiveGrid` moves as well, and the reason IS the finding: one dropped read shifts
+     * the whole table, so the sampled monster is a different number of tics into its turn and its
+     * angle lands back on a direction. A reading that moves because an unrelated roll moved is what
+     * this control exists to make visible. */
+    mustMove: ["chaseTicRolls", "packReversalPercent", "offTheFortyFiveGrid"],
+    mustHold: ["walkingAtACorpse", "corpseFixtureSurvivors", "chaseClosed", "chaseMoved"],
+  },
+  "snap-to-the-direction": {
+    why: "the angle is set the moment a direction is taken, as this port did, instead of being "
+      + "turned 22.5 degrees a tic by `A_Chase`. A monster pivots instantly where Doom's takes two "
+      + "tics to come round one step -- it still walks the same eight directions and closes the "
+      + "same distance, so only the angle grid can see it",
+    find: "    if (mo.moveDir !== DI_NODIR) {\n      const snapped",
+    with: "    if (false && mo.moveDir !== DI_NODIR) {\n      const snapped",
+    /* **`turnsOnTheHalfGrid` HOLDS, and that is the clause comment's own point made twice.** A
+     * multiple of 45 is also a multiple of 22.5, so the grid test cannot tell a snapping port from
+     * a turning one -- only `offTheFortyFiveGrid`, which asks whether the angle is EVER between two
+     * directions, can. Declared as holding so the weaker half is on the record. */
+    mustMove: ["offTheFortyFiveGrid"],
+    mustHold: ["turnsOnTheHalfGrid", "walksEightDirections", "chaseClosed", "chaseMoved",
+      "walkingAtACorpse", "chaseTicRolls"],
+  },
+  "a-look-that-sees-all-round": {
+    why: "`A_Look` passes `allaround: true`, so a monster notices a player standing silently "
+      + "behind it. That is `A_Chase`'s argument and not `A_Look`'s (`p_enemy.c:626`), and with it "
+      + "here a player can never approach anything unseen -- the half of the sight model "
+      + "that makes "
+      + "a room enterable at all",
+    find: "    if (!lookForPlayers(world, mo, false)) return;   // `A_Look` passes false",
+    with: "    if (!lookForPlayers(world, mo, true)) return;",
+    /* `lookWakesAcrossTheStraddle` moves too, and it is the same mechanism read from 439's
+     * fixture: that clause puts a monster just outside `MELEERANGE` behind the player's back, which
+     * is precisely the arc this control deletes. */
+    mustMove: ["ignoresBehind", "lookAloneStillMissesTheBack", "lookWakesAcrossTheStraddle"],
+    mustHold: ["wakesInFront", "hurtSeesBehind", "backFixtureFound", "hurtFixtureFound"],
   },
   "distance-by-hypot": {
     why: "the four sites `p_enemy.c` and `p_mobj.c` measure with `P_AproxDistance` use "
