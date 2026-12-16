@@ -291,13 +291,30 @@ export function colLayout(columns, right, size, offsets) {
     const d = off[`col:${columns[i].head}`];
     return div[i] + (Number.isFinite(d) ? d : 0);
   };
+  /* The room every column from `i` rightward needs at its own floor. A boundary's far bound is the
+     table's right edge less this, and NOT the next boundary's request less one floor: the latter
+     stops a drag at its undragged neighbour's resting position however much room the columns beyond
+     that have, which is the inexplicable wall a reader meets. Measured at 900 px before this was
+     derived -- `syscount`'s `col:FAIL` had 36 px of travel, `wchan`'s `col:SID` 36 and `xray`'s
+     `col:SEQ` 48, each stopping against one neighbour while the rest of the table was slack. */
+  const tailFloor = new Float64Array(n + 1);
+  for (let i = n - 1; i >= 0; i -= 1) tailFloor[i] = tailFloor[i + 1] + floor[i];
+  const headFloor = new Float64Array(n + 1);
+  for (let i = 1; i <= n; i += 1) headFloor[i] = headFloor[i - 1] + floor[i - 1];
+
+  /* Two passes, and the second one is not a correction to the first. Going right, each division is
+     pushed off the one before it so every column left of it clears its floor; going left, each is
+     pulled back off the one after it so every column right of it clears its own. One pass cascades
+     in one direction only: with the rightward pass alone a boundary dragged LEFT stops against its
+     undragged neighbour's resting position, because that neighbour is resolved first and never
+     learns a drag is coming -- `col:FAIL` had 241 px of rightward travel and 13 px of leftward,
+     the same wall the far bound had, mirrored. `colMinWidth` is what makes the pair consistent: the
+     table is never narrower than every floor summed, so the second pass can always be satisfied. */
   const at = div.slice();
-  for (let i = 1; i < n; i += 1) {
-    const lo = at[i - 1] + floor[i - 1];
-    const hi = Math.max(lo, want(i + 1) - floor[i]);
-    at[i] = Math.max(lo, Math.min(hi, want(i)));
-  }
-  return { div, pad, floor, at, want };
+  for (let i = 1; i < n; i += 1) at[i] = Math.max(at[i - 1] + floor[i - 1], want(i));
+  for (let i = n - 1; i >= 1; i -= 1) at[i] = Math.min(at[i], at[i + 1] - floor[i]);
+  for (let i = 1; i < n; i += 1) at[i] = Math.max(at[i], at[i - 1] + floor[i - 1]);
+  return { div, pad, floor, at, want, tailFloor, headFloor };
 }
 
 /** Whether a column is anchored at the table's own right edge, which is the section seam's line
@@ -360,20 +377,38 @@ export function colSeams(columns, rightOf, band, size) {
     grab: zoneOf(i),
     id: `col:${c.head}`,
     axis: "x",
-    of: (box) => resolve(box).div[i + 1],
-    /* The near bound keeps the column before this boundary at its floor and the far bound keeps
-       the column after it at its own, which is the one justification this file is built on: a drag
-       takes room from one side and gives it to the other, and each side's floor is what stops it.
-       No other column is named by either bound, which is what makes the stop explicable.
+    /* The JOINTLY resolved division, less this seam's own displacement, because `seamFrame` adds
+       that displacement back: `pos = clamp(of(box) + off[id], lo, hi)`. Net of it here, so the
+       published position is `at[i + 1]` exactly and the frame every view draws, hit-tests and
+       budgets from is the same number the resolution computed -- not a second number that happens
+       to agree. Publishing the RESTING division here instead is what forced the ordering constraint
+       into `lo`/`hi`, and an ordering constraint expressed as two independent per-seam bounds cannot
+       hold: each boundary satisfies its own bound and a pair still crosses, measured at 331 px on
+       `syscount`, 649.8 on `wchan` and 409.4 on `xray`. */
+    of: (box) => {
+      const r = resolve(box);
+      const d = (box.colOff || NO_OFFSETS)[`col:${c.head}`];
+      return r.at[i + 1] - (Number.isFinite(d) ? d : 0);
+    },
+    /* The near bound keeps the column before this boundary at its floor. The far bound is the
+       table's right edge less the room every column from here rightward needs at its own floor --
+       so a drag pushes its neighbour, and its neighbour's neighbour, and stops only when the whole
+       tail is at its floors.
+       The far bound used to name one column, `want(i + 2) - floor[i + 1]`, on the reasoning that a
+       stop naming a single neighbour is the explicable one. It is the opposite: it stops a drag at
+       an undragged neighbour's RESTING position however slack the rest of the table is, which is a
+       wall with no visible cause. Measured at 900 px -- `col:FAIL` 36 px of travel, `col:SID` 36,
+       `col:SEQ` 48, each against a tail with hundreds of pixels to give. A bound that names the
+       tail is still explicable, because the reader can see the tail.
        Both are resolved against the live box, so a narrower window tightens both rather than
        letting a boundary sit outside the table. */
     lo: (box) => {
       const r = resolve(box);
-      return r.at[i] + r.floor[i];
+      return r.div[0] + r.headFloor[i + 1];
     },
     hi: (box) => {
       const r = resolve(box);
-      return r.want(i + 2) - r.floor[i + 1];
+      return r.div[r.div.length - 1] - r.tailFloor[i + 1];
     },
     span: band,
   }))).filter(Boolean));
@@ -408,16 +443,26 @@ export function colSeams(columns, rightOf, band, size) {
 export function colFrame(columns, frame, right, size) {
   const ordered = [...columns];
   const n = ordered.length;
-  const { div, pad } = colLayout(ordered, right, size, NO_OFFSETS);
+  const { div, pad, floor } = colLayout(ordered, right, size, NO_OFFSETS);
   const at = div.slice();
   for (let i = 1; i < n; i += 1) {
     const row = frame.find((s) => s.id === `col:${ordered[i].head}`);
     if (row && Number.isFinite(row.pos)) at[i] = row.pos;
   }
-  /* Monotonic, for `restDivisions`' reason one level out: a frame resolved over a different column
-     set than the one being budgeted can hand back a division behind the one before it, and a
-     negative width is a box whose ink is drawn outside it. */
-  for (let i = 1; i <= n; i += 1) if (at[i] < at[i - 1]) at[i] = at[i - 1];
+  /* Then the floors again, over the frame's own numbers. Not a second resolution and not a
+     correction to the frame: it is how a division the frame DOES NOT CARRY learns that a drag
+     cascaded into it. A column at the table's right edge has no boundary of its own, so no frame
+     row names it, so the fallback above leaves it at its RESTING position -- and a neighbour
+     dragged into it is then measured against a division that has actually moved. Measured on
+     `xray` at 1600 px: `col:RESULT` at its own far bound left RESULT one pixel wide and ZERO
+     characters, the whole column gone, while the resolution that set the bound had it at its
+     25 px floor. 764 such states across the three views, every one of them reachable.
+     A floor is the same constraint `colLayout` applies, so this re-derives nothing; monotonicity
+     alone was the weaker test that let a zero-width column through. */
+  for (let i = 1; i <= n; i += 1) {
+    const least = at[i - 1] + (i <= n ? floor[i - 1] : 0);
+    if (at[i] < least) at[i] = least;
+  }
   return Object.freeze(ordered.map((c, i) => {
     const width = at[i + 1] - at[i];
     const room = Math.max(0, width - pad[i]);
