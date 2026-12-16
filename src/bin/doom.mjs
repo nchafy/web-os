@@ -2036,6 +2036,25 @@ export function collect(player, row, dropped = false) {
  * the height test uses the thing's own `h`. It runs after a move rather than inside one, because a
  * pickup is `MF_SPECIAL` and not `MF_SOLID` -- it must never refuse the step that reaches it.
  */
+/** How far BELOW a toucher's feet an item may still be collected: `8*FRACUNIT` in
+ *  `P_TouchSpecialThing`. It is not the mirror of the reach above, which is the toucher's whole
+ *  height -- an item is collected by a body and not by a pair of feet. */
+export const PICKUP_REACH_BELOW = 8;
+
+/**
+ * Where a collectable thing's feet are. A drop carries its own `z` because `dropFrom` placed it;
+ * a thing from the map carries none, so it is resolved here from the sector under it.
+ *
+ * `spawnZ` rather than `sec.floor`, so a ceiling-hung row would answer its own height. Episode one
+ * has no hanging pickup -- 0 of 34 `pickup` rows carry `ceiling` -- so that branch is unexercised
+ * and said so rather than left out.
+ */
+export function thingZ(level, th, info) {
+  if (th.z !== undefined) return th.z;
+  const s = sectorAt(level, th.x, th.y);
+  return s >= 0 ? spawnZ(level.sectors[s], info) : 0;
+}
+
 /**
  * `P_TouchSpecialThing`, over everything collectable the player is standing on.
  *
@@ -2046,6 +2065,10 @@ export function collect(player, row, dropped = false) {
  */
 export function touchThings(level, player, drops = []) {
   const got = [];
+  /* "Dead thing touching. Can happen with a sliding player corpse." -- `p_inter.c`'s own comment
+   * and its own guard. A corpse keeps its momentum, so without this a dead reader's body slides
+   * across the floor hoovering up everything it passes, and the pickup messages go on printing. */
+  if (player.health <= 0) return got;
   for (let i = -drops.length; i < level.things.length; i += 1) {
     const th = i < 0 ? drops[-1 - i] : level.things[i];
     if (th.taken) continue;
@@ -2056,6 +2079,24 @@ export function touchThings(level, player, drops = []) {
     const reach = (info.r || 20) + player.radius;
     if (Math.abs(th.x - player.x) >= reach) continue;
     if (Math.abs(th.y - player.y) >= reach) continue;
+    /* `P_TouchSpecialThing`'s FIRST test, before anything else happens:
+     *
+     *     delta = special->z - toucher->z;
+     *     if (delta > toucher->height || delta < -8*FRACUNIT) return;   // out of reach
+     *
+     * This port had no vertical test at all, so a reader standing on a ledge collected what lay in
+     * the pit below. Measured over three maps before this was written: E1M1's rocket launcher sits
+     * at z -160 where a player at the same x/y stands at -24, and the old code collected it across
+     * that 136-unit gap -- the reader never goes down for it. `bench/m37-doom/fight.mjs`'s
+     * `pickupAcrossALedge` is that case.
+     *
+     * **The bounds are ASYMMETRIC and neither edge is the other's mirror.** Up to the toucher's
+     * full height above (56 for a player) and only 8 below, because an item is collected by a body
+     * and not by a pair of feet. `Math.abs(delta) > height` is the plausible wrong form and it
+     * accepts an item 55 units down a hole. */
+    const z = thingZ(level, th, info);
+    const delta = z - player.z;
+    if (delta > (player.height || PLAYER_HEIGHT) || delta < -PICKUP_REACH_BELOW) continue;
     const r = collect(player, PICKUPS[th.type], th.dropped === true);
     if (!r.took) { got.push({ index: i, type: th.type, refused: true }); continue; }
     th.taken = true;

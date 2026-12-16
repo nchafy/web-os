@@ -338,6 +338,20 @@ function readingsOf(mod) {
 
   // Put the player on top of a real clip from the real map, rather than inventing a thing: a
   // fixture thing would prove the collector and say nothing about the table it is keyed by.
+  /* Stand the player ON the thing, feet and all. `p.x = th.x; p.y = th.y` alone leaves `p.z` at
+   * the SPAWN sector's floor, which is a reader hovering at whatever height the start room happens
+   * to be -- and that was good enough only while `touchThings` had no vertical test. The guard
+   * (438) found it at once: 5 of these clauses went red over a CORRECT engine, which is the loose
+   * fixture being caught by the strict code rather than the other way round. */
+  const standOn = (level, p, th) => {
+    p.x = th.x; p.y = th.y;
+    const pos = mod.checkPosition(level, p, th.x, th.y);
+    if (pos) {
+      p.z = pos.floorZ; p.floorZ = pos.floorZ;
+      p.ceilZ = pos.ceilZ; p.sector = pos.sector;
+    }
+    return Boolean(pos);
+  };
   const clipAt = lvl.things.findIndex((t) => t.type === 2007);
   const stimAt = lvl.things.findIndex((t) => t.type === 2011);
   out.mapHasAClip = clipAt >= 0 ? 1 : 0;
@@ -347,7 +361,7 @@ function readingsOf(mod) {
     const level = mod.readLevel(wad, "E1M1");
     const p = mod.spawnPlayer(level);
     const th = level.things[clipAt];
-    p.x = th.x; p.y = th.y;
+    out.clipStoodOn = standOn(level, p, th) ? 1 : 0;
     const before = p.ammo.bull;
     const got = mod.touchThings(level, p);
     out.clipTaken = got.filter((g) => !g.refused).length;
@@ -363,7 +377,7 @@ function readingsOf(mod) {
     const level = mod.readLevel(wad, "E1M1");
     const p = mod.spawnPlayer(level);
     const th = level.things[stimAt];
-    p.x = th.x; p.y = th.y;
+    out.stimStoodOn = standOn(level, p, th) ? 1 : 0;
     // At full health a stimpack gives nothing AND stays on the floor. The second half is the one
     // an always-collecting engine gets wrong, and it is invisible in the moment.
     p.health = 100;
@@ -406,7 +420,10 @@ function readingsOf(mod) {
     out.dmThingTouches = -1;
     if (dmAt >= 0) {
       const p = mod.spawnPlayer(level);
-      p.x = level.things[dmAt].x; p.y = level.things[dmAt].y;
+      // Through `standOn` for the clip fixture's reason (438): without it the player hovers at the
+      // START room's floor and the vertical guard refuses in EVERY world -- which is why
+      // `--control filter-monsters-only` moved nothing here until this was fixed.
+      out.dmStoodOn = standOn(level, p, level.things[dmAt]) ? 1 : 0;
       out.dmThingTouches = mod.touchThings(level, p).filter((g) => g.index === dmAt).length;
     }
   }
@@ -740,13 +757,18 @@ ok("a motion of nothing turns nothing", BASE.idleMotionTurns === 0,
 ok("the map carries the items these clauses are about",
   BASE.mapHasAClip === 1 && BASE.mapHasAStimpack === 1,
   { clip: BASE.mapHasAClip, stimpack: BASE.mapHasAStimpack });
-ok("standing on a clip collects it", BASE.clipTaken === 1 && BASE.clipGoneAfter === 1,
-  { taken: BASE.clipTaken, gone: BASE.clipGoneAfter });
+/* `clipStoodOn` is the fixture's own reading and not decoration: it says the player reached the
+ * floor under the clip. Without it a world where `checkPosition` refuses that spot reports "the
+ * clip was not collected", which is the engine's answer for a rig that never stood anywhere. */
+ok("standing on a clip collects it",
+  BASE.clipStoodOn === 1 && BASE.clipTaken === 1 && BASE.clipGoneAfter === 1,
+  { stood: BASE.clipStoodOn, taken: BASE.clipTaken, gone: BASE.clipGoneAfter });
 ok("and it gives Doom's own clip of ten", BASE.clipGave === 10, { gave: BASE.clipGave });
 ok("and it says so", BASE.clipSays === 1, { said: BASE.clipSays });
 ok("and standing there again collects nothing", BASE.clipSecondTouch === 0,
   { second: BASE.clipSecondTouch });
-ok("a stimpack at full health is refused", BASE.stimAtFullRefused === 1,
+ok("a stimpack at full health is refused",
+  BASE.stimStoodOn === 1 && BASE.stimAtFullRefused === 1,
   { refused: BASE.stimAtFullRefused });
 /* `P_GivePower`'s three behaviours, each read after a real collection. The suit's key is asserted
  * by its TIC COUNT and not by its presence, because `playerInSpecialSector` reads `powers.ironfeet`
@@ -774,10 +796,13 @@ ok("and is still on the floor afterwards", BASE.stimStillThere === 1,
 ok("and the same one heals exactly ten when hurt",
   BASE.stimWhenHurtTaken === 1 && BASE.stimHealedBy === 10,
   { taken: BASE.stimWhenHurtTaken, healed: BASE.stimHealedBy });
+/* `dmStoodOn` is load-bearing, not decoration: the player must actually be ON the item for a
+ * refusal to mean the FILTER. Without it the vertical guard (438) refuses in every world and
+ * `--control filter-monsters-only` moves nothing -- measured, and the gate caught it. */
 ok("the deathmatch and skill filter reaches an item and not only a monster",
-  BASE.dmThingFound === 1 && BASE.thingsFiltered > 0 && BASE.dmWeaponsInMap > 0
-    && BASE.dmThingTouches === 0,
-  { filtered: BASE.thingsFiltered, ofThings: BASE.thingsInMap,
+  BASE.dmThingFound === 1 && BASE.dmStoodOn === 1 && BASE.thingsFiltered > 0
+    && BASE.dmWeaponsInMap > 0 && BASE.dmThingTouches === 0,
+  { filtered: BASE.thingsFiltered, ofThings: BASE.thingsInMap, stood: BASE.dmStoodOn,
     deathmatchWeapons: BASE.dmWeaponsInMap, touches: BASE.dmThingTouches });
 ok("a backpack doubles the ammo ceiling",
   BASE.bulletCeiling === 200 && BASE.bulletCeilingWithPack === 400,

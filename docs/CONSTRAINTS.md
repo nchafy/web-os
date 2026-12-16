@@ -6738,3 +6738,53 @@ and
     or from another monster, `infightsTurned` for one that was intent on the PLAYER and has now
     switched away. The second is the figure a reader feels, and one count cannot tell it from two
     monsters quarrelling in a far room. `bench/m37-doom/fight.mjs` is the gate: 84 clauses.
+
+438. **A reader standing on a ledge collected what lay in the pit below, and a corpse went on
+    collecting.** `P_TouchSpecialThing`'s first two tests are a reach and a health check, and this
+    port had neither:
+
+        delta = special->z - toucher->z;
+        if (delta > toucher->height || delta < -8*FRACUNIT) return;   // out of reach
+        ...
+        if (toucher->health <= 0) return;   // Dead thing touching.
+
+    Measured over three maps before the guard was written: E1M1's rocket launcher sits at z -160
+    where a player at the same x/y stands at -24, and the old code collected it across that
+    136-unit gap. There is exactly one such pair on episode one's first three maps, so the reading
+    is the map's and not a fixture's.
+
+    **The bounds are ASYMMETRIC and neither edge is the other's mirror.** The toucher's whole
+    height above — 56 for a player — and only 8 below, because an item is collected by a body and
+    not by a pair of feet. `Math.abs(delta) > height` is the plausible wrong form and accepts an
+    item 55 units down a hole; `--control reach-by-symmetric-bounds` is that world, and it moves
+    exactly ONE reading. **The real map cannot reach that defect** — its one pair is 136 units
+    down, past even the symmetric bound — so `pickupAcrossALedge` HOLDS under it, and the clause
+    resting on the map alone would pass over it. That is why both edges of both bounds are read
+    from a placed thing as well: 56 collects, 57 does not, -8 collects, -9 does not. A test written
+    `>=` where the original has `>` is wrong only at the edge.
+
+    **The corpse guard needs both arms, and one thing per arm.** The two arms first shared one
+    clip, so under `--control a-corpse-collects` the live arm found it already taken and the
+    reading went to 0 — the control moved both and the clause could not say whether the live half
+    still worked. With a clip each the live figure is 2, which is the sharper reading: the corpse
+    left its clip on the floor. Under the control it is 1, for the opposite reason, and that is
+    declared as a second reading of the same defect rather than as noise.
+
+    **Five clauses in `bench/m37-doom/controls.mjs` went red over a CORRECT engine**, and all five
+    were a loose fixture the strict code found: `p.x = th.x; p.y = th.y` left `p.z` at the SPAWN
+    sector's floor, which is a reader hovering at whatever height the start room happens to be.
+    That was good enough only while nothing tested the vertical. `standOn` resolves the floor
+    through `checkPosition`, and `clipStoodOn`/`stimStoodOn`/`dmStoodOn` are asserted beside the
+    collection — without them a world where that spot is refused reports "the clip was not
+    collected", which is the engine's answer for a rig that never stood anywhere.
+
+    **A sixth fixture failed SILENTLY and only its control said so.** The deathmatch-filter clause
+    asserts that a filtered item is NOT collected, so the hovering player made it pass for the
+    wrong reason — and `--control filter-monsters-only`, which puts the item back, then moved
+    nothing: the guard refused it in both worlds. A clause whose subject is a refusal cannot
+    distinguish "refused by the filter" from "refused by something else", so `dmStoodOn` is
+    asserted beside it. The base run stayed green through all of this; the control sweep is what
+    found it, which is the case for sweeping every control after a change and not only the new
+    ones.
+
+    `bench/m37-doom/fight.mjs` is the gate: 87 clauses and three controls.

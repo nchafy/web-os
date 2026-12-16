@@ -1653,6 +1653,97 @@ function readingsOf(mod) {
     out.vilesInEpisodeOne = mons.filter((m) => m.type === mod.VILE).length;
   }
 
+  /* ---- an item is out of reach above and below (438) --
+   *
+   * `P_TouchSpecialThing`'s first test, which this port did not have: a reader standing on a ledge
+   * collected what lay in the pit below. Measured over three maps BEFORE the guard was written --
+   * E1M1's rocket launcher sits at z -160 where a player at the same x/y stands at -24, and the old
+   * code collected it across that 136-unit gap. The reader never goes down for it.
+   */
+  {
+    out.ledgeItemFound = 0;
+    out.ledgeGap = 0;
+    out.pickupAcrossALedge = -1;
+    out.reachAtFullHeight = -1;
+    out.reachOneAboveFullHeight = -1;
+    out.reachAtTheFloorBelowLimit = -1;
+    out.reachOneBelowTheLimit = -1;
+    out.deadPlayerCollectsNothing = -1;
+    out.livePlayerStillCollects = -1;
+
+    const lvl = mod.readLevel(wad, "E1M1");
+    /* The real case, found by asking the map rather than by building one: a collectable thing whose
+     * own floor is well below the floor a player standing at its x/y would be on. There is exactly
+     * one such pair on E1M1 and it is the rocket launcher. */
+    let pair = null;
+    for (const th of lvl.things) {
+      const info = mod.THING_SPRITES[th.type];
+      if (!info || !info.pickup || th.absent) continue;
+      const p0 = mod.spawnPlayer(lvl);
+      const pos = mod.checkPosition(lvl, p0, th.x, th.y);
+      if (!pos) continue;
+      const gap = mod.thingZ(lvl, th, info) - pos.floorZ;
+      if (gap > -64) continue;
+      if (!pair || gap < pair.gap) pair = { th, gap, floorZ: pos.floorZ, pos };
+    }
+    out.ledgeItemFound = pair ? 1 : 0;
+    if (pair) {
+      out.ledgeGap = Math.round(pair.gap);
+      const fresh2 = mod.readLevel(wad, "E1M1");
+      const th2 = fresh2.things[lvl.things.indexOf(pair.th)];
+      const p = mod.spawnPlayer(fresh2);
+      p.x = th2.x; p.y = th2.y;
+      p.z = pair.floorZ; p.floorZ = pair.floorZ; p.ceilZ = pair.pos.ceilZ;
+      out.pickupAcrossALedge = mod.touchThings(fresh2, p).filter((g) => !g.refused).length;
+    }
+
+    /* Both edges of both bounds, over a thing placed at a known offset. The bounds are ASYMMETRIC
+     * and that is the point: the full height above and only 8 below, so `Math.abs(delta) > height`
+     * accepts an item 55 units down a hole. Asked as four readings and not two, because a test
+     * written with `>=` where the original has `>` is wrong only at the edge. */
+    {
+      const at = (dz) => {
+        const l2 = mod.readLevel(wad, "E1M1");
+        const p = mod.spawnPlayer(l2);
+        const info = mod.THING_SPRITES[2007];
+        const th = { type: 2007, x: p.x, y: p.y, angle: 0, flags: 7, taken: false, absent: false,
+          z: p.z + dz };
+        void info;
+        l2.things.push(th);
+        p.ammo.bull = 0;
+        return mod.touchThings(l2, p).filter((g) => !g.refused && g.type === 2007).length;
+      };
+      const h = mod.PLAYER_HEIGHT;
+      out.reachAtFullHeight = at(h);                       // delta == height: `>` lets it through
+      out.reachOneAboveFullHeight = at(h + 1);             // delta > height: refused
+      out.reachAtTheFloorBelowLimit = at(-mod.PICKUP_REACH_BELOW);   // delta == -8: `<` keeps it
+      out.reachOneBelowTheLimit = at(-mod.PICKUP_REACH_BELOW - 1);   // delta < -8: refused
+    }
+
+    /* "Dead thing touching. Can happen with a sliding player corpse." Both arms, so the reading is
+     * about the HEALTH and not about a fixture that collects nothing either way. */
+    {
+      const l3 = mod.readLevel(wad, "E1M1");
+      const p = mod.spawnPlayer(l3);
+      const mk = () => {
+        const th = { type: 2007, x: p.x, y: p.y, angle: 0, flags: 7, taken: false, absent: false,
+          z: p.z };
+        l3.things.push(th);
+        return th;
+      };
+      /* ONE thing per arm. Sharing one made the live arm find it already `taken` under
+       * `--control a-corpse-collects`, so that control moved both readings and the clause could
+       * not say whether the live half still worked -- a fixture coupling, caught by the run. */
+      mk();
+      p.health = 0;
+      out.deadPlayerCollectsNothing = mod.touchThings(l3, p).length === 0 ? 1 : 0;
+      mk();
+      p.health = 100;
+      out.livePlayerStillCollects = mod.touchThings(l3, p)
+        .filter((g) => !g.refused && g.type === 2007).length;
+    }
+  }
+
   return out;
 }
 
@@ -1978,6 +2069,29 @@ ok("a splash does not turn a monster on itself, and a missile names its owner",
 ok("a hit that drew no flinch does not make a monster fight back at once",
   BASE.painlessHitDoesNotFightBack === 1 && BASE.vilesInEpisodeOne === 0,
   { fightBack: BASE.painlessHitDoesNotFightBack, viles: BASE.vilesInEpisodeOne });
+
+/* An item is out of reach above and below (438). `ledgeItemFound` and `ledgeGap` are the fixture's
+ * own readings: without them a world where E1M1 has no such pair reports "nothing was collected",
+ * which is the engine's answer for a rig that found no subject. */
+ok("an item in the pit is not collected from the ledge above it",
+  BASE.ledgeItemFound === 1 && BASE.ledgeGap === -136 && BASE.pickupAcrossALedge === 0,
+  { found: BASE.ledgeItemFound, gap: BASE.ledgeGap, collected: BASE.pickupAcrossALedge });
+/* Both edges of both bounds. The bounds are ASYMMETRIC -- the toucher's whole height above and
+ * only eight below -- so `Math.abs(delta) > height` accepts an item 55 units down a hole, and a
+ * test written `>=` where the original has `>` is wrong only at the edge. */
+ok("...and the reach is the toucher's full height above but only eight below, at both edges",
+  BASE.reachAtFullHeight === 1 && BASE.reachOneAboveFullHeight === 0
+  && BASE.reachAtTheFloorBelowLimit === 1 && BASE.reachOneBelowTheLimit === 0,
+  { atHeight: BASE.reachAtFullHeight, aboveHeight: BASE.reachOneAboveFullHeight,
+    atTheLimit: BASE.reachAtTheFloorBelowLimit, belowTheLimit: BASE.reachOneBelowTheLimit });
+/* Both arms, so the reading is about the HEALTH and not about a fixture that collects nothing
+ * either way. "Dead thing touching. Can happen with a sliding player corpse." */
+/* TWO and not one, and the figure is the sharper reading: the corpse left its clip on the floor,
+ * so the live player standing in the same place collects both. A count of one would be satisfied
+ * by a dead player who collected the first and a live one who got only the second. */
+ok("a dead reader's sliding corpse collects nothing, and a live one gets both",
+  BASE.deadPlayerCollectsNothing === 1 && BASE.livePlayerStillCollects === 2,
+  { dead: BASE.deadPlayerCollectsNothing, live: BASE.livePlayerStillCollects });
 
 /* ---- the breaks ----------------------------------------------------------------------------- */
 
@@ -2666,6 +2780,51 @@ const BREAKS = {
     mustMove: ["painlessHitDoesNotFightBack"],
     mustHold: ["switchedToTheShooter", "heldThroughASecondShooter", "infightPairFound",
       "painRuns", "pullsToKill"],
+  },
+/* The tree as it shipped: no vertical test at all, so a reader on a ledge empties the pit. */
+  "no-vertical-reach": {
+    why: "`P_TouchSpecialThing`'s reach test is dropped, so an item 136 units below the floor the "
+      + "reader is standing on is collected through it -- E1M1's rocket launcher, measured. "
+      + "Nothing throws and the pickup message prints normally",
+    find: "    if (delta > (player.height || PLAYER_HEIGHT)"
+      + " || delta < -PICKUP_REACH_BELOW) continue;",
+    with: "    void delta; void PICKUP_REACH_BELOW;",
+    mustMove: ["pickupAcrossALedge", "reachOneAboveFullHeight", "reachOneBelowTheLimit"],
+    /* The two EDGE readings that are supposed to be collected hold, which is the informative half:
+     * a control that removed the guard and also stopped the collector would move all four, and the
+     * clause could not tell a missing guard from a broken pickup. */
+    mustHold: ["ledgeItemFound", "ledgeGap", "reachAtFullHeight", "reachAtTheFloorBelowLimit",
+      "deadPlayerCollectsNothing", "livePlayerStillCollects"],
+  },
+  /* The plausible wrong form, which is why both edges are read separately. */
+  "reach-by-symmetric-bounds": {
+    why: "the reach is `Math.abs(delta) > height` instead of the original's asymmetric pair, so an "
+      + "item 55 units DOWN a hole is still collected while everything above behaves. The ledge "
+      + "case is unaffected at 136 units, so only the lower edge sees it",
+    find: "    if (delta > (player.height || PLAYER_HEIGHT)"
+      + " || delta < -PICKUP_REACH_BELOW) continue;",
+    with: "    if (Math.abs(delta) > (player.height || PLAYER_HEIGHT)) continue;"
+      + " void PICKUP_REACH_BELOW;",
+    mustMove: ["reachOneBelowTheLimit"],
+    /* `pickupAcrossALedge` HOLDS at 0, and that is the finding: the one real pair on E1M1 is 136
+     * units down, past even the symmetric bound, so the map cannot reach this defect. A clause
+     * resting on the map alone would pass over it -- which is why the edge fixture exists. */
+    mustHold: ["pickupAcrossALedge", "ledgeGap", "reachAtFullHeight", "reachOneAboveFullHeight",
+      "reachAtTheFloorBelowLimit", "deadPlayerCollectsNothing", "livePlayerStillCollects"],
+  },
+  "a-corpse-collects": {
+    why: "the dead-toucher guard is dropped, so a killed reader's sliding body goes on collecting "
+      + "whatever it passes and the pickup messages go on printing",
+    find: "  if (player.health <= 0) return got;",
+    with: "  void got;",
+    /* `livePlayerStillCollects` moves too, 2 to 1, and it is a SECOND reading of the same defect
+     * rather than noise: the corpse took the first clip, so there is one left for the live player
+     * instead of two. It was declared as holding while the two arms shared one thing, where it
+     * went to 0 for the opposite reason -- the live arm found it already taken -- and that
+     * coupling is what the per-arm fixture removed. */
+    mustMove: ["deadPlayerCollectsNothing", "livePlayerStillCollects"],
+    mustHold: ["pickupAcrossALedge", "reachAtFullHeight",
+      "reachOneAboveFullHeight", "reachAtTheFloorBelowLimit", "reachOneBelowTheLimit"],
   },
 };
 
