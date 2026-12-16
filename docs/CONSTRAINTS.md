@@ -5044,3 +5044,78 @@ and
     `step` was always 0, and Left/Right moved the Save As ring NOWHERE while the close dialog's
     identical pair worked. Nothing threw and nothing drew wrong; two documented keys were simply
     inert. Also found by a critic.
+
+397. **On an ephemeral build the provider-backed mounts are writable in memory, so a reader can
+    break the system and get a pristine one back by reloading. `/proc` and `/dev` are not, and
+    writability is the MOUNT's property and never the class's.** Asked for: *"i would prefer if the
+    entire filesystem is editable by the user"*, *"even if it breaks things. this allows the user to
+    play around and see what happens when things are changed"*, *"and then on reload it is fixed"*.
+    The reader's own report was a Save As that could not escape `/usr/doc`: the dialog derives its
+    folder from `savePath` and offers no way to change it, and `nameFault` refuses a `/` on purpose
+    so the folder line cannot say something untrue — so on a read-only file it is a dead end by
+    construction. It adds no storage code and no syscall: `/usr`'s bytes were already fully resident
+    (constraint 78), so making them writable is handing the filesystem the tree it already reads, as
+    a BACKING STORE.
+    **THE FLAG IS `cfg.ephemeral` AND NOT `ramMode`, and that is what makes it shippable.**
+    `cfg.ephemeral` is 395's generated flag, `BUILDCONF_AS` — absent in the repository, present in a
+    published bundle — so the registered suite mounts `MNT_RO` exactly as before and roughly twenty
+    existing EROFS expectations stand unedited, across `m19a`, `m20`, `m22`,
+    `bench/m3-provider/probe.mjs` and `bench/m5-sh/program.mjs`, plus four negative controls whose
+    `Expect(held=..)` partitions would otherwise be wrong. `ramMode` is the wrong flag twice over: it
+    is also set by a browser that refused the OPFS sync handle (363), and
+    `--negative patched-no-opfs` forces it inside the suite, which would have made `/usr` writable in
+    a registered control.
+    **THREE LAYERS REFUSE A WRITE AND ALL THREE HAD TO BE ADDRESSED**, each independent of the other
+    two: the MOUNT's flag (`mountReadOnly`, read at `open`, at every metadata verb and at the path
+    `truncate`), the FILESYSTEM (`SynthFS`'s `#mutErrno`, deliberately ahead of the lookup —
+    constraint 158), and the DESCRIPTION (`F_SYNTH`'s ops row, which carried no `write` at all, so a
+    `write(2)` there answered -ENOSYS and not -EROFS). A change to one alone is invisible: clearing
+    `MNT_RO` by itself changes nothing a clause can see, which `scripts/check.py`'s own
+    `seed-moves-base` control had already recorded as measured.
+    **THE STORE MUST BE THE SAME OBJECT `lookup` AND `list` READ, AND NOTHING CAN CHECK THAT** —
+    `lookup` is a closure. `ProviderTree` makes the tree that object and `mountProvider` builds all
+    three mounts from it. `--control store-not-the-reader` is the world where it is not: every verb
+    SUCCEEDS, a created name cannot be opened, a listing never gains it, and a rename lists under
+    neither name. Read-after-write through one fd still works there, which is why a probe that only
+    wrote and read one fd back would pass over the whole broken world.
+    **A DIRECTORY IS NOW A ROW AND NOT A DERIVATION.** The manifest implies `/usr/lib` from
+    `/usr/lib/syscall.mjs`; an empty directory a reader makes is implied by nothing, so the implied
+    set is seeded at construction and maintained from then on. Deriving and recording cannot coexist
+    — the derivation would delete it on the next read, with nothing raised anywhere.
+    **SYMLINK AND LINK STAY REFUSED, WITH EPERM AND NOT EROFS.** The mount is writable, so EROFS
+    would name a reason that is not the reason. `SynthFS.lstat` throws EIO on a LINK node
+    (constraint 77), so a created symlink would be a name nothing could stat — unreadable rather
+    than unwritable — and a tree keyed by name with no inode table (`synthIno` hashes the path)
+    cannot express a second link.
+    **NOTHING PERSISTS, AND IT TAKES TWO INDEPENDENT FACTS, WHICH IS ITSELF THE FINDING.** A
+    provider mount is not `durable`, so `mountOp` answers 0 without journalling — and `SynthFS`'s
+    mutators return `null`, which `mountOp` reads as a legal no-op. Either alone suffices, so a
+    control on one of them cannot move the no-journal clause; the control has to patch both.
+    **MEASURED END TO END, IN TWO ARMS, BECAUSE ONE ARM PROVES NOTHING.** Against the assembled
+    bundle: `ctrl-S` on `/usr/doc/doom.txt` answers `[saved 13083 byte(s)]`, `cat` reads the mark
+    back in a different process, `mkdir /usr/freshdir` lands and `ls /usr` lists it, `rm` leaves
+    `cat: ENOENT` — and after a reload the file is back, the mark is gone and the directory is gone.
+    Against the developer tree on the same repo with no `buildconf.mjs`, the same keystrokes answer
+    `EROFS — NOT saved` and `mkdir: /usr/freshdir: EROFS`. The second arm is not a courtesy: without
+    it the first cannot tell a writable base from a system where nothing is read-only, which is the
+    anti-vacuity shape `bench/m19a-seed-firefox/firefox-session.py` already records for the seed.
+    **WHAT IT COSTS.** A writable `/usr` adds heap pressure on a volume that has none to spare:
+    `STORE.quota` is `null` on RAM (395), so nothing refuses a runaway write, and no byte ceiling was
+    added here — one would refuse at one door and not the other. `SynthFS.statfs` still reports no
+    blocks, so `df` draws a dash for a filesystem that accepts writes; `fstat` on an open fd reports
+    a live size with the open-time mode and times; and `d.rel` goes stale across a rename of that
+    name, after which the fd falls back to its open-time snapshot.
+    **AND IT MAKES `/etc` WRITABLE, WHICH CONSTRAINT 340 CALLED READ-ONLY FOR A REASON THAT DOES NOT
+    APPLY HERE.** 340's argument is about a DURABLE writable `/etc` — it would need `/etc/skel`'s
+    provider-served bytes copied into the volume at boot, asking constraint 28's question a second
+    time. An in-memory one copies nothing and survives nothing, so 340's clause stands unedited for
+    the developer tree and for every persistent build.
+    **REJECTED, AND PRICED BEFORE IT WAS REJECTED.** Copying the whole base into the volume at boot
+    reuses the seed path and needs no filesystem code, and it costs ~450 ms: 119 files and
+    9,372,417 B, scaled from `bench/m19a-seed/results-headless.json`'s `nofsync` phase at
+    3.681 ms/file, 247 journal records, and it roughly doubles `/usr`'s resident footprint. The bytes
+    are nearly free — all 248 chunks are ~1.24 ms of device write — so the cost is per-file fixed
+    overhead and the WAD is not it. Hosting `/usr` on `TmpFS` was rejected separately: its `write` is
+    a whole-file copy-on-write, `realpath` would answer -ENOSYS there by `LEXICAL_REALPATH`'s own
+    rule, and its `VFS` stamps real mtimes where `www/m19.html` specifies the Date column over `/usr`
+    as the unknown mark BECAUSE a provider inode publishes mtime 0.

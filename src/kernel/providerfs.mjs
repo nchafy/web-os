@@ -2,6 +2,11 @@
 // object is read by range at boot and only then is the filesystem built, so a provider at a 404
 // fails the mount loudly instead of serving an empty `/usr` (MILESTONES.md M3, control 2). So
 // `/usr` costs its whole size in memory, which is not a design for a large read-only volume.
+//
+// AND ON AN EPHEMERAL BUILD IT IS WRITABLE, because the bytes are already resident: `ProviderTree`
+// below is the one record behind `lookup`, `list` and every mutation, and nothing it holds is
+// journalled or flushed, so a reader can break the system and get a pristine one back by reloading
+// (397). `writable` is `mountProvider`'s option and `cfg.ephemeral` its only caller.
 
 import { SynthFS, relParts } from "./synth.mjs";
 import { DIR, FILE, FsError } from "../fs/vfs.mjs";
@@ -9,7 +14,7 @@ import {
   probeProvider, readRange, fetchBuildManifest, BUILD, MANIFEST_UNASKED, PROBE, PROVIDERS,
   READ_CEILING,
 } from "./providers.mjs";
-import { buildKeyFor } from "../abi.mjs";
+import { buildKeyFor, NAME_MAX } from "../abi.mjs";
 
 /**
  * The mode a row gets when it does not name one: read and EXECUTE, no write.
@@ -504,6 +509,285 @@ export function buildFaultOf(error) {
   };
 }
 
+/** The mode an implied directory gets. No write bit: a writable tree ORs one in, once, in
+ *  `lookup` — see `#modeOf`. */
+const DIR_MODE = 0o555;
+
+/** The mode a directory a reader makes gets when `mkdir` names none, and the mode a file created
+ *  through `O_CREAT` gets for the same reason. Both carry the write bit `DIR_MODE` and
+ *  `DEFAULT_MODE` deliberately lack: a reader's own name is not install media. */
+const MADE_DIR_MODE = 0o755;
+const MADE_FILE_MODE = 0o644;
+
+/**
+ * THE MOUNT'S TREE: the one record of which names exist, what each one's bytes are, and the one
+ * object `lookup`, `list` and — on an EPHEMERAL build — every mutation read and write (397).
+ *
+ * WHY IT IS A CLASS AND NOT THE TWO CLOSURES IT REPLACED. `lookup` and `list` closed over a `Map`
+ * and a `Set` in `mountProvider`'s scope, which `SynthFS` cannot reach: `#lookup` and `#list` are
+ * private, so a write had nowhere to land. Making the tree the object satisfies `SynthFS`'s own
+ * requirement that the store and the two readers be the same thing — a second record of the same
+ * names is how a write lands where no read can see it.
+ *
+ * A DIRECTORY IS A ROW AND NOT A DERIVATION, which is the one thing writability changed about the
+ * shape. The manifest implies `/usr/lib` from `/usr/lib/syscall.mjs`, so the rows were derived
+ * once at construction; an EMPTY directory a reader makes is implied by nothing, so it has to be
+ * recorded. Deriving and recording cannot coexist — the derivation would delete it on the next
+ * read — so the implied set is SEEDED here and MAINTAINED from then on.
+ *
+ * A FILE ROW LOSES TO AN IMPLIED DIRECTORY, because the closures this replaced tested `dirs`
+ * first. A manifest naming both `a` and `a/b` therefore has `a` as a directory, and the second
+ * pass below is what keeps that true.
+ *
+ * NO BYTE CEILING, which `src/kernel/tmpfs.mjs` has and this does not. The volume on an ephemeral
+ * build is already a ramdisk with `STORE.quota === null` and nothing to refuse a runaway write
+ * (constraint 395), so a ceiling here would refuse at one door and not the other.
+ */
+export class ProviderTree {
+  /**
+   * `rows` is `[{ name, bytes, mode }]` in manifest order. `writable` is the MOUNT's answer and
+   * decides only two things: whether the published mode carries a write bit, and whether
+   * `mountProvider` hands this object to `SynthFS` as its store at all.
+   */
+  constructor(rows, { writable = false, now = Date.now } = {}) {
+    this.#writable = writable === true;
+    this.#now = now;
+    this.#rows = new Map();
+    for (const row of rows) {
+      this.#rows.set(this.#key(`/${row.name}`), this.#make(FILE, row.mode, row.bytes));
+    }
+    // SECOND PASS, so an implied directory overwrites a file row of the same name: see the header.
+    this.#rows.set("/", this.#make(DIR, DIR_MODE));
+    for (const rel of [...this.#rows.keys()]) {
+      const parts = relParts(rel);
+      for (let i = 1; i < parts.length; i += 1) {
+        const at = `/${parts.slice(0, i).join("/")}`;
+        const had = this.#rows.get(at);
+        if (!had || had.type !== DIR) this.#rows.set(at, this.#make(DIR, DIR_MODE));
+      }
+    }
+  }
+
+  #rows;
+
+  #writable;
+
+  #now;
+
+  /** One normalization, so a trailing slash cannot make two rows out of one name. */
+  #key(rel) {
+    return rel === "/" ? "/" : rel.replace(/\/+$/, "");
+  }
+
+  #make(type, mode, bytes) {
+    const t = this.#now();
+    return {
+      type,
+      bytes: type === FILE ? (bytes || new Uint8Array(0)) : undefined,
+      mode: (mode === undefined ? (type === DIR ? DIR_MODE : DEFAULT_MODE) : mode) & 0o7777,
+      uid: 0,
+      gid: 0,
+      // ZERO AT MOUNT AND A CLOCK ONLY AFTER ONE, so a read-only tree publishes the epoch `/proc`
+      // and `/dev` do and nothing in the suite sees a timestamp appear.
+      atime: this.#writable ? t : 0,
+      mtime: this.#writable ? t : 0,
+    };
+  }
+
+  /** The write bit is the MOUNT's and the rest is the row's. One expression, because a mode
+   *  published as read-only on a mount that accepts writes is a live-looking refusal. */
+  #modeOf(row) {
+    return this.#writable ? (row.mode | 0o200) : row.mode;
+  }
+
+  /** `SynthFS`'s `lookup`: a node or null. */
+  lookup(rel) {
+    const row = this.#rows.get(this.#key(rel));
+    if (!row) return null;
+    const shape = {
+      type: row.type,
+      mode: this.#modeOf(row),
+      uid: row.uid,
+      gid: row.gid,
+      atime: row.atime,
+      mtime: row.mtime,
+      ctime: row.mtime,
+    };
+    if (row.type === FILE) shape.content = row.bytes;
+    return shape;
+  }
+
+  /** `SynthFS`'s `list`: child names, or null when `rel` is not a directory. */
+  list(rel) {
+    const key = this.#key(rel);
+    const row = this.#rows.get(key);
+    if (!row || row.type !== DIR) return null;
+    const depth = relParts(key).length;
+    const names = new Set();
+    for (const path of this.#rows.keys()) {
+      if (path === key) continue;
+      const parts = relParts(path);
+      if (parts.length !== depth + 1) continue;
+      if (depth > 0 && !path.startsWith(`${key}/`)) continue;
+      names.add(parts[depth]);
+    }
+    return [...names].sort();
+  }
+
+  /** What `report.bytes` is: the sum at the moment it is asked, not a figure cached at mount. */
+  byteCount() {
+    let n = 0;
+    for (const row of this.#rows.values()) if (row.type === FILE) n += row.bytes.length;
+    return n;
+  }
+
+  // ---- the backing store `SynthFS` calls. Each throws FsError; none returns a code. ----
+
+  /** The bytes at `rel`, or NULL where there is no file row. Null and not a throw: an fd whose
+   *  name was unlinked or renamed under it falls back to the snapshot `open` took, which is what
+   *  POSIX keeps an unlinked open file readable for. A throw would panic `HANDLERS.seek`, which
+   *  the dispatcher does not wrap. */
+  bytesOf(rel) {
+    const row = this.#rows.get(this.#key(rel));
+    return row && row.type === FILE ? row.bytes : null;
+  }
+
+  /** The row at `rel`, or ENOENT. `rel` rides along only so the error names what a caller asked
+   *  for rather than the normalized key. */
+  #need(rel, key) {
+    const row = this.#rows.get(key);
+    if (!row) throw new FsError("ENOENT", rel);
+    return row;
+  }
+
+  /** The directory a new `key` would land in, checked the way the VFS checks it. */
+  #parentOf(key) {
+    const parts = relParts(key);
+    if (!parts.length) throw new FsError("EBUSY", key, "the mount root cannot be replaced");
+    if (parts[parts.length - 1].length > NAME_MAX) throw new FsError("ENAMETOOLONG", key);
+    const at = parts.length === 1 ? "/" : `/${parts.slice(0, -1).join("/")}`;
+    const row = this.#rows.get(at);
+    if (!row) throw new FsError("ENOENT", key, `${at} does not exist`);
+    if (row.type !== DIR) throw new FsError("ENOTDIR", key, `${at} is not a directory`);
+    return at;
+  }
+
+  #add(rel, type, mode) {
+    const key = this.#key(rel);
+    if (this.#rows.has(key)) throw new FsError("EEXIST", rel);
+    this.#parentOf(key);
+    this.#rows.set(key, this.#make(type, mode));
+  }
+
+  create(rel, mode) {
+    this.#add(rel, FILE, mode === undefined || mode === 0 ? MADE_FILE_MODE : mode);
+  }
+
+  mkdir(rel, mode) {
+    this.#add(rel, DIR, mode === undefined || mode === 0 ? MADE_DIR_MODE : mode);
+  }
+
+  rmdir(rel) {
+    const key = this.#key(rel);
+    if (key === "/") throw new FsError("EBUSY", rel, "the mount root cannot be removed");
+    const row = this.#need(rel, key);
+    if (row.type !== DIR) throw new FsError("ENOTDIR", rel);
+    if (this.list(key).length) throw new FsError("ENOTEMPTY", rel);
+    this.#rows.delete(key);
+  }
+
+  unlink(rel) {
+    const key = this.#key(rel);
+    const row = this.#need(rel, key);
+    // EISDIR AND NOT EPERM, which is `src/fs/vfs.mjs`'s answer, so one `rm` reads the same refusal
+    // on every mount.
+    if (row.type === DIR) throw new FsError("EISDIR", rel);
+    this.#rows.delete(key);
+  }
+
+  /**
+   * A rename inside ONE mount. `calls.mjs` has already refused a crossing with -EXDEV, so both
+   * paths are relative to this tree.
+   *
+   * IT MOVES EVERY DESCENDANT KEY, because a directory here is a key and not a container: renaming
+   * `/lib` and leaving `/lib/syscall.mjs` behind would orphan every file under it, with `ls` still
+   * listing the old name's children and nothing raised.
+   */
+  rename(from, to) {
+    const a = this.#key(from);
+    const b = this.#key(to);
+    const row = this.#need(from, a);
+    if (a === b) return;
+    if (a === "/") throw new FsError("EBUSY", from, "the mount root cannot be renamed");
+    if (b === `${a}` || b.startsWith(`${a}/`)) {
+      throw new FsError("EINVAL", to, "a directory cannot be renamed into itself");
+    }
+    this.#parentOf(b);
+    const onto = this.#rows.get(b);
+    if (onto) {
+      if (onto.type === DIR && row.type !== DIR) throw new FsError("EISDIR", to);
+      if (onto.type !== DIR && row.type === DIR) throw new FsError("ENOTDIR", to);
+      if (onto.type === DIR && this.list(b).length) throw new FsError("ENOTEMPTY", to);
+    }
+    const moved = [];
+    for (const [key, at] of this.#rows) {
+      if (key === a) moved.push([a, b, at]);
+      else if (key.startsWith(`${a}/`)) moved.push([key, `${b}${key.slice(a.length)}`, at]);
+    }
+    // THE WHOLE SUBTREE IS LIFTED OUT BEFORE ANY OF IT IS PUT BACK. Deleting and setting in one
+    // pass over a growing Map is how a move onto a deeper name under the same parent loses rows.
+    for (const [was] of moved) this.#rows.delete(was);
+    this.#rows.delete(b);
+    for (const [, now, at] of moved) this.#rows.set(now, at);
+  }
+
+  chmod(rel, mode) {
+    this.#need(rel, this.#key(rel)).mode = mode & 0o7777;
+  }
+
+  chown(rel, uid, gid) {
+    const row = this.#need(rel, this.#key(rel));
+    // -1 MEANS "LEAVE IT", as chown(2) does, so `chgrp` does not reset the owner to root.
+    if (uid >= 0) row.uid = uid | 0;
+    if (gid >= 0) row.gid = gid | 0;
+  }
+
+  utimes(rel, atime, mtime) {
+    const row = this.#need(rel, this.#key(rel));
+    row.atime = atime;
+    row.mtime = mtime;
+  }
+
+  /**
+   * Bytes at an offset, growing the row. The arithmetic is `TmpFS.write`'s and is a SECOND COPY of
+   * it: that one is keyed by inode and commits a size through the VFS's own op record, and this
+   * tree has neither an inode table nor a VFS. A hole reads as zeroes, which a fresh `Uint8Array`
+   * already is.
+   */
+  writeAt(rel, at, src) {
+    const row = this.#need(rel, this.#key(rel));
+    if (row.type !== FILE) throw new FsError("EISDIR", rel);
+    const end = at + src.length;
+    const next = new Uint8Array(Math.max(end, row.bytes.length));
+    next.set(row.bytes, 0);
+    next.set(src, at);
+    row.bytes = next;
+    row.mtime = this.#now();
+    return src.length;
+  }
+
+  truncate(rel, size) {
+    const row = this.#need(rel, this.#key(rel));
+    if (row.type !== FILE) throw new FsError("EISDIR", rel);
+    if (size === row.bytes.length) return 0;
+    const next = new Uint8Array(size);
+    next.set(row.bytes.subarray(0, Math.min(size, row.bytes.length)), 0);
+    row.bytes = next;
+    row.mtime = this.#now();
+    return 0;
+  }
+}
+
 /**
  * `{ fs, report }`, or a THROW naming the reason — the caller (kernel boot) turns that into a
  * refused mount rather than an empty one. `id` is a key of PROVIDERS, never a URL.
@@ -511,9 +795,17 @@ export function buildFaultOf(error) {
  * `build` IS `readBuildManifest`'s VERDICT AND THE CALLER OWNS THE READ, one per boot. Omitting it
  * is not a quiet opt-out: the default is `MANIFEST_UNASKED`, which reports `manifest-not-read` and
  * verifies nothing, so a caller that forgot reads differently from an origin that has none.
+ *
+ * `writable` IS THE EPHEMERAL BUILD'S AND DEFAULTS TO FALSE (397). It makes the tree the
+ * filesystem's backing store, so a reader can edit any file in the system and get a pristine one
+ * back by reloading — the bytes are in memory and nothing is journalled. The DEFAULT is false
+ * because a developer tree and the whole registered suite mount `MNT_RO` and assert EROFS; the
+ * caller passing `true` is `src/kernel/kernel.mjs`, off `cfg.ephemeral` and off nothing else.
+ * `ramMode` is NOT the flag: it is also true for a browser that refused the OPFS sync handle
+ * (363), and `--negative patched-no-opfs` forces it inside the suite.
  */
 export async function mountProvider({
-  id, entries = USR_ENTRIES, fetchImpl = fetch, build = MANIFEST_UNASKED,
+  id, entries = USR_ENTRIES, fetchImpl = fetch, build = MANIFEST_UNASKED, writable = false,
 } = {}) {
   if (!PROVIDERS[id]) throw new FsError("ENODEV", "", `no provider ${JSON.stringify(id)}`);
   if (!entries.length) {
@@ -673,45 +965,16 @@ export async function mountProvider({
     throw error;
   }
 
-  // In manifest order: the reads landed in whatever order the network gave them.
-  const files = new Map();
-  for (let i = 0; i < entries.length; i += 1) {
-    // THE MODE IS THE ROW'S, defaulting to the executable one: see DEFAULT_MODE.
-    files.set(`/${entries[i].name}`, { bytes: bytesAt[i], mode: entries[i].mode ?? DEFAULT_MODE });
-  }
-
-  // The directories the manifest implies: `/usr/lib/syscall.mjs` means `/usr/lib` exists, and a
-  // mount serving the file without the directory breaks `ls` and every path walk.
-  const dirs = new Set(["/"]);
-  for (const rel of files.keys()) {
-    const parts = relParts(rel);
-    for (let i = 1; i < parts.length; i += 1) dirs.add(`/${parts.slice(0, i).join("/")}`);
-  }
-
-  const lookup = (rel) => {
-    const key = rel === "/" ? "/" : rel.replace(/\/+$/, "");
-    if (dirs.has(key)) return { type: DIR, mode: 0o555 };
-    const row = files.get(key);
-    if (!row) return null;
-    // NO WRITE BIT EITHER WAY, so the bits agree with the MNT_RO mount rather than inviting a
-    // write it refuses. The X bit is the row's.
-    return { type: FILE, content: row.bytes, mode: row.mode };
-  };
-
-  const list = (rel) => {
-    const key = rel === "/" ? "/" : rel.replace(/\/+$/, "");
-    if (!dirs.has(key)) return null;
-    const depth = relParts(key).length;
-    const names = new Set();
-    for (const path of [...files.keys(), ...dirs]) {
-      if (path === key) continue;
-      const parts = relParts(path);
-      if (parts.length !== depth + 1) continue;
-      if (depth > 0 && !path.startsWith(`${key}/`)) continue;
-      names.add(parts[depth]);
-    }
-    return [...names].sort();
-  };
+  /* In manifest order: the reads landed in whatever order the network gave them.
+   *
+   * THE MODE IS THE ROW'S, defaulting to the executable one: see DEFAULT_MODE. The write bit is
+   * the MOUNT's and is added by `ProviderTree`, once (397). */
+  const tree = new ProviderTree(
+    entries.map((entry, i) => ({
+      name: entry.name, bytes: bytesAt[i], mode: entry.mode ?? DEFAULT_MODE,
+    })),
+    { writable },
+  );
 
   // WHICH WORLD THE VERIFICATION IS IN, and never a claim it did not earn: `VERIFIED` needs every
   // row, so one unmatched row reads `PARTIAL` and a manifest nobody could digest reads `NO_DIGEST`.
@@ -722,13 +985,24 @@ export async function mountProvider({
     else buildWhy = verifiedCount === entries.length ? BUILD.VERIFIED : BUILD.PARTIAL;
   }
 
-  const fs = new SynthFS({ name: "provider", lookup, list, mutErrno: "EROFS" });
+  /* ONE OBJECT IN THREE PLACES, which `SynthFS`'s own `mut` docstring requires: the reader, the
+   * lister and the store have to be the same tree or a write lands where no read can see it. */
+  const fs = new SynthFS({
+    name: "provider",
+    lookup: (rel) => tree.lookup(rel),
+    list: (rel) => tree.list(rel),
+    mutErrno: "EROFS",
+    mut: writable ? tree : null,
+  });
   return {
     fs,
     report: {
       provider: id,
       entries: entries.length,
-      bytes: [...files.values()].reduce((n, row) => n + row.bytes.length, 0),
+      bytes: tree.byteCount(),
+      // DATA FOR A GATE, beside `store`/`storeWhy` (364): a writable `/usr` and a read-only one are
+      // the same desktop, so a check has no other way to tell the two builds apart.
+      writable,
       probe: probe.why,
       contentRange: probe.contentRange,
       // THIS MOUNT'S PROBE AND READS, AND NOT THE MANIFEST'S. The manifest is read once for the

@@ -26,7 +26,7 @@ import {
   ENV_NAME_MAX, ENV_VALUE_MAX, ENV_MAX, ENV_REMOVE, E2BIG, ENOMEM,
   decodeEnvSet, envNameReason,
 } from "../abi.mjs";
-import { KIND_OPS, makeSink } from "./files.mjs";
+import { KIND_OPS, makeSink, synthBytes } from "./files.mjs";
 import { Pipe } from "./pipe.mjs";
 import { Pty } from "./pty.mjs";
 import { errnoOfFsError } from "./store.mjs";
@@ -394,11 +394,25 @@ HANDLERS.open = (p, k) => {
       pos: 0,
       bytes: decision.bytes,
       info: decision.info,
+      /* THE BACKING STORE, OR NULL, AND IT IS WHAT MAKES THIS FD WRITABLE (397). Null on `/proc`,
+       * `/dev` and every non-ephemeral provider mount, which is what `synthBytes` and the `F_SYNTH`
+       * ops row both test. The mount's own EROFS was already raised above. */
+      mut: decision.mut || null,
       // So `readdir` can ask the right one; F_FILE leaves it undefined and falls back to the VFS.
       fs: at.mount.fs,
       rel: decision.rel,
       inflight: 0,
     };
+    /* O_TRUNC HERE, because POSIX makes it part of `open`: left to the program, `>` over an
+     * existing file would write its new bytes on top of the old ones and keep whatever was longer.
+     * A read-only generated mount never reaches this — `openDecision` refused `wantW` above. */
+    if ((flags & O_TRUNC) && wantW && d.mut && d.type === FILE) {
+      try {
+        d.mut.truncate(decision.rel, 0);
+      } catch (error) {
+        return errnoOfFsError(error);
+      }
+    }
     return p.fds.add(d);
   }
   k.later(p, async () => {
@@ -507,7 +521,9 @@ function atOffset(p, k, which) {
   // LOAD-BEARING: unlike `HANDLERS.write` this never tests `ops.write` before calling it, so
   // without the kind guard `pwrite` on a /proc fd is a TypeError escaping the dispatcher.
   if (d.kind !== F_FILE && d.kind !== F_SYNTH && d.kind !== F_TMP) return -ESPIPE;
-  if (d.kind === F_SYNTH && which === "write") return -EROFS;
+  // -EROFS ONLY WHERE THE MOUNT REALLY IS ONE: a writable generated mount carries a store on the
+  // description and `pwrite` goes through the ops row like every other kind (397).
+  if (d.kind === F_SYNTH && which === "write" && !d.mut) return -EROFS;
   const length = p.ctl[A1] | 0;
   if (length < 0 || length > MAX_INLINE) return -EINVAL;
   const offset = Number(unpackI64(p.ctl[A2], p.ctl[A3]));
@@ -562,8 +578,10 @@ HANDLERS.seek = (p, k) => {
   if (whence === SEEK_SET) return seekTo(p, d, offset);
   if (whence === SEEK_CUR) return seekTo(p, d, d.pos + offset);
   if (whence !== SEEK_END) return -EINVAL;
-  // A generated file's extent is the snapshot it already holds, so SEEK_END needs no round trip.
-  if (d.kind === F_SYNTH) return seekTo(p, d, d.bytes.length + offset);
+  // A generated file's extent is known synchronously — the snapshot it holds, or its mount's own
+  // tree on a writable one — so SEEK_END needs no round trip. `synthBytes` is total, which this
+  // needs: a throw here escapes a handler the dispatcher does not wrap.
+  if (d.kind === F_SYNTH) return seekTo(p, d, synthBytes(d).length + offset);
   // A tmpfs extent is known synchronously, but ONLY for a file: a directory has no blob entry and
   // asking its size throws FsError out of a handler the dispatcher does not wrap.
   if (d.kind === F_TMP) {
@@ -589,8 +607,10 @@ HANDLERS.seek = (p, k) => {
 HANDLERS.fstat = (p, k) => {
   const d = p.fds.get(p.ctl[A0]);
   if (!d) return -EBADF;
-  // A generated file's size is the snapshot's length, which is final.
-  if (d.kind === F_SYNTH) return writeStat(p, { ...d.info, size: d.bytes.length }, d.dev);
+  /* A generated file's size is its CURRENT length: the snapshot's on a read-only mount, where it is
+   * final, and the tree's on a writable one, where a `write` just moved it. The rest of the record
+   * is still the one `open` took — a `chmod` through another name is not reflected here. */
+  if (d.kind === F_SYNTH) return writeStat(p, { ...d.info, size: synthBytes(d).length }, d.dev);
   // A tmpfs answers from its own table; the CURRENT size, not the one recorded at open.
   if (d.kind === F_TMP) {
     try {
@@ -619,6 +639,13 @@ HANDLERS.ftruncate = (p, k) => {
     if (d.type !== FILE) return -EINVAL;
     // Synchronous, and the ops row has already turned any FsError into an errno.
     return KIND_OPS[F_TMP].truncate(d, size);
+  }
+  // A WRITABLE GENERATED FILE, synchronously and through the same row (397). Without the `d.mut`
+  // test this would answer -ENOSYS where the line below answers -EINVAL, which is the reading the
+  // registered suite has for `/proc`.
+  if (d.kind === F_SYNTH && d.mut) {
+    if (d.type !== FILE) return -EINVAL;
+    return KIND_OPS[F_SYNTH].truncate(d, size);
   }
   if (d.kind !== F_FILE || d.type !== FILE) return -EINVAL;
   const ops = KIND_OPS[d.kind];
@@ -764,7 +791,18 @@ HANDLERS.truncate = (p, k) => {
     return mount.fs.openDecision(credOf(p), rel, { wantW: true });
   });
   if (typeof decision === "number") return decision;
-  if (decision.synth) return -EROFS;
+  /* A GENERATED FILE IS TRUNCATED THROUGH ITS MOUNT'S OWN TREE, or refused EROFS where there is no
+   * tree. `openDecision` took `{ wantW: true }` and no `dirOk`, so a directory has already been
+   * refused EISDIR above and this reaches a FILE row or nothing (397). */
+  if (decision.synth) {
+    if (!decision.mut) return -EROFS;
+    try {
+      decision.mut.truncate(decision.rel, size);
+    } catch (error) {
+      return errnoOfFsError(error);
+    }
+    return 0;
+  }
   // A path truncate is an open, a truncate and a close, so the COW rule has one implementation.
   k.later(p, async () => {
     const d = await k.store.openFd(decision);

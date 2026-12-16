@@ -1786,6 +1786,31 @@ async function handle(m) {
           return cfg.usrProvider;
         })() : "local";
 
+        /**
+         * WHETHER A READER MAY EDIT THE SYSTEM ITSELF, decided once for all three provider mounts
+         * (397). The owner's instruction: *"i would prefer if the entire filesystem is editable by
+         * the user ... even if it breaks things ... and then on reload it is fixed"*.
+         *
+         * IT RIDES `cfg.ephemeral` AND NOT `ramMode`, which is the whole reason this is safe to
+         * ship. `cfg.ephemeral` is 395's generated flag — absent in the repository, present in a
+         * published bundle — so the registered suite mounts `MNT_RO` exactly as before and every
+         * EROFS expectation stands unedited. `ramMode` is the wrong flag twice over: it is also
+         * set by a browser that refused the OPFS sync handle (363), and
+         * `--negative patched-no-opfs` forces it inside the suite.
+         *
+         * TWO HALVES AND BOTH ARE NEEDED. The MOUNT's flag is what `calls.mjs` reads before it
+         * consults a filesystem (`mountReadOnly`), and the TREE is what holds the bytes; passing
+         * one without the other is a mount that refuses writes a filesystem would have taken, or a
+         * filesystem that takes them where `open` never gets that far — which is exactly how the
+         * first two attempts at `/dev/null` failed (`SynthFS.isSink`).
+         *
+         * `/proc` AND `/dev` ARE UNTOUCHED AND MUST STAY SO. They are the same `SynthFS` class and
+         * are mounted above with `MNT_RO` and no store: a generated view of live kernel state has
+         * nothing a write could mean, and `/dev/null` is already the one writable row (211).
+         */
+        const providerWritable = cfg.ephemeral === true;
+        const providerFlags = providerWritable ? 0 : MNT_RO;
+
         /* WHICH BUILD THIS BOOT IS READING, read ONCE and handed to all three mounts (358).
          *
          * THREE READS WERE A FALSE `verified`. Each mount compared its own objects to its own read,
@@ -1830,9 +1855,10 @@ async function handle(m) {
               id: usrId,
               entries: cfg.usrEntries || USR_ENTRIES,
               build: await buildFor(usrId),
+              writable: providerWritable,
             });
             mounted.fs.setDev(
-              mounts.add("/usr", { fs: mounted.fs, type: FS_PROVIDER, flags: MNT_RO }).dev);
+              mounts.add("/usr", { fs: mounted.fs, type: FS_PROVIDER, flags: providerFlags }).dev);
             usrReport = { ok: true, ...mounted.report };
           } catch (error) {
             // LOUD, and specifically not a mount: with no `/usr` row a path under it falls to the
@@ -1861,10 +1887,13 @@ async function handle(m) {
         if (cfg.etcMount !== false) {
           try {
             const mounted = await mountProvider({
-              id: "local", entries: ETC_ENTRIES, build: await buildFor("local"),
+              id: "local",
+              entries: ETC_ENTRIES,
+              build: await buildFor("local"),
+              writable: providerWritable,
             });
             mounted.fs.setDev(
-              mounts.add("/etc", { fs: mounted.fs, type: FS_PROVIDER, flags: MNT_RO }).dev);
+              mounts.add("/etc", { fs: mounted.fs, type: FS_PROVIDER, flags: providerFlags }).dev);
             etcReport = { ok: true, ...mounted.report };
           } catch (error) {
             etcReport = {
@@ -1885,10 +1914,14 @@ async function handle(m) {
         if (cfg.bench === 1 && cfg.benchMount !== false) {
           try {
             const mounted = await mountProvider({
-              id: "local", entries: BENCH_ENTRIES, build: await buildFor("local"),
+              id: "local",
+              entries: BENCH_ENTRIES,
+              build: await buildFor("local"),
+              writable: providerWritable,
             });
             mounted.fs.setDev(
-              mounts.add("/bench", { fs: mounted.fs, type: FS_PROVIDER, flags: MNT_RO }).dev);
+              mounts.add("/bench",
+                { fs: mounted.fs, type: FS_PROVIDER, flags: providerFlags }).dev);
             benchReport = { ok: true, ...mounted.report };
           } catch (error) {
             benchReport = {

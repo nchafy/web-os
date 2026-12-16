@@ -4877,6 +4877,45 @@ taken against OPFS flushes a ramdisk does not perform, so they are an upper boun
 ramdisk's own contention cost is **not measured**. `STORE.quota` is `null` on RAM, so `df` draws
 `-` and a runaway write grows tab memory with nothing to refuse it.
 
+### the whole filesystem is editable on a published build · done
+
+Asked for: *"i would prefer if the entire filesystem is editable by the user"*, *"even if it breaks
+things. this allows the user to play around and see what happens when things are changed"*, *"and
+then on reload it is fixed"*. Constraint 397 carries the argument. The reader's own report was a
+Save As that could not escape `/usr/doc`: the dialog derives its folder from `savePath` and offers
+no way to change it, and `nameFault` refuses a `/` on purpose so the folder line cannot lie — so on
+a read-only file it is a dead end by construction.
+
+**It adds no storage code and no syscall.** `/usr`'s bytes were already fully resident (78), so
+`ProviderTree` hands the filesystem the tree it already reads, as a backing store. The rejected
+alternative was priced first: copying the whole base into the volume at boot costs **~450 ms** —
+119 files, 9,372,417 B, scaled from `bench/m19a-seed/results-headless.json`'s `nofsync` phase at
+3.681 ms/file — 247 journal records, and roughly double `/usr`'s resident footprint. The bytes are
+nearly free (all 248 chunks are ~1.24 ms of device write), so the cost is per-file fixed overhead
+and the WAD is not it.
+
+**The flag is `cfg.ephemeral` and NOT `ramMode`, and that is what kept twenty gates green.** The
+registered suite runs without `BUILDCONF_AS`, so `/usr` stays `MNT_RO` there and every existing
+EROFS expectation stands unedited across `m19a`, `m20`, `m22`, `bench/m3-provider` and
+`bench/m5-sh`, plus four negative controls whose `Expect(held=..)` partitions would otherwise be
+wrong. `ramMode` is the wrong flag twice: a browser that refused the OPFS handle sets it (363), and
+`--negative patched-no-opfs` forces it inside the suite.
+
+**Proof, in two arms, because one arm proves nothing.** Against the assembled bundle: `ctrl-S` on
+`/usr/doc/doom.txt` answers `[saved 13083 byte(s)]`, `cat` reads the mark back in a different
+process, `mkdir /usr/freshdir` lands and `ls /usr` lists it, `rm` leaves `cat: ENOENT` — and after a
+reload the file is back, the mark is gone and the directory is gone. Against the developer tree on
+the same repo the same keystrokes answer `EROFS — NOT saved` and `mkdir: /usr/freshdir: EROFS`.
+19 of 19 clauses, both arms. Without the second arm the first cannot tell a writable base from a
+system where nothing is read-only, which is the anti-vacuity shape
+`bench/m19a-seed-firefox/firefox-session.py` already records for the seed.
+`bench/writable-base/probe.mjs` is the node-only gate over the real dispatch table.
+
+**Three layers refused a write and all three had to be addressed** — the mount's flag, the
+filesystem's own `mutErrno` ahead of the lookup, and `F_SYNTH`'s ops row, which carried no `write`
+at all. Clearing `MNT_RO` alone changes nothing a clause can see, which `seed-moves-base`'s own
+`why` had already recorded as measured.
+
 ---
 
 ## `top` shows RATES and not lifetime totals · done
