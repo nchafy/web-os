@@ -298,12 +298,16 @@ export function markedCells(entry, geom, scroll = 0) {
     const y = px(b.y);
     const w = px(b.x + b.w) - x;
     const h = px(b.y + b.h) - y;
+    /* ASKED ONCE PER CALL AND NOT ONCE PER MODULE. `bandColours()` reads the program's LIVE
+     * palette: these were three frozen fields, which answered for the scheme the process started in
+     * and so read every cell as unselected one `color-scheme` later. */
+    const band = FILES_METRICS.bandColours()
     for (const r of rects) {
       if (!r.fill) continue;
       if (!near(r.x, x) || !near(r.y, y) || !near(r.w, w) || !near(r.h, h)) continue;
-      if (r.rgba === FILES_METRICS.SELECT_FILL
-        || r.rgba === FILES_METRICS.SELECT_FILL_DIR) out.selected.add(FILES_METRICS.cellKey(cell));
-      else if (r.rgba === FILES_METRICS.LIT_FILL) out.lit.add(FILES_METRICS.cellKey(cell));
+      if (r.rgba === band.select
+        || r.rgba === band.selectDir) out.selected.add(FILES_METRICS.cellKey(cell));
+      else if (r.rgba === band.lit) out.lit.add(FILES_METRICS.cellKey(cell));
     }
   }
   return out;

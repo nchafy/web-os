@@ -45,6 +45,8 @@ import {
   DOBJ_BITMAP, DOBJ_PNG,
   DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
   decodeBitmap, encodeTextRun, fmtBit, fmtsOf, fmtName, keyBytesOf,
+  paletteFor, SCHEME_DEFAULT,
+  SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
 const NAME = "imgview";
@@ -75,14 +77,32 @@ const BAND_H_CSS = 24;
  *  `px()` is the one thing that turns it into the SURFACE px `DL_TEXT`'s `a2` carries. */
 const REASON_PX_CSS = 11;
 
-const PAPER = 0x0b0d11ff;
-const FRAME = 0x3a3f48ff;
-/** The colour of a REFUSAL. A reader must be able to tell "nothing arrived" from "something
- *  arrived that I cannot show", and those are the two things this window can be. */
-const REFUSED = 0xd84a7aff;
-/** And of a target that is being dragged over, which is the only feedback a drag has from inside
- *  the receiving process. */
-const HOVER = 0xd8d14aff;
+/* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
+ * chrome read. The local names are what keep each draw site reading as prose about its own
+ * surfaces. */
+let pal = paletteFor(SCHEME_DEFAULT);
+let PAPER, FRAME, REFUSED, HOVER;
+
+/**
+ * BIND THIS MODULE'S COLOUR NAMES TO `scheme`'S PALETTE. THE ONE PLACE THE MAPPING IS WRITTEN.
+ *
+ * `let` AND NOT `const`, WHICH IS WHAT MAKES A SCHEME A SETTING RATHER THAN A DEFAULT: these were
+ * read once at module load, so a reader who switched got it on the next program they opened and on
+ * nothing already on screen. `src/bin/editor.mjs`'s own `bindPalette` carries the full argument.
+ * A declaration split from its assignment is not a second copy -- each role is written here once.
+ */
+function bindPalette(scheme, prefersDark = false) {
+  pal = paletteFor(scheme, prefersDark);
+  PAPER = pal.PAPER;
+  FRAME = pal.BAND_UNKNOWN;
+  /** The colour of a REFUSAL. A reader must be able to tell "nothing arrived" from "something
+   *  arrived that I cannot show", and those are the two things this window can be. */
+  REFUSED = pal.REFUSED_INK;
+  /** And of a target that is being dragged over, which is the only feedback a drag has from inside
+   *  the receiving process. */
+  HOVER = pal.HOVER_INK;
+}
+bindPalette(SCHEME_DEFAULT);
 
 /**
  * THE MOST PIXELS THIS PROGRAM WILL DRAW, because every one of them is a FILL_RECT.
@@ -619,14 +639,37 @@ export function run(env) {
     openFile(flags.f);
   }
 
+  /* ---- THE COLOUR SCHEME THIS PROCESS DRAWS IN ------------------------------------------------
+   * `src/bin/editor.mjs` carries the argument for the path being resolved once and the value
+   * re-read, and for `prefersDark` being false in a process realm. */
+  const schemePath = env.std.schemePathFor(env.std.sessionDir(env).dir);
+  let scheme = SCHEME_DEFAULT;
+
+  /** Re-read the setting and rebind. Answers whether the scheme actually CHANGED. */
+  const applyScheme = () => {
+    const got = env.std.readScheme(env, schemePath);
+    if (got.scheme === scheme) return false;
+    scheme = got.scheme;
+    bindPalette(scheme, false);
+    return true;
+  };
+
+  env.proc.sigaction(SIGUSR1, SIG_HANDLE);
+  applyScheme();
+
   for (;;) {
     if (performance.now() - t0 > CEILING_MS) {
       account.why = `ceiling ${CEILING_MS} ms reached`;
       break;
     }
-    const r = env.std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS));
+    /* NOT WRAPPED IN `unInterrupted`: the retry issues the real call and the signal bit is
+     * already spent, so the loop never learns one arrived (`src/bin/editor.mjs`). */
+    const r = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
     if (typeof r === "number") {
-      if (r === -EINTR) continue;
+      if (r === -EINTR) {
+        if (applyScheme()) repaint();
+        continue;
+      }
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }

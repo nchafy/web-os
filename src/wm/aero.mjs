@@ -26,6 +26,7 @@
 
 import {
   WIN_CAP_H, WIN_INSET, GRIP_N_PX, GRIP_CORNER_PX, blurRingArea, blurBoxArea,
+  cssColor, paletteFor, SCHEME_DEFAULT,
 } from "../abi.mjs";
 import { TARGET_MIN_PX, TARGET_MIN_AA_PX } from "./touch.mjs";
 /* The class the terminal widget writes when the keyboard is elsewhere. Imported rather than
@@ -121,9 +122,21 @@ export const FONT_PX = 12;
  * paper that has moved.
  */
 
-/** The terminal screen's paper and its ink. */
-export const TERM_PAPER = "#fbfdff";
-export const TERM_INK = "#17242f";
+/* THE CHROME READS THE SAME PALETTE THE PROGRAMS DO. `PALETTE` in `src/abi.mjs` is the one
+ * definition; this sheet is generated, so a role arrives here as a `cssColor` of the same integer a
+ * program fills a rectangle with. That is what stops the client area and the program inside it from
+ * being two statements of one colour. */
+let pal = paletteFor(SCHEME_DEFAULT);
+
+/** The terminal screen's paper and its ink.
+ *
+ *  `let`, AND RE-EXPORTED RATHER THAN RE-READ BY ANY IMPORTER. These are read only by
+ *  `styleSheet()` below, which `install` regenerates per call — so `applyScheme` rebinding them and
+ *  calling `install` again is the whole of how the chrome follows the setting. An importer that
+ *  captured one would hold last scheme's colour, which is why nothing outside this file reads them:
+ *  `grep -rn TERM_PAPER src/ www/ bench/` is the check. */
+export let TERM_PAPER = cssColor(pal.TERM_PAPER);
+export let TERM_INK = cssColor(pal.TERM_INK);
 
 /** WHERE THE TEXT IS MARKED, in both of its states: a solid block where the keyboard is, and a
  *  hairline around the same extent where it is not. Black rather than the shell's blue, by
@@ -134,7 +147,34 @@ export const TERM_INK = "#17242f";
  *  and the pair of states is the same pair. A second hex is how one of them comes to sit on a paper
  *  that has moved. The glyphs invert to `TERM_PAPER` under a selection's block and are left alone
  *  under the outline, which is why the outline needs no second ink. */
-export const MARK_INK = "#000";
+export let MARK_INK = cssColor(pal.MARK_INK);
+
+/**
+ * REBIND THE CHROME'S COLOURS TO `scheme`, AND RE-GENERATE THE SHEET AT EVERY INSTALLED ROOT.
+ *
+ * THE PAGE IS NOT A PROCESS, so it hears about a scheme change by a different route than the ten
+ * programs do: there is no signal to deliver to a window agent, and no syscall a page may make. What
+ * reaches it is a CALL — from whichever switch the reader used, or from `www/shell.mjs`'s poll of
+ * the kernel's own read of the file (`readSchemeSetting`).
+ *
+ * `prefersDark` IS REAL HERE AND FALSE IN EVERY PROCESS. `matchMedia` exists on the page and not in
+ * a process realm, so `auto` resolves properly in the chrome and resolves to light inside a program
+ * (`src/abi.mjs`). A reader on `auto` with a dark browser therefore gets dark chrome around light
+ * program interiors — visible, and the reason `auto` is offered with that stated rather than
+ * silently half-applied.
+ *
+ * IT RETURNS THE SHEETS IT REWROTE, so a caller can assert the chrome actually moved rather than
+ * trusting that this ran — `install`'s own rule.
+ */
+export function applyScheme(scheme, prefersDark = false, doc = document) {
+  pal = paletteFor(scheme, prefersDark);
+  TERM_PAPER = cssColor(pal.TERM_PAPER);
+  TERM_INK = cssColor(pal.TERM_INK);
+  MARK_INK = cssColor(pal.MARK_INK);
+  const sheets = [...doc.querySelectorAll(`style#${STYLE_ID}`)];
+  for (const style of sheets) style.textContent = styleSheet();
+  return sheets;
+}
 
 /** The outline's width, CSS px. One, so it is a hairline that does not move a glyph. */
 export const MARK_EDGE_PX = 1;
@@ -465,10 +505,10 @@ export function styleSheet() {
   position: absolute;
   left: ${INSET}px; right: ${INSET}px; top: ${CAP_H}px; bottom: ${INSET}px;
   display: flex; min-height: 0;
-  background: #f4f7fb;
+  background: ${cssColor(pal.BODY_FILL)};
   border-top: 1px solid rgba(255,255,255,.65);
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);
-  color: #10212f;
+  color: ${cssColor(pal.INK)};
   overflow: hidden;
 }
 .aero-desktop .terminal {
@@ -534,7 +574,7 @@ export function styleSheet() {
  * rectangle nobody renders — so 'src/wm/surface.mjs' sets width, height, flex and both min-* floors
  * inline, on every host. A copy here would be a second statement of a fact with one owner, and the
  * hosts that do not load this sheet would not get it. */
-.aero-desktop .window-body canvas { background: #fff }
+.aero-desktop .window-body canvas { background: ${cssColor(pal.CANVAS_FILL)} }
 
 .aero-desktop .is-not-responding .window-title h2 { color: #d8dde2 }
 .aero-desktop .is-not-responding .aero-sheen { background: rgba(190,190,190,.28) }

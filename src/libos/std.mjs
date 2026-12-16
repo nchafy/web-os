@@ -5,11 +5,13 @@
 // caching a file description is the first thing that would break it.
 
 import {
-  E, MAX_INLINE, O_DIRECTORY, O_RDONLY, errName, S_IFMT, S_IFDIR,
+  E, MAX_INLINE, O_DIRECTORY, O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC,
+  errName, S_IFMT, S_IFDIR,
+  SCHEME_DEFAULT, SCHEME_LEAF, SCHEME_MODE, SCHEME_MAX, parseSchemeText, formatSchemeText,
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
-  WICON_DOOM,
+  WICON_DOOM, WICON_THEME, WICON_CONTROL,
   WEV_CLIENT, clientBoxAt, pointerAt,
   WKEY_UP, WKEY_DOWN,
 } from "../abi.mjs";
@@ -617,6 +619,9 @@ export const ICON_BY_NAME = Object.freeze({
   "image-x-generic": WICON_IMAGE,
   "application-x-executable": WICON_PROGRAM,
   doom: WICON_DOOM,
+  // freedesktop's own name for the appearance settings icon.
+  "preferences-desktop-theme": WICON_THEME,
+  "preferences-system": WICON_CONTROL,
 });
 
 /** The icon id a `.desktop` entry's `Icon=` names, or `null` for a name this ABI cannot draw. */
@@ -626,7 +631,7 @@ export function iconForName(name) {
 }
 
 /**
- * ELEVEN ROWS AND THE COUNT IS THE ABI'S. `WICON_LIMIT + 1` is asserted by `scripts/check.py`,
+ * THIRTEEN ROWS AND THE COUNT IS THE ABI'S. `WICON_LIMIT + 1` is asserted by `scripts/check.py`,
  * which reads this table and `scripts/mkicons.py`'s drawings and requires the three to agree — an
  * icon id with no artwork draws `glyph()`'s rectangle, and an artwork file no id names is a file
  * nothing reads.
@@ -649,6 +654,8 @@ export const ICON_ART = Object.freeze({
    * id Software's Doom logo is not redistributable, which is the same reason this port ships
    * Freedoom's data; an icon is as much a redistribution as a sprite is. */
   [WICON_DOOM]: "doom",
+  [WICON_THEME]: "theme",
+  [WICON_CONTROL]: "control",
 });
 
 /** The PNG for an icon id, or `null` for an id this table has no artwork for. `null` and not a
@@ -728,6 +735,88 @@ export const STATE_HOME_REL = ".local/state";
  *  write there is refused EROFS rather than silently landing somewhere else. */
 export function configPathFor(dir, leaf) {
   return `${dir}/${CONFIG_HOME_REL}/${leaf}`;
+}
+
+/* ---- the colour scheme, as a setting ---------------------------------------------------------
+ *
+ * THE GRAMMAR AND THE LEAF LIVE IN `src/abi.mjs` — `SCHEME_LEAF`, `parseSchemeText` and
+ * `formatSchemeText` — because the kernel reads this file at boot for the chrome's sake and may not
+ * import this module. What is HERE is the half that needs syscalls, and nothing else. They are
+ * re-exported rather than restated so a program that has `env.std` need not also know the ABI
+ * carries them.
+ *
+ * WHY A FILE AND NOT A SYSCALL. A scheme is userland's convention, exactly as an icon name and a
+ * file association are (`ICON_BY_NAME`, `FORMAT_BY_EXT`): the kernel knows no colours. Giving it a
+ * syscall would make it kernel state, and the kernel would then owe every process an answer about
+ * something no kernel here has an opinion on. The kernel's boot-time READ is not that: it reports
+ * what a file said, in the report that already carries what the mount said, and decides nothing.
+ *
+ * IT IS READ AND NOT CACHED, which is `readPins`' rule in `src/bin/desktop.mjs` and for its reason:
+ * it is a file a reader can change with `color-scheme`, with `editor`, or with `rm`, and a cached
+ * copy is the thing every one of those routes would have to remember to invalidate.
+ */
+export { SCHEME_LEAF, SCHEME_MODE, SCHEME_MAX };
+
+/** Where this session's colour scheme is. `dir` is `sessionDir(env).dir`, the caller's to resolve —
+ *  `configPathFor`'s rule, so the read-only base answers EROFS on a write rather than landing
+ *  somewhere else. */
+export function schemePathFor(dir) {
+  return configPathFor(dir, SCHEME_LEAF);
+}
+
+/**
+ * THE SCHEME THIS SESSION ASKED FOR: `{scheme, fromFile, why}`, from `parseSchemeText` over the
+ * bytes this reads.
+ *
+ * AN ABSENT FILE IS NOT AN ERROR — nobody has chosen, so the answer is `SCHEME_DEFAULT` with
+ * `fromFile: false` and an empty `why`. Every other errno IS a `why`: `sessionDir`'s rule, because a
+ * program that quietly drew the default is one a reader cannot tell from a setting that failed to
+ * load.
+ */
+export function readScheme(env, path) {
+  /* `unInterrupted` IS LOAD-BEARING HERE AND THE REASON IS THE SIGNAL THAT ASKED FOR THIS READ.
+   * The bit that woke a program's poll is STILL PENDING when this call issues — the entry check
+   * interrupts rather than observes — so the first `stat` inside `readFileText` answers -EINTR
+   * without reading anything. Measured: a `color-scheme dark` reached an open editor, which called
+   * this and got `-EINTR`, reported the scheme as unchanged, and stayed light. That is constraint
+   * 325 exactly — a FIRST syscall can be the interrupted one — arriving through a new door. */
+  const got = unInterrupted(() => readFileText(env, path, SCHEME_MAX));
+  if (typeof got === "number") {
+    if (got === -E.ENOENT) return { scheme: SCHEME_DEFAULT, fromFile: false, why: "" };
+    return { scheme: SCHEME_DEFAULT, fromFile: false, why: `${path}: ${errnoName(got)}` };
+  }
+  return parseSchemeText(got, path);
+}
+
+/**
+ * Write the colour scheme. Returns 0, or a negative errno.
+ *
+ * `fsync` IS WHAT MAKES IT SURVIVE A RELOAD (constraint 23), which is `writePins`' reason: writes
+ * are buffered and only `fsync`, a snapshot or an idle flush pays for durability, and a scheme a
+ * reader chose and lost on reload is the whole of what this setting is for.
+ *
+ * The bytes are `formatSchemeText`'s, which is `parseSchemeText`'s declared inverse.
+ */
+export function writeScheme(env, path, scheme) {
+  const text = formatSchemeText(scheme);
+  if (text === null) return -E.EINVAL;
+  // THE OPEN RETRIES FOR `readScheme`'S REASON: a switch pressed in one window signals every
+  // process, so this program's own first syscall can be the interrupted one.
+  const fd = unInterrupted(() => env.fs.open(path, O_WRONLY | O_CREAT | O_TRUNC, SCHEME_MODE));
+  if (fd < 0) return fd;
+  try {
+    const buf = bytes(text);
+    const w = env.fs.write(fd, buf);
+    if (w < 0) return w;
+    // `env.fs.write` ALREADY CONSUMES SHORT COUNTS, so a short return is a sink that stopped taking
+    // bytes rather than a partial call to finish — `writePins`' EPERM, for the same condition.
+    if (w !== buf.length) return -E.EPERM;
+    const synced = env.fs.fsync(fd);
+    if (synced < 0) return synced;
+  } finally {
+    env.fs.close(fd);
+  }
+  return 0;
 }
 
 /**

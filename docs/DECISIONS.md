@@ -1240,8 +1240,8 @@ definition this decision removes.
 
 *Evidence: measured. `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `FILES_METRICS`
 on 2026-12-03 — `VIEW_DEFAULT` is `details`, `flow: rows`, `cellAtPoint(...) -> null`, and no row in
-`VIEWS` is a 48 px icon with the label below. `src/wm/aero.mjs:156-158` carries the 48/86/88 the
-page-side view used.*
+`VIEWS` is a 48 px icon with the label below. `src/wm/aero.mjs:220-222` carries the 48/86/88 the
+page-side view used (`ICON_PX`, `ICON_CELL_W`, `ICON_CELL_H`).*
 
 **The two grids were not one grid, which is why a survey ran before any source file was touched.**
 `git show 21ccf39:bench/m25-grid/probe.mjs` found they disagree on fill order (the desktop fills

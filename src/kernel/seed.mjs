@@ -1,7 +1,10 @@
 // THE SESSION'S TREE: a WRITABLE HOME made once per volume (D40), and the part of the read-only
 // base that belongs in it.
 
-import { MAX_INLINE, EIO } from "../abi.mjs";
+import {
+  MAX_INLINE, EIO, ENOENT,
+  SCHEME_DEFAULT, SCHEME_LEAF, SCHEME_MAX, parseSchemeText,
+} from "../abi.mjs";
 import { DIR, FILE } from "../fs/vfs.mjs";
 import { MOUNT_FRESH, MOUNT_RW, errnoOfFsError } from "./store.mjs";
 
@@ -49,7 +52,82 @@ export const BASE_IN_HOME = Object.freeze([]);
  * directory and is not listed as one: it is the parent the spec's two defaults share, and it
  * appears in `ls ~` because they are made under it.
  */
-export const HOME_DIRS = Object.freeze([".config", ".local/share", ".local/state"]);
+export const CONFIG_REL = ".config";
+export const HOME_DIRS = Object.freeze([CONFIG_REL, ".local/share", ".local/state"]);
+
+/** WHERE THE COLOUR SCHEME IS, as the kernel spells it. `src/libos/std.mjs`'s `schemePathFor` is the
+ *  userland spelling of the same path, and the two are the `HOME_DIR`/`SEED_DEST` pair again — a
+ *  process may not import kernel code, so they cannot be one constant and are gated by measurement
+ *  rather than by a string comparison. `CONFIG_REL` is named rather than `HOME_DIRS[0]` so the path
+ *  does not depend on the order of a list whose order means nothing. */
+export const SCHEME_PATH = `${SEED_DEST}/${CONFIG_REL}/${SCHEME_LEAF}`;
+
+/**
+ * The I/O worker's view id for ONE SMALL SETTING READ. Negative for `SEED_VIEW_ID`'s reason, and
+ * -3 because -1 is the exec loader's and -2 the seed's.
+ */
+export const SETTING_VIEW_ID = -3;
+
+/**
+ * WHAT THE COLOUR-SCHEME FILE SAYS, READ BY THE KERNEL: `{scheme, fromFile, why, path}`.
+ *
+ * WHY THE KERNEL READS A USERLAND SETTING AT ALL, when `src/libos/std.mjs` says the kernel knows no
+ * colours: the CHROME is not a process. The window frames, the Superbar and the wallpaper are drawn
+ * by the page (D39), and a reader who chose dark last session must get dark chrome on the next load
+ * — so somebody has to hand the page the stored value before the first frame. The kernel is the only
+ * party with both the volume and a channel to the page, and it already carries what the MOUNT said
+ * in the same `up` report. It reports and decides nothing: the bytes are parsed by `src/abi.mjs`'s
+ * `parseSchemeText`, which both sides share, so there is no second grammar here.
+ *
+ * IT IS A READ AND NEVER A WRITE. The one writer is `std.writeScheme`, called by one program, so a
+ * scheme is still chosen in userland and the kernel cannot have an opinion about one.
+ *
+ * ABSENT IS NOT AN ERROR — nobody has chosen — and every other refusal is a `why` rather than a
+ * throw, because a boot must not fail over a setting.
+ */
+export async function readSchemeSetting({ store, view }) {
+  const out = { scheme: SCHEME_DEFAULT, fromFile: false, why: "", path: SCHEME_PATH };
+  if (!store || !store.vfs) {
+    out.why = `${SCHEME_PATH}: no filesystem is mounted`;
+    return out;
+  }
+  let decision = null;
+  try {
+    decision = store.vfs.openDecision(CRED, SCHEME_PATH, { wantR: true });
+  } catch (e) {
+    const errno = errnoOfFsError(e);
+    // ENOENT IS THE SILENT ONE AND THE ONLY ONE. A fresh volume has no file here and that is a
+    // reader who has not chosen, not a fault.
+    if (errno !== -ENOENT) out.why = `${SCHEME_PATH}: errno ${-errno}`;
+    return out;
+  }
+  const d = await store.openFd(decision);
+  if (typeof d === "number") {
+    out.why = `${SCHEME_PATH}: errno ${-d}`;
+    return out;
+  }
+  // The fields `Store` expects on a description it did not finish building; no fd is installed.
+  d.refs = 1;
+  d.pos = 0;
+  try {
+    const n = await store.withInode(d.ino, () =>
+      store.readHeld(d, SETTING_VIEW_ID, 0, SCHEME_MAX, 0));
+    if (n < 0) {
+      out.why = `${SCHEME_PATH}: errno ${-n}`;
+      return out;
+    }
+    // ONE READ AND NOT A LOOP, because `SCHEME_MAX` is the cap: a file longer than this is not this
+    // setting, and the first non-empty line is all `parseSchemeText` reads anyway.
+    const text = new TextDecoder().decode(view.slice(0, n));
+    return { ...parseSchemeText(text, SCHEME_PATH), path: SCHEME_PATH };
+  } finally {
+    /* `release`, NEVER `closeFd`, which is `src/kernel/exec.mjs`'s rule and for its reason:
+     * `closeFd` commits any non-read-only description, and a sync access handle is an EXCLUSIVE
+     * LOCK PER FILE, so leaking one makes this file unopenable by any process for the life of the
+     * page. */
+    if (d.type === "file") await store.withInode(d.ino, () => store.release(d.ino));
+  }
+}
 
 /** The seed's credential, passed on every path call rather than held as state (constraint 29).
  *  Root, because this runs inside the kernel before any process exists — and it is also who the

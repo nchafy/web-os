@@ -31,6 +31,7 @@
 // checked (`CLAUDE.md`). It exits 0 when the proof SUCCEEDED.
 import { run as runFiles, FILES_METRICS } from "../../src/bin/files.mjs";
 import * as std from "../../src/libos/std.mjs";
+import { procDouble } from "../doubles.mjs";
 import {
   E, S_IFMT, S_IFDIR, S_IFREG, O_DIRECTORY, O_CREAT, O_EXCL, O_ACCMODE, O_RDONLY, O_TRUNC,
   POLLIN, WEV_KEY, WEV_POINTER, WEV_ITEM, WPTR_DOWN, WPTR_UP, WPTR_CLICK2,
@@ -418,7 +419,7 @@ async function drive(fs, data, argv, script, opts = {}) {
     fs,
     data,
     win,
-    proc: { spawn: () => 42, nanosleep: () => 0 },
+    proc: procDouble(),
     tty: {
       poll: () => ({ fds: [{ revents: win.pending() ? POLLIN : POLLIN }] }),
     },

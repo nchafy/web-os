@@ -1,0 +1,93 @@
+control -- the control panel. One page: Appearance.
+
+A window over `color-scheme`. It writes nothing itself: choosing a row spawns
+/usr/bin/color-scheme with the word you chose, which is the same thing you could
+type at a prompt. There is one writer of this setting and one broadcaster of it,
+and a second of either is how the two come apart.
+
+
+WHY IT EXISTS BESIDE THE OTHER TWO SWITCHES
+
+There are three ways to change the scheme and each answers a different question.
+
+  color-scheme   the command. Prints the scheme with no argument, sets it with
+                 one. The only one you can put in a script.
+  the tray       the notification area, bottom right. One press, so it can only
+                 toggle -- its label names what the press will do, not what is
+                 true now.
+  this window    the only one that can show you WHICH scheme is current and that
+                 a third choice exists.
+
+
+THE SETTING ITSELF
+
+~/.config/color-scheme, one word on one line: light, dark or auto. Comments
+beginning `#` and blank lines are ignored and the first word wins. It is the
+file xdg-desktop-portal publishes as `color-scheme` in the
+`org.freedesktop.appearance` namespace, with 0 no-preference, 1 prefer-dark and
+2 prefer-light; there is no D-Bus here, so the file is the interface. The
+namespace is org.freedesktop.portal.Settings, documented at
+<https://flatpak.github.io/xdg-desktop-portal/>. You can read the file with
+`cat` and fix it with `editor`, and this window's foot prints its path for
+that reason.
+
+An unreadable word is not an error you have to recover from. The scheme falls
+back to light and the reason is reported, so a typo leaves you with a desktop
+you can still reach this window from.
+
+
+AUTOMATIC, AND WHAT IT ACTUALLY DOES
+
+`auto` means follow the browser. It resolves against the browser's own
+prefers-color-scheme, and that query exists on the page and not inside a
+program -- a program's realm has no matchMedia, by construction (M6).
+
+So on `auto` the WINDOW FRAMES follow your browser and every PROGRAM INTERIOR
+stays light. That is a mix neither other choice produces, and it is the one
+thing about the three rows that is not obvious from their names -- which is why
+it is here. The rows themselves carry a title and nothing else.
+
+
+WHAT A CHOICE DOES
+
+The mark does not move when you press a row. `color-scheme` writes the file and
+then signals every live process, including this one; the signal interrupts this
+window's poll, it re-reads the file, and the mark moves because the file moved.
+A panel that marked the row optimistically would show a choice a refused write
+never made.
+
+The foot line says what happened: the pid that was started, or the errno that
+refused it.
+
+
+KEYS
+
+  up, down    move the cursor
+  home, end   the first and last row
+  enter       choose the row under the cursor
+  space       the same
+  q           quit
+
+A left press anywhere in a row's band chooses it -- the mark is a drawing of the
+state and was never the target.
+
+
+OPTIONS
+
+  --no-spawn    choose nothing: color-scheme is never run. The control -- the
+                cursor moves, the foot says so, and nothing else changes.
+  --ceiling MS  give up after MS of nobody touching the window.
+  --help        this, in short.
+
+
+SEE ALSO
+
+color-scheme is the program this panel spawns, and the only writer of the
+setting; its --help lists the words it takes. The desktop's tray carries the
+same switch, and man desktop describes it.
+
+A ROW HERE IS PROSE AT COLUMN 0 AND NOT AN INDENTED PAIR. Two spaces of indent
+with two or more before a gloss is how /usr/doc spells a documented key, so a
+command indented that way is counted as one: `color-scheme --help` and
+`man desktop` were read as two key rows, and `check_landing` refused the whole
+check rather than assert over 8 rows on a page documenting 10.

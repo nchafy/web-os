@@ -190,6 +190,11 @@ globalThis.document = {
     const el = {
       style: {}, className: "", tabIndex: 0, width: 1, height: 1, parentElement: PARENT,
       setAttribute() {}, remove() {},
+      /* `Surface` reads `ownerDocument.defaultView` for the ratio its 1:1 test is in (453), and
+         `defaultView` is the only field of either it touches — so this stands for the window and
+         not for a document, and `globalThis` has no `devicePixelRatio`, which is the ratio 1 a
+         probe with no layout is entitled to. */
+      ownerDocument: { defaultView: globalThis },
       getBoundingClientRect: () => ({ left: 0, top: 0, width: el.width, height: el.height }),
       getContext() { el.ctx = new Ctx(el.width, el.height); return el.ctx; },
     };

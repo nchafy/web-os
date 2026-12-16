@@ -14,7 +14,7 @@ import {
   SIGPIPE, SIGABRT, SIGQUIT, SIGILL, SIGSEGV,
   SIG_DFL, SIG_IGN, SIG_HANDLE, F_PIPE_R, F_PIPE_W, MAX_INLINE, SPAWN_DUP2,
   ENOEXEC, SYS_NAME, decodeSpawnRequest, STAT_EXITED, STAT_KILLED, ABI_FINGERPRINT, packI64,
-  SYS_read, SYS_write, SYS_pread, SYS_pwrite,
+  SYS_read, SYS_write, SYS_pread, SYS_pwrite, SCHEME_MAX,
 } from "../abi.mjs";
 import { ProcTable, RUNNING, ZOMBIE, SPAWNING } from "./table.mjs";
 import {
@@ -34,8 +34,10 @@ import {
   mountProvider, readBuildManifest, buildFaultOf, USR_ENTRIES, ETC_ENTRIES, BENCH_ENTRIES,
 } from "./providerfs.mjs";
 import { makeExec, EXEC_VIEW_ID, EXEC_CHUNK } from "./exec.mjs";
-import { seedVolume, ensureHome, journalMeta, SEED_VIEW_ID, SEED_CHUNK }
-  from "./seed.mjs";
+import {
+  seedVolume, ensureHome, journalMeta, readSchemeSetting,
+  SEED_VIEW_ID, SEED_CHUNK, SETTING_VIEW_ID,
+} from "./seed.mjs";
 import { makeProcFS } from "./procfs.mjs";
 import { makeDevFS, renderTrace, TRACE_RENDER_LIMIT } from "./devfs.mjs";
 import { TmpFS } from "./tmpfs.mjs";
@@ -150,6 +152,12 @@ let seedReport = null;
  * built, and under `cfg.noSeed`, which is the declared world with no session tree at all.
  */
 let homeReport = null;
+/**
+ * THE SETTING-READ BUFFER, kept for the life of the kernel because the page asks again whenever it
+ * wants to know whether the scheme changed under it. One `SCHEME_MAX` region under a negative view
+ * id, so no process can name it (`SETTING_VIEW_ID`).
+ */
+let settingView = null;
 /** Whether this kernel was booted as a bench. Module-level because the boot `cfg` is scoped to the
  *  boot handler, and M12's runtime budget hook is gated on it from the message switch. */
 let benchBoot = false;
@@ -1992,6 +2000,17 @@ async function handle(m) {
       execSab = new SharedArrayBuffer(EXEC_CHUNK);
       execView = new Uint8Array(execSab);
       if (IO) IO.register(EXEC_VIEW_ID, execSab);
+
+      /* THE SETTING-READ REGION, registered beside the loader's and for the loader's reason:
+       * `readSchemeSetting` reads through `Store.readHeld`, which writes into a view the I/O worker
+       * knows by id. It STAYS REGISTERED where the seed's is unregistered the moment the seed is
+       * done, because the page re-reads the scheme whenever it wants to know whether it changed —
+       * there is no one moment after which nothing will ask for it. */
+      {
+        const settingSab = new SharedArrayBuffer(SCHEME_MAX);
+        settingView = new Uint8Array(settingSab);
+        if (IO) IO.register(SETTING_VIEW_ID, settingSab);
+      }
       EXEC = makeExec({
         mounts: () => mounts,
         store: () => STORE,
@@ -2209,6 +2228,10 @@ async function handle(m) {
         t: "up", globals, abiFingerprint: ABI_FINGERPRINT, cfg,
         isolated: self.crossOriginIsolated === true,
         fs: fsState(),
+        // WHAT THE CHROME MUST START IN. The page is not a process and cannot read the volume, so
+        // a reader who chose dark last session gets dark frames on this load only because the
+        // stored value travels with the boot report. `readSchemeSetting` decides nothing.
+        scheme: await readSchemeSetting({ store: STORE, view: settingView }),
       });
       return;
     }
@@ -2514,6 +2537,17 @@ async function handle(m) {
     }
     case "fs-state":
       post({ t: "fs-state", fs: fsState() });
+      return;
+    /* WHAT THE COLOUR-SCHEME FILE SAYS NOW. The same read the `up` report carries, asked again:
+     * the chrome is drawn by the page and the setting is changed by a PROCESS — `color-scheme` at
+     * a prompt, or a control panel — so the page has no event to hang a re-skin on and polls this.
+     *
+     * READ-ONLY, ONE PATH, AND NO WRITE VERB. The one writer is `std.writeScheme`, reached only by
+     * `/usr/bin/color-scheme`, which also signals every process; a page-side write would be a
+     * second writer and a second broadcaster of one fact. A page that wants the scheme CHANGED
+     * spawns that program, which it may already do for any program in `/usr/bin`. */
+    case "scheme-read":
+      post({ t: "scheme-read", scheme: await readSchemeSetting({ store: STORE, view: settingView }) });
       return;
     case "io-stats": {
       // A measurement channel, not a syscall: docs/ABI.md names no call for it.
