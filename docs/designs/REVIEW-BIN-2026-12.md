@@ -210,7 +210,7 @@ document's conclusion. Six findings; four were in this change and all four held.
 | 6 | `bench/range-optional/drive.py:283` | not read | **out of scope** |
 
 **3 is the one that mattered and it was a behaviour change nobody had asked for.** The first cap
-was 2,000,000 BYTES, which for `y` is THE SAME CAP — 2,000,000 bytes is 1,000,000 two-byte lines —
+was 2,000,000 BYTES, which for `y` is the same cap — 2,000,000 bytes is 1,000,000 two-byte lines —
 and for nothing else. Measured over `y` / `ab` / `hello`: 1,013,762 / 675,831 / **337,900** lines,
 a 3x spread on an argument nobody varies. The cap counts LINES now, and with F7's clamp it answers
 **exactly 1,000,000 for every argument**.

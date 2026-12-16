@@ -49,7 +49,7 @@ reorders this plan.
 
 - **No check and no page has ever driven a resize grip.** `grep -rn grip scripts bench www` returns
   nothing. A grip calls `setPointerCapture` on the grip element and then runs the gesture on
-  `document` listeners (`src/wm/window.mjs:762-772`, and the capture MAY THROW — constraint 175).
+  `document` listeners (`src/wm/window.mjs:762-772`, and the capture MAY throw — constraint 175).
   Whether `Input.dispatchMouseEvent` drives that path is unmeasured.
 - **No driver in either engine can dispatch a wheel.** `_perform_gesture`
   (`scripts/check.py:1958-2026`) ends with `raise Unmeasurable("the page asked for a %r gesture,

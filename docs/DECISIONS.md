@@ -1477,7 +1477,7 @@ calls appear in the trace it read**, which is the one clause a page-side view co
 because a page's reads are not syscalls.
 
 **And the lessons are files for the reason a menu is files.** Each names the syscalls it covers in a
-`calls:` field and the syscall-to-lesson map is BUILT FROM THOSE FIELDS at startup, so the program
+`calls:` field and the syscall-to-lesson map is built from those fields at startup, so the program
 carries no table and a subject cannot come to disagree with the calls it claims. That is
 freedesktop's rule, which this project already follows for the start menu: *"Information about each
 application (menu item) is stored in a desktop entry"* — the listing is built from files on disk,
@@ -1494,8 +1494,8 @@ are kept, field for field, as the fields of a lesson file.
 failure: a view needing a privilege it cannot express as a normal syscall means the boundary is
 fiction. Nothing here needed one.
 
-**Kept from §7 and made two axes rather than one.** `verdict:` is a claim about THE SYSTEM —
-`live`, `partial`, `inverted`, `absent` — and `honesty:` a claim about THE VIEW — `instrumented`,
+**Kept from §7 and made two axes rather than one.** `verdict:` is a claim about the system —
+`live`, `partial`, `inverted`, `absent` — and `honesty:` a claim about the view — `instrumented`,
 `emulated`, `simulated` (§2). Collapsing them is the defect: a page can be an honest INSTRUMENTED
 reading of a mechanism that is ABSENT, and that page is the essay on what is missing and what it
 costs. Both are drawn, so a view cannot present a model as a reading or a gap as a feature, and the
