@@ -2466,6 +2466,11 @@ export const MAX_AMMO = Object.freeze({ bull: 200, shel: 50, rckt: 50, cell: 300
 
 const VDOORSPEED = 2;
 const VDOORWAIT = 150;
+
+/** `35*30` (`p_doors.c:144`): `close30ThenOpen` waits thirty SECONDS shut, not `VDOORWAIT`'s four.
+ *  Written as the original's product rather than as 1050, because the two factors are the tic rate
+ *  and the seconds and a single figure hides which of them a change was about. */
+const CLOSE30_WAIT = 35 * 30;
 const PLATSPEED = 4;
 const PLATWAIT = 105;
 const FLOORSPEED = 1;
@@ -2505,6 +2510,10 @@ const floor = (kind, trig, target, once, extra = {}) =>
  * `FLOORSPEED*4` with 16, a factor of SIXTEEN between them. The default here was plain
  * `FLOORSPEED`, so E1M3's staircase rose four times too fast as well as being one step high. */
 const STAIR_SPEED = Object.freeze({ 8: FLOORSPEED / 4, 16: FLOORSPEED * 4 });
+
+/** `8*FRACUNIT`, the lip `turboLower` leaves above the highest surrounding floor
+ *  (`p_floor.c:314`). Applied only when the destination differs from the sector's own floor. */
+export const TURBO_LOWER_LIP = 8;
 const stairs = (trig, target, once, extra = {}) =>
   Object.freeze({
     verb: "stairs", trig, target, once,
@@ -2617,7 +2626,7 @@ export const LINE_SPECIALS = Object.freeze({
   47:   plat("raiseToNearestAndChange", TRIG.SHOOT, "tag", true, { speed: PLATSPEED / 2 }),
   95:   plat("raiseToNearestAndChange", TRIG.WALK, "tag", false, { speed: PLATSPEED / 2 }),
   23:   floor("lowerToLowestFloor", TRIG.USE, "tag", true),
-  36:   floor("lowerToHighestFloor", TRIG.WALK, "tag", true, { speed: FLOORSPEED * 4 }),
+  36:   floor("turboLower", TRIG.WALK, "tag", true, { speed: FLOORSPEED * 4 }),
   37:   floor("lowerToLowestFloor", TRIG.WALK, "tag", true),
   38:   floor("lowerToLowestFloor", TRIG.WALK, "tag", true),
   45:   floor("lowerToHighestFloor", TRIG.USE, "tag", false),
@@ -2626,12 +2635,12 @@ export const LINE_SPECIALS = Object.freeze({
   60:   floor("lowerToLowestFloor", TRIG.USE, "tag", false),
   64:   floor("raiseToLowestCeiling", TRIG.USE, "tag", false),
   69:   floor("raiseToNextHigher", TRIG.USE, "tag", false),
-  70:   floor("lowerToHighestFloor", TRIG.USE, "tag", false, { speed: FLOORSPEED * 4 }),
-  71:   floor("lowerToHighestFloor", TRIG.USE, "tag", true, { speed: FLOORSPEED * 4 }),
+  70:   floor("turboLower", TRIG.USE, "tag", false, { speed: FLOORSPEED * 4 }),
+  71:   floor("turboLower", TRIG.USE, "tag", true, { speed: FLOORSPEED * 4 }),
   82:   floor("lowerToLowestFloor", TRIG.WALK, "tag", false),
   91:   floor("raiseToLowestCeiling", TRIG.WALK, "tag", false),
   92:   floor("raiseBy", TRIG.WALK, "tag", false, { by: 24 }),
-  98:   floor("lowerToHighestFloor", TRIG.WALK, "tag", false, { speed: FLOORSPEED * 4 }),
+  98:   floor("turboLower", TRIG.WALK, "tag", false, { speed: FLOORSPEED * 4 }),
   101:  floor("raiseToLowestCeiling", TRIG.USE, "tag", true),
   102:  floor("lowerToHighestFloor", TRIG.USE, "tag", true),
   119:  floor("raiseToNextHigher", TRIG.WALK, "tag", true),
@@ -2723,14 +2732,39 @@ function otherSector(level, lineIndex, secIndex) {
  *
  * `lowestCeilingSurrounding` is what a door opens to, less 4, which is why a Doom door never quite
  * reaches the ceiling and leaves the lintel visible.
+ *
+ * **Each search is seeded differently, and the asymmetry is the original's own (435).** This port
+ * seeded all three with the sector's own height and fell back to it when no neighbour was found,
+ * which is a fourth behaviour belonging to none of them:
+ *
+ *   - `P_FindLowestFloorSurrounding` (`p_spec.c:270-289`) seeds `sec->floorheight`, so the
+ *     sector's own floor is IN the comparison. A sector lower than every neighbour answers itself,
+ *     where this port answered the lowest neighbour and so RAISED a floor Doom leaves alone. This
+ *     is the one that needs no degenerate geometry to bite.
+ *   - `P_FindHighestFloorSurrounding` (`:297-316`) seeds `-500*FRACUNIT`, so the sector's own
+ *     floor is NOT in the comparison and a sector with no two-sided line answers -500.
+ *   - `P_FindLowestCeilingSurrounding` (`:383-405`) seeds `MAXINT`, so the same sector answers
+ *     32767.99998 units rather than its own ceiling.
+ *
+ * The last two differ from the old behaviour only for a sector sharing no two-sided line, which a
+ * map can tag and a line special can reach. Transcribed rather than reasoned about, because
+ * "surely it falls back to its own height" is exactly what was written here before.
  */
+
+/** `MAXINT` as a `fixed_t` in map units: `0x7fffffff / FRACUNIT`. `P_FindLowestCeilingSurrounding`
+ *  seeds with it, so the figure is Doom's own and not a stand-in for infinity. */
+export const FIXED_MAXINT = 0x7fffffff / 65536;
+
+/** `-500*FRACUNIT`, `P_FindHighestFloorSurrounding`'s seed. Below any floor a map carries, but a
+ *  REAL height rather than a sentinel: a sector with no two-sided line is moved to it. */
+export const HIGHEST_FLOOR_SEED = -500;
 export function lowestCeilingSurrounding(level, secLines, secIndex) {
-  let v = Infinity;
+  let v = FIXED_MAXINT;
   for (const li of secLines.get(secIndex) || []) {
     const o = otherSector(level, li, secIndex);
     if (o >= 0 && level.sectors[o].ceil < v) v = level.sectors[o].ceil;
   }
-  return v === Infinity ? level.sectors[secIndex].ceil : v;
+  return v;
 }
 
 /**
@@ -2750,21 +2784,22 @@ export function minSurroundingLight(level, secLines, secIndex, max) {
 }
 
 export function highestFloorSurrounding(level, secLines, secIndex) {
-  let v = -Infinity;
+  let v = HIGHEST_FLOOR_SEED;
   for (const li of secLines.get(secIndex) || []) {
     const o = otherSector(level, li, secIndex);
     if (o >= 0 && level.sectors[o].floor > v) v = level.sectors[o].floor;
   }
-  return v === -Infinity ? level.sectors[secIndex].floor : v;
+  return v;
 }
 
 export function lowestFloorSurrounding(level, secLines, secIndex) {
-  let v = Infinity;
+  // Seeded with the sector's OWN floor, so a sector lower than all its neighbours answers itself.
+  let v = level.sectors[secIndex].floor;
   for (const li of secLines.get(secIndex) || []) {
     const o = otherSector(level, li, secIndex);
     if (o >= 0 && level.sectors[o].floor < v) v = level.sectors[o].floor;
   }
-  return v === Infinity ? level.sectors[secIndex].floor : v;
+  return v;
 }
 
 /** The next floor strictly above this one among the neighbours, or this one if there is none. */
@@ -3162,9 +3197,16 @@ function movePlane(world, secIndex, speed, dest, ceiling) {
 function doorThinker(world, secIndex, row) {
   const { level } = world;
   const sec = level.sectors[secIndex];
-  const top = lowestCeilingSurrounding(level, world.secLines, secIndex) - 4;
-  const bottom = sec.floor;
   const closing = row.kind === "close" || row.kind === "closeWaitOpen";
+  /* `close30ThenOpen` reopens to the sector's OWN ceiling and not to the neighbours' lowest less
+   * four: `door->topheight = sec->ceilingheight` (`p_doors.c:314`), read at spawn while the door
+   * is still up. Every other kind takes `P_FindLowestCeilingSurrounding(sec) - 4*FRACUNIT`. Giving
+   * this one the shared figure reopened it to a different height than it closed from, which on a
+   * sector whose neighbours are higher is a door that opens FURTHER than it ever was (435). */
+  const top = row.kind === "closeWaitOpen"
+    ? sec.ceil
+    : lowestCeilingSurrounding(level, world.secLines, secIndex) - 4;
+  const bottom = sec.floor;
   return {
     verb: "door", sector: secIndex, kind: row.kind, speed: row.speed,
     state: closing ? "closing" : "opening", wait: 0, top, bottom,
@@ -3196,7 +3238,8 @@ function doorThinker(world, secIndex, row) {
         this.state = "waiting"; this.wait = VDOORWAIT; return false;
       }
       if (this.kind === "closeWaitOpen" && this.state === "closing") {
-        this.state = "waiting"; this.wait = VDOORWAIT; return false;
+        // `door->topcountdown = 35*30` (`p_doors.c:144`) -- thirty SECONDS, not `VDOORWAIT`'s four.
+        this.state = "waiting"; this.wait = CLOSE30_WAIT; return false;
       }
       return true;
     },
@@ -3326,6 +3369,21 @@ function floorThinker(world, secIndex, row) {
         level.sectors[secIndex].ceil);
       break;
     case "lowerToHighestFloor": target = highestFloorSurrounding(level, secLines, secIndex); break;
+    case "turboLower":
+      /* `turboLower` (`p_floor.c:307-315`) is NOT `lowerFloor` at four times the speed, and the
+       * difference is the only place in `EV_DoFloor` where a destination is adjusted after it is
+       * found: `if (floordestheight != sec->floorheight) floordestheight += 8*FRACUNIT`. The floor
+       * stops eight units ABOVE the highest surrounding floor, so a turbo-lowered platform leaves a
+       * lip. A sector already at that height gets no lip at all -- the guard is what stops a
+       * special that should do nothing from raising the floor eight units (435).
+       *
+       * It is its own kind and not `lowerToHighestFloor` with a speed, because the four rows that
+       * carry it -- 36, 70, 71 and 98, which is exactly Doom's set -- were telling the two apart by
+       * their `speed` override, and a behaviour inferred from a speed is a behaviour nothing
+       * declares. */
+      target = highestFloorSurrounding(level, secLines, secIndex);
+      if (target !== sec.floor) target += TURBO_LOWER_LIP;
+      break;
     case "lowerToLowestFloor": target = lowestFloorSurrounding(level, secLines, secIndex); break;
     case "raiseToNextHigher": target = nextHighestFloor(level, secLines, secIndex); break;
     case "raiseBy": target = sec.floor + (row.by || 24); break;

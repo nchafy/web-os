@@ -1694,6 +1694,169 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- the four surrounding-height seeds, which are four different values (435) ------------- */
+
+  /* The neighbour across a line, computed from the SIDEDEFS rather than through the program's own
+   * `otherSector` -- which is not exported, and sharing it would make the census agree with the
+   * search it is measuring. `right`/`left` are the two sidedefs and each names a sector. */
+  const neighbourOf = (lvl, lineIndex, secIndex) => {
+    const L = lvl.lines[lineIndex];
+    const a = L.right >= 0 ? lvl.sides[L.right].sector : -1;
+    const b = L.left >= 0 ? lvl.sides[L.left].sector : -1;
+    if (a === secIndex) return b;
+    if (b === secIndex) return a;
+    return -1;
+  };
+
+  /* The population first, over every sector of five maps: how many are lower than every neighbour
+   * they share a line with. Those are the sectors where `P_FindLowestFloorSurrounding`'s own-floor
+   * seed is the answer and a lowest-NEIGHBOUR search is not, so the census is what says this is a
+   * real map's shape and not a constructed one. */
+  {
+    const maps = ["E1M1", "E1M2", "E1M3", "E1M4", "E1M5"];
+    let basins = 0, sectors = 0, isolated = 0, disagreed = 0;
+    let sample = "";
+    for (const name of maps) {
+      const lvl = mod.readLevel(wad, name);
+      const w = mod.makeWorld(lvl);
+      for (let s = 0; s < lvl.sectors.length; s += 1) {
+        sectors += 1;
+        const lines = w.secLines.get(s) || [];
+        const others = [];
+        for (const li of lines) {
+          const o = neighbourOf(lvl, li, s);
+          if (o >= 0) others.push(lvl.sectors[o].floor);
+        }
+        if (!others.length) { isolated += 1; continue; }
+        const mine = lvl.sectors[s].floor;
+        const lowestNeighbour = Math.min(...others);
+        const got = mod.lowestFloorSurrounding(lvl, w.secLines, s);
+        if (mine < lowestNeighbour) {
+          basins += 1;
+          if (got !== lowestNeighbour) disagreed += 1;
+          if (!sample) sample = `${name}:${s} own ${mine} vs neighbours ${lowestNeighbour}`;
+        }
+      }
+    }
+    out.sectorsSurveyed = sectors;
+    out.sectorsLowerThanEveryNeighbour = basins;
+    out.lowestAnswersItsOwnFloorThere = disagreed;
+    out.lowestBasinSample = sample;
+    out.sectorsWithNoTwoSidedLine = isolated;
+  }
+
+  /* ...and what a `lowerToLowestFloor` does to such a sector. Doom leaves it alone, because its own
+   * floor IS the lowest; a lowest-neighbour search raises it, which is a floor moving UP under a
+   * line whose whole name is "lower". The reading is the height after the thinker retires. */
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    let found = -1;
+    for (let s = 0; s < lvl.sectors.length && found < 0; s += 1) {
+      const others = [];
+      for (const li of w.secLines.get(s) || []) {
+        const o = neighbourOf(lvl, li, s);
+        if (o >= 0) others.push(lvl.sectors[o].floor);
+      }
+      if (others.length && lvl.sectors[s].floor < Math.min(...others)) found = s;
+    }
+    out.basinFound = found >= 0 ? 1 : 0;
+    if (found >= 0) {
+      const was = lvl.sectors[found].floor;
+      out.basinTargetIsItsOwnFloor =
+        mod.lowestFloorSurrounding(lvl, w.secLines, found) === was ? 1 : 0;
+      out.basinFloorWas = was;
+    }
+  }
+
+  /* The two degenerate seeds, which differ from an own-height fallback only for a sector sharing no
+   * two-sided line -- a shape a map can tag and a line special can reach. `-500` and `MAXINT` are
+   * REAL heights in Doom and not sentinels, so they are asserted as the figures they are. */
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    let lone = -1;
+    for (let s = 0; s < lvl.sectors.length && lone < 0; s += 1) {
+      let any = false;
+      for (const li of w.secLines.get(s) || []) {
+        if (neighbourOf(lvl, li, s) >= 0) { any = true; break; }
+      }
+      if (!any) lone = s;
+    }
+    out.loneSectorFound = lone >= 0 ? 1 : 0;
+    if (lone >= 0) {
+      out.loneHighestFloor = mod.highestFloorSurrounding(lvl, w.secLines, lone);
+      out.loneLowestCeiling = mod.lowestCeilingSurrounding(lvl, w.secLines, lone);
+      out.loneOwnFloor = lvl.sectors[lone].floor;
+      out.loneOwnCeil = lvl.sectors[lone].ceil;
+    }
+    out.seedHighestFloor = mod.HIGHEST_FLOOR_SEED;
+    out.seedLowestCeiling = Math.round(mod.FIXED_MAXINT * 100000) / 100000;
+  }
+
+  /* ---- `turboLower`'s eight-unit lip (435) -------------------------------------------------- */
+
+  /* `turboLower` stops EIGHT units above the highest surrounding floor, which is the only place in
+   * `EV_DoFloor` where a destination is adjusted after it is found. The census first, because the
+   * four specials that carry it are not all in episode one and a clause should say which it drove:
+   * 36 and 98 walk, 70 and 71 use. */
+  {
+    const maps = ["E1M1", "E1M2", "E1M3", "E1M4", "E1M5", "E1M6", "E1M7", "E1M8", "E1M9"];
+    const TRIGS = { 36: "WALK", 98: "WALK", 70: "USE", 71: "USE", 16: "WALK", 76: "WALK" };
+    const seen = {};
+    for (const name of maps) {
+      const lvl = mod.readLevel(wad, name);
+      for (const L of lvl.lines) if (TRIGS[L.special]) seen[L.special] = (seen[L.special] || 0) + 1;
+    }
+    out.turboLowerLinesInEpisodeOne = `36:${seen[36] || 0} 70:${seen[70] || 0} `
+      + `71:${seen[71] || 0} 98:${seen[98] || 0}`;
+    /* ...and `close30ThenOpen`'s two specials, counted in the SAME sweep so the zero is a reading
+     * and not an absence of one. Episode one has neither, so its thirty-second wait and its
+     * own-ceiling top are transcribed and not measured here. */
+    out.closeWaitOpenLinesInEpisodeOne = `16:${seen[16] || 0} 76:${seen[76] || 0}`;
+
+    const ran = [];
+    for (const sp of [36, 71]) {
+      for (const name of maps) {
+        const lvl = mod.readLevel(wad, name);
+        const at = lvl.lines.findIndex((L) => L.special === sp);
+        if (at < 0) continue;
+        const sec = lvl.sectors.findIndex((x) => x.tag === lvl.lines[at].tag);
+        if (sec < 0) break;
+        const w = mod.makeWorld(lvl);
+        const was = lvl.sectors[sec].floor;
+        const hi = mod.highestFloorSurrounding(lvl, w.secLines, sec);
+        mod.fireLine(w, at, mod.TRIG[TRIGS[sp]], { keys: {} });
+        let tics = 0;
+        while (w.thinkers.length && tics < 4000) { mod.runTic(w); tics += 1; }
+        /* The reading is the gap between where it stopped and the highest surrounding floor, not
+         * the height: a height agrees with a constant and the GAP is what the `+8` is. */
+        ran.push(`${sp}@${name}:${was}->${lvl.sectors[sec].floor} over ${hi}`
+          + ` gap ${lvl.sectors[sec].floor - hi} in ${tics}`);
+        break;
+      }
+    }
+    out.turboLowerRuns = ran.join(" | ");
+
+    /* The GUARD, which is the half a lip-always port gets wrong in the opposite direction: a sector
+     * already at the highest surrounding floor is left alone, because `+= 8` would RAISE a floor
+     * under a special whose whole name is "lower". Constructed, since no episode-one map has a
+     * tagged sector already at that height. */
+    {
+      const lvl = mod.readLevel(wad, "E1M4");
+      const at = lvl.lines.findIndex((L) => L.special === 36);
+      const sec = lvl.sectors.findIndex((x) => x.tag === lvl.lines[at].tag);
+      const w = mod.makeWorld(lvl);
+      const hi = mod.highestFloorSurrounding(lvl, w.secLines, sec);
+      lvl.sectors[sec].floor = hi;
+      mod.fireLine(w, at, mod.TRIG.WALK, { keys: {} });
+      let tics = 0;
+      while (w.thinkers.length && tics < 4000) { mod.runTic(w); tics += 1; }
+      out.turboLowerAtRestMoved = lvl.sectors[sec].floor - hi;
+      out.turboLowerAtRestTics = tics;
+    }
+  }
+
   return out;
 }
 
@@ -2127,7 +2290,110 @@ ok("a locked blazing switch opens for the card and refuses without it",
   { opened: BASE.lockedBlazeOpened, tics: BASE.lockedBlazeTics,
     withoutTheKey: BASE.lockedBlazeWithoutTheKey });
 
+/* ---- the four surrounding-height seeds (435) ------------------------------------------------- */
+
+/* The population and the answer together. 35 of 1380 sectors across five maps are lower than every
+ * neighbour they share a line with, and `P_FindLowestFloorSurrounding` seeds with the sector's OWN
+ * floor, so all 35 answer themselves. This port seeded with infinity and fell back to the own floor
+ * only when no neighbour existed, so all 35 answered the lowest NEIGHBOUR -- higher -- and a line
+ * whose whole name is "lower to lowest floor" raised them. */
+ok("every sector lower than all its neighbours answers its own floor, and 35 of 1380 are",
+  BASE.sectorsSurveyed === 1380 && BASE.sectorsLowerThanEveryNeighbour === 35
+    && BASE.lowestAnswersItsOwnFloorThere === 35,
+  { surveyed: BASE.sectorsSurveyed, basins: BASE.sectorsLowerThanEveryNeighbour,
+    answeredThemselves: BASE.lowestAnswersItsOwnFloorThere, sample: BASE.lowestBasinSample });
+/* One of them named, so the magnitude is on the record rather than only the count: E1M1's sector 6
+ * sits at 176 with its lowest neighbour at 192, so the old search moved it UP by 16. */
+ok("...and a named one is 16 units below its lowest neighbour, so the error had a direction",
+  BASE.basinFound === 1 && BASE.basinFloorWas === 176
+    && BASE.basinTargetIsItsOwnFloor === 1
+    && BASE.lowestBasinSample === "E1M1:6 own 176 vs neighbours 192",
+  { sample: BASE.lowestBasinSample, was: BASE.basinFloorWas,
+    targetIsItsOwn: BASE.basinTargetIsItsOwnFloor });
+/* The other two seeds are TRANSCRIBED AND NOT MEASURED, and the clause says so rather than
+ * implying coverage it does not have: `-500*FRACUNIT` and `MAXINT` differ from an own-height
+ * fallback only for a sector sharing no two-sided line, and five maps contain none. So this is an
+ * assertion over two constants -- it inverts and fires and proves only that the figures are the
+ * figures. The reachable half is the two clauses above. */
+ok("the highest-floor and lowest-ceiling seeds are Doom's own, over a shape no episode-one map has",
+  BASE.seedHighestFloor === -500 && BASE.seedLowestCeiling === 32767.99998
+    && BASE.sectorsWithNoTwoSidedLine === 0 && BASE.loneSectorFound === 0,
+  { highestFloorSeed: BASE.seedHighestFloor, lowestCeilingSeed: BASE.seedLowestCeiling,
+    sectorsThatWouldReachThem: BASE.sectorsWithNoTwoSidedLine });
+
+/* `turboLower` stops EIGHT units above the highest surrounding floor. The reading is the GAP and
+ * not the height, because a height agrees with a constant while the gap is what the `+8` is: both
+ * of episode one's reachable specials put a real sector at 8 over a surrounding -48. */
+ok("a turbo lower stops eight units above the highest surrounding floor, on two real lines",
+  BASE.turboLowerRuns === "36@E1M4:80->-40 over -48 gap 8 in 30 | "
+    + "71@E1M2:80->-40 over -48 gap 8 in 30"
+    && BASE.turboLowerLinesInEpisodeOne === "36:7 70:0 71:9 98:0",
+  { runs: BASE.turboLowerRuns, lines: BASE.turboLowerLinesInEpisodeOne });
+/* ...and the guard, which is the opposite error: `if (floordestheight != sec->floorheight)`, so a
+ * sector already at that height is LEFT alone. Without it a "lower" special raises the floor eight
+ * units, and the clause above holds through that because its sector is not at rest. */
+ok("...and one already at that height is left alone, so the lip never raises a floor",
+  BASE.turboLowerAtRestMoved === 0,
+  { moved: BASE.turboLowerAtRestMoved, tics: BASE.turboLowerAtRestTics });
+/* `close30ThenOpen`'s thirty-second wait and its own-ceiling top are TRANSCRIBED and not measured,
+ * and the census says so with a number: episode one carries no special 16 and no 76. Counted in the
+ * same sweep as the turbo lines so the zero is a reading rather than an absence of one. */
+ok("episode one has no close-then-open door, so its two figures are transcribed and unexercised",
+  BASE.closeWaitOpenLinesInEpisodeOne === "16:0 76:0",
+  { lines: BASE.closeWaitOpenLinesInEpisodeOne });
+
 const BREAKS = {
+  "turbo-lower-has-no-lip": {
+    why: "`turboLower` treated as `lowerFloor` at four times the speed -- the tree as it shipped, "
+      + "where the four rows carrying it were told apart from a plain lower by their `speed` "
+      + "override and nothing declared the behaviour. Doom adjusts the destination after finding "
+      + "it: `if (floordestheight != sec->floorheight) floordestheight += 8*FRACUNIT`, so the "
+      + "floor leaves a lip. Without it a turbo-lowered platform sits flush with its surroundings "
+      + "and the picture is a platform that lowered (`p_floor.c:307-315`, 435).",
+    find: "      if (target !== sec.floor) target += TURBO_LOWER_LIP;",
+    with: "      void 0;",
+    mustMove: ["turboLowerRuns"],
+    /* The at-rest guard holds, because with no lip at all a sector already at that height still
+     * does not move -- the two halves fail in opposite directions and only one control can move
+     * each. The census is a property of the maps. */
+    mustHold: ["turboLowerAtRestMoved", "turboLowerLinesInEpisodeOne",
+      "closeWaitOpenLinesInEpisodeOne"],
+  },
+  "turbo-lower-always-lips": {
+    why: "the lip applied unconditionally, dropping `if (floordestheight != sec->floorheight)`. "
+      + "The opposite error to `turbo-lower-has-no-lip` and the reason the guard is a clause of "
+      + "its own: a sector already at the highest surrounding floor is RAISED eight units by a "
+      + "special whose whole name is lower, and every sector that was going to move still moves "
+      + "correctly (435).",
+    find: "      if (target !== sec.floor) target += TURBO_LOWER_LIP;",
+    with: "      target += TURBO_LOWER_LIP;",
+    mustMove: ["turboLowerAtRestMoved"],
+    /* `turboLowerRuns` HOLDS, which is the finding: the two real lines both act on a sector that
+     * is NOT at rest, so the headline clause passes over this world entirely.
+     *
+     * `turboLowerAtRestTics` holds too, and it was declared as moving until the gate refused the
+     * run. An 8-unit rise at `FLOORSPEED * 4` takes two tics and so does the no-op -- the thinker
+     * runs once, finds itself past its destination and retires -- so the durations coincide. A
+     * clause timing this would see nothing; the DISTANCE is the reading. */
+    mustHold: ["turboLowerRuns", "turboLowerLinesInEpisodeOne", "turboLowerAtRestTics"],
+  },
+  "lowest-takes-the-neighbour": {
+    why: "`P_FindLowestFloorSurrounding` seeded with infinity and falling back to the sector's own "
+      + "floor only when no neighbour exists -- the tree as it shipped. Doom seeds with the own "
+      + "floor, so a sector lower than all its neighbours answers ITSELF; this answers the lowest "
+      + "neighbour, which is higher, and a `lowerToLowestFloor` RAISES the sector. 35 of 1380 "
+      + "sectors across five maps are that shape, one of them 16 units out (`p_spec.c:270-289`, "
+      + "435).",
+    find: "  // Seeded with the sector's OWN floor, so a sector lower than all its neighbours "
+      + "answers itself.\n  let v = level.sectors[secIndex].floor;",
+    with: "  let v = Infinity;",
+    mustMove: ["lowestAnswersItsOwnFloorThere", "basinTargetIsItsOwnFloor"],
+    /* The census itself holds -- which sectors ARE basins is a property of the map and not of the
+     * search, so a rig that only counted them would score this world as correct. */
+    mustHold: ["sectorsSurveyed", "sectorsLowerThanEveryNeighbour", "lowestBasinSample",
+      "basinFound", "basinFloorWas", "sectorsWithNoTwoSidedLine", "seedHighestFloor",
+      "seedLowestCeiling"],
+  },
   "perpetual-stops-at-the-top": {
     why: "the arrival switch without its perpetual case, so a 53 is removed at the top like a "
       + "`downWaitUpStay`. It rides up once and stays there, which looks like a lift that worked.",

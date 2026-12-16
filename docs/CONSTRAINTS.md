@@ -6561,3 +6561,63 @@ and
     **And the comment that explained the spacing had been severed from its subject** by the
     viewport rows added in 432, which is the hazard `CLAUDE.md` names about putting a row between a
     comment's head and its continuation. Both are restored to adjacency here.
+
+435. **Doom's four surrounding-height searches are seeded with four different values, and this port
+    seeded all three it has with a fourth behaviour belonging to none of them.** Each answered over
+    the neighbours and fell back to the sector's own height when no neighbour was found. The
+    originals:
+
+    - `P_FindLowestFloorSurrounding` (`p_spec.c:270-289`) seeds `sec->floorheight`, so the sector's
+      own floor is IN the comparison and a sector lower than every neighbour answers itself.
+    - `P_FindHighestFloorSurrounding` (`:297-316`) seeds `-500*FRACUNIT` — the own floor is NOT in
+      the comparison.
+    - `P_FindLowestCeilingSurrounding` (`:383-405`) seeds `MAXINT`, which as a `fixed_t` is
+      32767.99998 units.
+
+    **Only the first needs no degenerate geometry to bite, and it is a floor moving the wrong
+    way.** Measured over 1380 sectors across five maps: 35 are lower than every neighbour they share
+    a line with, and all 35 now answer their own floor where they answered the lowest neighbour
+    before. E1M1's sector 6 sits at 176 with its lowest neighbour at 192, so a
+    `lowerToLowestFloor` there RAISED the floor 16 units — under a line whose whole name is "lower".
+    `--control lowest-takes-the-neighbour`; the census itself holds in both worlds, being a property
+    of the map and not of the search, so a rig that counted basins would have scored the old world
+    as correct.
+
+    **The other two seeds are transcribed and NOT measured, and the clause says so with a number.**
+    They differ from an own-height fallback only for a sector sharing no two-sided line, and five
+    maps contain none — `sectorsWithNoTwoSidedLine` is 0. So that clause is an assertion over two
+    constants: it inverts and fires and proves only that the figures are the figures. Stated rather
+    than left to look like coverage.
+
+    **`turboLower` is not `lowerFloor` at four times the speed.** It is the only case in
+    `EV_DoFloor` where a destination is adjusted after it is found:
+    `if (floordestheight != sec->floorheight) floordestheight += 8*FRACUNIT` (`p_floor.c:307-315`),
+    so a turbo-lowered platform stops eight units above the highest surrounding floor and leaves a
+    lip. Measured on both of episode one's reachable specials: 36 on E1M4 and 71 on E1M2 each take
+    a sector from 80 to -40 over a surrounding -48, a gap of exactly 8, in 30 tics. The reading is
+    the GAP and not the height, because a height agrees with a constant.
+
+    **The guard is a second clause because the two halves fail in opposite directions.** Without
+    the lip the platform sits flush; with the lip applied unconditionally a sector already at that
+    height is RAISED eight units. Both controls exist and each moves one reading
+    (`--control turbo-lower-has-no-lip`, `--control turbo-lower-always-lips`) — and the headline
+    clause holds through the second, since its two real sectors are not at rest.
+    `turboLowerAtRestTics` was declared as moving there and the gate refused the run: an 8-unit
+    rise at `FLOORSPEED * 4` takes two tics and so does the no-op, the thinker running once and
+    retiring, so the durations coincide and only the DISTANCE discriminates.
+
+    **It is its own kind and not a speed.** The four rows carrying it — 36, 70, 71 and 98, which is
+    exactly Doom's set, verified against `p_spec.c:642`, `:911` and `p_switch.c:415`, `:594` — were
+    told apart from a plain lower by their `speed` override, and a behaviour inferred from a speed
+    is a behaviour nothing declares. Special 102 is `lowerFloor` and correctly keeps no lip.
+
+    **`close30ThenOpen` waits `35*30` tics and reopens to its OWN ceiling.** Two differences, both
+    in `p_doors.c`: `door->topcountdown = 35*30` (`:144`) is thirty seconds where `VDOORWAIT` is
+    four, and `door->topheight = sec->ceilingheight` (`:314`) is read at spawn while the door is
+    still up, where every other kind takes `P_FindLowestCeilingSurrounding(sec) - 4*FRACUNIT`.
+    Giving this one the shared figure reopened it to a height it never closed from — on a sector
+    whose neighbours are higher, a door that opens FURTHER than it ever was.
+
+    **Both of those are unexercised here, and the census is the evidence.** Episode one carries no
+    special 16 and no 76, counted in the same sweep that found 7 of special 36 and 9 of 71, so the
+    zero is a reading rather than an absence of one.
