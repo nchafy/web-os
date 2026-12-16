@@ -415,10 +415,15 @@ one output.
 The evidence splits the rule in two (§1), and so does the code (2.7).
 
 **Functions get the error-level gate**, where the numbers are sourced and the defect is. Set it at
-**300 lines** — deliberately loose against ESLint's 50, detekt's 60 and Google's 40, because the
-point is to catch a 3,722-line `run`, not to relitigate every helper. Tighten later if it holds.
-This is the only size rule touching `src/bin/`, and it is satisfied there by `run` delegating to
-top-level functions in the same file.
+**50 lines**, which is ESLint's shipped default and sits between detekt's 60 and Google's 40 rather
+than inventing a figure. This is the only size rule touching `src/bin/`, and it is satisfied there
+by `run` delegating to top-level functions in the same file.
+
+The tree can afford it. Counting function definitions across `src/` while excluding control blocks,
+145 of 1,771 functions exceed 50 lines, which is 8 percent; at 40 it would be 204 and at 60 it would
+be 118, so the threshold is not near a cliff. `src/bin/doom.mjs` holds 27 of the 145 and
+`src/bin/files.mjs` 11. Under changed-files gating the existing 145 block nothing — they come due
+one at a time, when a function is next edited for another reason.
 
 **Files get a warn-level ceiling of 500**, as a proxy for single responsibility and not as a claim
 about defects, which Koru and Hatton rule out (§1). Configure it as d3plus does, with
@@ -429,9 +434,9 @@ Scope, per zone:
 
 | Zone | File ceiling | Function ceiling |
 | --- | --- | --- |
-| `src/kernel/`, `src/wm/`, `src/fs/`, `src/libos/`, `src/abi.mjs`, `www/` | 500, warn | 300, error |
-| `src/bin/` | exempt — the program contract forbids a second module | 300, error |
-| `scripts/` | 500, warn | 300, error |
+| `src/kernel/`, `src/wm/`, `src/fs/`, `src/libos/`, `src/abi.mjs`, `www/` | 500, warn | 50, error |
+| `src/bin/` | exempt — the program contract forbids a second module | 50, error |
+| `scripts/` | 500, warn | 50, error |
 | `bench/`, `scripts/checks/` | exempt as tests | exempt as tests |
 
 The test exemption cites SonarQube's `"scope": "Main"` (§1). The `src/bin/` exemption is
@@ -446,9 +451,13 @@ The 13 `src/bin/` files come last and are a `run`-decomposition job, not a split
 **Gate:** the linter in the hook and the workflow, with per-glob overrides for the exempt zones. No
 ratchet is needed: the ceiling applies to changed files, so existing overage blocks nothing.
 
-**Effort:** an afternoon for the gate; about a week for the 20 splittable files. The `src/bin/`
-decomposition is open-ended and should be taken one program at a time, as each is next touched for
-another reason. **Risk:** low for the gate, moderate for `abi.mjs` until spawn cost is measured.
+**Effort:** an afternoon for the gate; about a week for the 20 splittable files. The 145 over-length
+functions are open-ended and must not be taken as a project — one at a time, as each is next touched
+for another reason, is the whole point of gating changed code. **Risk:** low for the gate, moderate
+for `abi.mjs` until spawn cost is measured. The one risk worth naming for the 50-line ceiling is
+`src/bin/doom.mjs`, which holds 27 of the 145: it transcribes a known renderer, and a reviewer
+should expect per-function exemptions there rather than a decomposition that departs from the
+original's shape.
 
 ### Move 6 — Gate what can be gated, retire what cannot
 
@@ -568,7 +577,7 @@ clean, and a whitespace pass over 68,253 lines would bury every move above in di
 | `docs/CONSTRAINTS.md` | 7,362 lines, 97 percent chronicle | under 1,000, no time-named headings |
 | Style rules with a scanner | 4 of 7 | 6 of 7, S2 retired or delegated |
 | Splittable files over 500 lines | 20 files, 26,392 lines | 0 |
-| Longest function in `src/` | 3,722 lines (`files.mjs` `run`) | under 300 |
+| Functions over 50 lines in `src/` | 145 of 1,771, longest 3,722 | falls with every file touched |
 | Ceilings raised by a merge | 3 recorded | 0, or the ratchet replaced outright |
 
 The first three rows are the ones that matter. A bar that runs without being asked is the only kind
