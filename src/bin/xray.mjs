@@ -74,16 +74,16 @@ const POLL_MS = 100;
 const CEILING_MS = 600000;
 
 /**
- * HOW OFTEN THE HISTORY IS TOPPED UP, and this is the one thing in this window that costs syscalls
+ * How often the history is topped up, and this is the one thing in this window that costs syscalls
  * on a timer.
  *
- * **IT IS NOT A REFRESH OF THE VIEW AND IT MUST NOT MOVE THE CURSOR.** `/dev/trace` renders only
+ * **It is not a refresh of the view and it MUST NOT move the cursor.** `/dev/trace` renders only
  * the newest 256 records, so records the program never collects are GONE — and the owner's ask is
  * to be able to scroll "all the steps, including the ones since opening xray", which is only
  * possible if something keeps collecting them. So capture continues and BROWSING stays frozen: a
  * reader's step, scroll and drill-down are untouched by an append.
  *
- * 500 ms IS A TRADE AND THE CENSUS REPORTS BOTH SIDES OF IT. Faster costs more calls, which land in
+ * 500 ms is a trade and the census reports both sides of it. Faster costs more calls, which land in
  * the ring being read; slower risks the window lapping between appends, which loses records the
  * ring never dropped. `missed` is what says it happened, so the cadence is answerable from the
  * window rather than from this comment.
@@ -91,7 +91,7 @@ const CEILING_MS = 600000;
 const CAPTURE_MS = 500;
 
 /**
- * THE MOST RECORDS THE HISTORY KEEPS, and dropping the oldest is a THIRD kind of loss that this
+ * The most records the history keeps, and dropping the oldest is a THIRD kind of loss that this
  * program owns — distinct from the ring's `dropped` and from the reader's `missed`.
  *
  * A window left open for an hour on a busy desktop would otherwise grow without bound inside a
@@ -101,19 +101,19 @@ const CAPTURE_MS = 500;
  */
 const HISTORY_MAX = 20000;
 
-/** WHERE THE TRACE IS. `src/kernel/devfs.mjs`' own row, and this program holds no other route to
+/** Where the trace is. `src/kernel/devfs.mjs`' own row, and this program holds no other route to
  *  it. The LESSON directory is `std.LESSON_DIR` and is not spelled here: it is a userland
  *  convention with two readers (this program and `openerForPath`'s double-click route), so its one
  *  definition is `src/libos/std.mjs` beside `DOC_DIR`. */
 const TRACE_PATH = "/dev/trace";
 
-/* ── THE LAYOUT, IN CSS PIXELS ──────────────────────────────────────────────────────────────────
+/* ── The layout, in CSS pixels ──────────────────────────────────────────────────────────────────
  * Every number in this block is CSS px and `px` below is the one place they become surface px —
  * `src/bin/top.mjs`' rule, for its reason: a table is READ, so its metrics belong in the reader's
  * unit, and the same integer handed to `win_surface` is half the size on the reference display. */
 
 /**
- * THE CENSUS BAND: THREE FACTS, THREE BASELINES, DERIVED FROM ONE LEAD.
+ * The census band: three facts, three baselines, derived from one lead.
  *
  * The title, the snapshot's own accounting, and the loss/observer line. **It held two baselines and
  * crammed three facts onto them**: the title was drawn at `PAD - 3` and the accounting line at
@@ -124,10 +124,10 @@ const TRACE_PATH = "/dev/trace";
  * and at 13 px mono the pair want about 912 CSS px of a 482 px row, so they overlap at FULL length
  * by arithmetic rather than by accident.
  *
- * ONE LEAD AND NOT THREE CONSTANTS, so a band cannot grow without the rows below it moving:
+ * One lead and not three constants, so a band cannot grow without the rows below it moving:
  * `STEPS_TOP` is derived and every row metric reads it.
  */
-/* `DL_TEXT`'s `y` IS THE TOP OF THE TEXT AND NOT ITS BASELINE -- `src/wm/surface.mjs` sets
+/* `DL_TEXT`'s `y` is the top of the text and not its baseline -- `src/wm/surface.mjs` sets
    `textBaseline = "top"` before every run. So a row's extent is `y .. y + size`, and every figure
    in this block is derived against that. Reading it as a baseline is how the first repair of this
    band came out 3 px short and let the census lean into the timeline. */
@@ -140,7 +140,7 @@ const STATS_Y = TITLE_Y + CENSUS_LEAD;
 const CENSUS_Y = STATS_Y + CENSUS_LEAD;
 const CENSUS_H = CENSUS_Y + 11;
 /**
- * THE TIMELINE BAND: a scrub bar across the whole history, with the cursor's position on it.
+ * The timeline band: a scrub bar across the whole history, with the cursor's position on it.
  *
  * It exists because a step list can only ever show a screenful, and the history grows past that
  * immediately — so without a bar the only way to reach a moment is to hold an arrow key. The bar
@@ -153,13 +153,13 @@ const COLHEAD_H = 17;
 /** Where the step rows start. */
 const STEPS_TOP = CENSUS_H + TIMELINE_H + COLHEAD_H;
 /**
- * THE COLUMN HEADER'S BASELINE, DERIVED FROM ITS OWN BAND.
+ * The column header's baseline, derived from its own band.
  *
  * It was written `CENSUS_H + 2`, which ignores `TIMELINE_H` entirely and put the header 32 px above
  * where it belongs — straight across the scrub track. Measured on a real desktop: `STEP SEQ PROCESS
  * OPERATION RESULT us` drawn through the track's ticks, with the track's own end labels under it.
  *
- * **A BAND'S CONTENT MUST BE POSITIONED FROM THE BAND, NOT FROM THE BAND ABOVE IT.** `CENSUS_H + 2`
+ * **A band's content MUST be positioned from the band, not from the band above it.** `CENSUS_H + 2`
  * reads like the top of the second band and is the top of the second band; the header is in the
  * FOURTH. Deriving it back from `STEPS_TOP` means the three heights above it can change without
  * this moving on its own.
@@ -167,13 +167,13 @@ const STEPS_TOP = CENSUS_H + TIMELINE_H + COLHEAD_H;
 const COLHEAD_Y = STEPS_TOP - COLHEAD_H + 2;
 const ROW_H = 16;
 /**
- * THE BOTTOM BAND HAS TWO HEIGHTS, BECAUSE THE TEACHING IS A SEPARATE VIEW.
+ * The bottom band has two heights, because the teaching is a separate view.
  *
  * `LEARN_BAND_H` carries the lesson: the subject and its verdict, the citations, the prose, "try
- * it" and the line counter. `PLAIN_BAND_H` carries only the ANATOMY LINE — the `/proc` structure
+ * it" and the line counter. `PLAIN_BAND_H` carries only the anatomy line — the `/proc` structure
  * the step's call touched — which is inspector data and not tutorial text.
  *
- * **THE SPLIT IS THE OWNER'S**: *"the info blurb at the bottom should be separated. perhaps we can
+ * **The split is the owner's**: *"the info blurb at the bottom should be separated. perhaps we can
  * have a `--learn` view of xray that provides descriptions of things."* So the default window is a
  * tool and `--learn` is the tutorial, and the 150 CSS px the lesson wanted go to the step list —
  * about nine more steps on screen at the default size.
@@ -189,7 +189,7 @@ const PAD = 8;
 const TEXT_PX = 12;
 const TEXT_DY = 3;
 
-/** THE RIGHT-HAND PANE'S WIDTH, CSS px: the process list in STEPS mode and the selected process's
+/** The right-hand pane's width, CSS px: the process list in STEPS mode and the selected process's
  *  own facts in PROCESS mode. Fixed rather than proportional, for `top`'s column reason — the
  *  glyphs do not shrink with the box, so a pane that narrowed with the window would draw its rows
  *  over each other rather than showing fewer. */
@@ -213,29 +213,29 @@ const OUTLINE = 0x9fc6f0ff;
 /** The bottom band's paper and the right pane's, a shade off `PAPER` so a split reads as two
  *  regions without a second rule. */
 const BAND_PAPER = 0x141a21ff;
-/** THE TIMELINE'S TRACK: darker than the band so the refusal ticks on it read. */
+/** The timeline's track: darker than the band so the refusal ticks on it read. */
 const TRACK_FILL = 0x1d242dff;
-/** A FAILED CALL'S INK. A negative `r0` is an errno and is the one thing in the list a reader
+/** A failed call's ink. A negative `r0` is an errno and is the one thing in the list a reader
  *  scans for, so it gets the one warm colour — `src/bin/top.mjs`' zombie ink, for the same
  *  reason: the colour is the only way a table says that at a glance. */
 const FAIL_INK = 0xe8946cff;
-/** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise, so
+/** The observer's own records, dimmer than everything else. They are honest rows and not noise, so
  *  they are drawn rather than hidden — but a reader looking for what the SYSTEM did should not have
  *  to subtract this program by eye. */
 const SELF_INK = 0x6b7684ff;
-/** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
+/** A process that is inside a call at the current step — the amber of a thing in flight. */
 const INSIDE_INK = 0xc8b06cff;
 
 /**
  * THE FOUR VERDICTS AND THEIR MARKS, which are `docs/LEARNING-MODE.md` §7's own — `● live
  * ◐ partial ◑ inverted ○ absent`. A claim about THE SYSTEM.
  *
- * THE GLYPHS ARE NOT DRAWN AND THE WORD IS. `advanceWidth` prices printable ASCII only
+ * The glyphs are not drawn and the word is. `advanceWidth` prices printable ASCII only
  * (`ADV_CP_MIN..ADV_CP_MAX`), so `●` has no advance and a run containing one cannot be laid out.
  * The marks are kept here because they are the document's vocabulary and a reader of this file
  * should find them; `ink` is what the window actually distinguishes them by.
  *
- * `inverted` IS THE ONE THAT NEEDS SAYING: the mechanism exists here but runs the other way round
+ * `inverted` is the one that needs saying: the mechanism exists here but runs the other way round
  * from a native system — not missing, not faithful, reversed. It gets its own ink because a reader
  * who read it as `live` would carry the wrong lesson away.
  */
@@ -246,28 +246,28 @@ const VERDICTS = Object.freeze({
   absent: { mark: "○", ink: 0x8f9aa8ff },
 });
 
-/** THE THREE HONESTY CATEGORIES, `docs/LEARNING-MODE.md` §2's own. A claim about THE VIEW. An
+/** The three honesty categories, `docs/LEARNING-MODE.md` §2's own. A claim about the view. An
  *  array because the order is the document's and a lesson's value is matched against it. */
 const HONESTIES = Object.freeze(["instrumented", "emulated", "simulated"]);
 
-/** "NOTHING IS SELECTED", and it is -1 because **0 IS A REAL STEP NUMBER**. */
+/** "NOTHING IS SELECTED", and it is -1 because **0 is a real step number**. */
 const NO_SELECTION = -1;
 
-/** THE MARK FOR A FIGURE THAT IS NOT MEASURED, and it is `src/bin/files.mjs`' and
+/** The mark for a figure that is not measured, and it is `src/bin/files.mjs`' and
  *  `src/bin/top.mjs`' mark for the same question — a cell whose figure was never taken. An empty
  *  cell reads as a broken column and a `0` reads as a measurement. `CLAUDE.md` §Known second
  *  copies carries the third copy and what blocks the move. */
 const UNKNOWN_CELL = "—";
 
 /**
- * WHAT A SYSCALL'S FIRST ARGUMENT NAMES, so a step can be written as a sentence.
+ * What a syscall's first argument names, so a step can be written as a sentence.
  *
- * **THE TRACE CARRIES `a0` AND NOT ITS MEANING.** `src/kernel/trace.mjs` stores the first argument
+ * **The trace carries `a0` and not its meaning.** `src/kernel/trace.mjs` stores the first argument
  * on entry and the return on exit; what `a0` IS depends entirely on the call — a descriptor for
- * `read`, a pid for `kill`, a POINTER INTO THE SHARED BUFFER for `open`. So this table names the
+ * `read`, a pid for `kill`, a pointer into the shared buffer for `open`. So this table names the
  * ones that are meaningful to a reader and says NOTHING about the rest.
  *
- * **A ROW IS OMITTED RATHER THAN GUESSED, WHICH IS THE WHOLE POINT.** Printing `open(140737488)`
+ * **A row is omitted rather than guessed, which is the whole point.** Printing `open(140737488)`
  * would be a number with no referent dressed as an argument — the defect `src/bin/top.mjs` refuses
  * a CPU column for. A call with no row here is drawn as bare `open` and the reader is told nothing
  * instead of something false.
@@ -285,16 +285,16 @@ const ARG0_IS = Object.freeze({
   kill: "pid", waitpid: "pid", setpgid: "pid", getpgid: "pid",
 });
 
-/* ── THE STEP LIST'S COLUMNS, AS DATA ───────────────────────────────────────────────────────────
+/* ── The step list's columns, as data ───────────────────────────────────────────────────────────
  * A column is a header, an ANCHOR, an alignment, a character budget and a function of a step —
  * `top`'s shape, so the header cannot drift from the cell under it. `x` is a distance from the
  * left edge and `fromRight` from the right; a column declares exactly one and `colX` resolves it.
  *
- * `max` IS IN CHARACTERS AND IS NOT DECORATION: the renderer does not clip (see `clipTo`), so a
+ * `max` is in characters and is not decoration: the renderer does not clip (see `clipTo`), so a
  * cell longer than its room overruns its neighbour in silence. Measured on a real desktop before
  * these budgets existed: `2340 (enter lost)` ran out of a `RESULT` column priced for 16.5.
  *
- * `OPERATION` ABSORBS THE SLACK, because it is the sentence and the only cell that is prose. */
+ * `OPERATION` absorbs the slack, because it is the sentence and the only cell that is prose. */
 const COLUMNS = [
   { head: "STEP", x: 52, right: true, max: 7, of: (s) => String(s.step) },
   { head: "SEQ", x: 108, right: true, max: 10, of: (s) => String(s.seq) },
