@@ -101,7 +101,7 @@
    readers and the node CLI is the other, and the figures a decision rests on must not have two
    definitions. This file draws, and nothing else. */
 import {
-  TABLES, SIZE, needOf, divsOf, offsetsFor, optionB, movedBy,
+  TABLES, needOf, cellFor, divsOf, edgesOf, offsetsFor, optionB, movedBy,
 } from "./options.mjs";
 
 /** The strip's own furniture, in this page's pixels. None of it is the module's. */
@@ -126,8 +126,38 @@ const el = (name, attrs, text) => {
  * the module produced them -- the boxes and the boundaries come from the same override.
  */
 function strip(w, bud, divs, at, opts) {
-  const svg = el("svg", { width: w + 2, height: BAND_H, viewBox: `0 0 ${w + 2} ${BAND_H}` });
-  const edges = [0, ...divs.map((d) => d.pos), w];
+  /* Drawn in the TABLE's coordinate space and not the window's. Both views floor the width at their
+     own `TABLE_W`, so on a narrow window the table is wider than the window: the canvas is as wide
+     as whichever is larger, and the window's own edge is marked. */
+  const span = Math.max(w, opts.tableRight) + 2;
+  const svg = el("svg", { width: span, height: BAND_H, viewBox: `0 0 ${span} ${BAND_H}` });
+  /* The edges arrive from the caller, because Option B RECOMPUTES them rather than shifting the
+     divisions -- its own docstring carries why, and deriving them here from `divs` alone is what
+     drew a column of negative width. */
+  const edges = opts.edges;
+  const right = opts.tableRight;
+  /* The paper the table does not reach. Under Option B this is where a window's spare width goes,
+     and it is drawn as margin and NOT as the last column's box: a box holding the leftover looks
+     exactly like the dead gutter the option exists to remove. */
+  if (right < w - 1) {
+    svg.appendChild(el("rect", {
+      x: right + 0.5, y: BOX_Y - 4, width: w - right - 1, height: BOX_H + 8,
+      fill: "#191b1f",
+    }));
+    if (w - right > 54) {
+      svg.appendChild(el("text", {
+        x: right + (w - right) / 2, y: BOX_Y + 15, "text-anchor": "middle",
+        fill: "#6f7680", "font-size": 10,
+      }, `${Math.round(w - right)} px margin`));
+    }
+  }
+  /* The window's own right edge, where the table runs past it. The views floor their width, so this
+     is the view's declared minimum showing through and not a layout fault. */
+  if (right > w + 1) {
+    svg.appendChild(el("line", {
+      x1: w + 0.5, y1: 0, x2: w + 0.5, y2: BAND_H, stroke: "#8a4b4b", "stroke-dasharray": "3 3",
+    }));
+  }
   for (let i = 0; i < bud.length; i += 1) {
     const b = bud[i];
     const x0 = edges[i];
@@ -155,11 +185,12 @@ function strip(w, bud, divs, at, opts) {
     svg.appendChild(el("text", {
       x: at[i], y: HEAD_Y, "text-anchor": b.right ? "end" : "start", fill: "#e3e6ea",
     }, b.head));
-    /* The characters the box affords, as the run the column would cut to. */
+    /* One sample cell, cut to the characters the box affords. The cut is the module's `chars`, so
+       what a reader sees clipped here is what the view would clip. */
     svg.appendChild(el("text", {
       x: at[i], y: BOX_Y + 16, "text-anchor": b.right ? "end" : "start",
-      fill: "#8d939b", "font-size": 10,
-    }, "#".repeat(Math.max(0, Math.min(b.chars, 40)))));
+      fill: "#9aa6b4",
+    }, cellFor(opts.tableId, b)));
   }
   for (const d of divs) {
     svg.appendChild(el("line", {
@@ -199,7 +230,8 @@ function draw() {
     const restBud = table.bud(w, {});
     const restDivs = divsOf(table, w, {});
     const ids = restDivs.map((r) => r.id);
-    const b = optionB(restBud);
+    const b = optionB(restBud, restDivs,
+      edgesOf(table, w, restBud, restDivs)[0], table.right(w));
 
     const sec = document.createElement("section");
     const h2 = document.createElement("h2");
@@ -220,10 +252,10 @@ function draw() {
       r.className = "readout";
 
       if (model === "b") {
-        const divs = restDivs.map((x, i) => ({
-          id: x.id, pos: i + 1 >= b.t ? x.pos - b.shift : x.pos,
+        const divs = restDivs.map((x, i) => ({ id: x.id, pos: b.edges[i + 1] }));
+        wrap.appendChild(strip(w, restBud, divs, b.at, {
+          held: null, edges: b.edges, tableRight: b.tableRight, tableId: table.id,
         }));
-        wrap.appendChild(strip(w, restBud, divs, b.at, { held: null }));
         r.textContent = `the dead gutter goes: the right-flush group moves ${
           Math.round(b.shift)} px left and the table keeps that much right margin, so the first `
           + "pixel of a drag counts at every boundary. Figures stop being flush to the window "
@@ -233,7 +265,9 @@ function draw() {
         const bud = table.bud(w, off);
         const divs = divsOf(table, w, off);
         wrap.appendChild(strip(w, bud, divs, bud.map((x) => x.at), {
-          held: held && held.id,
+          held: held && held.id, tableId: table.id,
+          edges: edgesOf(table, w, bud, divs),
+          tableRight: table.right(w),
           drag: (d, ev) => {
             const x0 = ev.clientX;
             const from = held && held.id === d.id ? held.d : 0;
