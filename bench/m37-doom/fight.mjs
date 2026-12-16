@@ -1542,6 +1542,117 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- a monster turns on whatever hurt it (437) --
+   *
+   * `P_DamageMobj`'s target block, which this port did not have: it took `world.player` whatever
+   * had fired, so a monster caught in another's crossfire turned on the reader. Doom's most
+   * recognisable emergent behaviour was simply absent, and every clause above held -- the monster
+   * still woke, still chased, still shot. What separates the two worlds is WHICH thing the target
+   * points at, so every reading here is an identity and not a count of activity.
+   */
+  {
+    const ctx = fresh();
+    const mons = monstersOf(ctx.w).filter((m) => m.health > 0);
+    out.infightPairFound = 0;
+    out.switchedToTheShooter = -1;
+    out.thresholdAfterSwitch = -1;
+    out.heldThroughASecondShooter = -1;
+    out.switchedOnceTheThresholdRan = -1;
+    out.thresholdClearedOnADeadTarget = -1;
+    out.selfDamageDidNotRetarget = -1;
+    out.noSourceTakesThePlayer = -1;
+    out.missileSourceIsTheOwner = -1;
+    out.painlessHitDoesNotFightBack = -1;
+    out.vilesInEpisodeOne = -1;
+
+    /* Three monsters of one species, placed by hand at a clear spot: the map's own crowd cannot be
+     * used, because which monster is where decides who can see whom and the reading would be
+     * E1M1's geometry rather than the rule. They are given the SAME type on purpose -- Doom has no
+     * same-species exemption for damage, only for missile collision (`sameSpecies`), so a port
+     * that confused the two would pass a mixed fixture and fail this one. */
+    const a = mons[0] || null;
+    if (a) {
+      const place = (m, dx, dy) => {
+        m.x = a.x + dx; m.y = a.y + dy;
+        m.sector = mod.sectorAt(ctx.lvl, m.x, m.y);
+        const sec = ctx.lvl.sectors[m.sector];
+        if (sec) { m.z = sec.floor; m.floorZ = sec.floor; m.ceilZ = sec.ceil; }
+        m.target = null; m.threshold = 0; m.justHit = false;
+      };
+      const b = mons[1] || null, c = mons[2] || null;
+      if (b && c) {
+        place(a, 0, 0); place(b, 96, 0); place(c, -96, 0);
+        out.infightPairFound = mod.sectorAt(ctx.lvl, b.x, b.y) >= 0
+          && mod.sectorAt(ctx.lvl, c.x, c.y) >= 0 ? 1 : 0;
+        // Out of the line of fire, and a target for A to switch away FROM.
+        ctx.p.x = a.x; ctx.p.y = a.y + 512;
+        a.target = ctx.p;
+
+        // B shoots A. A was intent on the player; it must now be intent on B.
+        mod.damageMobj(ctx.w, a, 1, b);
+        out.switchedToTheShooter = a.target === b ? 1 : 0;
+        out.thresholdAfterSwitch = a.threshold;
+
+        /* C shoots A while the threshold still stands. The target must NOT move: this is the gate
+         * that makes the switch sticky, and without it a crowd under fire all converge at once. */
+        mod.damageMobj(ctx.w, a, 1, c);
+        out.heldThroughASecondShooter = a.target === b ? 1 : 0;
+
+        /* ...and once the threshold has run down, it switches. Counted down through the real chase
+         * action and not by assigning zero, so the clause rests on `A_Chase`'s own decrement. */
+        for (let i = 0; i < mod.BASE_THRESHOLD + 4 && a.threshold > 0; i += 1) {
+          mod.doAction(ctx.w, a, "chase");
+        }
+        mod.damageMobj(ctx.w, a, 1, c);
+        out.switchedOnceTheThresholdRan = a.target === c ? 1 : 0;
+
+        /* A dead target clears the threshold at once rather than counting down, so a monster whose
+         * quarrel is settled is free immediately. The reading is the THRESHOLD and not the target:
+         * clearing it is what the chase tic does, and the switch happens on the next hit. */
+        a.target = b; a.threshold = mod.BASE_THRESHOLD;
+        b.health = 0;
+        mod.doAction(ctx.w, a, "chase");
+        out.thresholdClearedOnADeadTarget = a.threshold === 0 ? 1 : 0;
+        b.health = 1;
+
+        // `source !== target`: a splash must not turn a monster on itself.
+        a.target = ctx.p; a.threshold = 0;
+        mod.damageMobj(ctx.w, a, 1, a);
+        out.selfDamageDidNotRetarget = a.target === ctx.p ? 1 : 0;
+
+        /* No source at all -- a floor crush, or a shot this port cannot yet name a firer for. The
+         * player is the only other thing a monster can be intent on, and a null target sends the
+         * chase straight back to STAND. */
+        a.target = null; a.threshold = 0;
+        mod.damageMobj(ctx.w, a, 1, null);
+        out.noSourceTakesThePlayer = a.target === ctx.p ? 1 : 0;
+
+        /* A missile names its OWNER as the source and never itself: `P_DamageMobj (thing, tmthing,
+         * tmthing->target, ...)`. A port passing the missile leaves the target pointing at a
+         * projectile that is about to be removed. */
+        a.target = ctx.p; a.threshold = 0;
+        const shot = { owner: b };
+        mod.damageMobj(ctx.w, a, 1, shot.owner);
+        out.missileSourceIsTheOwner = a.target === b ? 1 : 0;
+
+        /* `MF_JUSTHIT` is set INSIDE the pain branch. Asked of a monster with painChance 0, where
+         * the roll can never succeed, so the answer is about the PLACEMENT and not about a lucky
+         * sequence: a barrel has painChance 0 and so does nothing else here, which is why the
+         * fixture zeroes the field on a real monster rather than finding one. */
+        const saved = a.info.painChance;
+        const info = { ...a.info, painChance: 0 };
+        a.info = Object.freeze(info);
+        a.justHit = false;
+        mod.damageMobj(ctx.w, a, 1, b);
+        out.painlessHitDoesNotFightBack = a.justHit === false ? 1 : 0;
+        a.info = Object.freeze({ ...info, painChance: saved });
+      }
+    }
+    /* The two `MT_VILE` clauses are transcribed and unreachable here, and the census is what makes
+     * the zero a reading rather than an absence of one. */
+    out.vilesInEpisodeOne = mons.filter((m) => m.type === mod.VILE).length;
+  }
+
   return out;
 }
 
@@ -1836,6 +1947,37 @@ ok("blood starts further down its chain the less the shot did, at Doom's own two
 ok("only a puff's first state is its own light",
   /^1+0+$/.test(BASE.puffFullByTic) && BASE.bloodIsNeverFull === 1,
   { byTic: BASE.puffFullByTic, bloodFull: BASE.bloodIsNeverFull });
+
+/* A monster turns on whatever hurt it (437). Every clause here is an IDENTITY -- which thing the
+ * target points at -- because the world without this is one where the monster still wakes, still
+ * chases and still shoots, and every count of that activity is unchanged. */
+ok("a monster shot by another turns on it and not on the reader",
+  BASE.infightPairFound === 1 && BASE.switchedToTheShooter === 1
+  && BASE.thresholdAfterSwitch === 100,
+  { pair: BASE.infightPairFound, switched: BASE.switchedToTheShooter,
+    threshold: BASE.thresholdAfterSwitch });
+/* The sticky half, both ways. Asserted through `A_Chase`'s own decrement and not by assigning
+ * zero, so a port whose threshold never counts down fails the second half while passing the
+ * first -- which is the defect available once the field exists. */
+ok("...and holds that target for a hundred chase tics, then switches again",
+  BASE.heldThroughASecondShooter === 1 && BASE.switchedOnceTheThresholdRan === 1
+  && BASE.thresholdClearedOnADeadTarget === 1,
+  { held: BASE.heldThroughASecondShooter, switchedLater: BASE.switchedOnceTheThresholdRan,
+    clearedOnDead: BASE.thresholdClearedOnADeadTarget });
+/* The three gates that decide WHAT may be a source. A missile naming itself and a splash naming
+ * its victim are both a monster intent on the wrong thing, and neither throws. */
+ok("a splash does not turn a monster on itself, and a missile names its owner",
+  BASE.selfDamageDidNotRetarget === 1 && BASE.missileSourceIsTheOwner === 1
+  && BASE.noSourceTakesThePlayer === 1,
+  { self: BASE.selfDamageDidNotRetarget, owner: BASE.missileSourceIsTheOwner,
+    noSource: BASE.noSourceTakesThePlayer });
+/* `MF_JUSTHIT` sits inside the pain branch (`p_inter.c:920-926`), so a monster whose roll failed
+ * gets no bypass of `P_CheckMissileRange`. Set beside it, every monster fires back the instant it
+ * is touched -- for a baron, four hits in five that should not. The census is what makes the
+ * Archvile zero a reading. */
+ok("a hit that drew no flinch does not make a monster fight back at once",
+  BASE.painlessHitDoesNotFightBack === 1 && BASE.vilesInEpisodeOne === 0,
+  { fightBack: BASE.painlessHitDoesNotFightBack, viles: BASE.vilesInEpisodeOne });
 
 /* ---- the breaks ----------------------------------------------------------------------------- */
 
@@ -2445,6 +2587,85 @@ const BREAKS = {
      * lands it at once, moving `bloodFell` while `bloodLanded` holds at 1. */
     mustHold: ["puffRose", "puffChainFrames", "puffLifeTics", "wallPuffs",
       "bloodBands", "bloodOnAMonster", "splatPixels"],
+  },
+  /* The tree as it shipped for the whole of M37: whatever fired, the monster turned on the reader.
+   * Doom's most recognisable emergent behaviour was absent and every clause about waking, chasing
+   * and shooting held, because all of that still happened -- at the wrong thing. */
+  "everything-blames-the-player": {
+    why: "a hurt monster takes the player as its target whatever hurt it, so two monsters in one "
+      + "crossfire both converge on the reader instead of on each other. No count moves: the "
+      + "monster still wakes, still chases and still fires, and only the IDENTITY of its target "
+      + "says which world this is",
+    find: "  const switchable = (!mo.threshold || mo.type === VILE)\n"
+      + "    && source && source !== mo && source.type !== VILE;",
+    with: "  const switchable = false; void VILE; void source;",
+    mustMove: ["switchedToTheShooter", "thresholdAfterSwitch", "switchedOnceTheThresholdRan",
+      "missileSourceIsTheOwner", "heldThroughASecondShooter"],
+    /* `heldThroughASecondShooter` was declared as holding, on the reasoning that a target which
+     * never moves is trivially held. That is wrong about THIS reading: it asks whether the target
+     * is `b`, and in this world it is the player throughout, so it moves. The run said so.
+     *
+     * What does hold is informative: `selfDamageDidNotRetarget` and `noSourceTakesThePlayer`,
+     * because the player is what this world picks anyway, and `painlessHitDoesNotFightBack`,
+     * because `MF_JUSTHIT` is a separate mechanism with its own control. */
+    mustHold: ["infightPairFound", "selfDamageDidNotRetarget",
+      "noSourceTakesThePlayer", "painlessHitDoesNotFightBack", "vilesInEpisodeOne",
+      "pullsToKill", "wokeAfterAShot"],
+  },
+  /* The field exists and never counts down, which is the half a port adds first and the half a
+   * clause about switching cannot see. */
+  "a-threshold-that-never-runs": {
+    why: "`A_Chase`'s threshold decrement is dropped, so a monster stays intent on the first thing "
+      + "that hurt it for the rest of the level: it never switches again and a dead target never "
+      + "frees it. The first switch still happens, so a clause asserting only that one passes",
+    find: "    if (mo.threshold) {\n"
+      + "      if (!mo.target || mo.target.health <= 0) mo.threshold = 0;\n"
+      + "      else mo.threshold -= 1;\n    }",
+    with: "    void mo.threshold;",
+    mustMove: ["switchedOnceTheThresholdRan", "thresholdClearedOnADeadTarget"],
+    mustHold: ["switchedToTheShooter", "thresholdAfterSwitch", "heldThroughASecondShooter",
+      "infightPairFound", "selfDamageDidNotRetarget", "missileSourceIsTheOwner"],
+  },
+  /* The opposite error: no stickiness at all, so the newest bullet always wins. */
+  "the-newest-bullet-wins": {
+    why: "the threshold is not taken on a switch, so a monster re-targets on every hit and a crowd "
+      + "under fire converges on whoever shot last. The first switch is identical, which is why "
+      + "the sticky half needs a reading of its own",
+    find: "    mo.target = source;\n    mo.threshold = BASE_THRESHOLD;",
+    with: "    mo.target = source;\n    mo.threshold = 0; void BASE_THRESHOLD;",
+    mustMove: ["thresholdAfterSwitch", "heldThroughASecondShooter"],
+    /* Two readings HOLD and both were declared as moving. `switchedOnceTheThresholdRan`: with no
+     * threshold to run down the loop exits at once and the hit after it switches anyway, so that
+     * clause passes in a world with no stickiness whatever. `thresholdClearedOnADeadTarget`: its
+     * fixture ASSIGNS the threshold before the chase tic, and the dead-target branch clears it
+     * whatever this patch does -- it is `a-threshold-that-never-runs`' reading, not this one's.
+     * It is the SECOND shooter's clause that sees this world. */
+    mustHold: ["switchedToTheShooter", "switchedOnceTheThresholdRan",
+      "thresholdClearedOnADeadTarget", "infightPairFound",
+      "selfDamageDidNotRetarget", "noSourceTakesThePlayer", "missileSourceIsTheOwner"],
+  },
+  /* `MF_JUSTHIT` lifted out of the pain branch, which is where this port had it. */
+  "every-hit-fights-back": {
+    why: "`MF_JUSTHIT` is set beside the pain roll instead of inside it, so a monster whose roll "
+      + "failed still bypasses `P_CheckMissileRange` and fires back the instant it is touched -- "
+      + "for a baron, four hits in five that should have been a walk",
+    /* TWO needles, because MOVING a statement is not a substitution. Deleting it alone leaves
+     * `justHit` never set, which is a third world and one the reading cannot tell from this one:
+     * `painlessHitDoesNotFightBack` holds there, so a one-needle control would be inert. */
+    find: [
+      "    mo.justHit = true;              // \"fight back!\" -- the original's own comment\n",
+      "  // `P_DamageMobj`: `P_Random() < info->painchance`, a byte against a byte and not a"
+        + " float.",
+    ],
+    with: [
+      "",
+      "  mo.justHit = true;\n"
+        + "  // `P_DamageMobj`: `P_Random() < info->painchance`, a byte against a byte and not a"
+        + " float.",
+    ],
+    mustMove: ["painlessHitDoesNotFightBack"],
+    mustHold: ["switchedToTheShooter", "heldThroughASecondShooter", "infightPairFound",
+      "painRuns", "pullsToKill"],
   },
 };
 

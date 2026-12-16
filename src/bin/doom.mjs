@@ -2989,6 +2989,12 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
        * reaches `P_SpawnPuff` from two unrelated branches -- a wall, and a thing that does not
        * bleed -- and a port that drew blood on a barrel would be right about the count. */
       puffsOnWalls: 0, puffsOnThings: 0, bloodDrops: 0, splatsSpent: 0,
+      /* Monster infighting, counted in two: `infights` is a monster that turned on another from
+       * no target or from another monster, `infightsTurned` one that was intent on the PLAYER and
+       * has now switched away. The second is the figure a reader feels -- it is pressure coming
+       * off them -- and a single count cannot distinguish it from two monsters who never had
+       * anything to do with the reader quarrelling in a far room (437). */
+      infights: 0, infightsTurned: 0,
       /* `P_ChangeSwitchTexture`'s two halves, counted apart: a press and the swap back a
        * repeatable switch makes `BUTTONTIME` later (423). */
       switchesFlipped: 0, switchesReset: 0,
@@ -4121,7 +4127,8 @@ function teleportMove(world, thing, x, y) {
   }
   for (const other of victims) {
     if (other === world.player) damagePlayer(world, other, 10000);
-    else damageMobj(world, other, 10000);
+    // `P_DamageMobj (thing, tmthing, tmthing, 10000)`: the stomper is both inflictor and source.
+    else damageMobj(world, other, 10000, thing);
     stomped += 1;
   }
   const sec = sectorAt(level, x, y);
@@ -4831,6 +4838,11 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
       reaction: info.reaction,
       moveDir: -1,
       moveCount: 0,
+      /* `threshold`: tics still owed to whatever last hurt this one. Zero on spawn, which is
+       * `A_Look`'s own "any shot will wake up" (`p_enemy.c:608`). */
+      threshold: 0,
+      justHit: false,
+      justAttacked: false,
       // `mon` is the row's own: a barrel is a mobj with no AI (415).
       monster: info.mon !== false,
       float: Boolean(sprite && sprite.float),
@@ -5228,6 +5240,8 @@ export function doAction(world, mo, action) {
      * that cannot see is left holding a target it will not act on until `P_LookForPlayers` either
      * confirms it or the monster is hurt. Transcribed rather than tidied.
      */
+    // `A_Look`'s first line: `actor->threshold = 0; // any shot will wake up` (`p_enemy.c:608`).
+    mo.threshold = 0;
     const heard = world.soundTarget[mo.sector];
     if (heard && heard.health > 0) {
       mo.target = heard;
@@ -5280,6 +5294,16 @@ export function doAction(world, mo, action) {
 
   if (action === "chase") {
     if (!mo.target) { setPhase(mo, MOBJ.STAND); return; }
+    /* `A_Chase`'s "modify target threshold" (`p_enemy.c:680-690`), verbatim. The threshold is how
+     * long a monster stays intent on whatever last hurt it: `P_DamageMobj` sets it to
+     * `BASETHRESHOLD` and this counts it down one per chase tic. A dead target clears it at once
+     * rather than counting down, so a monster whose quarrel is settled is free to switch
+     * immediately. Without this the target flips on every single hit, and a crowd under fire all
+     * turn on the player together -- which is the opposite of what the mechanism is for. */
+    if (mo.threshold) {
+      if (!mo.target || mo.target.health <= 0) mo.threshold = 0;
+      else mo.threshold -= 1;
+    }
     const dx = mo.target.x - mo.x, dy = mo.target.y - mo.y;
     const dist = Math.hypot(dx, dy);
     // Melee first, then missile: a monster with both prefers the claw when it can reach.
@@ -5824,7 +5848,21 @@ export function dropFrom(world, mo) {
   return item;
 }
 
-export function damageMobj(world, mo, damage) {
+/**
+ * `BASETHRESHOLD` (`p_local.h:61`): how many chase tics a monster stays intent on what last hurt
+ * it. 100 tics is about three seconds at Doom's rate, which is long enough for a quarrel between
+ * two monsters to run its course rather than being interrupted by the next stray bullet.
+ */
+export const BASE_THRESHOLD = 100;
+
+/** `MT_VILE`'s doomednum. The Archvile is the one type that both ignores its own threshold and may
+ *  never be turned on by another monster's fire (`p_inter.c:908-910`), because it resurrects the
+ *  dead and a resurrected monster would otherwise make it a target. Episode one contains none --
+ *  `bench/m37-doom/fight.mjs` counts the census -- so the two clauses are transcribed and their
+ *  unreachability is stated rather than left as an unexplained absence. */
+export const VILE = 64;
+
+export function damageMobj(world, mo, damage, source = null) {
   if (!mo || mo.phase === MOBJ.GONE || mo.health <= 0) return { hit: false };
   mo.health -= damage | 0;
   /* `P_DamageMobj`, in order: the pain roll, then `target->reactiontime = 0; // we're awake now`,
@@ -5836,11 +5874,11 @@ export function damageMobj(world, mo, damage) {
    *
    * `MF_JUSTHIT` is the other half: `P_CheckMissileRange` returns true at once for a monster that
    * was just hit, bypassing both the reaction time and the distance roll, so a monster shot from
-   * across a room fires back rather than walking first. */
+   * across a room fires back rather than walking first. **It is set INSIDE the pain branch and not
+   * beside it** (`p_inter.c:920-926`), so a monster whose pain roll failed does not get the
+   * bypass -- which for a baron is four hits in five. Set unconditionally it makes every monster
+   * fire back the instant it is touched, which is a different game. */
   mo.reaction = 0;
-  mo.justHit = true;
-  if (!mo.target) { mo.target = world.player; world.stats.woke += 1; }
-  if (mo.phase === MOBJ.STAND) { setPhase(mo, MOBJ.WALK); world.stats.woke += 1; }
   if (mo.health <= 0) {
     world.stats.killed += 1;
     /* `P_KillMobj`: "target->flags &= ~(MF_SHOOTABLE|MF_FLOAT|MF_SKULLFLY);" and then
@@ -5855,10 +5893,51 @@ export function damageMobj(world, mo, damage) {
   }
   // `P_DamageMobj`: `P_Random() < info->painchance`, a byte against a byte and not a float.
   if (mo.info.painChance > 0 && pRandom(world.rnd) < mo.info.painChance) {
+    mo.justHit = true;              // "fight back!" -- the original's own comment
     const act = setPhase(mo, MOBJ.PAIN);
     world.stats.flinched += 1;
     if (act) doAction(world, mo, act);
   }
+
+  /* The target block (`p_inter.c:906-915`), which is where monster INFIGHTING comes from and which
+   * this port did not have: it took `world.player` as the new target whatever had fired, so a
+   * monster caught in another's crossfire turned on the reader instead of on its neighbour. Doom's
+   * most recognisable emergent behaviour was absent, and nothing anywhere said so -- the monster
+   * still woke, still chased, still shot, so every clause about waking and attacking held.
+   *
+   *     if ((!target->threshold || target->type == MT_VILE)
+   *          && source && source != target && source->type != MT_VILE) {
+   *         target->target = source;
+   *         target->threshold = BASETHRESHOLD;
+   *         if (target->state == &states[target->info->spawnstate]
+   *             && target->info->seestate != S_NULL)
+   *             P_SetMobjState (target, target->info->seestate);
+   *     }
+   *
+   * Four gates and each one changes the answer. `!threshold` is what makes the switch STICKY --
+   * a monster already intent on something keeps it for 100 chase tics, so a crowd under fire does
+   * not all converge on the reader. `source !== target` stops a splash turning a monster on
+   * itself. The two `MT_VILE` clauses are transcribed and unreachable in episode one.
+   *
+   * The promotion out of the spawn state is NOT inside the pain branch, which is 403: a monster
+   * whose pain roll failed was left holding a target it never acted on, standing on its idle
+   * frames with its health visibly down. */
+  const switchable = (!mo.threshold || mo.type === VILE)
+    && source && source !== mo && source.type !== VILE;
+  if (switchable) {
+    const wasPlayer = mo.target === world.player;
+    mo.target = source;
+    mo.threshold = BASE_THRESHOLD;
+    if (source !== world.player && !wasPlayer) world.stats.infights += 1;
+    else if (source !== world.player) world.stats.infightsTurned += 1;
+  } else if (!mo.target) {
+    /* No source to switch to -- a floor crush, or a shot whose firer this port cannot name yet.
+     * The player is the only other thing a monster can be intent on here, and leaving the target
+     * null would send the chase straight back to STAND. */
+    mo.target = world.player;
+    world.stats.woke += 1;
+  }
+  if (mo.phase === MOBJ.STAND) { setPhase(mo, MOBJ.WALK); world.stats.woke += 1; }
   return { hit: true, killed: false };
 }
 
@@ -6112,7 +6191,7 @@ export function lineAttack(world, from, angle, range, slope, damage) {
       const r = damagePlayer(world, th, damage);
       return { hit: true, at: dist, target: th, player: true, took: r.took, dead: r.dead };
     }
-    const r = damageMobj(world, th, damage);
+    const r = damageMobj(world, th, damage, from);
     return { hit: true, at: dist, target: th, killed: Boolean(r.killed) };
   }
   return { hit: false, reach };
@@ -6154,11 +6233,10 @@ export function radiusAttack(world, spot, source, damage) {
     const amount = damage - dist;
     const r = th === world.player
       ? damagePlayer(world, th, amount)
-      : damageMobj(world, th, amount);
+      : damageMobj(world, th, amount, source);
     out.hit += 1;
     out.damage += r.took !== undefined ? r.took : amount;
   }
-  void source;   // `bombsource` is `P_DamageMobj`'s target switching, which is still owed (412).
   world.stats.splashHits += out.hit;
   world.stats.splashDamage += out.damage;
   return out;
@@ -7239,7 +7317,10 @@ export function runMissiles(world) {
             world.stats.hits += 1;
             world.stats.damage += r.took;
           } else {
-            damageMobj(world, struck, dmg);
+            /* `P_DamageMobj (thing, tmthing, tmthing->target, ...)`: the source is the missile's
+             * OWNER and not the missile, so a fireball turns its target on the monster that threw
+             * it rather than on a projectile that no longer exists. */
+            damageMobj(world, struck, dmg, m.owner);
           }
           explodeMissile(world, m);
         }

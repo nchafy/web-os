@@ -6691,3 +6691,50 @@ and
     `bench/m37-doom/fight.mjs` is the gate: 80 clauses and five new controls. `door-to-own-ceiling`
     in `bench/m37-doom/specials.mjs` was repointed in the same change — 435 split the expression its
     needle named, and the rig refused the run (exit 4) rather than reading an unpatched tree.
+
+437. **A hurt monster turned on the reader whatever had hurt it, so there was no infighting.**
+    `P_DamageMobj`'s target block (`p_inter.c:906-915`) sets `target->target = source`; this port
+    set `world.player`. Doom's most recognisable emergent behaviour — a crowd tearing itself apart
+    in a crossfire — was simply absent, and no clause saw it, because the monster still woke, still
+    chased and still fired. All of that happened, at the wrong thing. Every reading added for this
+    is an IDENTITY, not a count of activity.
+
+    The block is four gates and each one changes the answer:
+
+    - **`!target->threshold` is what makes a switch STICKY.** `threshold` is set to `BASETHRESHOLD`
+      (100, `p_local.h:61`) on a switch and counted down one per chase tic by `A_Chase`
+      (`p_enemy.c:680-690`), so a monster already intent on something keeps it for about three
+      seconds. Without it a crowd under fire all converge on whoever shot last, which is the
+      opposite of the mechanism's purpose (`--control the-newest-bullet-wins`).
+    - **A dead target clears the threshold at once rather than counting it down**, so a monster
+      whose quarrel is settled is free immediately. The decrement and the clear are separate
+      failures: a port that takes the threshold but never runs it leaves a monster intent on its
+      first attacker for the rest of the level (`--control a-threshold-that-never-runs`).
+    - **`source != target`**, so a splash does not turn a monster on itself.
+    - **The two `MT_VILE` clauses are transcribed and unreachable here.** Episode one contains no
+      Archvile, counted as `vilesInEpisodeOne` so the zero is a reading rather than an absence of
+      one.
+
+    **A missile's source is its OWNER and never the missile**: `P_DamageMobj (thing, tmthing,
+    tmthing->target, ...)` (`p_map.c`). A port passing the projectile leaves a monster intent on a
+    thing that is about to be removed.
+
+    **`MF_JUSTHIT` is set INSIDE the pain branch, not beside it** (`p_inter.c:920-926`). It is what
+    makes `P_CheckMissileRange` return true at once, so a monster whose pain roll failed gets no
+    bypass — for a baron, four hits in five. This port set it unconditionally
+    (`--control every-hit-fights-back`, which needs TWO needles, because moving a statement is not
+    a substitution: deleting it alone leaves a third world the reading cannot tell from the right
+    one).
+
+    **Two of the four controls were declared wrongly and the runs corrected both.**
+    `everything-blames-the-player` was declared to hold `heldThroughASecondShooter` on the
+    reasoning that a target which never moves is trivially held; that is wrong about this reading,
+    which asks whether the target is the first shooter, and in that world it is the player
+    throughout. `the-newest-bullet-wins` was declared to move `thresholdClearedOnADeadTarget`; its
+    fixture assigns the threshold before the chase tic and the dead-target branch clears it
+    whatever the patch does, so the reading belongs to the other control.
+
+    The count is published in two — `infights` for a monster that turned on another from no target
+    or from another monster, `infightsTurned` for one that was intent on the PLAYER and has now
+    switched away. The second is the figure a reader feels, and one count cannot tell it from two
+    monsters quarrelling in a far room. `bench/m37-doom/fight.mjs` is the gate: 84 clauses.
