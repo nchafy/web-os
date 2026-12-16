@@ -2073,6 +2073,38 @@ export const STEP_HEIGHT = 24;
 export const PLAYER_RADIUS = 16;
 export const PLAYER_HEIGHT = 56;
 export const VIEW_HEIGHT = 41;
+/** `MAXBOB`, `0x100000` in `p_user.c:49`, which is 16 units. The CAP on the walk cycle's swing, and
+ *  the reason a running player's eye does not swing twice as far as a walking one. */
+export const MAXBOB = 16;
+
+/** `FINEANGLES` and `FINEMASK`, the fine angle table's size. The bob reads it, so its size is the
+ *  bob's period and not a detail. */
+export const BOB_FINEANGLES = 8192;
+
+/**
+ * The bob's advance per tic: `FINEANGLES/20`, which is INTEGER division and so 409, not 409.6.
+ *
+ * The expression is `angle = (FINEANGLES/20*leveltime) & FINEMASK`, and writing it as a period of
+ * exactly 20 tics -- `sin(2*PI*leveltime/20)` -- is the plausible simplification that is wrong.
+ * 409 * 20 is 8180 and not 8192, so the cycle is 20.03 tics and the phase slips 12/8192 of a turn
+ * every twenty. Over a minute of walking the two forms are a third of a cycle apart.
+ */
+export const BOB_PER_TIC = Math.floor(BOB_FINEANGLES / 20);
+
+/** `4*FRACUNIT`: how far below the ceiling the eye is held. Doom clamps the eye rather than the
+ *  body, so a player under a descending ceiling sees it arrive. */
+export const VIEW_CEILING_GAP = 4;
+
+/** `FRACUNIT/4`: what `deltaviewheight` gains each tic it is non-zero, which is what makes the
+ *  climb back to 41 an ease rather than a ramp. */
+export const DELTA_VIEW_STEP = 1 / 4;
+
+/** `>>3` in `p_mobj.c:256` and `:306`. Both divisions are EXACT rather than truncating here:
+ *  `momz` is always an integer multiple of `GRAVITY` and `VIEWHEIGHT - viewheight` is always a
+ *  multiple of `DELTA_VIEW_STEP`, so the fixed-point shift loses nothing either side. Stated
+ *  because a shift that truncates and a division that does not are the same line of code. */
+export const VIEW_SHIFT = 8;
+
 /** `GRAVITY` (`p_local.h:53`), one unit of downward velocity per tic, per tic. */
 export const GRAVITY = 1;
 /** `FLOATSPEED` (`p_local.h:30`): what a floating monster climbs or sinks in one tic. */
@@ -2367,6 +2399,15 @@ export function spawnPlayer(level) {
      * interact. */
     momx: 0,
     momy: 0,
+    /* `P_CalcHeight`'s three fields (`p_user.c:76-143`, 433). `viewheight` is where the eye sits
+     * above `z` and is NOT a constant: a step up lowers it and it climbs back. `deltaviewheight` is
+     * that climb, in units a tic, and it is the only field with a self-restarting guard. `bob` is
+     * the squared speed the walk cycle's amplitude comes off, which `P_CalcHeight` computes even in
+     * mid-air because the GUN swings from it. `viewz` is their sum and the renderer's one eye. */
+    viewheight: VIEW_HEIGHT,
+    deltaviewheight: 0,
+    bob: 0,
+    viewz: 0,
     /* `player->mo->reactiontime`, which on a PLAYER means only one thing: the 18 tics after a
      * teleport during which `P_PlayerThink` skips `P_MovePlayer` entirely (`p_user.c:245-251`,
      * 416). A monster's field of the same name is its wake delay, and the two never meet. */
@@ -4078,8 +4119,15 @@ export function aproxDistance(dx, dy) {
 export function zMovement(world, mo) {
   const out = { stepUp: 0, hardLanding: 0, landed: 0, fell: 0, floated: 0, hitCeiling: 0 };
   const isPlayer = mo === world.player;
-  // "check for smooth step up": the floor came up under a player who has not risen to meet it yet.
-  if (isPlayer && mo.z < mo.floorZ) out.stepUp = mo.floorZ - mo.z;
+  /* "check for smooth step up": the floor came up under a player who has not risen to meet it yet.
+   * The eye is dropped by the step the body did not climb and given the ease back, HERE and not in
+   * the caller, because that is where `p_mobj.c:251-257` writes it -- and a caller applying it
+   * would be a second copy of the expression, reachable by no control that patches this one. */
+  if (isPlayer && mo.z < mo.floorZ) {
+    out.stepUp = mo.floorZ - mo.z;
+    mo.viewheight -= out.stepUp;
+    mo.deltaviewheight = (VIEW_HEIGHT - mo.viewheight) / VIEW_SHIFT;
+  }
 
   mo.z += mo.momz || 0;
 
@@ -4097,7 +4145,12 @@ export function zMovement(world, mo) {
   if (mo.z <= mo.floorZ) {
     if ((mo.momz || 0) < 0) {
       // "Squat down ... after hitting the ground (hard)" -- eight tics of gravity is the threshold.
-      if (isPlayer && mo.momz < -GRAVITY * 8) out.hardLanding = -mo.momz;
+      if (isPlayer && mo.momz < -GRAVITY * 8) {
+        out.hardLanding = -mo.momz;
+        // `player->deltaviewheight = mo->momz>>3;` -- negative, so the eye goes down before it
+        // climbs. Written here for the step-up's reason (`p_mobj.c:306`).
+        mo.deltaviewheight = mo.momz / VIEW_SHIFT;
+      }
       mo.momz = 0;
     }
     mo.z = mo.floorZ;
@@ -7515,14 +7568,83 @@ export const WEAPON_AMMO = Object.freeze([
 export const DEAD_VIEW_HEIGHT = 6;
 export const DEATH_SINK_PER_TIC = 1;
 
-/** The eye's height this tic, sinking towards `DEAD_VIEW_HEIGHT` while the player is dead. */
-export function viewHeightOf(player) {
-  if (player.health > 0) return VIEW_HEIGHT;
-  if (player.viewZ === undefined) player.viewZ = VIEW_HEIGHT;
-  if (player.viewZ > DEAD_VIEW_HEIGHT) {
-    player.viewZ = Math.max(DEAD_VIEW_HEIGHT, player.viewZ - DEATH_SINK_PER_TIC);
+/**
+ * `P_CalcHeight` (`p_user.c:76-143`): where the eye is this tic.
+ *
+ * Before this the eye rode at a constant 41 units and never moved, so a step up was a jump cut, a
+ * hard landing had no squat, and walking had no bob at all -- three of the things that make Doom
+ * read as Doom, absent with nothing raising an error. The renderer was handed `z + VIEW_HEIGHT`
+ * and had no way to know.
+ *
+ * **`bob` is computed before the airborne test and not after it.** The comment in the original says
+ * why: it "needs to be calculated for gun swing even if not on ground". A port that skips the whole
+ * function in mid-air freezes the gun.
+ *
+ * **The airborne branch computes a ceiling clamp and then discards it.** `p_user.c:99-105` sets
+ * `viewz` from `VIEWHEIGHT`, clamps it to `ceilingz-4`, and then OVERWRITES it with
+ * `z + viewheight` without clamping again. That is the original's own behaviour, dead store and
+ * all, and it is transcribed rather than tidied: tidying it would hold the eye below a ceiling in
+ * mid-air where Doom does not, which is a difference a reader jumping under a low ceiling sees.
+ *
+ * **The low clamp restarts the climb.** At `VIEWHEIGHT/2` a non-positive `deltaviewheight` is
+ * forced to 1, so an eye driven to the floor by a deep step always comes back up. Without it a
+ * large enough step parks the eye at half height for the rest of the level.
+ */
+export function calcHeight(world, player, onground) {
+  // "Regular movement bobbing", capped. The squared speed, quartered.
+  player.bob = Math.min(MAXBOB, (player.momx * player.momx + player.momy * player.momy) / 4);
+
+  if (!onground) {
+    player.viewz = player.z + player.viewheight;
+    return player.viewz;
   }
-  return player.viewZ;
+
+  const angle = (BOB_PER_TIC * world.tics) & (BOB_FINEANGLES - 1);
+  const bob = (player.bob / 2) * Math.sin((2 * Math.PI * angle) / BOB_FINEANGLES);
+
+  // `PST_LIVE`. A dead player's viewheight is driven by `deathView` instead, and not by this.
+  if (player.health > 0) {
+    player.viewheight += player.deltaviewheight;
+    if (player.viewheight > VIEW_HEIGHT) {
+      player.viewheight = VIEW_HEIGHT;
+      player.deltaviewheight = 0;
+    }
+    if (player.viewheight < VIEW_HEIGHT / 2) {
+      player.viewheight = VIEW_HEIGHT / 2;
+      if (player.deltaviewheight <= 0) player.deltaviewheight = 1;
+    }
+    if (player.deltaviewheight) {
+      player.deltaviewheight += DELTA_VIEW_STEP;
+      /* `if (!player->deltaviewheight) player->deltaviewheight = 1;` -- an EXACT zero test, which
+       * the step can produce from exactly -0.25. Without it a climb that lands on zero mid-flight
+       * stops there, leaving the eye low with nothing to restart it. */
+      if (!player.deltaviewheight) player.deltaviewheight = 1;
+    }
+  }
+
+  player.viewz = player.z + player.viewheight + bob;
+  const cap = player.ceilZ - VIEW_CEILING_GAP;
+  if (player.viewz > cap) player.viewz = cap;
+  return player.viewz;
+}
+
+/**
+ * `P_DeathThink`'s view half (`p_user.c:181-190`): the eye SINKS, it does not drop.
+ *
+ * Doom lowers `viewheight` by one unit a tic until it reaches 6, so dying is a second-long fall to
+ * the floor rather than a cut. This held 6 as a constant and swapped to it in one frame, which is
+ * the difference between a death and a death animation -- and was labelled a simplification rather
+ * than transcribed. `docs/PRACTICES.md` P21.
+ *
+ * It lowers the SAME `viewheight` the living path integrates and then calls `P_CalcHeight`, so a
+ * dead player still bobs with whatever momentum is left and is still held below a ceiling. Zeroing
+ * `deltaviewheight` is what stops the living climb fighting the sink.
+ */
+export function deathView(world, player) {
+  if (player.viewheight > DEAD_VIEW_HEIGHT) player.viewheight -= DEATH_SINK_PER_TIC;
+  if (player.viewheight < DEAD_VIEW_HEIGHT) player.viewheight = DEAD_VIEW_HEIGHT;
+  player.deltaviewheight = 0;
+  return calcHeight(world, player, player.z <= player.floorZ);
 }
 
 /** The status line's text, as one definition. A check predicting how many ops it costs must read
@@ -7622,6 +7744,11 @@ export async function run(env) {
      * FELL off a ledge from one who was put at the bottom of it: before `P_ZMovement` existed both
      * read the same on every other count, the arrival being instantaneous. */
     playerFallTics: 0, playerLandings: 0, thrustsRefusedInTheAir: 0,
+    /* The eye's half (433), counted apart from the body's. `viewStepUps` and `viewSquats` are the
+     * two events `zMovement` reports and `calcHeight` eases, and `viewBobPeak` is the walk cycle's
+     * own amplitude -- which is zero for a player who never moved and for a port with no bob at
+     * all, so it is the one reading that separates those two. */
+    viewStepUps: 0, viewSquats: 0, viewBobPeak: 0,
     /* The controls, counted apart from each other so a dead one is visible as a zero. `runSteps`
      * and `strafeSteps` are the two modifiers constraint 393 is about, and `pointers` against
      * `mouseTurns` separates "the mouse reaches this program" from "the mouse moves the player":
@@ -7856,6 +7983,12 @@ export async function run(env) {
       const fell = zMovement(world, player);
       if (fell.fell) account.playerFallTics += 1;
       if (fell.landed && fell.hardLanding) account.playerLandings += 1;
+      /* The VIEW's half of the same two events is applied by `zMovement` itself, where
+       * `p_mobj.c:251-257` and `:306` write it. Only the counting is here: applying it in this
+       * loop would be a second copy of the expression, and one no control that patches
+       * `zMovement` could reach (433). */
+      if (fell.stepUp) account.viewStepUps += 1;
+      if (fell.hardLanding) account.viewSquats += 1;
     }
     // `applyAction` is the one place a thrust is refused, so the count is read off the world's
     // own tally rather than summed from every call site.
@@ -7870,12 +8003,18 @@ export async function run(env) {
       if (slime.secret) { said = "A secret is revealed!"; saidAt = account.tics; }
     }
 
+    /* `P_PlayerThink` branches here: a living player gets `P_MovePlayer` then `P_CalcHeight`, a
+     * dead one gets `P_DeathThink`, which sinks the eye and then calls `P_CalcHeight` itself. Both
+     * leave the answer on `player.viewz`, so the renderer reads one field (433). */
+    const eye = player.health > 0
+      ? calcHeight(world, player, player.z <= player.floorZ)
+      : deathView(world, player);
+    account.viewBobPeak = Math.max(account.viewBobPeak, player.bob);
+
     const a = performance.now();
     const st = renderFrame(r, {
       x: player.x, y: player.y, angle: player.angle,
-      // The eye sinks to the floor on death, which is the one thing a player SEES happen to them.
-      // `viewHeightOf` advances it a unit a tic, as `P_DeathThink` does.
-      z: player.z + viewHeightOf(player),
+      z: eye,
       // The gun is drawn from the player, so the view carries it rather than the renderer
       // holding a reference: a renderer that kept one could draw a stale weapon. The missiles
       // ride the same way, for the same reason.

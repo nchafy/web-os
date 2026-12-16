@@ -410,8 +410,235 @@ function readingsOf(mod) {
     ceilingMomz = p.momz;
   }
 
+  /* ---- the EYE, which is the view's half of the two events above (433) ----------------------- */
+
+  /* The walk bob. `P_CalcHeight` computes `bob` from the squared speed and reads a fine-angle
+   * table for the phase, so the two things worth measuring are the AMPLITUDE at a known speed and
+   * the PERIOD -- and the period is the one a plausible port gets wrong, `FINEANGLES/20` being
+   * integer division. A reading of the period alone cannot see a frozen bob, and a reading of the
+   * amplitude alone cannot see a bob whose phase never advances, so both are here. */
+  const bob = { peak: 0, trough: 0, flat: 0, period: 0, atRest: -1, amplitude: -1,
+    speed: -1, late: -999 };
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    // At rest the eye is exactly `VIEW_HEIGHT` up: no speed, so no bob at all.
+    bob.atRest = mod.calcHeight(w, p, true) - p.z;
+    /* ...and then at the speed the PORT's own thrust reaches, by pressing forward rather than by
+     * assigning a velocity. A rig that computed the terminal speed from `FORWARD_ACCEL` and
+     * `FRICTION` would be restating the program's arithmetic, and one that picked a round number
+     * would be measuring the bob of a speed no reader can walk at. Twenty tics of held forward is
+     * past the knee of the acceleration curve. */
+    for (let t = 0; t < 20; t += 1) {
+      mod.applyAction(w, p, "forward", false);
+      mod.moveWithMomentum(w, p);
+    }
+    /* ...and then the velocity is HELD at what that run-up reached, so the 128-tic sample is of
+     * one speed. Walking on through the map instead would put the player into a wall, where a
+     * blocked move zeroes the velocity on that axis -- so the amplitude would decay mid-sample and
+     * the trough would be the bob of a stopped player, not a walking one. The speed is still the
+     * port's own; only the collision is held off. */
+    const walkX = p.momx, walkY = p.momy;
+    const seen = [];
+    for (let t = 0; t < 128; t += 1) {
+      w.tics = t;
+      p.momx = walkX;
+      p.momy = walkY;
+      seen.push(mod.calcHeight(w, p, true) - p.z);
+    }
+    bob.speed = Math.round(Math.hypot(walkX, walkY) * 1000) / 1000;
+    bob.peak = Math.max(...seen);
+    bob.trough = Math.min(...seen);
+    bob.amplitude = Math.round((bob.peak - bob.trough) * 1000) / 1000;
+    bob.flat = new Set(seen.map((v) => Math.round(v * 1000))).size === 1 ? 1 : 0;
+    /* The period, read off the sign changes rather than off the constant: a rig that divided 8192
+     * by `BOB_PER_TIC` would be restating the program's own arithmetic. Successive upward zero
+     * crossings of the bob about its rest height. */
+    const rest = mod.VIEW_HEIGHT;
+    const ups = [];
+    for (let t = 1; t < seen.length; t += 1) {
+      if (seen[t - 1] <= rest && seen[t] > rest) ups.push(t);
+    }
+    bob.period = ups.length >= 2 ? ups[1] - ups[0] : 0;
+
+    /* ...and the PHASE at a late tic, which is the reading that actually separates 409 from a
+     * 20-tic period. Measured: the crossings are 20 tics apart in both worlds, because 20.03
+     * rounds to 20 over one cycle -- so the period alone passes over the naive form and verifies
+     * nothing about the constant. The drift only becomes visible after many cycles: at tic 1000
+     * `(409*1000) & 8191` is 7592 of 8192, three quarters of the way round, where
+     * `sin(2*PI*1000/20)` is at a crossing. Fifty cycles in, the two forms are on opposite parts
+     * of the stride. */
+    w.tics = 1000;
+    p.momx = walkX;
+    p.momy = walkY;
+    bob.late = Math.round((mod.calcHeight(w, p, true) - p.z) * 1000) / 1000;
+  }
+
+  /* The smooth step up. A 24-unit step is the tallest Doom climbs, so it is the deepest the eye
+   * ever drops in one tic -- and what is asserted is that it RETURNS, since an eye that drops and
+   * stays down is the same first frame as one that eases back. */
+  const step = { dropped: -1, tics: 0, returned: -1, delta: -1, monotone: 1 };
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    p.momx = 0;
+    p.momy = 0;
+    // The floor comes up under the player, which is what a climbed step IS to `P_ZMovement`.
+    p.floorZ = p.z + mod.STEP_HEIGHT;
+    /* `zMovement` APPLIES the drop and the ease, as `P_ZMovement` does. The rig did both itself at
+     * first, which made it a second copy of the two lines under test -- and a control patching
+     * them would have moved nothing here, the species CLAUDE.md calls "attached to nothing". */
+    mod.zMovement(w, p);
+    step.delta = p.deltaviewheight;
+    step.dropped = mod.VIEW_HEIGHT - p.viewheight;
+    let last = -1;
+    while (p.viewheight < mod.VIEW_HEIGHT && step.tics < 200) {
+      w.tics += 1;
+      mod.calcHeight(w, p, true);
+      if (p.viewheight < last) step.monotone = 0;
+      last = p.viewheight;
+      step.tics += 1;
+    }
+    step.returned = p.viewheight;
+  }
+
+  /* The squat on a hard landing, which is the same field driven the other way: `momz>>3` is
+   * NEGATIVE, so the eye goes down first and then climbs. The fall is the 64-unit one above, whose
+   * landing speed is already measured, so the squat's depth is derivable from it and is asserted
+   * against it rather than against a constant. */
+  const squat = { landingMomz: 0, delta: 0, lowest: -1, recovered: -1, tics: 0 };
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    p.z = p.floorZ + 64;
+    p.momz = 0;
+    let land = null;
+    while ((p.z !== p.floorZ || p.momz) && squat.tics < 200) {
+      squat.landingMomz = p.momz;
+      land = mod.zMovement(w, p);
+      squat.tics += 1;
+    }
+    if (land && land.hardLanding) {
+      // Applied by `zMovement`, for the step's reason above.
+      squat.delta = p.deltaviewheight;
+      /* A FIXED number of tics and not `while (viewheight < VIEW_HEIGHT)`: the squat starts AT 41
+       * and goes down from there, so a loop conditioned on being below 41 never runs and reports a
+       * squat of zero over a working one. It read `lowest: 41, recovered: 41` -- a clean pair of
+       * numbers describing an eye that never moved. */
+      let low = mod.VIEW_HEIGHT;
+      for (let t = 0; t < 60; t += 1) {
+        w.tics += 1;
+        mod.calcHeight(w, p, true);
+        low = Math.min(low, p.viewheight);
+        squat.tics = t + 1;
+      }
+      squat.lowest = low;
+      squat.recovered = p.viewheight;
+    }
+  }
+
+  /* A fall deep enough to drive the eye BELOW half height, which is the only thing that reaches
+   * the low clamp's restart. The 64-unit fall above does not: `momz` of -11 gives a delta of
+   * -1.375 and the series sums to about 4.5 units of drop, bottoming at 36.5 against a floor of
+   * 20.5. The restart is the `deltaviewheight <= 0` branch, and its effect is a DURATION -- how
+   * many tics the eye spends pinned at half height before it climbs. Without it the eye waits for
+   * the quarter-unit increments to carry a large negative delta back through zero, which from a
+   * deep fall is scores of tics; with it the climb starts on the tic the floor is touched. */
+  const deep = { landingMomz: 0, delta: 0, lowest: -1, ticsAtHalf: -1, recovered: -1 };
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    /* The FLOOR is dropped, not the player raised: `z + 400` puts the head through the spawn
+     * room's ceiling, where `zMovement`'s own clip pulls it back and spends `momz`. The first
+     * attempt did that and measured a landing speed of -12 from a notional 400-unit fall, which
+     * is the 64-unit fall's figure wearing a bigger number. */
+    p.floorZ -= 400;
+    p.momz = 0;
+    let land = null;
+    for (let t = 0; t < 400 && (p.z !== p.floorZ || p.momz); t += 1) {
+      deep.landingMomz = p.momz;
+      land = mod.zMovement(w, p);
+    }
+    deep.delta = p.deltaviewheight;
+    let low = mod.VIEW_HEIGHT;
+    let atHalf = 0;
+    for (let t = 0; t < 400; t += 1) {
+      w.tics += 1;
+      mod.calcHeight(w, p, true);
+      low = Math.min(low, p.viewheight);
+      if (p.viewheight === mod.VIEW_HEIGHT / 2) atHalf += 1;
+    }
+    deep.lowest = low;
+    deep.ticsAtHalf = atHalf;
+    deep.recovered = p.viewheight;
+    deep.landed = land && land.hardLanding ? 1 : 0;
+  }
+
+  /* Two refusals the eye owes, each for its own reason. In mid-air the bob is NOT applied -- the
+   * original returns before it is added -- and under a ceiling the eye is held four units below,
+   * which is the one clamp that bites on a body that fits. */
+  const clamp = { airborneEqualsViewheight: -1, airborneBob: -1, underCeiling: -1, gap: -1 };
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    // Enough speed that a bob would be visible if one were applied, from the port's own thrust.
+    for (let t = 0; t < 20; t += 1) {
+      mod.applyAction(w, p, "forward", false);
+      mod.moveWithMomentum(w, p);
+    }
+    p.z = p.floorZ + 32;
+    w.tics = 5;
+    const air = mod.calcHeight(w, p, false);
+    clamp.airborneEqualsViewheight = air === p.z + p.viewheight ? 1 : 0;
+    clamp.airborneBob = p.bob > 0 ? 1 : 0;
+
+    /* ...and the ceiling. Driven by lowering `ceilZ` onto the eye rather than by a lift, for the
+     * ceiling-clip reading's reason: a lift is `p_plats.c`'s subject. */
+    p.z = p.floorZ;
+    p.momx = 0;
+    p.momy = 0;
+    p.ceilZ = p.floorZ + 20;
+    const squashed = mod.calcHeight(w, p, true);
+    clamp.underCeiling = squashed === p.ceilZ - mod.VIEW_CEILING_GAP ? 1 : 0;
+    clamp.gap = p.ceilZ - squashed;
+  }
+
   return {
     ...things,
+    bobAtRest: bob.atRest,
+    bobWalkingSpeed: bob.speed,
+    bobAmplitudeWalking: bob.amplitude,
+    bobPeriodTics: bob.period,
+    bobEyeAtTic1000: bob.late,
+    bobIsFlat: bob.flat,
+    stepEyeDropped: step.dropped,
+    stepEyeDelta: step.delta,
+    stepEyeReturned: step.returned,
+    stepEyeTics: step.tics,
+    stepEyeMonotone: step.monotone,
+    squatLandingMomz: squat.landingMomz,
+    squatDelta: squat.delta,
+    squatLowest: squat.lowest,
+    squatRecovered: squat.recovered,
+    deepFallLandingMomz: deep.landingMomz,
+    deepFallDelta: deep.delta,
+    deepFallLowest: deep.lowest,
+    deepFallTicsAtHalfHeight: deep.ticsAtHalf,
+    deepFallRecovered: deep.recovered,
+    airborneEyeIsViewheight: clamp.airborneEqualsViewheight,
+    airborneBobStillComputed: clamp.airborneBob,
+    eyeHeldUnderCeiling: clamp.underCeiling,
+    eyeCeilingGap: clamp.gap,
     ledgesWithADrop: fall.drops,
     ledgesSteppedOff: fall.stepped,
     ledgesStillOnTheHighFloor: fall.high,
@@ -555,6 +782,67 @@ ok("a thing whose head is through the ceiling is put under it and loses its clim
   BASE.ceilingClipped === 1 && BASE.ceilingMomz === 0,
   { clipped: BASE.ceilingClipped, momz: BASE.ceilingMomz });
 
+/* ---- the eye, the view's half of the two events above (433) ---------------------------------- */
+
+/* A standing player's eye is at exactly 41 and a walking one's is not. Both halves, because the
+ * first alone passes for a port with no bob and the second alone for one that bobs at rest. */
+ok("a standing eye is exactly 41 units up and a walking one swings about it",
+  BASE.bobAtRest === 41 && BASE.bobIsFlat === 0 && BASE.bobAmplitudeWalking > 1,
+  { atRest: BASE.bobAtRest, walkingSpeed: BASE.bobWalkingSpeed,
+    amplitude: BASE.bobAmplitudeWalking, flat: BASE.bobIsFlat });
+/* The PERIOD is about 20 tics, read off the bob's own zero crossings rather than computed from
+ * `BOB_PER_TIC`, which would restate the program's arithmetic. */
+ok("the walk cycle runs at about twenty tics",
+  BASE.bobPeriodTics === 20,
+  { period: BASE.bobPeriodTics });
+/* ...and the PHASE at a late tic, which is the clause about the constant. `FINEANGLES/20` is
+ * integer division: 409, not 409.6, so the cycle is 8192/409 and drifts 12/8192 of a turn every
+ * twenty tics. The period CANNOT see that -- 20.03 reads as 20 over one cycle, so a port writing
+ * `sin(2*PI*leveltime/20)` satisfies the clause above and this is what separates them. Fifty
+ * cycles in, the real form is three quarters round its stride where the naive one is at a
+ * crossing: 38.656 against 41. This clause was 21 at first, which was a guess at the period rather
+ * than a measurement of it, and it was the measurement that said the period proves nothing. */
+ok("...and fifty cycles in it is where Doom's own integer division puts it, not where 20 would",
+  BASE.bobEyeAtTic1000 === 38.656,
+  { atTic1000: BASE.bobEyeAtTic1000, rest: BASE.bobAtRest, ifPeriodWere20: 41 });
+/* The step up, both ends. The drop is the step's full height -- the eye does not climb with the
+ * body -- and the return is what makes it an ease rather than a cut. */
+ok("a 24-unit step drops the eye by 24 and it eases back to 41",
+  BASE.stepEyeDropped === 24 && BASE.stepEyeDelta === 3 && BASE.stepEyeReturned === 41
+    && BASE.stepEyeTics > 1 && BASE.stepEyeMonotone === 1,
+  { dropped: BASE.stepEyeDropped, delta: BASE.stepEyeDelta, returned: BASE.stepEyeReturned,
+    tics: BASE.stepEyeTics, monotone: BASE.stepEyeMonotone });
+/* The squat, which is the same field driven negative. Asserted against the measured landing speed
+ * rather than a constant: `momz>>3` is an eighth of what the fall reached, so a port that squats by
+ * a fixed amount agrees here only by accident. */
+ok("a hard landing squats the eye by an eighth of the landing speed, and it recovers",
+  BASE.squatDelta === BASE.squatLandingMomz / 8 && BASE.squatDelta < 0
+    && BASE.squatLowest < 41 && BASE.squatRecovered === 41,
+  { landingMomz: BASE.squatLandingMomz, delta: BASE.squatDelta, lowest: BASE.squatLowest,
+    recovered: BASE.squatRecovered });
+/* The low clamp, and the restart inside it. A fall of 400 units lands at -28 a tic, giving a delta
+ * of -3.5, which drives the eye to exactly half height -- and the restart forces the delta to 1 so
+ * the climb begins on the next tic instead of waiting for the quarter-unit increments to carry
+ * -3.5 back towards zero, which is seven tics -- measured, not derived. The reading is the
+ * DURATION at half height, because the depth is the same in both worlds and only the dwell
+ * differs. */
+ok("a fall deep enough to bottom the eye out holds it at half height for one tic, not fourteen",
+  BASE.deepFallLandingMomz === -28 && BASE.deepFallDelta === -3.5
+    && BASE.deepFallLowest === 20.5 && BASE.deepFallTicsAtHalfHeight === 1
+    && BASE.deepFallRecovered === 41,
+  { landingMomz: BASE.deepFallLandingMomz, delta: BASE.deepFallDelta,
+    lowest: BASE.deepFallLowest, ticsAtHalf: BASE.deepFallTicsAtHalfHeight,
+    recovered: BASE.deepFallRecovered, half: 20.5 });
+
+/* Two refusals. In mid-air the bob is computed and NOT applied -- the original returns before
+ * adding it, and the comment says the gun swing is why it is computed at all. */
+ok("an airborne eye takes no bob, and the bob is still computed for the gun",
+  BASE.airborneEyeIsViewheight === 1 && BASE.airborneBobStillComputed === 1,
+  { equalsViewheight: BASE.airborneEyeIsViewheight, bobComputed: BASE.airborneBobStillComputed });
+ok("an eye under a low ceiling is held four units below it",
+  BASE.eyeHeldUnderCeiling === 1 && BASE.eyeCeilingGap === 4,
+  { held: BASE.eyeHeldUnderCeiling, gap: BASE.eyeCeilingGap });
+
 /* ---- the controls ---------------------------------------------------------------------------- */
 
 const BREAKS = {
@@ -623,6 +911,87 @@ const BREAKS = {
     with: "  if (false) {",
     mustMove: ["airborneThrustRefused"],
     mustHold: ["groundedThrustAccepted", "acceptedMoves", "ledgesThatFell", "fallFrom64Path"],
+  },
+  "the-eye-never-bobs": {
+    why: "the walk bob dropped, which is the tree as it shipped: the eye rode at a constant 41 "
+      + "units and walking had no gait at all. Nothing raises an error and every geometry clause "
+      + "stays green -- a frame from a frozen eye is a correct frame of a wrong camera "
+      + "(`p_user.c:109-110`, 433). It leaves `player.bob` computed, so `airborneBobStillComputed` "
+      + "HOLDS: this is the half about applying it, and the gun swing reads the other.",
+    find: "  player.viewz = player.z + player.viewheight + bob;",
+    with: "  player.viewz = player.z + player.viewheight;",
+    mustMove: ["bobAmplitudeWalking", "bobPeriodTics", "bobEyeAtTic1000", "bobIsFlat"],
+    /* `bobAtRest` HOLDS and is the informative half: a standing player's eye is at 41 in BOTH
+     * worlds, so a clause that only looked at a stationary camera -- which a screenshot does --
+     * passes over a port with no bob. */
+    mustHold: ["bobAtRest", "stepEyeDropped", "stepEyeReturned", "squatLowest",
+      "airborneBobStillComputed", "eyeCeilingGap"],
+  },
+  "the-bob-has-a-round-period": {
+    why: "the bob's phase written as `sin(2*PI*leveltime/20)` -- the plausible simplification of "
+      + "`(FINEANGLES/20*leveltime)&FINEMASK`, which is INTEGER division and so steps 409 rather "
+      + "than 409.6. The two agree about the amplitude and about the period to the tic, so this "
+      + "control moves ONE reading and that is the point: a rig measuring the period alone scores "
+      + "this world as correct (433).",
+    find: "  const angle = (BOB_PER_TIC * world.tics) & (BOB_FINEANGLES - 1);\n"
+      + "  const bob = (player.bob / 2) * Math.sin((2 * Math.PI * angle) / BOB_FINEANGLES);",
+    with: "  const bob = (player.bob / 2) * Math.sin((2 * Math.PI * world.tics) / 20);",
+    mustMove: ["bobEyeAtTic1000"],
+    /* The amplitude and the period are IDENTICAL in both worlds, measured. That is what makes
+     * `bobEyeAtTic1000` necessary rather than a flourish, and why the period clause carries a
+     * comment saying it proves nothing on its own. */
+    mustHold: ["bobAmplitudeWalking", "bobPeriodTics", "bobIsFlat", "bobAtRest",
+      "stepEyeReturned", "squatLowest"],
+  },
+  "a-step-is-a-cut": {
+    why: "the eye climbs with the body, so a step up is a jump cut. `P_ZMovement`'s smooth step "
+      + "lowers `viewheight` by the step the body did not climb and sets the ease back; without it "
+      + "the picture is correct in every frame and wrong between two (`p_mobj.c:251-257`, 433).",
+    find: "    mo.viewheight -= out.stepUp;\n"
+      + "    mo.deltaviewheight = (VIEW_HEIGHT - mo.viewheight) / VIEW_SHIFT;",
+    with: "    void 0;",
+    mustMove: ["stepEyeDropped", "stepEyeDelta", "stepEyeTics"],
+    /* `stepEyeReturned` HOLDS at 41, which is the informative half: an eye that never dropped is
+     * at 41 too, so a clause asking only where the eye ENDS passes over this world. What separates
+     * them is whether it ever left. The squat's readings hold because that is the other writer. */
+    mustHold: ["stepEyeReturned", "stepEyeMonotone", "squatLowest", "squatDelta",
+      "bobAtRest", "bobAmplitudeWalking"],
+  },
+  "a-landing-has-no-squat": {
+    why: "the hard-landing squat dropped. A player who falls eleven units a tic lands with no "
+      + "recoil, which is the half of a fall a reader FEELS rather than sees -- and the body's own "
+      + "arrival is identical in both worlds, so every `zMovement` clause stays green "
+      + "(`p_mobj.c:300-307`, 433).",
+    find: "        mo.deltaviewheight = mo.momz / VIEW_SHIFT;",
+    with: "        void 0;",
+    mustMove: ["squatDelta", "squatLowest"],
+    /* `squatRecovered` and `squatLandingMomz` hold: the fall itself is untouched and the eye is at
+     * 41 either way. The step's readings hold because that is the other writer, which is what makes
+     * these two controls separable rather than one defect twice. */
+    mustHold: ["squatRecovered", "squatLandingMomz", "stepEyeDropped", "stepEyeDelta",
+      "stepEyeTics", "bobAtRest"],
+  },
+  "the-eye-stays-down": {
+    why: "the low clamp's restart dropped: at half height a non-positive `deltaviewheight` is "
+      + "forced to 1, and without it an eye driven down by a deep step or a hard landing parks "
+      + "there for the rest of the level. The first frame is identical in both worlds, which is "
+      + "why this is measured over the recovery and not over the drop (`p_user.c:126-130`, 433).",
+    find: "      if (player.deltaviewheight <= 0) player.deltaviewheight = 1;",
+    with: "      if (false) player.deltaviewheight = 1;",
+    mustMove: ["deepFallTicsAtHalfHeight"],
+    /* Everything else holds, and the precision is the finding. The DEPTH is the same in both
+     * worlds -- the eye bottoms at exactly half height either way -- and it recovers either way
+     * too, since the quarter-unit increments carry even a -3.5 delta back through zero eventually.
+     * What the restart buys is six tics of dwell -- one against seven, measured -- so a rig
+     * reading only `deepFallLowest` or
+     * `deepFallRecovered` scores this world as correct. It was declared on those two at first and
+     * the gate refused the run, which is what sent the fixture after the duration.
+     *
+     * The 64-unit squat holds for a different reason: -1.375 bottoms at 36.5, well above half, so
+     * the clamp is never reached. Two mechanisms that look like one, separated by depth. */
+    mustHold: ["deepFallLowest", "deepFallRecovered", "deepFallDelta", "deepFallLandingMomz",
+      "squatLowest", "squatRecovered", "stepEyeDropped", "stepEyeReturned", "stepEyeTics",
+      "bobAtRest", "bobAmplitudeWalking"],
   },
   "walk-through-walls": {
     why: "the box/line test never reports a crossing, so no wall is ever a candidate",

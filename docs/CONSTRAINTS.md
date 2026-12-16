@@ -6421,3 +6421,83 @@ and
     patch draws strip 0 CORRECTLY, so the broken world still shows that strip's five sampled
     columns. Both engines measure 6 distinct colours over 25 matches, agreeing to the digit. A
     declaration that over-reaches refuses a correct tree.
+
+433. **The eye rode at a constant 41 units, so a step up was a jump cut, a hard landing had no
+    recoil, and walking had no gait at all.** `P_CalcHeight` (`p_user.c:76-143`) is the whole of
+    where the eye sits, and none of it existed: the renderer was handed `z + VIEW_HEIGHT` and had
+    no way to know. Three absences with no error anywhere, because a frame drawn from a frozen eye
+    is a correct frame of a wrong camera — every geometry clause in six rigs stayed green through
+    all of it.
+
+    **`bob` is computed before the airborne test, and the original says why.** Its comment is
+    "needs to be calculated for gun swing even if not on ground". A port that returns early in
+    mid-air freezes the weapon as well as the eye, so the order is load-bearing rather than
+    incidental. Measured: an airborne eye is exactly `z + viewheight` with `bob` still non-zero.
+
+    **The walk cycle is 20.03 tics and not 20, and the period cannot show it.** The phase is
+    `(FINEANGLES/20*leveltime)&FINEMASK`, which is INTEGER division — 409, not 409.6 — so the cycle
+    is 8192/409 and the phase slips 12/8192 of a turn every twenty tics. Writing it as
+    `sin(2*PI*leveltime/20)` is the plausible simplification and **both forms measure a period of
+    20 tics**, because 20.03 rounds to 20 over one cycle. The clause asserting the period therefore
+    proves nothing about the constant, and says so. What separates them is the phase fifty cycles
+    in: at tic 1000 the real form puts the eye at 38.656 where the naive one is at 41, its
+    crossing. `--control the-bob-has-a-round-period` moves that one reading and nothing else, which
+    is the finding and not a weakness. The clause was written asserting a period of 21 first — a
+    guess at the measurement rather than the measurement — and it was taking the measurement that
+    showed the period was the wrong question.
+
+    **The smooth step up and the landing squat are written by `P_ZMovement`, not by its caller.**
+    `p_mobj.c:251-257` lowers `viewheight` by the step the body did not climb and sets
+    `deltaviewheight = (VIEWHEIGHT - viewheight) >> 3`; `:306` sets it to `momz >> 3`, negative, so
+    the eye drops before it climbs. This port reported both and let the program loop apply them,
+    which was a second copy of two lines — and worse, a copy **no control patching `zMovement`
+    could reach**. The rig's own step fixture had a third copy for the same reason. Both are gone:
+    `zMovement` applies, the loop counts, and `--control a-step-is-a-cut` and
+    `--control a-landing-has-no-squat` each move their own readings.
+
+    **Both `>>3` divisions are exact here**, so the fixed-point shift loses nothing: `momz` is
+    always an integer multiple of `GRAVITY`, and `VIEWHEIGHT - viewheight` is always a multiple of
+    `FRACUNIT/4`. Stated because a shift that truncates and a division that does not are the same
+    line of code, and a later change to either term would make them differ silently.
+
+    **The airborne branch computes a ceiling clamp and discards it, and that is transcribed.**
+    `p_user.c:99-105` sets `viewz` from `VIEWHEIGHT`, clamps it to `ceilingz-4`, then overwrites it
+    with `z + viewheight` without clamping again. Tidying the dead store would hold the eye below a
+    ceiling in mid-air where Doom does not — a difference a reader jumping under a low ceiling
+    sees, so the quirk is kept and named.
+
+    **The low clamp's restart is reachable only from a deep fall, and what it buys is a duration.**
+    At half height a non-positive `deltaviewheight` is forced to 1 (`p_user.c:126-130`). A 64-unit
+    fall lands at -11 a tic, bottoming the eye at 36.5 against a floor of 20.5, so it never reaches
+    the branch at all; a 400-unit fall lands at -28, giving a delta of -3.5 and reaching exactly
+    20.5. The depth and the recovery are **the same in both worlds** — the quarter-unit increments
+    carry even -3.5 back through zero eventually — so the only reading that moves is the dwell: one
+    tic against seven. `--control the-eye-stays-down` was declared on the depth and the recovery
+    first, and the gate refused the run, which is what sent the fixture after the duration.
+
+    **The deep-fall fixture drops the FLOOR rather than raising the player.** `z + 400` puts the
+    head through the spawn room's ceiling, where `zMovement`'s own clip pulls it back and spends
+    `momz`: the first attempt measured a landing speed of -12 from a notional 400-unit fall, which
+    is the 64-unit fall's own figure wearing a bigger number.
+
+    **The bob is sampled at the speed the port's own thrust reaches, with the velocity then held.**
+    Computing a terminal speed from `FORWARD_ACCEL` and `FRICTION` would restate the program's
+    arithmetic, and a round number would measure the bob of a speed no reader can walk at — so the
+    fixture presses forward for twenty tics and reads 6.498 units a tic off the result. The
+    velocity is held across the 128-tic sample rather than the walk continued, because a blocked
+    move zeroes the velocity on that axis and the trough would be the bob of a player stopping.
+    Measured at that speed: amplitude 10.555 units about a rest height of 41.
+
+    **`www/m37.html`'s reference eye is `z + VIEW_HEIGHT` and now agrees with the program only
+    because the sample is taken STANDING.** A stationary player has no momentum, so `bob` is zero
+    and `calcHeight` returns exactly `z + 41`; the page's 25 points still match to the colour. That
+    is a dependency and not a coincidence — a page that sampled after its own typing would be
+    comparing a bobbing eye against a frozen one and would report 432's symptom again, from a
+    different cause. Measured: 35 of 35 in Firefox with 25 of 25 pixels, unchanged across this
+    work.
+
+    **What the eye still owes.** `A_WeaponReady` (`p_pspr.c:330-333`) swings the gun from the same
+    `bob`, and at a DIFFERENT rate — 128 a tic against the eye's 409, with the vertical folded
+    through `&(FINEANGLES/2-1)` so the gun dips twice per horizontal sweep and never rises above
+    its rest. A port sharing one constant between the two would be wrong about both. It is a
+    separate change with its own measurement, not part of this one.
