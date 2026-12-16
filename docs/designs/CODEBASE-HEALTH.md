@@ -31,128 +31,47 @@ boundary violations, the 44 documents share 22 sentences out of 14,436, and the 
 are not copy-paste. A repository split would damage the healthiest part of the tree to fix a problem
 living elsewhere.
 
-Five moves follow in §4. The first — bind the gates to a hook and a workflow — is half a day and
-outranks the other four combined.
+**The remedy is adoption, not more bespoke code.** Every job the harness does by hand has a
+published tool behind it, and in one case the same regular expression: Vale ships
+`Microsoft.Uppercase` with the construction S3 implements, plus first-person rules for S1 and
+metadiscourse rules for S2, which has no scanner today. Adoption is also the performance fix — the
+style gate takes 6.93 seconds and cannot be narrowed to one file, because a tree-wide ceiling needs
+a tree-wide count, while every tool that would replace it takes file arguments and runs in
+milliseconds.
+
+Six moves follow in §4. The first two — bind the gates to a changed-files hook, then retire the
+bespoke gates in favour of published tools — are about three days together and make the rest
+cheaper.
 
 ---
 
 ## 1. What the literature says
 
-Of the three things this repository wants a number for — agent context size, when to split a repo,
-and maximum file length — only the first has a published figure, and it is a vendor recommendation
-rather than a measured threshold. What the literature does supply is an enforcement mechanism and a
-governance model for a maintenance agent.
+The sourced survey is `docs/research/codebase-health.md`. Its findings, in brief:
 
-### Agent context files
-
-- The one sourced ceiling: "target under 200 lines per CLAUDE.md file. Longer files consume more
-  context and reduce adherence" (<https://code.claude.com/docs/en/memory>). This repository's is
-  1,635 lines, eight times that.
-- The same page closes the obvious escape: imports "help you organize a long file but don't reduce
-  its context cost, because imported files load together with the CLAUDE.md that imports them".
-  Splitting with `@`-imports changes nothing.
-- Two mechanisms do, because both load lazily: subdirectory files load on demand when a file there
-  is touched, and path-scoped rules in `.claude/rules/` with `paths:` globs load only on a match
-  (<https://code.claude.com/docs/en/memory#path-specific-rules>).
-- Anthropic names this failure in general terms — a single root file "tends to either grow to cover
-  every subsystem's conventions, costing context on instructions unrelated to the current task, or
-  stay too generic to be useful" — and recommends universal rules at the root, area conventions
-  beside the code (<https://code.claude.com/docs/en/large-codebases>).
-- The convention is `AGENTS.md`, stewarded under the Linux Foundation: no size limit, but nesting is
-  the answer and the nearest file wins. The main OpenAI repository carries 88 (<https://agents.md/>).
-- Degradation with length is measured, not folklore: 18 models over 194,480 calls degraded with
-  input length in every experiment, with roughly 300-token prompts beating the same task posed over
-  roughly 113,000 (<https://www.trychroma.com/research/context-rot>). Liu et al. add that
-  mid-context information is used far less well than information at either end
-  (<https://arxiv.org/abs/2307.03172>).
-- **The result that cuts against this document**, recorded rather than buried: shuffled haystacks
-  outperformed logically ordered ones in all 18 models. Reorganising a long file by subject is not a
-  sourced remedy for agent comprehension. Shrinking it is. Move 4 therefore claims only a tooling
-  benefit.
-
-### Enforcement, not instruction
-
-- Context files "aren't enforced configuration. To block an action regardless of what Claude
-  decides, use a PreToolUse hook instead" (<https://code.claude.com/docs/en/memory>). Hooks give
-  "deterministic control: certain actions always happen rather than relying on the LLM to choose to
-  run them" (<https://code.claude.com/docs/en/hooks-guide>). A rule in prose is a request; a rule in
-  a hook is a gate. That is the whole of finding 2.1.
-- `pre-commit` pins hooks by `rev` and advises running the identical set in continuous integration
-  (<https://pre-commit.com/>). Aider runs lint and test after each edit and feeds a non-zero exit
-  back to the model to fix — the closest published analogue to an agent held to a bar by its own
-  harness (<https://aider.chat/docs/usage/lint-test.html>). Danger automates the review chores
-  linters miss (<https://danger.systems/js/>).
-- The framing concept is the fitness function: "an objective test that measures how close an
-  architecture is to a specific architectural aim", run continuously rather than audited
-  (<https://www.thoughtworks.com/insights/articles/fitness-function-driven-development>).
-- On decay: across 211 million changed lines from 2020 to 2024, refactoring's share fell from 25
-  percent to under 10 while copy-pasted lines rose from 8.3 to 12.3 percent
-  (<https://www.gitclear.com/ai_assistant_code_quality_2025_research>). The caveat belongs beside
-  the headline — a time trend over a period when adoption rose, not a controlled comparison, with
-  the methodology behind a form. It supports gating duplication; it does not prove agents cause it.
-
-### Splitting the repository
-
-- No measured study of when splitting helps or hurts was found, at any team size. Every source is a
-  position paper or an experience report, and they point one way for a project this size.
-- Fowler is most direct: splitting "adds a premium to a project's cost and risk", and should not be
-  considered "unless you have a system that's too complex to manage as a monolith"
-  (<https://martinfowler.com/bliki/MicroservicePremium.html>). Google's one-version rule exists to
-  prevent the version skew a split introduces
-  (<https://abseil.io/resources/swe-book/html/ch16.html>). Dan Luu's survey is the honest summary:
-  "Monorepos aren't strictly superior to manyrepos. They're not strictly worse, either"
-  (<https://danluu.com/monorepo/>). Material arguing otherwise deserves a source check;
-  monorepo.tools is published by Nx and lists no monorepo disadvantages at all
-  (<https://monorepo.tools/>).
-- The tooling answer is modularity enforced inside one repository: Nx fails lint when a declared
-  dependency constraint is crossed (<https://nx.dev/features/enforce-module-boundaries>),
-  `eslint-plugin-boundaries` lints element types against policies
-  (<https://github.com/javierbrea/eslint-plugin-boundaries>), `dependency-cruiser` validates
-  dependency rules including cycles and orphans (<https://github.com/sverweij/dependency-cruiser>),
-  and ArchUnit expresses layering as ordinary unit tests (<https://www.archunit.org/>). All four buy
-  the guarantee a split is being asked for, without the skew.
-
-### A maintenance agent, and its governance
-
-- The best-documented prior art for a maintainer distinct from a feature author is Google's Rosie,
-  and it predates language models. It shards a large change by project and ownership, then runs each
-  shard through an independent test, mail and submit pipeline. Changes needing more than 500 edits
-  are better done with generation tooling; 10 to 20 percent of a project's changes are often
-  generated this way; the `scoped_ptr` migration touched more than 500,000 references at a peak of
-  700 changes and 15,000 files per day (<https://abseil.io/resources/swe-book/html/ch22.html>).
-- The governance is the transferable part: an authorization document, and a global approver using
-  pattern-based tooling to auto-approve the expected shape while inspecting only anomalies. Stated
-  preconditions are a monorepo, automated formatting and static typing.
-- Meta's TestGen-LLM contributes the other half — a filter in which every generated artifact must
-  demonstrate measurable improvement over what it replaces before being recommended, yielding 73
-  percent acceptance (<https://arxiv.org/abs/2402.09171>).
-- Dependency bots are the narrow case that works in the wild, and the measured literature is
-  academic: Rombaut et al. analysed 579,206 Dependabot pull requests
-  (<https://arxiv.org/abs/2403.09012>).
-- **No published prior art was found for the architect-against-maintainer split specifically.** An
-  arXiv search over language-model refactoring returned benchmarks, replications and a systematic
-  review, but no deployed continuous repository-wide maintenance agent. Section 5 is a design
-  argument on Rosie's governance and TestGen-LLM's filter, not a citation.
-- Two results temper the expected benefit. METR's randomised trial of 16 experienced maintainers on
-  246 real issues in large mature repositories found they took 19 percent longer with early-2025
-  tooling while believing they were 20 percent faster; the authors note the small sample, and a
-  February 2026 follow-up exists and was not read
-  (<https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/>). DORA's 2025 position
-  is that agents amplify, "magnifying an organization's existing strengths and weaknesses", with the
-  largest returns from the surrounding system rather than the tool
-  (<https://dora.dev/research/2025/dora-report/>). Both argue gates first, agents second.
-
-### File size
-
-No defensible published maximum exists, for a human or a model. Google's C++ guide places "no hard
-limit on functions length", suggesting only that a function past roughly 40 lines prompts a question
-(<https://google.github.io/styleguide/cppguide.html>). The Linux kernel asks that a function "fit on
-one or two screenfuls" and gives no file-length guidance at all
-(<https://www.kernel.org/doc/html/latest/process/coding-style.html>). The academic result concerns
-size as a confound rather than a threshold (<https://doi.org/10.1109/32.935855>), implying raw size
-is a weak quality signal because larger artifacts hold more code. Nothing was found measuring model
-comprehension against source file length, so extending context-rot results to "a 15,000-line file is
-too large for an agent" is reasoning by analogy. Finding 2.7 accordingly carries no gate.
+- **Agent context has one published ceiling and it is a vendor recommendation**: "target under 200
+  lines per CLAUDE.md file" (<https://code.claude.com/docs/en/memory>), against this repository's
+  1,635. Imports do not reduce the cost; only lazily loaded subdirectory files and path-scoped rules
+  do. Degradation with input length is measured across 18 models
+  (<https://www.trychroma.com/research/context-rot>).
+- **Reorganising a long file is not a sourced remedy** — shuffled contexts beat logically ordered
+  ones in all 18 models. Shrinking is the remedy. Move 4 therefore claims only human navigation.
+- **Enforcement beats instruction**: context files "aren't enforced configuration… use a PreToolUse
+  hook instead" (<https://code.claude.com/docs/en/memory>).
+- **Debt has a published shape and it is not a global counter.** "Clean as you code" gates new and
+  changed code only (<https://www.sonarsource.com/blog/clean-as-you-code/>), and every shipped
+  baseline keys on file and rule so a stale entry can be named. PHPStan documents regenerating a
+  baseline to silence new errors as the anti-pattern (<https://phpstan.org/user-guide/baseline>).
+- **No measured evidence supports splitting a repository** at any team size; the published positions
+  oppose it for a project this size (<https://martinfowler.com/bliki/MicroservicePremium.html>), and
+  the tooling answer is boundaries enforced inside one repository.
+- **Function length is well sourced; file length is barely sourced at all.** No mainstream linter
+  enables a file-length limit by default. 500 is a defensible choice bracketed by ESLint's 300 and
+  Sonar's 750, not a citation — and the empirical literature does not support "smaller is safer"
+  (<https://doi.org/10.1007/s10664-008-9080-x>).
+- **A maintenance agent has prior art only in its governance**, from Google's Rosie
+  (<https://abseil.io/resources/swe-book/html/ch22.html>) and TestGen-LLM's improvement filter
+  (<https://arxiv.org/abs/2402.09171>). The architect-against-maintainer split itself has none.
 
 ---
 
@@ -184,8 +103,14 @@ This outranks everything else here. The other four static gates (`check_practice
 record the opposite: `_ratcheted_when_the_tree_stopped_moving`,
 `_raised_by_a_merge_and_not_by_a_pass`, `_raised_again_by_the_ramdisk_merge`. Three of fourteen
 prose keys exist to explain a ceiling that rose. A ratchet re-baselined whenever a merge pushes it
-over records the debt rather than constraining it. The mechanism is sound; the discipline failed,
-and it failed silently because of 2.1.
+over records the debt rather than constraining it, and it failed silently because of 2.1.
+
+The mechanism is not sound either, and the published baselines say why (§1). Every shipped design
+keys on file and rule so a stale entry can be named; PHPStan documents this exact failure as an
+anti-pattern — do not regenerate the baseline "to silence new errors" — and holds that "The life
+goal of a baseline file is to not exist" (<https://phpstan.org/user-guide/baseline>). A single
+tree-wide total cannot tell "fixed one in `A`" from "added one in `B`", so the only signal it can
+give is the one that was ignored three times.
 
 ### 2.3 Only the typographic rules have a scanner
 
@@ -254,12 +179,72 @@ answer "which checks cover window geometry", because no check is indexed by subj
 `8fe572d` moved 38 bodies out of `check.py`, cutting it from about 24,650 lines to 15,253 — real
 progress that carried the milestone naming across intact. File size improved; the index did not.
 
-### 2.7 Twenty-three source files exceed 1,000 lines
+### 2.7 Large files are a human-readability defect, and one pattern causes most of it
 
-Led by `src/bin/doom.mjs` at 8,751, `src/bin/files.mjs` at 4,987, `src/bin/editor.mjs` at 3,630. For
-`doom.mjs` the size has a defence: it transcribes a known renderer, and splitting would scatter a
-BSP descent across files that only make sense together. For the other two no defence is recorded.
-Per §1 this carries no gate, because no published number supports one.
+The agent-comprehension case for small source files is not sourced (§1), and is not claimed here.
+The human-readability case needs no study: a 4,987-line file cannot be held in a reader's head.
+Against a 500-line ceiling, `git ls-files` plus a line count gives:
+
+| Zone | Files | Over 500 | Lines | Lines in over-500 files |
+| --- | --- | --- | --- | --- |
+| `src/bin/` (one file per program) | 45 | 13 | 34,872 | 30,671 |
+| `src/kernel/` | 24 | 11 | 15,814 | 12,497 |
+| `src/wm/` | 9 | 5 | 8,168 | 6,630 |
+| `src/abi.mjs` | 1 | 1 | 3,960 | 3,960 |
+| `src/libos/` | 6 | 2 | 3,350 | 2,132 |
+| `src/fs/` | 8 | 1 | 2,089 | 1,173 |
+| `scripts/` (harness) | 17 | 6 | 21,963 | 18,951 |
+| `bench/` (probes, exempt) | 341 | 51 | 96,812 | 49,121 |
+| `scripts/checks/` (bodies, exempt) | 38 | 3 | 10,276 | 2,498 |
+
+Only 35 percent of `src/` files exceed 500 lines, but 84 percent of all product lines live in those
+33 files. The ceiling governs most of the code rather than tidying its edges. Two findings change
+what the rule can be.
+
+**`src/bin/` cannot comply by splitting.** The program contract in `src/bin/true.mjs` states that a
+program "may import nothing but `/src/abi.mjs`", and `src/libos/process.mjs:91` gives the reason:
+any other specifier "is a network fetch per spawned process, and inside a locked-down realm under
+`default-src 'none'` it does not resolve at all". A program is loaded as a kernel-issued blob, so a
+second module per program is not slow — it does not work. That is 30,671 of the 57,063 over-ceiling
+lines, 54 percent, which no file-splitting rule can reach.
+
+**The real defect is function length, and it is one repeated pattern.** All 45 programs export
+`run(env, go)`, and each has had its whole body written inside it. A brace-depth estimate over
+`src/` puts the longest spans at `src/bin/files.mjs:1266 run` 3,722 lines,
+`src/bin/editor.mjs:1144 run` 2,487 and `src/bin/xray.mjs:850 run` 1,356, with 28 spans over 300.
+`src/bin/files.mjs` declares three top-level functions in 4,987 lines: the file is one function.
+Splitting it, were the contract to allow it, would scatter one 3,722-line function across ten files
+and read worse.
+
+The remaining zones split freely — `src/kernel/`, `src/wm/`, `src/fs/`, `src/libos/` are ordinary ES
+modules and `scripts/` is plain Python, together 26,392 lines or 46 percent of the overage.
+`src/abi.mjs`, a catalogue of 168 exports and 74 functions, is the easiest split in the repository.
+
+### 2.8 The harness cannot run on a commit, and the ratchet is why
+
+Timed on this machine, each gate over the whole tree:
+
+| Gate | Time | Exit |
+| --- | --- | --- |
+| `check_style.py` | 6.93s | 1 |
+| `check_links.py` | 3.82s | 0 |
+| `check_pages.py` | 1.41s | 0 |
+| `check_modules.py` | 0.33s | 0 |
+| `check_practices.py` | 0.07s | 0 |
+
+12.56 seconds for the five, which is acceptable in a workflow and too slow for every commit. The
+style gate dominates, and it cannot be narrowed: `check_style.py src/wm/aero.mjs` takes 6.95s,
+indistinguishable from the whole-tree 6.98s, because the `paths` argument is documented as applying
+only to `--fix` and the gate itself always calls `scan()` over everything.
+
+That is a consequence of the ratchet, not an oversight. A ceiling expressed as a tree-wide total
+requires a tree-wide count before it can say whether the total rose. The debt mechanism and the
+ability to check one file are mutually exclusive by construction.
+
+Nor is it a cheap fix. `cProfile` over `scan()` reports 15.4 million calls in 8.07s, 2.3s of it in
+`re.sub` and 2.4s in Python's `tokenize`, which `_python_prose` uses to find prose inside Python
+sources. It is a per-line regular-expression pipeline over 710 files in interpreted Python, doing
+roughly what compiled prose and lint tools do in milliseconds.
 
 ---
 
@@ -297,25 +282,89 @@ of the tree.
 ## 4. The plan
 
 Ordered by value per unit of effort. Each move names its gate, because a move with no gate is a
-preference.
+preference. The governing preference across all five: adopt a published tool and its conventions
+over maintaining bespoke code that does the same job, and keep every gate fast enough that nobody
+is tempted to switch it off.
 
-### Move 1 — Bind the gates to something that is not memory
+### Move 1 — Bind the gates, scoped to changed files
 
 The highest-value change here, and the smallest.
 
-1. Add a `Makefile` with `check-style`, `check-fast`, `check-full` and `fix-style`, each wrapping
-   what `CLAUDE.md` currently spells out in prose.
-2. Add `.githooks/pre-commit` running the static gates over changed files via `affected.py`, with
-   `git config core.hooksPath .githooks` as a documented one-line setup step.
-3. Add a workflow running the five static gates on push. They need no browser and finish in
-   seconds; browser-driven checks stay manual.
+1. Adopt the `pre-commit` framework rather than a hand-rolled hook, for pinned tool versions by
+   `rev` and a changed-files model that comes free. Hooks receive staged filenames by default.
+2. Run the identical set in a workflow on push, with
+   `pre-commit run --from-ref origin/HEAD --to-ref HEAD` as the documented changed-files form and
+   `--all-files` reserved for a periodic full sweep.
+3. Add a `Makefile` with `check-fast`, `check-full` and `fix` so the invocations in `CLAUDE.md` have
+   a name, which Move 3 then deletes from the prose.
+
+**The latency budget is the design constraint, not an afterthought.** Target under one second for a
+commit touching a handful of files. That number is a heuristic, not published guidance: neither
+`pre-commit` nor `lint-staged` states a threshold, and the familiar 0.1 and 1.0 second figures are
+Nielsen's interface response limits (<https://www.nngroup.com/articles/response-times-3-important-limits/>),
+which are about a person waiting on a screen rather than on a hook. It is the right order of
+magnitude and it is reachable, because every tool in Move 2 takes file arguments.
+
+The browser-driven checks in `scripts/check.py` stay manual and out of both hook and workflow. They
+need a browser and a server, and a gate that needs those is not a commit gate.
 
 **Gate:** a commit introducing a first-person sentence is rejected locally, and the same commit
-pushed turns the workflow red. Prove it by committing one deliberately.
+pushed turns the workflow red. Prove it by committing one deliberately — the negative control the
+repository already demands of every other gate.
 
-**Effort:** half a day. **Risk:** low, reversible by deleting three files.
+**Effort:** half a day. **Risk:** low, reversible by deleting two files.
 
-### Move 2 — Move the recipes out of the agent's context
+### Move 2 — Replace the bespoke gates with published tools, and delete what they replace
+
+This is the move that serves every stated priority at once: it adopts community practice, it cuts
+maintained code, and it is what makes Move 1's latency budget achievable. The 7-second style gate
+does not get optimised — it gets retired.
+
+| Bespoke | Replacement | Coverage |
+| --- | --- | --- |
+| `check_style.py` S1 (first person) | Vale, `Microsoft.FirstPerson` + `Microsoft.We` | full |
+| `check_style.py` S3 (shouted capitals) | Vale, `Microsoft.Uppercase` | full |
+| S2 (restatement, preamble) — currently ungated | Vale, `proselint.Metadiscourse`, `Hedging`, `write-good.Weasel` | partial, and more than zero |
+| `check_style.py` S6 (100 columns) | markdownlint `MD013` for Markdown; an 8-line Vale rule for comments | full |
+| `check_links.py` (468 lines) | lychee, `--offline` on commit, full run in CI | full |
+| `check_style_budget.json` ratchet | changed-files gating; `eslint-suppressions.json` shape if ever needed | replaced, not ported |
+| `check_pages.py` wrapper (106 lines) | `node --check` directly | full |
+| `check_modules.py` (204 lines) | keep — see below | none |
+| `check_practices.py` (192 lines) | keep — repo-specific, and 0.07s | none |
+
+Two findings make this more than a preference. `Microsoft.Uppercase` matches
+`'\b[A-Z]{2,}(?: [A-Z]{2,})+\b'` — the construction the bespoke S3 scanner implements, already
+written and maintained by someone else
+(<https://raw.githubusercontent.com/errata-ai/Microsoft/master/Microsoft/Uppercase.yml>). And Vale
+lints code comments through tree-sitter grammars covering `.mjs`
+(<https://docs.vale.sh/formats/code>), so one tool covers prose and comments — which is the job
+`_python_prose` and its 2.4 seconds of `tokenize` exist to do.
+
+Vale publishes a reproducible speed figure: 2,826 pages, 31.3 MB, 82 rules in 6.02 seconds, about
+2 ms per page (<https://vale.sh/features/speed>), and its pre-commit hook passes filenames, so a
+commit-time run is tens of milliseconds. lychee resolves local relative paths as well as URLs,
+caches, and takes `--offline` to skip the network (<https://github.com/lycheeverse/lychee>), which
+is what makes it viable on a commit where `check_links.py` at 3.82 seconds is not.
+
+**Two things must not be replaced.** `check_modules.py` has no equivalent: `node --check` is
+syntax-only (<https://nodejs.org/api/cli.html>) and exits zero on a module whose import cannot
+resolve, so it cannot answer "does this still evaluate". Keep it; drop only the wrapper around
+`node --check`. `check_practices.py` is repo-specific and costs 0.07 seconds.
+
+**The cost to weigh is dependency footprint, not capability.** Vale and lychee are single static
+binaries. markdownlint, ESLint and dependency-cruiser are npm packages, and this repository
+deliberately has no `package.json`. Resolve it per tool: take Vale and lychee now, since they cost
+nothing structurally, and decide on the npm tools when Move 5 needs them — where a short script over
+the existing harness may be the cheaper answer for a line count.
+
+**Gate:** each adopted tool runs in the hook and the workflow, config committed and version pinned,
+and the bespoke file it replaces is deleted in the same commit. A replacement that leaves the old
+gate in place has added a dependency and removed nothing.
+
+**Effort:** two to three days, tool by tool. **Risk:** moderate, front-loaded. Vale will not
+reproduce the bespoke counts exactly; §6 says what to do with the disagreement.
+
+### Move 3 — Move the recipes out of the agent's context
 
 The root file keeps only what an agent must hold before acting: the invariant, the layering, the
 single-source-of-truth table, the decisions that look like bugs. Anthropic's target is 200 lines;
@@ -339,7 +388,7 @@ pre-commit hook, set from the measured figure after the split rather than a gues
 such as which process to kill on its own line. That must land in a target or in `docs/RUNNING.md`,
 never be dropped.
 
-### Move 3 — Cleave `CONSTRAINTS.md` into a normative list and a chronicle
+### Move 4 — Cleave `CONSTRAINTS.md` into a normative list and a chronicle
 
 Split at the subject/time seam already present at line 196.
 
@@ -361,26 +410,47 @@ filed. Triage after the split, and move the second kind to the chronicle rather 
 a pure move with no rewording, verified by a script asserting every original line appears in exactly
 one output.
 
-### Move 4 — Re-index the harness by subject
+### Move 5 — Bound function length as a gate, file length as a prompt
 
-A rename plus a second index, not a rewrite. The justification is tooling and navigation, and
-deliberately not agent comprehension: Chroma's shuffled-haystack result (§1) means reorganisation
-cannot be sold as a context remedy. What a subject index buys is a question the harness currently
-cannot ask at all, and a sharper input to `affected.py`.
+The evidence splits the rule in two (§1), and so does the code (2.7).
 
-1. Add `subjects=(...)` to `@check`, from a fixed vocabulary: `kernel`, `fs`, `wm`, `shell`,
-   `surface`, `boot`, `deploy`, `touch`, `text`.
-2. Populate it for all 38 checks. The milestone field stays; `MILESTONES.md` legitimately indexes by
-   it.
-3. Teach `affected.py` `--subject wm`, and rename `scripts/checks/mNN.py` to its subject where one
-   dominates, extending the convention 24 `bench/` directories already use.
+**Functions get the error-level gate**, where the numbers are sourced and the defect is. Set it at
+**300 lines** — deliberately loose against ESLint's 50, detekt's 60 and Google's 40, because the
+point is to catch a 3,722-line `run`, not to relitigate every helper. Tighten later if it holds.
+This is the only size rule touching `src/bin/`, and it is satisfied there by `run` delegating to
+top-level functions in the same file.
 
-**Gate:** `check.py`'s package audit extends naturally — a check with no subject, or one outside the
-vocabulary, fails. Same mechanism, one more field.
+**Files get a warn-level ceiling of 500**, as a proxy for single responsibility and not as a claim
+about defects, which Koru and Hatton rule out (§1). Configure it as d3plus does, with
+`skipBlankLines` and `skipComments`: counting comments here would punish the documentation that
+makes the kernel readable.
 
-**Effort:** two to three days. **Risk:** low; additive, and the milestone index keeps working.
+Scope, per zone:
 
-### Move 5 — Gate what can be gated, retire what cannot
+| Zone | File ceiling | Function ceiling |
+| --- | --- | --- |
+| `src/kernel/`, `src/wm/`, `src/fs/`, `src/libos/`, `src/abi.mjs`, `www/` | 500, warn | 300, error |
+| `src/bin/` | exempt — the program contract forbids a second module | 300, error |
+| `scripts/` | 500, warn | 300, error |
+| `bench/`, `scripts/checks/` | exempt as tests | exempt as tests |
+
+The test exemption cites SonarQube's `"scope": "Main"` (§1). The `src/bin/` exemption is
+architectural, not an indulgence, and must carry that reason beside it.
+
+Sequence by difficulty, which the measurements already rank. `src/abi.mjs` first: it splits into
+`src/abi/` behind a re-exporting index, but measure spawn cost before and after with an existing
+`bench/` probe, because programs resolve `/src/abi.mjs` through the module map and its own imports
+must already be loaded. Then `src/kernel/` (11 files, 12,497 lines) and `src/wm/` (5 files, 6,630).
+The 13 `src/bin/` files come last and are a `run`-decomposition job, not a splitting job.
+
+**Gate:** the linter in the hook and the workflow, with per-glob overrides for the exempt zones. No
+ratchet is needed: the ceiling applies to changed files, so existing overage blocks nothing.
+
+**Effort:** an afternoon for the gate; about a week for the 20 splittable files. The `src/bin/`
+decomposition is open-ended and should be taken one program at a time, as each is next touched for
+another reason. **Risk:** low for the gate, moderate for `abi.mjs` until spawn cost is measured.
+
+### Move 6 — Gate what can be gated, retire what cannot
 
 - **S4 is machine-checkable** in its cheapest form: a heading naming a milestone or a date inside a
   file declared normative. That catches 2.4 outright. Write it.
@@ -392,6 +462,19 @@ vocabulary, fails. Same mechanism, one more field.
 **Gate:** each new scanner ships with its `--prove-failure` mutant, as every other gate does.
 
 **Effort:** one day for S4 and S5. **Risk:** low.
+
+### Deferred — re-indexing the harness by subject
+
+Every registered check is named for a milestone, so the harness cannot answer "which checks cover
+window geometry" (2.6). Adding a `subjects=(...)` field to `@check` from a fixed vocabulary, and
+teaching `affected.py` to read it, would fix that in two or three days and fail cleanly through the
+package audit `check.py` already runs.
+
+It is deferred rather than dropped. The benefit is navigation and a sharper changed-files selection,
+both real but both smaller than anything in Moves 1 through 5 — and the context argument that would
+have justified it is not available, because reorganisation is not a sourced remedy for agent
+comprehension (§1). Take it when `affected.py` becomes the thing standing between a commit and a
+one-second gate, and not before.
 
 ---
 
@@ -420,21 +503,20 @@ Three constraints separate this from theatre:
 3. **Neither role may add a rule.** The corpus is 14,436 sentences and its normative file grew 59
    percent in 99 commits. A new constraint is a human act.
 
-Two borrowed mechanisms make unattended running safe, both from §1. **A filter, as in
-TestGen-LLM:** every maintainer diff must show measurable improvement against a counter that already
-exists before being offered — an S-rule count that fell, a line count that fell, a ceiling that can
-now be lowered. A diff moving no counter is discarded unreviewed. This is what separates the role
-from "tidy things up", which has no stopping condition. **A pattern-based approver, as in Rosie:**
-the expected shape of a maintenance change is auto-approved on the pattern, and only anomalies are
-read. Rosie's preconditions were a monorepo, automated formatting and static typing. The first
-holds, the second is what `check_style.py --fix` already is, and the third does not hold for
-JavaScript — which is the argument for keeping the maintainer away from `src/` semantics and on
-prose, formatting and counters, where its edits cannot change behaviour.
+Two borrowed mechanisms make unattended running safe (§1). **A filter, as in TestGen-LLM:** every
+maintainer diff must show measurable improvement against a counter that already exists — a violation
+count that fell, a line count that fell. A diff moving no counter is discarded unreviewed, which is
+what separates the role from "tidy things up", a task with no stopping condition. **A pattern-based
+approver, as in Rosie:** the expected shape of a maintenance change is auto-approved on its pattern
+and only anomalies are read. Rosie's preconditions were a monorepo, automated formatting and static
+typing; the first holds, the second arrives with Move 2, and the third fails for JavaScript — which
+argues for keeping the maintainer off `src/` semantics and on prose, formatting and counters, where
+its edits cannot change behaviour.
 
-Scoped that way the role resembles the narrow case that demonstrably works: dependency bots, bounded
-in change class and verified by somebody else's suite. A maintainer scoped to "reduce a counter
-`check_style.py` already computes, change no behaviour, prove it by the suite" is that shape. One
-scoped to "improve code quality" is not, has no published prior art, and should not be built.
+Scoped that way it resembles the narrow case that works: dependency bots, bounded in change class
+and verified by somebody else's suite. A maintainer told to "reduce a counter the linter already
+computes, change no behaviour, prove it by the suite" is that shape. One told to "improve code
+quality" is not, has no published prior art, and should not be built.
 
 ---
 
@@ -444,12 +526,12 @@ scoped to "improve code quality" is not, has no published prior art, and should 
 layering is clean and enforced by construction. Splitting `src/kernel`, `src/wm` and `src/bin` apart
 would introduce version skew across `src/abi.mjs` — the file whose entire purpose is that both sides
 agree on every integer — converting a compile-time boundary into a release-coordination problem.
-Google's one-version rule exists to prevent exactly that, and Fowler's premium sets the bar for
-paying it at a system too complex to manage whole (§1). Neither condition is met, and no measured
-evidence favouring a split at any team size was found. The single-source-of-truth tenet argues
-against the split, not for it. If the layering ever needs enforcing beyond convention,
-`dependency-cruiser` in the hook and the workflow costs a day and converts the clean import graph
-measured in §3 from an observation into a gate.
+Google's one-version rule exists to prevent that, and Fowler's premium sets the bar at a system too
+complex to manage whole (§1); neither condition is met, and no measured evidence favouring a split
+at any team size was found. The single-source-of-truth tenet argues against it, not for it. If the
+layering ever needs enforcing beyond convention, `dependency-cruiser` turns the import graph
+measured in §3 from an observation into a gate, at the cost of the npm footprint Move 2 flags
+(<https://github.com/sverweij/dependency-cruiser>).
 
 **Do not pay down the 13,659 S3 violations by hand.** They span 461 files and the ten worst account
 for only 30 percent, led by `scripts/check.py` (1,145), `src/bin/editor.mjs` (567) and
@@ -457,10 +539,16 @@ for only 30 percent, led by `scripts/check.py` (1,145), `src/bin/editor.mjs` (56
 concentrated in the few files that must quote the rule to state it. Emphatic capitals are the house
 dialect, used deliberately and everywhere. A rule broken 13,659 times across 461 files is not a
 backlog but a rule the tree has rejected, and leaving a ceiling attached converts that disagreement
-into a number nobody can move. S3 is marked `FIXABLE` at `check_style.py:696` with a
-`propose`/`apply_edits` path already written, so there are two honest options: run the fixer
-tree-wide and accept the diff, or narrow S3 to where emphasis actually misleads — reader-facing
-strings and headings — and retire it elsewhere. Pick one. What must not continue is the third
+into a number nobody can move.
+
+Move 2 settles this without a vote. Adopting `Microsoft.Uppercase` means adopting someone else's
+judgement about what the rule is, and then living with its verdict on changed files only. Existing
+capitals stay until the file is next touched for another reason, which is what "clean as you code"
+means and is why it needs no ratchet. If the first Vale run disagrees with 13,659, the disagreement
+is information about which definition was right, not a migration to reconcile. S3 is marked
+`FIXABLE` at `check_style.py:696` with a `propose`/`apply_edits` path already written, so a
+tree-wide sweep remains available if the diff is ever wanted — but it should be a deliberate,
+separate commit, never a condition of getting the gate running. What must not continue is the third
 option, where the count is carried forward and re-baselined at each merge.
 
 **Do not reformat `src/` while changing nothing else.** It passes its gates, the boundaries are
@@ -472,13 +560,17 @@ clean, and a whitespace pass over 68,253 lines would bury every move above in di
 
 | Signal | Now | Target |
 | --- | --- | --- |
-| `check_style.py` on a clean clone of mainline | exit 1, four counters over | exit 0 |
+| Static gates on a clean clone of mainline | exit 1, four counters over | exit 0 |
 | Gate runs without being asked | never | every commit and every push |
+| Gate latency on a one-file commit | 6.95s, cannot be scoped | under 1s on staged files |
+| Bespoke harness lines | 21,963 in `scripts/` | falls with every standard tool adopted |
 | `CLAUDE.md` | 1,635 lines, 43 percent recipes | under 400, no recipes |
 | `docs/CONSTRAINTS.md` | 7,362 lines, 97 percent chronicle | under 1,000, no time-named headings |
 | Style rules with a scanner | 4 of 7 | 6 of 7, S2 retired or delegated |
-| Checks answering "what covers this subject" | 0 of 38 | 38 of 38 |
-| Ceilings raised by a merge | 3 recorded | 0, asserted against the merge-base |
+| Splittable files over 500 lines | 20 files, 26,392 lines | 0 |
+| Longest function in `src/` | 3,722 lines (`files.mjs` `run`) | under 300 |
+| Ceilings raised by a merge | 3 recorded | 0, or the ratchet replaced outright |
 
-The first two rows are the ones that matter. The rest follow from them, because a bar that runs
-without being asked is the only kind that survives the next merge.
+The first three rows are the ones that matter. A bar that runs without being asked is the only kind
+that survives the next merge, and a bar slower than a commit will be switched off by whoever is in a
+hurry — which is the same person, on a worse day.
