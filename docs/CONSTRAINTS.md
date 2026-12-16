@@ -4767,7 +4767,7 @@ and
     first number that worked. It now drives 200 ms and 3 px, and the whole range was measured
     rather than assumed: 90 to 400 ms of contact and up to a 300 ms gap all open, 450 ms does not.
 
-398. **The program import allowlist stopped having one entry, and seven places in the tree said it
+446. **The program import allowlist stopped having one entry, and seven places in the tree said it
     had one.** A view module is named there so two programs can draw one picture from one
     expression; the claim that a program may import `/src/abi.mjs` and nothing else is now false
     wherever it is written, including three `CLAUDE.md` notes that cite it as the REASON a
@@ -4803,9 +4803,9 @@ and
     asked about `BIN_DIR` and answered no, and a view that exists to hold a renderer is not licence
     to move a program's tables into it.
 
-399. **A constraint's number is a substring of real measurements, so a renumbering MUST count
+447. **A constraint's number is a substring of real measurements, so a renumbering MUST count
     needles and never replace a pattern.** The citation format is a bare integer, and this tree
-    holds measured figures that contain the same digits. A `sed s/391/398/g` over the repository
+    holds measured figures that contain the same digits. A `sed s/391/446/g` over the repository
     rewrites 72 substrings: 18 citations across 10 files, and 54 figures across 8 others. The
     figure count is taken over the tree as it stood at `246f476` and excludes the three occurrences
     in this paragraph, which a reader re-running the count will otherwise find as 57.
@@ -4824,7 +4824,7 @@ and
 
     **The measurement.** Reproduce with a script that counts, per file, the total occurrences of
     the number against the occurrences matching `\(NNN\)|constraint NNN|Constraint NNN|Since NNN|
-    ^NNN\. ` — the difference is what a blind rename would rewrite. The renumbering of 391 to 398
+    ^NNN\. ` — the difference is what a blind rename would rewrite. The renumbering of 391 to 446
     was done that way: a per-file expectation, checked against the file before anything was
     written, with the whole rename refused if any count disagreed. Every count matched on the first
     run, so this constraint rests on a measurement of what the naive form WOULD rewrite and not on

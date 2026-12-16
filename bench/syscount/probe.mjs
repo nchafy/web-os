@@ -31,7 +31,7 @@
 // The clauses below are about the arithmetic and the strings and never about the pixels.
 // `syscount --no-census` is the one of the program's four controls NOT scored here -- it omits a
 // figure from a band -- and it is owed a browser run. THAT IS NOW A CHOICE RATHER THAN A LIMIT:
-// since the view was split out (398) `render` is a total function of a state record that issues no
+// since the view was split out (446) `render` is a total function of a state record that issues no
 // syscall, so this probe COULD call it and read the band back. The clause is owed and unwritten. The op budget is the one draw-path fact that is reachable,
 // and it is asserted against this probe's own construction rather than against the program's.
 //

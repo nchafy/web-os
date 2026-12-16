@@ -310,7 +310,7 @@ practice is caught by nothing.
    `{exit: code}`; write fd 1, errors fd 2, read fd 0.
 2. **Import nothing but what `PROGRAM_IMPORTS` names.** The allowlist in `src/kernel/exec.mjs` is
    matched by equality on the exact specifier, and it is `/src/abi.mjs` plus the view modules a
-   window shares with the unified inspector (398). Do not read "a view may be named there" as "a
+   window shares with the unified inspector (446). Do not read "a view may be named there" as "a
    program may import a view": a new entry is a reviewed decision, not a directory to add to. A miss answers
    **-ENOEXEC** at spawn, naming the specifier. A program therefore MUST NOT statically import
    `src/libos/std.mjs`; `std` arrives as `env.std` at run time.

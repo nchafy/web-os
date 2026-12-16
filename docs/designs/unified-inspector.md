@@ -19,7 +19,7 @@ that does not depend on the app existing.
 and that is deliberate — see §What must not be redone.
 
 The mechanism: `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` names each view file, one entry per file
-and never a `/src/views/` prefix, and `src/libos/process.mjs` imports each. Constraint 398 carries
+and never a `/src/views/` prefix, and `src/libos/process.mjs` imports each. Constraint 446 carries
 why both halves are required.
 
 ## What is left

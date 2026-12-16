@@ -11,7 +11,7 @@
 // It is NOT `src/libos/` and it is NOT kernel code. A view may import `/src/abi.mjs` and other
 // views and nothing else, which is a reviewable property of a short import list and is the only
 // reason `PROGRAM_IMPORTS` can name it -- `linkProgram` scans a program's own text and never its
-// imports, so a view's import list is reviewed here or nowhere (398).
+// imports, so a view's import list is reviewed here or nowhere (446).
 //
 // ITS TOP LEVEL MUST STAY FROZEN TABLES. Every process preloads this module, and function bodies
 // cost 0.16 ms a process against 5.60 ms for the same bytes executed at module scope.
@@ -1261,7 +1261,7 @@ export function applyVerb(st, verb) {
  * see — which is also what makes this program evidence about the boundary rather than a view with a
  * private channel. `src/bin/xray.mjs` parses the same bytes with the same six lines, and the copy
  * is forced by the same allowlist: A shared parser would have to live somewhere both programs may
- * import. Since 398 that place exists -- a view module -- and this copy is left standing until the
+ * import. Since 446 that place exists -- a view module -- and this copy is left standing until the
  * two programs are unified rather than closed as a side effect of the directory appearing.
  *
  * A row with fewer than eight fields is skipped rather than partially read. `Number("")` is 0, so a
@@ -1707,7 +1707,7 @@ export function statusOf(env, pid) {
  *
  * EVERY FIELD IS REQUIRED and there are no defaults. A missing one is a throw at the first read
  * rather than a panel drawn from `undefined` -- and a missing one is exactly what shipped when
- * `wchan` was split, so this is not a hypothetical (398).
+ * `wchan` was split, so this is not a hypothetical (446).
  */
   /**
    * One reading: The trace first and the `/proc` walk second.

@@ -329,10 +329,19 @@ export function colLayout(columns, right, size, offsets) {
   return { div, pad, floor, at, want, tailFloor, headFloor };
 }
 
-/** Whether a column is anchored at the table's own right edge, which is the section seam's line
- *  and not a column boundary. `fromRight: 0` is the whole test: an `x` column is measured from the
- *  left and can never be it. */
-const atRightEdge = (c) => c.fromRight === 0;
+/* A column at the table's own right edge USED to be excluded here, and under the width model that
+   exclusion was wrong: it left one column per table -- `TIMED`, `WAITED/ms`, `us`, `FILES`, the
+   figure column in each -- with no grip at all, which is the complaint the cascade was fixing.
+   The exclusion's reason was real and is now spent. Under the ANCHOR model such a column's
+   boundary WAS the table's right edge, which is the section seam's line: `syscount`'s `col:TIMED`
+   resolved 5 px from its `pane` seam, section seams are declared first, and `seamAt` answers the
+   first zone holding the point -- so the hairline was drawn and grabbable nowhere. Under the width
+   model the boundary is that column's own LEFT division, which is nowhere near the edge: measured
+   at 900 px, `col:TIMED` rests 73 px clear of the nearest section seam and `col:us` 58 px, against
+   the 17 px two grab zones need. The probe's own clauses agree -- no section seam swallows a
+   column boundary in any of the three views, at four widths, with the exclusion gone.
+   Kept as a note and not as code, because the condition it tested is now a boundary like any
+   other. Restoring it is how one column per view loses its grip again. */
 
 /**
  * `columns` as seam rows, in the order their divisions resolve, left to right.
@@ -385,7 +394,7 @@ export function colSeams(columns, rightOf, band, size) {
     return Math.max(COL_GRAB_MIN, Math.min(SEAM_GRAB, Math.floor(half)));
   };
   const resolve = (box) => colLayout(ordered, rightOf(box), size, box.colOff);
-  return Object.freeze(ordered.slice(1).map((c, i) => (atRightEdge(c) ? null : Object.freeze({
+  return Object.freeze(ordered.slice(1).map((c, i) => (Object.freeze({
     grab: zoneOf(i),
     id: `col:${c.head}`,
     axis: "x",
