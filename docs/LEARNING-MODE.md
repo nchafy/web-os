@@ -586,7 +586,7 @@ node -e "import('./src/libos/shlex.mjs').then(m=>m.parse('df && echo hi > ~/note
 `src/libos/shlex.mjs` accepts ONE pipeline per line, and six lessons join their steps with `&&`
 (`durability`, `file-descriptors`, `pipes-and-tty`, `process-lifecycle`, `the-namespace`, and
 `virtual-memory` until this slice) while `windows-are-files` uses `;`. **`xray` renders the field to
-the reader** — `src/bin/xray.mjs:1840` draws `try it:  <try>` — so the teaching arm is inviting a
+the reader** — `src/views/xray.mjs:1881` draws `try it:  <try>` — so the teaching arm is inviting a
 reader to type something the shell refuses, in seven of twelve lessons.
 
 **Two fixes exist and the choice is the owner's**, because one of them costs the lessons something:
@@ -598,7 +598,7 @@ other six, rather than quietly degrading six lessons to fit a limit nobody chose
 **No check ASSERTS `try:` or `check:`, which is why the ENOENT survived a critic pass.** The head's
 other fields are all validated — `subject`, `verdict` and `honesty` are required and checked against
 the two tables, and a `calls:` name the ABI does not know is counted bad. These two are **parsed and
-drawn and never checked** (`src/bin/xray.mjs:806-807`, `:1819`, `:1840`), which is worse than
+drawn and never checked** (`src/views/xray.mjs:1161-1162`, `:1833`, `:1881`), which is worse than
 dormant data: a wrong one is shown to the reader in the shipped product. **This is constraint 380**,
 which these two defects and a third in the man pages earned between them. The check is M36's first
 proof: every `try:` parses through `shlex` and runs at a real prompt, and every `check:` names a

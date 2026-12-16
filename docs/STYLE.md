@@ -33,6 +33,19 @@ more words than the claim needs.
   the way `scripts/check_floors.json` makes a lowered floor reviewable.
 - A count quoted in this file is `scripts/check_style.py --count` output, not a hand-maintained
   number. `--list S1` prints the addresses.
+- S3 is repaired by `scripts/check_style.py --fix`, which writes nothing without `--apply`. It is
+  the only scored rule a machine may touch: de-shouting is a case transform over a span the
+  detector already found, while S1 needs the sentence rewritten to lose a pronoun and S6 needs it
+  rewrapped. Both are judgement, so `--fix` refuses them rather than guessing.
+- **What `--fix` may edit is narrower than what the gate scores, and the gap is the point.**
+  `prose_lines` counts a string literal as prose, correctly — a drawn column header is text a
+  reader sees — but rewriting one changes what the program puts on screen while every gate stays
+  green and the count falls. So the fixer edits comments only, and inside them never a backtick or
+  double-quoted span, because a quotation carries the cited thing's capitals and not this file's.
+  The parity is computed file-wide: `src/bin/xray.mjs:159` opens a quotation of the program's own
+  `STEP SEQ PROCESS / OPERATION RESULT us` header and closes it on the next line, so a per-line
+  reader sees two unquoted fragments and silently misquotes the code beside it. Every run the
+  fixer refuses is printed with its reason; a silent skip is how a refusal becomes a wrong total.
 - Numbers are permanent. A retired rule's number is not reused; retired rules move to §Retired.
 
 ## Two departures from man-pages(7), on purpose
@@ -125,7 +138,7 @@ cost of leaving it implicit.
 
 So those runs MUST be left exactly as the program spells them, and the budget carries the residue.
 Six sit in `MILESTONES.md` today, each verified against the line that emits it —
-`src/bin/xray.mjs:1352`, `:520`, `bench/m32-xray/drive.py:586`, `:524`,
+`src/views/xray.mjs:1270`, `:816`, `bench/m32-xray/drive.py:586`, `:524`,
 `bench/mixed-deploy/probe.py:137`. A seventh, `WHAT HAPPENED`, is a renamed column header whose
 only surviving occurrence is the rename sentence itself, so lowercasing one side of
 `` `WHAT HAPPENED` -> `OPERATION` `` would make the pair incoherent. **Clearing a count by editing

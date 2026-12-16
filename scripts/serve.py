@@ -345,7 +345,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _send_review_page(self, path):
         """Serve one HTML document with its `<title>` replaced by the branch name.
 
-        The rewrite is this server'S and never an edit to `www/`: `scripts/publish.py` copies the
+        The rewrite is this server's and never an edit to `www/`: `scripts/publish.py` copies the
         page verbatim (there is no build step), so a branch name written into the file would ship
         to the deployed product as its title. It is also why `--name` is opt-in — the harnesses
         assert over served bytes, and a server rewriting the page under them is a server editing

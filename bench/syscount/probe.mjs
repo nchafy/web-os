@@ -616,7 +616,7 @@ function runClauses({
       /* The `KEYS` block, read with `scripts/check.py`'s own predicates — mirrored here rather than
        * Imported, because that file is Python. `_DOC_ROW_OPENER` is a line indented two spaces and
        * `_DOC_KEY_ROW` requires two or more spaces between the label and its gloss
-       * (`scripts/check.py:20188`). The point of the copy is that a bad row fails here, in a
+       * (`scripts/check.py:15037`). The point of the copy is that a bad row fails here, in a
        * second,
        * rather than as an `Unmeasurable` in a browser sweep. */
       const cut = doc.indexOf("\nKEYS\n");

@@ -1059,7 +1059,7 @@ scripts/check.py --list              # the registered checks and their floors
 scripts/check.py --controls          # what negative controls exist and what each proves
 scripts/check.py --only <name>       # one check, with a fresh browser
 scripts/check.py --negative <name>   # one control's world
-scripts/check.py --negative patched-no-opfs  # CONSTRAINT 364'S REGISTERED CONTROL: the OPFS probe
+scripts/check.py --negative patched-no-opfs  # Constraint 364's registered control: the OPFS probe
                                      # forced false, and the boot must PROCEED. It was
                                      # `patched-required` until the kernel grew a RAM device, and
                                      # that control is now pointed at `OffscreenCanvas` — a row
@@ -1080,14 +1080,14 @@ scripts/check.py --negative worker-unmeasured   # one worker fault drawn as thre
                                      # unmeasurable check may name no labels — so its partner is
                                      # `bench/shell-landing/firefox-preflight.py` (348)
 
-python3 bench/shell-landing/stale-volume.py   # DOES THE DESKTOP STILL COME UP ON A VOLUME A
-                                     # PREVIOUS BOOT LEFT? Chrome, one profile, N consecutive
-                                     # loads — the half of this product's lifetime NO REGISTERED
-                                     # CHECK REACHES, because `cdp.Browser`'s profile is a
+python3 bench/shell-landing/stale-volume.py   # Does the desktop still come up on a volume a
+                                     # previous boot left? Chrome, one profile, N consecutive
+                                     # loads — the half of this product's lifetime no registered
+                                     # check reaches, because `cdp.Browser`'s profile is a
                                      # throwaway removed on exit and www/m19a.html WIPES the OPFS
                                      # before it boots. A reader meets a used volume every time.
                                      # `--legacy-ref 4739cf6` serves the PRE-M26 build on load 1
-                                     # and this tree after it ON ONE ORIGIN — the returning reader
+                                     # and this tree after it on one origin — the returning reader
                                      # whose session tree is still at /Users/Default — and the
                                      # origin must not change between the two, or the second build
                                      # gets a fresh volume and the run measures nothing
@@ -1177,7 +1177,7 @@ node bench/m10-data/probe.mjs        # object lifetimes, format refusals and dra
 node bench/m12-governor/probe.mjs    # the accounting, both hysteresis edges, the degrade order
 node bench/m17-wheel/probe.mjs       # the clip reset between batches
 node bench/m19a-seed/probe.mjs       # the seed gate, scored against six mount worlds
-node bench/ramdisk/probe.mjs         # THE RAM DEVICE UNDER THE REAL `makeIoCore`: 44 clauses over
+node bench/ramdisk/probe.mjs         # The RAM device under the real `makeIoCore`: 44 clauses over
                                      # a real journal, a real SAB and the real zero-copy path, in
                                      # plain node. Its two controls patch a COPY of the real
                                      # `src/kernel/ramdisk.mjs` and each declares the clauses it
@@ -1445,8 +1445,8 @@ python3 bench/shell-landing/firefox-landing.py   # can a reader open the desktop
 python3 bench/shell-landing/firefox-preflight.py # does the capability worker run, and when it
                                                  # does not, does the page say so? `--url` reads
                                                  # the deployment with the same clauses (348)
-python3 bench/shell-landing/firefox-storage-mode.py  # WHICH BROWSER STATE REFUSES THE OPFS SYNC
-                                                 # HANDLE? Four profiles, each a `user.js` on a
+python3 bench/shell-landing/firefox-storage-mode.py  # Which browser state refuses the OPFS sync
+                                                 # handle? Four profiles, each a `user.js` on a
                                                  # throwaway profile — a storage mode is not
                                                  # reachable from a page, a query parameter or a
                                                  # served fixture, which is why `scripts/bidi.py`
@@ -1459,8 +1459,8 @@ python3 bench/shell-landing/firefox-storage-mode.py  # WHICH BROWSER STATE REFUS
                                                  # and runs every time: without it a machine that
                                                  # could not do OPFS would read as every mode
                                                  # being the cause (363). `--url` for a deployment
-python3 bench/shell-landing/firefox-storage-mode.py --control ram-forced  # ...AND DOES A READER IN
-                                                 # THAT MODE STILL GET A DESKTOP? The two refusing
+python3 bench/shell-landing/firefox-storage-mode.py --control ram-forced  # ...and does a reader in
+                                                 # that mode still get a desktop? The two refusing
                                                  # modes reach `state: done` with three windows on
                                                  # `store: 'ram'`, and `ram-forced` patches THE
                                                  # KERNEL'S own probe so the ramdisk is exercised

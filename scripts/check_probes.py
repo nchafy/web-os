@@ -191,8 +191,22 @@ def main() -> int:
                   f"{time.time() - t0:.0f}s")
             for extra in sorted(moved - declared):
                 print(f"       UNDECLARED: {extra} went unreachable and the control does not say so")
+            # A DECLARED PROBE THAT IS NOT IN THE SET AND ONE THAT SURVIVED THE BREAK ARE TWO
+            # FINDINGS, and saying the first in the words of the second states the one thing that is
+            # certainly false about it. An absent probe reached nothing because it did not run; the
+            # fix is to drop the row, or to find out why the probe left the set. A probe that ran
+            # and shrugged off the break means the control does not reach it, and the fix is the
+            # control. Reported 2026-12-16 by the session merging on top of this, where
+            # `no-sigaction` declared a probe its branch had deleted and was told it "still reached
+            # its verdict".
             for missing in sorted(declared - moved):
-                print(f"       UNMOVED: {missing} is declared and still reached its verdict")
+                if missing not in set(names):
+                    print(f"       ABSENT: {missing} is declared and is not in the set at all, so "
+                          f"it ran no probe and broke no double. Drop the row, or find out why it "
+                          f"left the set.")
+                else:
+                    print(f"       UNMOVED: {missing} is declared, ran, and reached its subject "
+                          f"anyway — the control does not reach it.")
         print(f"\n{'proof failed' if bad else 'the proof landed'}: "
               f"{len(wanted) - bad} of {len(wanted)} control(s) moved exactly what they declare")
         return 1 if bad else 0

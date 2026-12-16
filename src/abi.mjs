@@ -2485,7 +2485,10 @@ export function pixelColor(rgba) {
  */
 
 /** The three values of `org.freedesktop.appearance color-scheme`, which is the name this setting
- *  has (<https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html>).
+ *  has — org.freedesktop.portal.Settings, <https://flatpak.github.io/xdg-desktop-portal/>. The
+ *  interface page's own URL MUST NOT be spelled here: its path contains
+ *  `/docs/<name>.html`, which `REF` in `scripts/publish.py` matches as a site-absolute reference
+ *  and `NON_PRODUCT_PREFIXES` then scores as a leak, failing the deploy of a correct tree.
  *  `NO_PREFERENCE` is not a palette: it RESOLVES to one, against the browser's own preference. */
 export const SCHEME_NO_PREFERENCE = 0;
 export const SCHEME_DARK = 1;

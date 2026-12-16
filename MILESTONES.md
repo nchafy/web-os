@@ -4429,7 +4429,7 @@ shortcut or a start-menu row is the whole fix and it is what makes the answer to
 1. **Every `try:` parses through `src/libos/shlex.mjs` and runs at a real prompt, and every `check:`
    names a registered check or an existing file. This is constraint 380's check.** Both fields are
    parsed and DRAWN to the reader
-   (`src/bin/xray.mjs:806-807`, `:1819`, `:1840`) and neither is ASSERTED, which is how
+   (`src/views/xray.mjs:1161-1162`, `:1833`, `:1881`) and neither is ASSERTED, which is how
    `src/lessons/virtual-memory.txt:6` came to invite a reader to `cat /usr/doc/lessons/…` — ENOENT,
    and the same defect M32's critic fixed in `/usr/doc/xray.txt`, surviving in a second file.
    **The class is bigger than that instance, and this proof opens red: 7 of the 12 `try:` lines

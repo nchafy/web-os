@@ -4,16 +4,24 @@ Copied verbatim from the Show Up NYC project (`src/showup/cdp.py`), which is the
 author's own, and unmodified below this docstring so a fix there can be re-copied.
 
 Needs `websocket-client`; everything else is stdlib.
+
+One exception to the verbatim rule: the browser lock (`BROWSER_LOCK_*`, `take_browser_lock`,
+`release_browser_lock` and their two calls in `Browser`). Several agent sessions drive this
+machine at once and Show Up NYC has exactly one driver, so there is nothing there to re-copy it
+from.
 """
 
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -40,6 +48,22 @@ CHROME_CANDIDATES = (
 )
 
 
+#: One harness driving a browser at a time. MACHINE-wide and not repo-RELATIVE: each concurrent
+#: agent session works in its own git worktree under `.claude/worktrees/`, so a path resolved from
+#: the repo root is a different file per worktree and would serialize nothing. Measured without it:
+#: load average 13.35 on 12 cores, and `scripts/check.py --list` — which launches no browser at
+#: all and takes 0.24 s standalone — at a 7.5 s median inside those sessions.
+BROWSER_LOCK_PATH = Path(tempfile.gettempdir()) / "webos-browser-launch.lock"
+
+#: Long enough for a full suite ahead in the queue (3-7 min under load) plus its teardown. A
+#: shorter wait would turn ordinary queueing into a failed run.
+BROWSER_LOCK_TIMEOUT = 900.0
+
+#: `WEBOS_BROWSER_LOCK=0` launches unserialized, for a human who deliberately wants two browsers
+#: up at once. Anything else, including unset, locks.
+BROWSER_LOCK_ENV = "WEBOS_BROWSER_LOCK"
+
+
 class CDPError(RuntimeError):
     """Chrome, or the channel to it, did something we cannot continue from."""
 
@@ -47,6 +71,95 @@ class CDPError(RuntimeError):
 def find_chrome() -> str | None:
     """The first Chrome or Chromium on this machine, or None."""
     return next((path for path in CHROME_CANDIDATES if path and Path(path).exists()), None)
+
+
+#: The lock is held Once per process, not once per `Browser`. the division: the flock bounds
+#: concurrent harness PROCESSES — one agent's harness drives at a time — and a harness that opens
+#: several browsers inside that one process (`scripts/check.py --jobs N`) bounds its own
+#: parallelism, unlocked, behind the flock its process already holds. A lock per instance would
+#: deadlock that mode outright: worker 2 would queue on a lock worker 1 does not release until the
+#: run ends.
+#: `_LOCK_MUTEX` guards the count because `--jobs` workers enter from separate threads.
+_LOCK_MUTEX = threading.Lock()
+_lock_fd: int | None = None
+_lock_depth = 0
+
+
+def _flock_exclusive() -> int:
+    """Block for `BROWSER_LOCK_PATH`, and raise rather than return without it."""
+    fd = os.open(BROWSER_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o644)
+    started = time.monotonic()
+    announced = False
+    while True:
+        try:
+            # Polled rather than a plain blocking `LOCK_EX`, which takes no timeout: a holder that
+            # hangs would hang every waiter behind it for ever and silently.
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if not announced:
+                print(
+                    f"cdp: waiting for the browser lock {BROWSER_LOCK_PATH}, held by "
+                    f"{_lock_holder(fd)} — a slow start here is the queue, not Chrome",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                announced = True
+            waited = time.monotonic() - started
+            if waited >= BROWSER_LOCK_TIMEOUT:
+                holder = _lock_holder(fd)
+                os.close(fd)
+                raise CDPError(
+                    f"never obtained the browser lock {BROWSER_LOCK_PATH} "
+                    f"(held by {holder}) after waiting {waited:.1f}s"
+                ) from None
+            time.sleep(0.25)
+    # The holder's pid, so the waiting line above can name what a waiter is behind.
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, f"{os.getpid()}\n".encode(), 0)
+    return fd
+
+
+def _lock_holder(fd: int) -> str:
+    """The pid the holder recorded — recorded, because the write lands just after the lock."""
+    with contextlib.suppress(OSError):
+        recorded = os.pread(fd, 32, 0).decode("utf-8", "replace").strip()
+        if recorded:
+            return f"recorded pid {recorded}"
+    return "a process that recorded no pid"
+
+
+def take_browser_lock() -> bool:
+    """Count one more browser in this process, taking the flock if it is the first.
+
+    False when `WEBOS_BROWSER_LOCK=0` opted out, so the caller knows it owes no release.
+    """
+    global _lock_fd, _lock_depth
+    if os.environ.get(BROWSER_LOCK_ENV, "1") == "0":
+        return False
+    # The wait happens under the mutex. Releasing it to queue would let a second thread read
+    # depth 0, queue too, and - whichever won - leave this process with a browser up that it does
+    # not hold the flock for.
+    with _LOCK_MUTEX:
+        if _lock_depth == 0:
+            _lock_fd = _flock_exclusive()
+        _lock_depth += 1
+    return True
+
+
+def release_browser_lock() -> None:
+    """Count one browser out, releasing the flock when the last one in this process leaves."""
+    global _lock_fd, _lock_depth
+    with _LOCK_MUTEX:
+        if _lock_depth == 0:
+            return
+        _lock_depth -= 1
+        if _lock_depth == 0 and _lock_fd is not None:
+            # The close is the release. flock is held by the descriptor, so the kernel drops it
+            # when this process exits however it exits, `kill -9` included — which is why there is
+            # no stale lock to break here, and no breaker to race a holder that is merely slow.
+            fd, _lock_fd = _lock_fd, None
+            os.close(fd)
 
 
 class WebSocket:
@@ -368,12 +481,18 @@ class Browser:
         self._process: subprocess.Popen[bytes] | None = None
         self._profile: Path | None = None
         self._sockets: list[WebSocket] = []
+        #: Whether this browser is counted in the process's lock, which keeps `__exit__` from
+        #: releasing on behalf of a session that never took one or has already left.
+        self._locked = False
         self.port = 0
 
     def __enter__(self) -> Browser:
         chrome = find_chrome()
         if not chrome:
             raise CDPError("no Chrome or Chromium found")
+        # Taken before the launch and held until the browser is gone, headed runs included: a
+        # headed Chrome costs the host what a headless one does.
+        self._locked = take_browser_lock()
         try:
             self._launch(chrome)
         except BaseException as error:
@@ -493,18 +612,26 @@ class Browser:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        for websocket in self._sockets:
-            websocket.close()
-        if self._process is not None:
-            self._process.terminate()
-            try:
-                self._process.wait(timeout=10)
-            except subprocess.TimeoutExpired:  # pragma: no cover - Chrome ignoring SIGTERM
-                self._process.kill()
-        # A kept profile is the caller's and is NOT removed. Deleting it would delete the one
-        # thing it exists to carry across launches.
-        if self._profile is not None and self._kept_profile is None:
-            shutil.rmtree(self._profile, ignore_errors=True)
+        # The lock is released in `finally` and after the teardown: `__enter__` routes a failed
+        # `_launch` through here, so this is the only release on that path, and releasing before
+        # Chrome is reaped would let the next harness launch against a host this one still loads.
+        try:
+            for websocket in self._sockets:
+                websocket.close()
+            if self._process is not None:
+                self._process.terminate()
+                try:
+                    self._process.wait(timeout=10)
+                except subprocess.TimeoutExpired:  # pragma: no cover - Chrome ignoring SIGTERM
+                    self._process.kill()
+            # A kept profile is the caller's and is NOT removed. Deleting it would delete the one
+            # thing it exists to carry across launches.
+            if self._profile is not None and self._kept_profile is None:
+                shutil.rmtree(self._profile, ignore_errors=True)
+        finally:
+            if self._locked:
+                self._locked = False
+                release_browser_lock()
 
 
 def main(argv: list[str] | None = None) -> int:  # pragma: no cover - smoke test only
