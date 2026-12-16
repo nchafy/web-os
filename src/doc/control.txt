@@ -42,8 +42,9 @@ prefers-color-scheme, and that query exists on the page and not inside a
 program -- a program's realm has no matchMedia, by construction (M6).
 
 So on `auto` the WINDOW FRAMES follow your browser and every PROGRAM INTERIOR
-stays light. That is a mix neither other choice produces, and it is stated on
-the row rather than discovered.
+stays light. That is a mix neither other choice produces, and it is the one
+thing about the three rows that is not obvious from their names -- which is why
+it is here. The rows themselves carry a title and nothing else.
 
 
 WHAT A CHOICE DOES

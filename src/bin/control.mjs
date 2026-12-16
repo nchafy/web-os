@@ -48,21 +48,16 @@ const BIN_DIR = "/usr/bin";
  * defers. The same order `color-scheme --help` lists, and for the same reason — `SCHEME_NAME` is the
  * ABI's mapping and this is its PRESENTATION, which is a different fact.
  *
- * The `why` is what makes the list a control panel rather than three words: `auto` is the row whose
- * effect a reader cannot predict from its name, so it is the row that owes an explanation.
+ * A TITLE AND NOTHING ELSE, by instruction. Each row carried a reason line under its title and they
+ * are removed: three words a reader already understands do not need a sentence each, and the one
+ * that genuinely needs explaining — `Automatic` resolves against a `prefersDark` only the PAGE can
+ * read, so window frames follow the browser while program interiors stay light — is documented
+ * where a reader goes looking for it, in `src/doc/control.txt`, rather than printed on a control.
  */
 const CHOICES = Object.freeze([
-  Object.freeze({ scheme: SCHEME_LIGHT, title: "Light", why: "A light scheme. The default." }),
-  Object.freeze({ scheme: SCHEME_DARK, title: "Dark", why: "A dark scheme." }),
-  Object.freeze({
-    scheme: SCHEME_NO_PREFERENCE,
-    title: "Automatic",
-    /* STATED AND NOT HIDDEN. `paletteFor` resolves `auto` against a `prefersDark` the CALLER reads,
-     * and `matchMedia` exists on the page and not in a process realm — so the chrome follows the
-     * browser and every program falls back to light. A reader choosing this must be told, because
-     * the result is a mix no other choice produces. */
-    why: "Follow the browser. Window frames follow it; program interiors stay light.",
-  }),
+  Object.freeze({ scheme: SCHEME_LIGHT, title: "Light" }),
+  Object.freeze({ scheme: SCHEME_DARK, title: "Dark" }),
+  Object.freeze({ scheme: SCHEME_NO_PREFERENCE, title: "Automatic" }),
 ]);
 
 /** One page. See the header for why there is no strip over it. */
@@ -73,8 +68,10 @@ const PAGES = Object.freeze([Object.freeze({ title: "Appearance", rows: CHOICES 
 const PAD = 12;
 const TEXT_PX = 13;
 const LEAD = 17;
-/** A choice row: a mark, a title line and a reason line, with air under it. */
-const ROW_H = 44;
+/** A choice row: a mark and a title line, with air around it. 44 while each row carried a reason
+ *  line under its title; one line needs one lead plus the air, and `WIN_H` is derived from it so
+ *  the window shrinks with the row rather than keeping the space the reasons used. */
+const ROW_H = LEAD + 11;
 const HEAD_H = 46;
 const FOOT_H = 22;
 /** The radio mark's box, square and left of the text. */
@@ -88,8 +85,8 @@ const WIN_H = HEAD_H + ROW_H * CHOICES.length + FOOT_H + PAD * 2;
  *
  * A hit test and not a quantizer, which is `cellAtPoint`'s rule (320): a press on the padding
  * between two rows selects nothing and answers -1, because there is no drop here to round to the
- * nearest anything. A press anywhere inside a row's band picks it, mark and reason included — the
- * mark is a drawing of the state and was never the target.
+ * nearest anything. A press anywhere inside a row's band picks it, the mark included — the mark is
+ * a drawing of the state and was never the target.
  */
 export const CONTROL_METRICS = Object.freeze({
   PAD, TEXT_PX, LEAD, ROW_H, HEAD_H, FOOT_H, MARK, WIN_W, WIN_H,
@@ -105,11 +102,13 @@ export const CONTROL_METRICS = Object.freeze({
     const n = Math.floor((y - top) / ROW_H);
     return n >= 0 && n < count ? n : -1;
   },
-  /** The y a row's title and reason sit at. Derived, so a taller row moves both. */
-  titleY: (n) => PAD + HEAD_H + n * ROW_H + 4,
-  whyY: (n) => PAD + HEAD_H + n * ROW_H + 4 + LEAD,
+  /** The y a row's title sits at: CENTRED in the band rather than 4 px from its top, which is
+   *  where it sat when a reason line held the rest. Derived from `ROW_H`, so the two cannot come
+   *  apart. */
+  titleY: (n) => PAD + HEAD_H + n * ROW_H + Math.round((ROW_H - LEAD) / 2),
   markBox: (n) => Object.freeze({
-    x: PAD + 6, y: PAD + HEAD_H + n * ROW_H + Math.round((LEAD - MARK) / 2) + 5,
+    x: PAD + 6,
+    y: PAD + HEAD_H + n * ROW_H + Math.round((ROW_H - MARK) / 2),
     w: MARK, h: MARK,
   }),
   choices: CHOICES.map((c) => c.title),
@@ -309,9 +308,6 @@ export function run(env) {
       ops.push(...encodeTextRun(choice.title, {
         x: px(textX), y: px(CONTROL_METRICS.titleY(n)), size: px(TEXT_PX),
         rgba: INK, flags: DLT_BOLD,
-      }));
-      ops.push(...encodeTextRun(choice.why, {
-        x: px(textX), y: px(CONTROL_METRICS.whyY(n)), size: px(TEXT_PX - 1), rgba: INK_DIM,
       }));
     });
 
