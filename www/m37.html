@@ -44,26 +44,32 @@ body.live #desktop { flex:1 1 auto; height:auto }
  * The product is at the bare URL — a live desktop with `doom` walking a map in a window of its
  * own — and `?proofs=1` is the harness (constraint 283).
  *
- * What this page measures that `bench/m37-doom/probe.mjs` cannot. That probe calls `renderFrame`
- * in plain node, so its 3061 fps is a figure for the renderer with none of the browser's four real
+ * What this page measures that `bench/m37-doom/assets.mjs` cannot. That probe calls `renderFrame`
+ * in plain node, so its 487 fps is a figure for the renderer with none of the browser's four real
  * costs in it: no `Atomics.wait` park at a syscall, no `dataobj_set` crossing the shared buffer, no
  * `putImageData`, no compositor. Constraint 387 says so beside the number. This page is where the
  * frame meets all four, and the ratio between the two figures is the price of the channel.
  *
  * Why the picture can be asserted exactly, which is unusual for a renderer. The window event ABI
- * carries no key release, so `doom` clears every direction at the top of each frame (constraint
- * 384): a process nobody is typing at never moves, and every frame it draws is the same frame. So
- * this page can compute the expected picture once, from the same `renderFrame` the program calls,
- * and compare it to what came back off the canvas without racing the process for which frame is up.
+ * carries no key release (constraint 389), so every binding is a tap and a process nobody is typing
+ * at never moves: each frame it draws is the same frame. So this page can compute the expected
+ * picture once, from the same `renderFrame` the program calls, and compare it to what came back off
+ * the canvas without racing the process for which frame is up.
  *
- * `renderFrame` is imported and never restated. A page with its own copy of the arithmetic would
- * agree with the program about a picture neither draws correctly, which is the whole failure the
- * four-strip addressing invites.
+ * `renderFrame` AND `frameToStrips` are both imported and neither is restated. A page with its own
+ * copy of either would agree with the program about a picture neither draws correctly, which is the
+ * whole failure the four-strip addressing invites — and the strip arithmetic is the half a reader
+ * would be most tempted to inline, since it is four lines.
+ *
+ * What is NOT asserted here. This is Doom's renderer and not Doom: there are no actors, no AI, no
+ * weapons and no status bar yet, so nothing below is a claim about a playable game. The clauses are
+ * about the BSP walk, the two drawing passes, the channel and the keyboard.
  */
 import { stageDesktop, requireIsolation, DESKTOP_HELP } from '/www/shell.mjs'
 import { spawnProgram, resultOf, until } from '/www/pagekernel.mjs'
 import {
-  W, H, STRIPS, INTERVAL_MS_DEFAULT, parseWad, readMap, renderFrame,
+  W, H, STRIPS, INTERVAL_MS_DEFAULT, parseWad, readLevel, makeRenderer, renderFrame,
+  frameToStrips, spawnPlayer, VIEW_HEIGHT, makeWorld,
 } from '/src/bin/doom.mjs'
 import { fbShape, encodeBitmap, BITMAP_HEADER } from '/src/abi.mjs'
 
@@ -79,7 +85,12 @@ const CFG = Object.freeze({
 M.config = CFG
 
 const DOOM_URL = '/src/bin/doom.mjs'
-const WAD_URL = '/src/share/webos1.wad'
+/* The served path and not the OS'S. The program opens `/usr/share/doom/doom1.wad` through the
+ * filesystem; this page reads the same bytes over `fetch` from the origin that provides them. Two
+ * paths to one file is the whole of proof 1, and spelling the OS's path here would make this page
+ * fetch a URL the server has no file for. */
+const WAD_URL = '/src/share/doom/doom1.wad'
+const WAD_OS_PATH = '/usr/share/doom/doom1.wad'
 
 /** How many frames the accounting phases are asked for. Two seconds of window at the shipped pace,
  *  which is enough for a mean and a p95 and short enough that two of them plus a live phase fit
@@ -116,11 +127,16 @@ const TURN_PRESSES = 8
  * only the order of magnitude transfers. Constraint 387 carries it and the reason.
  */
 const NODE = Object.freeze({
-  fps: 3061.2,
-  meanMs: 0.3248,
-  p95Ms: 0.5119,
-  segmentsPerFrame: 448.5,
+  fps: 486.8,
+  meanMs: 2.0541,
+  segsPerFrame: 297,
+  subsPerFrame: 91,
+  planesPerFrame: 168,
 })
+
+/** The map the proofs render. E1M1 because it is the one every reading below is quoted against —
+ *  a different map is a different segment count and a different frame. */
+const MAP_NAME = 'E1M1'
 
 /** The points the canvas is read back at. A lattice and not hand-picked pixels, so the set is not
  *  chosen to agree: 5 columns across the frame by 5 rows down it, which crosses the ceiling, the
@@ -152,9 +168,8 @@ async function pageMap() {
   if (!res.ok) throw new Error(`m37: ${WAD_URL} answered ${res.status}`)
   const raw = new Uint8Array(await res.arrayBuffer())
   const wad = parseWad(raw)
-  const map = readMap(raw, wad, 'E1M1')
-  if (typeof map === 'string') throw new Error(`m37: the page could not read E1M1: ${map}`)
-  return { raw, wad, map }
+  const level = readLevel(wad, MAP_NAME)
+  return { raw, wad, level }
 }
 
 /**
@@ -165,25 +180,76 @@ async function pageMap() {
  * four-strip defect `bench/m37-doom/probe.mjs --control strip-row-offset` exists for, and a page
  * that got it wrong here would report a correct renderer as broken.
  */
-function standingFrame(map) {
+function standingFrame(read) {
   const shape = fbShape(W, H, STRIPS)
   const zero = new Uint8Array(W * shape.rows * 4)
   const bufs = []
   for (let s = 0; s < STRIPS; s += 1) bufs.push(encodeBitmap(W, shape.rows, zero))
-  const cam = {
-    x: map.spawn.x,
-    y: map.spawn.y,
-    ang: (map.spawn.angle * Math.PI) / 180,
-    sector: map.startSector,
+  /* `spawnPlayer` and not a hand-built camera: the eye's height is `player.z + VIEW_HEIGHT` and
+     `player.z` is the floor under the start, which only the level knows. A page that picked its own
+     z would render a correct frame from the wrong eye and report the program as broken. */
+  const player = spawnPlayer(read.level)
+  const r = makeRenderer(read.wad, read.level)
+  /* `player` rides the view, and omitting it is what made this clause fail once the weapon and
+     the status bar existed: the program's frame carries a gun and an `STBAR` and the page's
+     reference carried neither, so every sampled pixel in the bottom third disagreed over a
+     renderer that was correct. The view is what tells `renderFrame` there is a player to draw. */
+  const view = {
+    x: player.x, y: player.y, z: player.z + VIEW_HEIGHT, angle: player.angle, player,
   }
-  const stats = renderFrame(map, cam, bufs, shape)
+  const stats = renderFrame(r, view)
+  /* The SAME `frameToStrips` the program calls. The 8-bit frame has to become the RGBA a payload
+     carries, and the row's position WITHIN its strip is the arithmetic that matters — see the
+     header. A page that converted the frame itself would be the second copy of exactly the
+     expression `--negative frame-row-offset` breaks. */
+  frameToStrips(r, r.pals[0], bufs, shape)
   const at = (x, y) => {
     const s = Math.floor(y / shape.rows)
     const o = BITMAP_HEADER + ((y - s * shape.rows) * W + x) * 4
     const b = bufs[s]
     return `rgba(${b[o]},${b[o + 1]},${b[o + 2]},${b[o + 3]})`
   }
-  return { at, stats, cam }
+  /* ...and the colours each sampled point can take while THE SECTOR LIGHTS ANIMATE (432).
+   *
+   * A live frame stopped equalling a static render at 426, when `p_lights.c`'s thinkers started
+   * running: E1M1 has nine animating sectors, and one of these 25 points looks at one. The clause
+   * went red over a CORRECT renderer, reporting `(213,33) got rgba(0,0,35,255) want
+   * rgba(0,0,47,255)` -- the same surface one `COLORMAP` row darker, which is the feature working.
+   *
+   * The fix is a BOUND and not a tolerance. Each thinker publishes its own `minlight`/`maxlight`,
+   * so the page renders the reference once per light level across their union and collects, per
+   * sample point, the set of colours the renderer produces. A point no animation can reach keeps
+   * exactly one colour, so it is still asserted exactly; a point that animates must show one of
+   * the colours its own sector's range produces. Measured on E1M1: 73 renders, 24 points with one
+   * colour and one with two.
+   *
+   * The bounds come off a THROWAWAY world built on a second parse of the same map, because
+   * `makeWorld` spawns mobjs and marks `th.mo` on the level's things -- and a thing with a mobj is
+   * drawn by `addWalking` from a view's `mobjs`, which this reference does not carry (398). Built
+   * on this level it would silently drop every monster from the picture.
+   */
+  const bounds = makeWorld(readLevel(read.wad, MAP_NAME)).lights
+    .map((li) => ({ sector: li.sector, min: li.minlight, max: li.maxlight }))
+  const sets = SAMPLES.map(([x, y]) => new Set([at(x, y)]))
+  if (bounds.length) {
+    const was = bounds.map((b) => read.level.sectors[b.sector].light)
+    const lo = Math.min(...bounds.map((b) => b.min))
+    const hi = Math.max(...bounds.map((b) => b.max))
+    for (let L = lo; L <= hi; L += 1) {
+      for (const b of bounds) {
+        read.level.sectors[b.sector].light = Math.max(b.min, Math.min(b.max, L))
+      }
+      renderFrame(r, view)
+      frameToStrips(r, r.pals[0], bufs, shape)
+      SAMPLES.forEach(([x, y], i) => sets[i].add(at(x, y)))
+    }
+    bounds.forEach((b, i) => { read.level.sectors[b.sector].light = was[i] })
+    // ...and the base frame again, so `at` answers about the picture nobody has touched.
+    renderFrame(r, view)
+    frameToStrips(r, r.pals[0], bufs, shape)
+  }
+  const animated = sets.filter((set) => set.size > 1).length
+  return { at, stats, player, sets, animatedSectors: bounds.length, animatedPoints: animated }
 }
 
 /* ---- the kernel, and the window ------------------------------------------------------------- */
@@ -277,7 +343,8 @@ async function accountPhase(k, label, extra, interval = INTERVAL_MS_DEFAULT) {
   }
   say(`${label}: ${row.frames} frames in ${row.ms} ms -> ${row.fps} fps, mean ${row.meanMs} ms, `
     + `p95 ${row.p95Ms} ms, render ${row.renderMs} ms, calls ${row.callMs} ms, `
-    + `${row.segments} segments, ${row.pixels} pixels, ${row.openColumns} open, exit ${row.exit}`)
+    + `${row.segs} segs, ${row.planes} visplanes, ${row.wallPixels} wall + `
+    + `${row.planePixels} plane + ${row.spritePixels} sprite px, exit ${row.exit}`)
   return row
 }
 
@@ -358,7 +425,9 @@ async function livePhase(k, host, page) {
   const turned = samplePixels(surf)
 
   const want = SAMPLES.map(([x, y]) => page.at(x, y))
-  const matched = standing.filter((row, i) => row.got === want[i]).length
+  // One of the colours the renderer produces for that point across the animated light range, and
+  // the base colour is in that set -- so a point no light reaches is still asserted exactly (432).
+  const matched = standing.filter((row, i) => page.sets[i].has(row.got)).length
   const moved = turned.filter((row, i) => row.got !== standing[i].got).length
   const distinct = new Set(standing.map((row) => row.got)).size
 
@@ -373,12 +442,14 @@ async function livePhase(k, host, page) {
   }
   if (matched < SAMPLES.length) {
     for (let i = 0; i < SAMPLES.length; i += 1) {
-      if (standing[i].got !== want[i]) {
-        say(`  BAD  (${standing[i].x},${standing[i].y}) got ${standing[i].got} want ${want[i]}`)
+      if (!page.sets[i].has(standing[i].got)) {
+        say(`  BAD  (${standing[i].x},${standing[i].y}) got ${standing[i].got} want one of `
+          + `${[...page.sets[i]].join(' ')} (base ${want[i]})`)
       }
     }
   }
-  return { pid, entry, surf, warmed, matched, moved, distinct, strips, batches: surf.batches }
+  return { pid, entry, surf, warmed, matched, moved, distinct, strips, batches: surf.batches,
+    animatedSectors: page.animatedSectors, animatedPoints: page.animatedPoints }
 }
 
 /* ---- the clauses ----------------------------------------------------------------------------- */
@@ -387,29 +458,43 @@ async function livePhase(k, host, page) {
  *  the process came through the filesystem and this page through `fetch`. */
 const proofWad = (row, page) => ({
   'the program read the whole file': row.bytes === page.raw.length,
-  'and found the lumps the page found': row.lumps === page.wad.lumps.length,
-  'and the same line count': row.lines === page.map.lines.length,
-  'and the same sector count': row.sectors === page.map.sectors.length,
-  'and the same thing count': row.things === page.map.things.length,
-  'and started where the map says': row.startX === page.map.spawn.x
-    && row.startY === page.map.spawn.y,
+  'and found the lumps the page found': row.lumps === page.wad.count,
+  'and the same line count': row.lines === page.level.lines.length,
+  'and the same sector count': row.sectors === page.level.sectors.length,
+  'and the same thing count': row.things === page.level.things.length,
+  /* The BSP is what makes this Doom's renderer rather than a ray caster, so its size is asserted
+     across both readings too: a WAD whose NODES lump did not arrive parses into a level with no
+     tree and every other count here survives it. */
+  'and the same BSP': row.nodes === page.level.nodes.length,
+  'and started where the map says': row.startX === page.player.x
+    && row.startY === page.player.y,
 })
 
 /** A frame was drawn, and the shape of the work is the shape a portal walk has. */
 const proofRender = (row, page) => ({
   'it drew every frame it was asked for': row.frames === ACCOUNT_FRAMES,
   'at a rate above zero': row.fps > 0,
-  'it wrote pixels': row.pixels > 0,
-  /* Every column reached a wall. A column that runs out of portals is a map whose sectors do not
-     close, and it is the only symptom such a map has — the picture still looks like a room. */
-  'no column left the map': row.openColumns === 0,
-  'it crossed portals, so the walk is not one sector': row.portals > 0,
-  /* The segment count is the renderer's own shape and transfers between engines where the rate does
-     not: it is geometry per frame and not time. Within a quarter of the node figure. */
+  /* Walls AND planes, asserted apart. Doom draws them in two passes — wall columns as the BSP is
+     walked, floors and ceilings accumulated as visplanes and filled afterwards — so one figure
+     covering both would be satisfied by a renderer missing a whole pass. */
+  'it drew wall columns': row.wallPixels > 0,
+  'and filled visplanes': row.planePixels > 0,
+  'and drew sprites': row.spritePixels > 0,
+  /* The BSP walk happened. A renderer that drew the player's own subsector and descended no
+     further paints a plausible picture of one room, and every pixel count above survives it. */
+  'the BSP descent reached more than one subsector a frame': row.frames > 0
+    && row.subsDrawn / row.frames > 1,
+  /* The per-frame geometry is the renderer's own shape and transfers between engines where a rate
+     does not. Within a quarter of the node figure, which is the same tolerance the rate is NOT
+     given. */
   'segments a frame match the node figure': row.frames > 0
-    && Math.abs(row.segments / row.frames - NODE.segmentsPerFrame) < NODE.segmentsPerFrame / 4,
-  'and the page renders the same count': Math.abs(page.stats.segments
-    - row.segments / row.frames) < 1,
+    && Math.abs(row.segs / row.frames - NODE.segsPerFrame) < NODE.segsPerFrame / 4,
+  'and the page renders the same count': Math.abs(page.stats.segs - row.segs / row.frames) < 1,
+  /* Two silent corruptions, counted by the renderer because neither throws. A clobbered visplane
+     span makes a region of the frame vanish and leaves the rest plausible; an unresolved flat used
+     to be swallowed by a bare `continue`. */
+  'no visplane span was written over another': row.planeSpanClobbers === 0,
+  'every flat the map names resolved': row.missingFlats === 0,
   'nothing was refused': row.refusals === 0,
 })
 
@@ -429,12 +514,17 @@ const proofKeys = (row) => ({
   'every press reached the process': row.keys === TURN_PRESSES,
   'and none of them was unrecognised': row.unknownKeys === 0,
   'the eye turned': row.camAng !== row.startAng,
-  /* Left is counter-clockwise, which `stepCamera` writes as a DECREASING angle. A sign clause and
-     not a magnitude one: the step is `TURN_SPEED * dt` and this page does not know `dt`. */
-  'and it turned left': row.camAng < row.startAng,
+  /* Left is counter-clockwise, which `applyAction` writes as an INCREASING angle — the opposite
+     sign from the camera this page's predecessor drove, so this clause is not inherited. A sign
+     clause and not a magnitude one: `TURN_PER_PRESS` is the step and a page asserting the product
+     of it and the press count would be restating the program's own arithmetic. */
+  'and it turned left': row.camAng > row.startAng,
   /* The sharp one. A turn is a rotation about the eye, so the eye did not move — this is what
      catches a turn that leaked into the translation terms, which no picture clause would see. */
   'and turning did not move it': row.camX === row.startX && row.camY === row.startY,
+  /* And nothing walked. A press that reached `slideMove` would be a turn key bound to a move,
+     which the clause above catches only because this map has a wall there. */
+  'and nothing was walked': row.moves === 0,
 })
 
 /** The canvas carries the picture the page computed, and typing changes it. */
@@ -445,6 +535,11 @@ const proofPixels = (live) => ({
      them at the alpha `encodeBitmap` zero-filled. `--negative frame-row-offset` is that world. */
   'every strip on screen carries written pixels': live.strips.written === live.strips.of,
   'every sampled pixel is the one the page rendered': live.matched === SAMPLES.length,
+  /* The bound itself, asserted so it cannot widen into a tolerance: nine animating sectors on
+     E1M1 and exactly one of the 25 points looking at one. A page where this grows is a page whose
+     exactness has quietly gone, and the clause above would stay green through it. */
+  'the lights reach one sampled point of twenty-five, and nine sectors':
+    live.animatedSectors === 9 && live.animatedPoints === 1,
   /* Without this the clause above is satisfied by a flat frame compared against a flat frame. */
   'and the sample is not one flat colour': live.distinct >= 4,
   'typing changed the picture': live.moved > 0,
@@ -459,8 +554,11 @@ const sayReadings = (r) => {
       + `${String(row.p95Ms).padStart(10)}${String(row.renderMs).padStart(11)}`
       + `${String(row.callMs).padStart(10)}`)
   }
+  /* No p95 column for the node row, and a dash rather than a zero. The figure quoted in `NODE` is
+     a mean over 300 frames of one camera and the probe publishes no p95, so printing one would be
+     a number with nothing behind it — and a zero would read as a very fast p95. */
   say(`  node       ${String(NODE.fps).padStart(9)}${String(NODE.meanMs).padStart(10)}`
-    + `${String(NODE.p95Ms).padStart(10)}${'-'.padStart(11)}${'-'.padStart(10)}`)
+    + `${'-'.padStart(10)}${'-'.padStart(11)}${'-'.padStart(10)}`)
   say('')
   say(`  the channel costs ${r.gap.ratio}x the renderer, measured on the rate: node runs flat out `
     + `at ${NODE.fps} fps and this browser at ${r.gap.fpsBrowser}, with the park, the shared `
@@ -476,12 +574,19 @@ async function runProofs() {
     into: desktop, report: M, say, label: 'm37', programs: [],
   })
   const read = await pageMap()
-  const standing = standingFrame(read.map)
-  const page = { ...read, at: standing.at, stats: standing.stats }
-  say(`page: ${WAD_URL} is ${read.raw.length} bytes, ${read.wad.lumps.length} lumps; E1M1 has `
-    + `${read.map.lines.length} lines, ${read.map.sectors.length} sectors, `
-    + `${read.map.things.length} things; the start frame is ${standing.stats.segments} segments `
-    + `and ${standing.stats.pixels} pixels`)
+  const standing = standingFrame(read)
+  const page = {
+    ...read, at: standing.at, stats: standing.stats, player: standing.player,
+    sets: standing.sets,
+    animatedSectors: standing.animatedSectors, animatedPoints: standing.animatedPoints,
+  }
+  say(`page: ${WAD_URL} is ${read.raw.length} bytes, ${read.wad.count} lumps; ${MAP_NAME} has `
+    + `${read.level.lines.length} linedefs, ${read.level.sectors.length} sectors, `
+    + `${read.level.things.length} things and a ${read.level.nodes.length}-node BSP; the start `
+    + `frame is ${standing.stats.segs} segs and ${standing.stats.planes} visplanes over `
+    + `${standing.stats.subsectors} subsectors, for ${standing.stats.wallPixels} wall + `
+    + `${standing.stats.planePixels} plane + ${standing.stats.spritePixels} sprite pixels`)
+  say(`page: the program reads the same bytes at ${WAD_OS_PATH}, through the filesystem`)
 
   const paced = await accountPhase(k, 'paced', [])
   const flat = await accountPhase(k, 'flat-out', [], 0)
@@ -494,12 +599,17 @@ async function runProofs() {
       window: live.entry.id, batches: live.batches,
       matched: live.matched, of: SAMPLES.length, distinct: live.distinct, moved: live.moved,
       stripsWritten: live.strips.written, strips: live.strips.of, stripAlphas: live.strips.seen,
+      // How much of the lattice the lights can reach, so the bound cannot widen unnoticed (432).
+      animatedSectors: live.animatedSectors, animatedPoints: live.animatedPoints,
     },
     map: {
-      bytes: read.raw.length, lumps: read.wad.lumps.length,
-      lines: read.map.lines.length, sectors: read.map.sectors.length,
-      things: read.map.things.length,
-      segmentsPerFrame: page.stats.segments,
+      name: MAP_NAME,
+      bytes: read.raw.length, lumps: read.wad.count,
+      lines: read.level.lines.length, sectors: read.level.sectors.length,
+      things: read.level.things.length, nodes: read.level.nodes.length,
+      segsPerFrame: page.stats.segs,
+      subsectorsPerFrame: page.stats.subsectors,
+      planesPerFrame: page.stats.planes,
     },
     gap: {
       fpsNode: NODE.fps,
@@ -558,9 +668,12 @@ async function runLive() {
     into: desktop, report: M, say, label: 'm37', liveClass: 'live',
     programs: ['doom', 'term'],
     help: [...DESKTOP_HELP,
-      '  this page opens `doom` for you: a Doom map walked one screen column at a time, 320x200',
-      '  stretched to the window. Arrows or w/a/s/d to move, q to quit — a press is one frame of',
-      '  movement, so hold a key and the keyboard repeat walks you. Type `man doom` for the rest'],
+      '  this page opens `doom` for you: a real Doom level from a real IWAD, drawn through the',
+      '  syscall channel at 320x200 and stretched to the window. Arrows walk and turn, WASD moves,',
+      '  comma and period strafe, space opens a door, x quits. A press is ONE tic of',
+      '  movement — the',
+      '  window ABI carries no key release — so hold a key and the keyboard repeat walks you.',
+      '  Type `man doom` for the rest'],
   })
   M.state = 'done'
   M.verdict = 'live'

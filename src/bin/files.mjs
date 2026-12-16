@@ -780,12 +780,27 @@ const bandItems = (view, band, n, wCss, hCss, cells = null) => {
 const UNKNOWN_CELL = "—";
 
 /**
- * THE TYPE CELL. `DIR`, a format's name, `PROG`, `LINK`, or the mark for a type nothing names.
+ * THE TYPE CELL. `DIR`, `APP`, `LINK`, a format's name, `PROG`, or the mark for a type nothing
+ * names.
+ *
+ * **A LAUNCHER IS AN APPLICATION AND NOT ITS BYTES**, and the order of these tests is the whole of
+ * it. `FORMAT_BY_EXT` maps `.desktop` to `DOBJ_TEXT` because that is what the bytes ARE — its own
+ * comment says so and says a reader of entries wants the other fact — but this cell asked the
+ * format first, so the Doom launcher on the desktop reported `TEXT`. A reader meets that as the
+ * game being filed as a text file.
+ *
+ * `APP` is freedesktop's own word: a desktop entry's `Type=` key reads `Application`, abbreviated
+ * here as `DIR`, `PROG` and `LINK` are. The discriminator is `row.argv`, which `rowFor` already
+ * sets from the parsed entry, so the cell costs no extra read.
+ *
+ * It sits ABOVE `row.link` as well: a shortcut whose entry parsed is an application however it is
+ * stored, and a symlink to a location is still a `LINK`.
  */
 const kindOf = (row) => (row.dir ? "DIR"
-  : row.link ? "LINK"
-    : row.format ? fmtName(row.format)
-      : row.exec ? "PROG" : UNKNOWN_CELL);
+  : row.argv ? "APP"
+    : row.link ? "LINK"
+      : row.format ? fmtName(row.format)
+        : row.exec ? "PROG" : UNKNOWN_CELL);
 
 /** The three fixed column widths, CSS px, each sized to the widest cell it has to hold: a
  *  16-character timestamp, `BITMAP`, and a six-digit kilobyte count. They are written here rather

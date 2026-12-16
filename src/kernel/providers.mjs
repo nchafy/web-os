@@ -95,7 +95,12 @@ export const PROVIDERS = Object.freeze({
     template: "/{path}",
     range: "bytes",
     rangeOptional: true,
-    maxObject: 8 * 1024 * 1024,
+    /* 16 MiB so `READ_CEILING` can be 8 and still be STRICTLY under it. This row's cap and the read
+     * ceiling bound different things — the request a provider will be asked for, and the bytes a
+     * mount will keep from one object — and equal numbers make the two refusals indistinguishable
+     * to a reader who hits either. This row is also the one the deployed origin uses, and it
+     * ignores `Range`, so the whole object arrives and `sliceWhole` checks it against this. */
+    maxObject: 16 * 1024 * 1024,
     auth: "none",
   }),
 });
@@ -223,6 +228,29 @@ function servedLengthOf(contentRange) {
   return last - first + 1;
 }
 
+/**
+ * How long the whole object is, from the field after the slash, or `null` when the origin wrote
+ * `*` or the header does not parse.
+ *
+ * `servedLengthOf` reads the interval and this reads the total, and the two answer different
+ * questions: one is whether a body matched its own header, the other is whether the read reached
+ * the END of the object. A mount asks for `READ_CEILING` bytes and keeps whatever came back as the
+ * file's contents, so WITHOUT this field a 7 MB object read under a 1 MiB ceiling becomes a 1 MiB
+ * file with every response correct and nothing raised: the 206 served exactly what it promised, and
+ * what it promised was a prefix.
+ *
+ * Measured: `src/share/doom/doom1.wad` is 7,345,679 B and mounted as exactly 1,048,576 B, with
+ * `/usr` reporting `ok: true` and 120 entries. The digest test in `src/kernel/providerfs.mjs` that
+ * names `BUILD.TRUNCATED` covers only a tree that HAS a build manifest, and the repository has
+ * none (`BUILD.ABSENT`), so locally there was no second reader of the length at all.
+ */
+function totalLengthOf(contentRange) {
+  const m = /^\s*bytes\s+\d+\s*-\s*\d+\s*\/\s*(\d+)\s*$/i.exec(String(contentRange || ""));
+  if (!m) return null;
+  const total = Number(m[1]);
+  return Number.isSafeInteger(total) ? total : null;
+}
+
 
 /**
  * The WHOLE object, with the browser's cache bypassed and no `Range` at all.
@@ -251,7 +279,7 @@ async function fetchWhole(url, fetchImpl) {
  * and claimed the refetch had failed where the real fault was an offset past the end. `how` is the
  * only thing that differs, and it names the provenance in the message.
  */
-function sliceWhole({ id, provider, path, res, body, offset, length, how }) {
+function sliceWhole({ id, provider, path, res, body, offset, length, how, wantWhole }) {
   if (res.redirected === true) {
     throw new FsError("EIO", path,
       `provider ${id} redirected to ${res.url || "somewhere unreported"}, so its 200 is not `
@@ -267,6 +295,21 @@ function sliceWhole({ id, provider, path, res, body, offset, length, how }) {
       + "the end");
   }
   const end = Math.min(body.length, offset + length);
+  /* The same truncation the 206 path has, and on the path the deployed origin takes: Cloudflare
+   * ignores `Range`, so every object on `nickchafy.com` arrives here, and an object larger than the
+   * ask was being trimmed to the ask and kept as the file.
+   *
+   * Only when the caller said it wanted the whole object, and that condition is the whole
+   * correctness of this guard. `sliceWhole` cannot infer intent: a 64 B window of a 4096 B object
+   * is a correct read for `probeProvider` and a truncated file for a mount, and the bytes are
+   * identical either way. Written without `wantWhole` it refused every partial read in the tree --
+   * `bench/range-optional/mangled-206.mjs` went red on its own recovery, which asks for 64 B of
+   * 4096 and slices, and that is the clause that caught it. */
+  if (wantWhole && end < body.length) {
+    throw new FsError("EFBIG", path,
+      `provider ${id} sent a ${body.length} B whole object ${how} and the ${length} B ask stops `
+      + `at ${end}, so ${body.length - end} B of it would be dropped`);
+  }
   // The whole object IS the answer when the window covers it, and `subarray` would otherwise
   // retain the whole ArrayBuffer behind a small window.
   return offset === 0 && end === body.length ? body : body.slice(offset, end);
@@ -361,7 +404,25 @@ export async function probeProvider(id, path, { want = 64, fetchImpl = fetch } =
     let lost = "and no whole-object read was attempted, because this provider does not declare "
       + "that its Range may be ignored";
     if (provider.rangeOptional === true) {
-      const whole = await fetchWhole(url, fetchImpl);
+      /* Wrapped, for the reason the first `fetchImpl` call above is wrapped: `fetch` rejects with a
+       * bare `TypeError` on a transport failure, and this function's contract is a verdict and
+       * never a throw. It was unwrapped, and the consequence was not a worse message — it was a
+       * different code path. `mountProvider` calls this OUTSIDE a `try`
+       * (`src/kernel/providerfs.mjs`), so a rejection here skipped the `probeWorthRetrying` loop
+       * that exists for exactly this failure and skipped the refusal below that names the provider
+       * and the path, leaving `/usr` refused on the first ask with `EIO: "Failed to fetch"` and
+       * nothing to say which of 120 objects or which provider it was about.
+       *
+       * `readRange`'s copy of this recovery is covered already, by `readRetrying` treating a
+       * non-`FsError` as transient, which is why only the probe's was exposed. */
+      let whole;
+      try {
+        whole = await fetchWhole(url, fetchImpl);
+      } catch (e) {
+        return { ok: false, why: PROBE.UNREACHABLE, url,
+          detail: `a 206 contradicted its own Content-Range (${contentRange}) and the `
+            + `whole-object refetch could not be made: ${String((e && e.message) || e)}` };
+      }
       /* Why the recovery lost, into the refusal. Four conditions guard it and the bare
        * `asked for N B, got M B` named none of them, so a refused mount blamed `Range` and hid
        * that a second request had already been paid for. */
@@ -430,7 +491,7 @@ export async function probeProvider(id, path, { want = 64, fetchImpl = fetch } =
  * which was false of both worlds, and an adversarial review measured it.
  */
 export async function readRange(id, path, offset, length,
-  { fetchImpl = fetch, onMangled = null } = {}) {
+  { fetchImpl = fetch, onMangled = null, wantWhole = false } = {}) {
   const provider = PROVIDERS[id];
   if (!provider) throw new FsError("ENODEV", "", `no provider ${id}`);
   if (!Number.isSafeInteger(offset) || offset < 0) {
@@ -465,7 +526,7 @@ export async function readRange(id, path, offset, length,
     // probe saw neither. The transfer is already paid — bounding it would mean reading the body as
     // a stream and aborting, which `fetchImpl` does not expose — so what this bounds is what
     // reaches the filesystem, and `maxObject`'s pre-request guard above still bounds the REQUEST.
-    return sliceWhole({ id, provider, path, res, body, offset, length,
+    return sliceWhole({ id, provider, path, res, body, offset, length, wantWhole,
       how: "because it ignored Range" });
   }
   /* A 206 MUST carry the body its own `Content-Range` PROMISED, and MUST carry that header. This
@@ -506,12 +567,31 @@ export async function readRange(id, path, offset, length,
         `${complaint}, and the whole-object refetch answered ${whole.res.status}`);
     }
     const sliced = sliceWhole({ id, provider, path, res: whole.res, body: whole.bytes,
-      offset, length,
+      offset, length, wantWhole,
       how: "when the whole object was refetched after a 206 that contradicted itself" });
     /* After the slice and NOT before it. A recovery that then refused is not a recovery, and a
      * count including it would tell a mount it paid a double transfer for bytes it never got. */
     if (onMangled) onMangled();
     return sliced;
+  }
+  /* The read reached the ceiling and the object goes on past it. Every response here is correct —
+   * the 206 served exactly the interval it promised — and the caller is about to keep a PREFIX as
+   * the file's whole contents. That is the one failure this function could not see before: a
+   * truncated object and a complete one are the same shape unless the total is read.
+   *
+   * EFBIG and not EIO, and it names both numbers: the remedy is to raise `READ_CEILING` or to ship
+   * a smaller object, and neither is suggested by "an I/O error". A caller asking for a genuine
+   * interval in the middle of a large object is NOT this case and must not be refused, so the test
+   * is that the read ran to the END of what was asked for — a short answer already reached the end
+   * of the object. */
+  /* Only when the caller said it wanted the whole object -- `sliceWhole`'s reason, which applies
+   * identically here. A 206 serving exactly the window asked for is CORRECT, and is a truncated
+   * file only for a caller that meant "all of it". */
+  const total = totalLengthOf(contentRange);
+  if (wantWhole && total !== null && offset + body.length < total) {
+    throw new FsError("EFBIG", path,
+      `provider ${id} answered 206 ${contentRange}: the read filled its ${length} B ask and the `
+      + `object is ${total} B, so ${total - offset - body.length} B of it were not read`);
   }
   return body;
 }
@@ -570,8 +650,37 @@ export const BUILD = Object.freeze({
  * ONE DEFINITION FOR THE MANIFEST DOCUMENT AND FOR EVERY ROW, because it is one fact: the most a
  * mount will accept from a single object. It lives HERE and not in `providerfs.mjs` only because
  * that module imports this one, so this is the end that both sides can reach.
+ *
+ * 8 MiB because `src/share/doom/doom1.wad` is 7,345,679 B, and the figure is the manifest's largest
+ * row rounded up to a power of two rather than a number chosen for comfort. At 1 MiB — what it was
+ * until that row landed — the WAD mounted as its first 1,048,576 B with `/usr` reporting `ok` and
+ * nothing raised anywhere; `readRange` and `sliceWhole` now refuse that, so the ceiling is the
+ * thing a reader must raise rather than a thing that quietly bites.
+ *
+ * `scripts/check_links.py` is the gate: it stats every `path:` in `USR_ENTRIES` against this
+ * number, so a future row that outgrows the ceiling fails there instead of at a reader's boot.
+ * A kernel module cannot take that measurement — the sizes are on disk and the manifest carries
+ * none — which is why the check is in tooling and this constant is not derived.
+ *
+ * It MUST stay strictly under every provider's `maxObject`, which is why `local`'s rose to 16 MiB
+ * with this. Equal would be worse than close: `readRange`'s pre-request guard and this ceiling
+ * would refuse the same object for two different reasons, and whichever fired first would be the
+ * one a reader was told about. `selfTestProviders` asserts the inequality at module load.
  */
-export const READ_CEILING = 1024 * 1024;
+export const READ_CEILING = 8 * 1024 * 1024;
+
+/* `READ_CEILING` is the bytes a mount keeps from one object and `maxObject` the request a provider
+ * will be asked for, so the first must be reachable through every one of the second. A ceiling at
+ * or above a provider's cap is a mount that cannot read a single object from that provider, and it
+ * refuses naming the REQUEST rather than the row that is too big. Checked at module load because a
+ * table and a constant drift silently otherwise — and BELOW the constant, not beside the table,
+ * because a `const` is in its temporal dead zone until its own line runs (constraint 301). */
+for (const row of Object.values(PROVIDERS)) {
+  if (row.maxObject <= READ_CEILING) {
+    throw new Error(`provider ${row.id} caps a request at ${row.maxObject} B, which is not above `
+      + `the ${READ_CEILING} B read ceiling`);
+  }
+}
 
 /* ASSERTED AT MODULE LOAD AND NOT IN A PROBE. Two verdicts sharing a word make a mount's report
  * ambiguous, and the shape of that claim is `src/abi.mjs`'s `selfTest`: it holds over a constant

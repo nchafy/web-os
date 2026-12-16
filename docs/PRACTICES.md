@@ -794,6 +794,89 @@ file that a waiter can poll instead of a line of stdout.
 
 ---
 
+## P21 — Behaviour is transcribed from the real implementation, never invented
+
+When porting a system that exists, its algorithm MUST be read before any of it is written. A
+quantity the original computes MUST be transcribed, not approximated. Where no copy of the original
+is to hand, the gap MUST be named at the point the figure is used, and the figure MUST be labelled
+as this port's rather than presented as the original's.
+
+Inventing a plausible curve in place of a known one is not a shortcut to the same place. It is a new
+mechanism with its own defects, and those defects arrive looking like the subject's rather than the
+author's.
+
+**Why:** M37 ported Doom three times and the parts that kept failing were, every time, the parts
+that were invented rather than transcribed. All five sites are in `src/bin/doom.mjs` and their
+replacements are gated by `bench/m37-doom/controls.mjs` and `bench/m37-doom/fight.mjs`; constraint
+393 carries the input half. `missileChance` was a hand-made distance curve where
+`P_CheckMissileRange` exists; `hitChance` was a hand-made accuracy falloff where `P_AimLineAttack`
+exists; `ATTACK_DAMAGE` held expected values where the original rolls; `THRUST_SCALE` and the hold
+window were two hand-chosen figures in place of `P_Thrust` applied per tic; `PSPRITE_VISIBLE` was a
+framing fudge where `R_DrawPSprite` exists. A reader reported each of them as a separate defect --
+shot by enemies they could not see, movement that flew with no friction, a gun filling the screen --
+and each was then fixed with a different invented number, which is the loop this rule exists to
+stop. The root cause of all five was that `P_Random` had never been ported: with no deterministic
+table to roll against, every probability in the port had to be a curve someone made up. The owner's
+instruction closing it: *"NEVER invent any logic without referring to actual implementation
+first."*
+
+**Stale when:** the project stops porting anything whose original implementation is published.
+
+**Added:** 2026-12-14.
+
+## P22 — A server put up for review is named for the branch it serves
+
+A server started for a human to look at MUST be started with `scripts/serve.py --name <branch>`, and
+the URL reported MUST be the named one. A review URL that names no branch MUST NOT be handed over.
+
+**Why:** measured 2026-12-15, before this rule existed: eight review servers were live on this
+machine across six worktrees — `teaching-tier0` and `style-guidelines` holding two each — every one
+of them answering `http://127.0.0.1:<port>/` and serving a page whose `<title>` is the product's. The
+owner's screenshot of the tab list showed three tabs reading `web-os`, in that order, with nothing
+distinguishing them. So a reviewer looking at a change had no way to establish *which tree* they
+looking at, and the agent handing over the URL had no way to tell them: the port was the only
+discriminator and it was chosen by hand. `--name` derives the port from the branch (`review_port`,
+`scripts/serve.py`), answers on `<branch>.localhost`, and rewrites the served `<title>` so the tab
+carries the branch. The rewrite is the server's and never an edit to `www/` — `scripts/publish.py`
+copies the page verbatim, so a branch name written into the file would ship as the product's title.
+
+The rename costs nothing the kernel needs, and that was measured rather than assumed:
+`http://<branch>.localhost:<port>/www/` is `isSecureContext`, `crossOriginIsolated`, and boots the
+desktop in **both** engines — Chrome and Firefox, 3 windows each (`bench/review-server/probe.py`,
+and `bench/review-server/firefox-review.py` for the second engine). An un-isolated origin would have
+left `SharedArrayBuffer` undefined and the desktop dead with every text clause green, which is why
+the gate asserts the window count and not only the header.
+
+**Stale when:** `scripts/serve.py` names every server it starts without being asked, or the project
+stops running more than one worktree at a time.
+
+**Added:** 2026-12-15.
+
+## P23 — An ask with two readings is settled with the human before either is built
+
+Where an ask admits two readings that lead to materially different work, the reading MUST be put to
+the human before code is written against one of them. Where it admits one, it MUST NOT be: a
+with an obvious answer spends a round trip and teaches the reader that questions here are noise.
+
+**Why:** measured 2026-12-15, on the change that added P22. The ask was *"this webserver's name
+should be the name of the feature branch, NOT the existing webpage name"*, and `name` had two
+readings — the URL's host, and the browser tab's label. Both were put to the owner, who chose the
+host; the host half was then built and verified in Chrome. The tab half arrived only afterwards,
+screenshot of three identical `web-os` tabs, and it was the half the owner had meant all along. It
+needed a different mechanism — a `<title>` rewrite over the served bytes, not a hostname — and it
+moved `send_head`'s hook, which had tested `isfile` and so missed the `index.html` a directory URL
+resolves to. The first measurement of the "finished" feature read `title: Nick Chafy` on the
+one page a reviewer opens. The cost of the missing question was a verified-and-wrong
+implementation, which is more expensive than an unbuilt one.
+
+The test for which kind of ask it is: write down both readings and what each would make you
+build. If the two builds differ in their mechanism, it is a question. If only in wording, not.
+
+**Stale when:** the project stops taking asks in prose, or a requirements artifact is agreed before
+work starts as a matter of course.
+
+**Added:** 2026-12-15.
+
 ## Retired
 
 None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.
@@ -838,3 +921,28 @@ delivering no `mousedown` at all — would not have been guessed. P9: a brief wa
 code before delegation, and the critic returned seven findings, all of which held. P16: the new
 `bench/m35-touch/probe.py` refuses with `candidates` and `viewport` when no window's close box is
 inside the viewport, rather than scoring a point that has no element under it (382).
+
+**2026-12-14, at M37's completion.** All twenty `Stale when:` conditions were checked. Nothing had
+come true, so nothing was deleted. What was measured rather than judged:
+
+- **P13 stands and is the one most nearly earned.** Its retirement clause is a `git archive` into a
+  temp root per run; `grep -c "git archive" scripts/check.py` is 0, so the suite still serves the
+  live worktree and an edit during a sweep still reaches the page under test.
+- **P14 stands.** Its clause is a lock or a pidfile a waiter can test: `grep -c
+  "pidfile\|flock\|lockfile" scripts/check.py` is 0, so liveness is still unanswerable except by
+  pid, and the two-signature contention reading is still the only instrument there is.
+- **P15 stands.** Its clause is a `/proc/<pid>/` row carrying what an account carries. `PID_FILES`
+  in `src/kernel/procfs.mjs` has exactly one key, `status`, and `syscall:` is a wait channel rather
+  than a tally — so a page still cannot read a live process's figures and must still take them from
+  the account on exit.
+- **P16 stands.** Its clause is the standalone checkers sharing the suite's declared-subset
+  machinery. `grep -l "NegativeControl\|Expect("` over `scripts/*.py` matches `check.py` alone, so
+  `check_links.py`, `check_pages.py`, `check_practices.py` and `check_style.py` each still carry
+  their own `--prove-failure` and each can still be wrong in its own way.
+- **P3 was exercised rather than merely checked, and it fired.** `--negative frame-row-offset`
+  declared three labels and one of them held, so the registry gate refused the run. The declaration
+  was corrected to two, which is P3's own rule working: the run settled the subset and a re-reading
+  of the patch would have gone on agreeing with the stale declaration.
+- **P4 was exercised too, in the shape it is about.** Adding `/usr/share/doom` turned `m19a` and
+  `m10` red, and neither failure belongs to M37 — each landed on the check whose subject it is, the
+  base's directory count and the file manager's row order, rather than on the map (392).

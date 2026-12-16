@@ -204,6 +204,10 @@ MOVES = {
         "theKernelRaisedNoError",
         "theKernelMountedEveryTreeItAdds",
         "theDiagnosticsPanelIsNotVisible",
+        # DECLARED BECAUSE THE BRANCH DECLARES IT, not because the storage flag is the subject here:
+        # a page that never reached `live` has no kernel to have chosen a device, so the clause is
+        # scored False by the unmeasurable branch. Its own control is `omit-buildconf`.
+        "theBootedProductForgetsItsVolume",
     },
     # THE HEADLINE CONTROL. The four `bench/*/program.mjs` rows are the only run-time-only paths in
     # the manifest, and they are the ones a static scan cannot see. Omitting them must move EXACTLY
@@ -211,6 +215,15 @@ MOVES = {
     # short. `noBenchFileOutsideTheMountedRowsIsPublished` is a SUBSET test on purpose, so it holds
     # over an empty bench tree and this control stays one clause wide.
     "omit-providers": {"theKernelMountedEveryTreeItAdds"},
+    # THE STORAGE FLAG LEFT OUT OF THE BUNDLE: a deployed site that keeps every file a visitor
+    # saves, with nothing raised and the desktop identical. TWO clauses, and they are a division
+    # rather than one assertion twice — one reads the file the origin serves, the other reads the
+    # device the KERNEL chose. Everything else must hold: this world boots, mounts and draws, which
+    # is the whole reason the defect would ship. There is deliberately no control that flips the
+    # flag's VALUE: `buildconf_text` is a constant, so a world with `false` in it is the same
+    # measurement as a world without the file, reached by editing the generator instead of the gate.
+    "omit-buildconf": {"thePublishedBuildIsToldToForgetItsVolume",
+                       "theBootedProductForgetsItsVolume"},
     # The product still showing the panel: the assembled page's hide rule rewritten to show a
     # closed `<details>`. EXACTLY ONE clause, and `thePanelIsStillInTheDomAndReadable` must hold
     # beside it — which is what makes the two a division rather than one assertion twice.
@@ -347,6 +360,8 @@ MANIFEST_PARSE = r"""(async () => {
 
 STATE = ("(() => ({ phase: String((globalThis.INDEX||{}).phase||''),"
          " state: String((globalThis.INDEX||{}).state||''),"
+         " ephemeral: (globalThis.INDEX||{}).ephemeral,"
+         " store: String((((globalThis.INDEX||{}).seed)||{}).store||''),"
          " errors: ((globalThis.INDEX||{}).errors||[]).map(String) }))()")
 
 
@@ -483,6 +498,8 @@ def assemble(control: str | None) -> tuple[pathlib.Path, dict, tuple[str, ...]]:
         argv += ["--omit", "src"]
     if control == "omit-providers":
         argv += ["--omit", "providers"]
+    if control == "omit-buildconf":
+        argv += ["--omit", "buildconf"]
     run = subprocess.run(
         [sys.executable, str(REPO / "scripts" / "publish.py"), *argv],
         capture_output=True, text=True, cwd=str(REPO))
@@ -661,7 +678,7 @@ def run(control: str | None, headed: bool) -> dict:
         # NAME — a module constant each — and both are asserted separately below.
         rewritten = []
         for rel in published:
-            if rel in (publish_mod.HEADERS_AS, publish_mod.BUILD_AS) or rel in patched:
+            if rel in publish_mod.GENERATED_AS or rel == publish_mod.BUILD_AS or rel in patched:
                 continue
             src = REPO / (publish_mod.PAGE if rel == publish_mod.PAGE_AS else rel)
             if not src.is_file():
@@ -671,6 +688,19 @@ def run(control: str | None, headed: bool) -> dict:
         result["readings"]["rewritten"] = rewritten[:8]
         result["clauses"]["theServedBytesAreTheRepoBytes"] = (
             bool(published) and not rewritten)
+
+        # WHETHER THE PUBLISHED BUILD TELLS ITS READER TO FORGET. The flag is a GENERATED file for
+        # the byte-identity clause above — the publisher may not rewrite a repository file — and that
+        # makes its PRESENCE the whole signal: a bundle without it boots on the developer default and
+        # keeps a visitor's files on their machine, with no error anywhere. So this is read off the
+        # wire and not off the directory: the file existing and the origin answering for it are the
+        # same requirement here, since `www/` in the publish tree is the page closure and a path that
+        # 404s is exactly the world `--omit buildconf` builds.
+        conf_status, conf_bytes = bytes_of(port, "/" + publish_mod.BUILDCONF_AS)
+        conf_text = conf_bytes.decode("utf-8", "replace")
+        result["readings"]["buildConf"] = {"status": conf_status, "text": conf_text[-60:]}
+        result["clauses"]["thePublishedBuildIsToldToForgetItsVolume"] = (
+            conf_status == 200 and "EPHEMERAL = true" in conf_text)
 
         # `_headers` AT THE DIRECTORY'S OWN ROOT, which is where Cloudflare Pages and Netlify read
         # it, and DERIVED from `scripts/serve.py`'s one definition of the pair (constraint 341).
@@ -855,11 +885,21 @@ def run(control: str | None, headed: bool) -> dict:
             result["clauses"]["theRootServedTheOs"] = live
             result["clauses"]["theKernelRaisedNoError"] = live and not state.get("errors")
 
+            # ...AND WHETHER THE FLAG REACHED THE DEVICE, which is a different reading from the one
+            # above: that clause scores the file the origin serves, this one scores what the KERNEL
+            # did with it. They can disagree in both directions — a flag the page read and did not
+            # pass through leaves `store: 'opfs'` with a correct bundle, and the page can only
+            # publish `ephemeral` for a build whose file it fetched. `store` is the kernel's own
+            # answer (constraint 364), so this is a reading and not a restatement of the request.
+            result["clauses"]["theBootedProductForgetsItsVolume"] = (
+                live and state.get("ephemeral") is True and state.get("store") == "ram")
+
             if not live:
                 # DECLARED UNMEASURABLE, never silently skipped: the five clauses below need a
                 # kernel. `--control omit-src` is the world this branch exists for.
                 for clause in ("theDesktopDrewItsIconsAsPictures", "theFourIconsAreOnTheDesktop",
-                               "theKernelMountedEveryTreeItAdds"):
+                               "theKernelMountedEveryTreeItAdds",
+                               "theBootedProductForgetsItsVolume"):
                     result["clauses"][clause] = False
                 result["readings"]["unmeasurable"] = (
                     "the root never reached phase 'live' (state=%r), so nothing a kernel owns was "

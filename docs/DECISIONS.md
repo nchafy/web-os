@@ -874,9 +874,11 @@ from a critic.
 question a benchmark answers.
 
 **The question it settles.** `docs/PLAN-SHELL.md` §10.1 left one thing to a human: what Delete does
-when the volume is read-only. `/usr` is `FS_PROVIDER` with `MNT_RO` and `mutErrno: "EROFS"`
-(`src/kernel/providerfs.mjs:670`), and `src/bin/files.mjs` opened `/usr/share` — so every mutating
-verb M20 adds was unreachable from the one directory the file manager showed.
+when the volume is read-only. `/usr` is `FS_PROVIDER` with `MNT_RO`
+(`src/kernel/kernel.mjs:1812`, where constraint 397 now makes the flag the ephemeral build's to
+clear) and its filesystem refuses with EROFS (`src/kernel/providerfs.mjs`), and
+`src/bin/files.mjs` opened `/usr/share` — so every mutating verb M20 adds was unreachable from the
+one directory the file manager showed.
 
 **The answer, in the owner's words:** *"i would like all operating systems to be a copy of the read
 only base. then each session can be modified freely."*

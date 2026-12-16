@@ -1,0 +1,27 @@
+Freedoom: Phase 1 -- the game data this engine renders.
+
+  version   0.13.0
+  source    https://github.com/freedoom/freedoom/releases/tag/v0.13.0
+  archive   freedoom-0.13.0.zip
+  sha256    3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59
+            verified against the project's own published freedoom-0.13.0-CHECKSUM
+  licence   3-clause BSD. COPYING.txt is the text, verbatim and unedited, and
+            the clause requiring it is why it sits beside the data rather than
+            being summarised anywhere.
+  credits   CREDITS.txt, verbatim. The licence names it.
+
+Why this and not DOOM.WAD. The engine source id Software released is GPL since
+1999; the game data never was, and is not redistributable. Freedoom is a
+from-scratch replacement IWAD under a licence that permits redistribution, so
+it is the only asset set this repository can carry. Every source port ships no
+assets at all for the same reason.
+
+What it is NOT. This is not id's art. The lump NAMES match -- the engine looks
+up `STARTAN3` and `FLOOR4_8` and finds them -- but the pictures are the
+Freedoom project's own work and look different. An engine assertion about a
+PIXEL is therefore an assertion about Freedoom's art and not about Doom's, and
+a check that hard-codes a colour is asserting the artwork rather than the
+renderer.
+
+freedoom2.wad is deliberately absent: it is the Doom II map set, and nothing
+here reads it yet.

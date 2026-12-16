@@ -28,6 +28,9 @@ import {
   WIN_CAP_H, WIN_INSET, GRIP_N_PX, GRIP_CORNER_PX, blurRingArea, blurBoxArea,
 } from "../abi.mjs";
 import { TARGET_MIN_PX, TARGET_MIN_AA_PX } from "./touch.mjs";
+/* The class the terminal widget writes when the keyboard is elsewhere. Imported rather than
+ * spelled, so the sheet and its one writer cannot disagree about the name. */
+import { IDLE_CLASS } from "./terminal.mjs";
 
 /* ---- The recipe
  *
@@ -110,6 +113,31 @@ export const CLOSE_W = 48;
 /** 9 pt at 96 DPI. The UX Guide's CaptionFont and BodyText size, and "for Segoe UI, use a 9 point
  *  font size or larger". */
 export const FONT_PX = 12;
+
+/* ---- The terminal's own two colours, and what a selection over them is
+ *
+ * NAMED BECAUSE THERE ARE NOW THREE READERS. The screen's rule states them, and the selection's
+ * two states invert them — so a hex written out a second time is how a selection comes to sit on a
+ * paper that has moved.
+ */
+
+/** The terminal screen's paper and its ink. */
+export const TERM_PAPER = "#fbfdff";
+export const TERM_INK = "#17242f";
+
+/** WHERE THE TEXT IS MARKED, in both of its states: a solid block where the keyboard is, and a
+ *  hairline around the same extent where it is not. Black rather than the shell's blue, by
+ *  instruction.
+ *
+ *  ONE CONSTANT FOR THE CURSOR AND THE SELECTION, which is `src/bin/editor.mjs`'s `MARK_INK` under
+ *  the same name for the same reason: a caret and a selection are both "where the text is marked",
+ *  and the pair of states is the same pair. A second hex is how one of them comes to sit on a paper
+ *  that has moved. The glyphs invert to `TERM_PAPER` under a selection's block and are left alone
+ *  under the outline, which is why the outline needs no second ink. */
+export const MARK_INK = "#000";
+
+/** The outline's width, CSS px. One, so it is a hairline that does not move a glyph. */
+export const MARK_EDGE_PX = 1;
 
 /* ---- The shell's own metrics
  *
@@ -223,9 +251,12 @@ export function styleSheet() {
   /* The selection goes, and it is A mechanism rather than A TIDY-UP: a long press on text raises
    * the platform's own selection handles, and a long press is the shell's gesture for a context
    * menu (src/wm/touch.mjs). The terminal is a 'pre' full of real text, so without this a reader
-   * holding a finger on the prompt gets Android's word selection over the OS. Nothing in this repo
-   * reads 'window.getSelection' — 'grep -rn getSelection src/ www/' answers nothing — so a
-   * selection here is never anything but an obstruction.
+   * holding a finger on the prompt gets Android's word selection over the OS.
+   *
+   * THE TERMINAL PUTS IT BACK FOR A MOUSE, and only for a mouse — see the '.terminal' rule, which
+   * carries the media query and the reason. Everywhere else a selection is still nothing but an
+   * obstruction: 'src/wm/terminal.mjs' is the one reader of 'window.getSelection' in this repo
+   * ('grep -rn getSelection src/ www/' is the count) and it reads only its own screen.
    *
    * 'touch-action' IS *NOT* Set here, and that is deliberate. It would be the obvious place, and it
    * is the wrong one: the property is intersected over the whole ancestor chain up to the element
@@ -444,9 +475,59 @@ export function styleSheet() {
   margin: 0; flex: 1 1 auto; min-width: 0;
   padding: 6px 8px;
   font: ${FONT_PX}px/1.45 ui-monospace, Menlo, Consolas, monospace;
-  background: #fbfdff; color: #17242f;
+  background: ${TERM_PAPER}; color: ${TERM_INK};
   white-space: pre-wrap; overflow: auto;
   outline-offset: -2px;
+  /* 'position: relative' IS NOT HERE and belongs to the widget, which writes it inline: it is what
+   * makes the selection overlay's boxes resolve against the screen's own padding box and scroll
+   * with the glyphs, so a host without this sheet needs it too. */
+}
+/* THE SCREEN IS SELECTABLE AGAIN, AND ONLY WHERE A MOUSE IS. '.aero-desktop' turns the selection
+ * off for a measured reason — a long press on text raises the platform's own selection handles over
+ * the gesture this shell uses for a context menu — and that reason is about a FINGER. The media
+ * queries are the live complement of 'isCoarsePrimary' in 'src/wm/touch.mjs'
+ * ('(pointer: coarse) && !(any-pointer: fine)'), asked by the engine on every match rather than
+ * once at construction, which is the property that file's own docstring argues for.
+ *
+ * 'user-select' is inherited but a descendant MAY override an ancestor's 'none'
+ * <https://drafts.csswg.org/css-ui-4/#content-selection>, which 'touch-action' may not — so this
+ * is expressible here and the 'touch-action' rule above still cannot be. */
+@media (pointer: fine), (any-pointer: fine) {
+  .aero-desktop .terminal { user-select: text; -webkit-user-select: text }
+}
+/* A SELECTION WHERE THE KEYBOARD IS: a solid block with the glyphs inverted over it, which is the
+ * one thing '::selection' does and does perfectly. */
+.aero-desktop .terminal::selection {
+  background: ${MARK_INK};
+  color: ${TERM_PAPER};
+}
+/* AND WHERE IT IS NOT: nothing, because the mark is then an OUTLINE, and '::selection' accepts only
+ * colour, background-color, text-decoration and text-shadow
+ * <https://drafts.csswg.org/css-pseudo-4/#highlight-styling> — a border is not expressible there at
+ * any price. 'src/wm/terminal.mjs''s overlay draws it from the rects the browser measured for the
+ * same range. The two states are exclusive, so no text is ever marked twice. */
+.aero-desktop .terminal.${IDLE_CLASS}::selection {
+  background: transparent;
+  color: inherit;
+}
+/* ONLY THE MARK IS HERE. The overlay's geometry is written inline by 'src/wm/terminal.mjs', which
+ * says why: a host that does not install this sheet still has to lay the boxes out of flow. */
+.aero-desktop .terminal-sel-box {
+  border: ${MARK_EDGE_PX}px solid ${MARK_INK};
+}
+/* THE CURSOR, AS A BLOCK, and the same two states: filled where the keyboard is, an outline of the
+ * same cell where it is not. Only the mark is here — 'src/wm/terminal.mjs' measures the cell out of
+ * a real Range and writes every length inline, for the overlay's reason.
+ *
+ * 'box-sizing' IS THE WIDGET'S, written inline, so the outline grows inward and the block and the
+ * outline cover exactly the same cell. Without it the outline is two pixels wider than the glyph it
+ * is drawn around, which reads as a cursor that moves when a window loses focus. */
+.aero-desktop .terminal-cur {
+  background: ${MARK_INK};
+}
+.aero-desktop .terminal.${IDLE_CLASS} .terminal-cur {
+  background: transparent;
+  border: ${MARK_EDGE_PX}px solid ${MARK_INK};
 }
 /* THE BACKGROUND IS THE SKIN'S AND THE EXTENT IS NOT. A surface's CSS box is its contract with the
  * kernel — the accounted area has to be the visible area or constraint 49's governor charges for a

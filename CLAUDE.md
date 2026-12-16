@@ -24,6 +24,7 @@ Read in this order. The first four are enough to start work.
 | 2 | `docs/CONSTRAINTS.md` | The numbered constraints. **Normative.** Cite by number in code comments and commit messages. |
 | 2b | `docs/PRACTICES.md` | How the work is done, as numbered rules, each with its incident and its expiry. **Normative.** `scripts/check_practices.py` lints that shape. |
 | 3 | `docs/ABI.md` | The syscall table, the SAB layout, the errno space, fd inheritance, and the five decisions that carry the design. §Two counts reconciles specified against realised. |
+| 3b | `docs/PROGRAMS.md` | The same boundary from inside a process: what `env` reaches, why a program is one file, the awaits that never settle, and what a syscall costs. **Read before writing anything in `src/bin/`.** |
 | 4 | `MILESTONES.md` | What is done, what is next, the proof and negative control each milestone owes. |
 | 5 | `docs/DECISIONS.md` | Each decision, what it rejected, and whether it rests on a measurement or a judgement. **Read before arguing with any of them.** |
 | 6 | `PLAN.md` | Why the order is the order; options A/B/C; §10 what is still unknown. |
@@ -64,14 +65,17 @@ README.md         orientation and the one-command start
 docs/
   CONSTRAINTS.md  the numbered constraints  ← cite these
   PRACTICES.md    how the work is done, each rule with its incident and its expiry
+  PROCEDURES.md   what to do and in what order, per thing added; procedure 9 is the lifecycle
   ABI.md          the syscall table: specified against realised, reconciled in §Two counts
+  PROGRAMS.md     the same boundary from inside a process  ← read before writing a program
   DECISIONS.md    decision log with evidence class per decision
   GLOSSARY.md     terms
   LEARNING-MODE.md  option D: learning mode, the teaching CPU, device providers
   designs/        candidate architectures + REVIEW-FINDINGS.md
   research/       raw cited evidence, append-only
 scripts/
-  serve.py        COOP/COEP static server. --no-isolation to prove a check fails
+  serve.py        COOP/COEP static server. --no-isolation to prove a check fails; --name <branch>
+                  for a server a human reviews, named for the branch in the host AND the tab
   cdp.py          Chrome DevTools Protocol driver, carried from webxp
   bidi.py         WebDriver BiDi driver: Firefox with real trusted input
   check.py        the harness: one registry, --prove-failure, the negative controls
@@ -81,9 +85,11 @@ scripts/
   check_practices.py  docs/PRACTICES.md carries an incident and a staleness test per rule
   fsfuzz.py       the fs codecs under node, plus 10k torn journals. No browser
   mkicons.py      the icon artwork; the PNGs are its output. --check is the drift gate
-  mkwad.py        the Doom map; the WAD is its output, generated and not downloaded (386).
-                  --check is the drift gate, and it verifies the bytes through the format's
-                  own rules rather than against a stored hash
+  trimwad.mjs     the shipped Doom WAD; it DERIVES src/share/doom/doom1.wad from Freedoom's
+                  IWAD of 27.46 MB, keeping episode one. `--check` is the byte drift gate. `.mjs`
+                  in an otherwise all-Python scripts/ because it must agree with the engine
+                  about texture recipes, marker runs and sprite frames, and a Python copy would
+                  be a second definition of decoders that fail silently (386)
   png.py          band_profile/transition/local_range: how a glass seam is sampled
   publish.py      assemble build/publish: the product is the OS and nothing else
 bench/            one directory per milestone, plus `range-optional/`, `shell-landing/` and
@@ -105,7 +111,8 @@ src/
     trace.mjs     the syscall trace ring. Reads no clock; see constraint 72
     providers.mjs the provider table as data, and the only place a request URL is built
     advance.mjs   the measured glyph advances, as data and never as a measuring capability
-    providerfs.mjs  /usr, mounted atomically over a provider or refused loudly
+    providerfs.mjs  /usr, mounted atomically over a provider or refused loudly, and `ProviderTree`
+                    — the one object that is the reader, the lister AND the writable store (397)
     seed.mjs      the read-only base copied into the writable volume once (D40, 306)
     ramdisk.mjs   an OPFS-shaped device in RAM, and the capability probe that chooses it. A
                   browser whose storage is session-only refuses the sync handle (363); this is
@@ -124,9 +131,18 @@ src/
     xray.mjs      M32: a frozen view of a growing trace history, stepped one record at a time.
                   A step is a record, so `stateAt` can say what each process is inside at a step.
                   Stepping costs 0 syscalls; `--learn` adds the lesson band and the census
-    doom.mjs      M37: a Doom map, walked one screen column at a time. It reads a real WAD
-                  and draws through the same four-strip blit `fbtest.mjs` priced. No BSP,
-                  no textures, no sprites, no actors — all four stated in `src/doc/doom.txt`
+    doom.mjs      M37: Doom's 1993 renderer. A BSP descent, a solid-range wall clip, visplanes
+                  and `COLORMAP` lighting over a real IWAD, drawn through the same four-strip
+                  blit `fbtest.mjs` priced. Movement is through the blockmap with Doom's step
+                  rule; doors, lifts and switches run; items are collected with Doom's own
+                  figures and its own refusals. Controls are `m_misc.c`'s defaults, mouse
+                  included (393). Monsters run `p_enemy.c`'s state machine, wake by eye and by
+                  ear (445), fire hitscans and real missiles, take damage and die. **A monster is
+                  drawn from its live mobj and never from its map entry** — the thing's `x`/`y`
+                  never move, so drawing from them pinned an animated copy at every spawn point
+                  for the whole milestone and explained three separate reader reports at once
+                  (398). Still owed: `P_RadiusAttack`, the 967 states of `info.c`, `STBAR` in
+                  place of a text status line, and sound output. All of it in `src/doc/doom.txt`
     debugfs.mjs   the filesystem's own structure, from inside: one row per inode and the names
                   that reach it, the blob each one's bytes live in, the mounts as boundaries, and
                   what the superblock and the journal said at mount beside what is true now. Named
@@ -138,6 +154,13 @@ src/
     wchan.mjs     who is parked, in which call, and on whom, live. `top` prices cost and `xray`
                   steps a frozen trace; this is the one view that joins both ends of a blocking
                   relationship, through the `pipe:`/`pty:` field `src/kernel/procfs.mjs` publishes
+    editor.mjs    a document as a display list, and TWO SURFACED DIALOGS — the close prompt and
+                  Save As. Both draw rather than writing bytes: a text pane inside a glass frame is
+                  the one window in this shell that does not look like it (396). `win_surface` is a
+                  ONE-WAY DOOR, so a `fs.write` left beside a drawing is an -EINVAL nobody reads,
+                  and a refusal is a REPLACED `note` rather than a line appended under the field.
+                  The Save As type menu's anchor is the one thing surfacing changed about it:
+                  `win_menu` takes surface px for a surfaced window and CELLS for a text one (248)
     sh.mjs        the shell
   lessons/        M32: the teaching corpus, one file per subject, mounted at `/usr/lessons`.
                   `src/bin/xray.mjs` builds its syscall map from these files' own `calls:`
@@ -238,7 +261,7 @@ row below rather than restate it.
 | What `0xRRGGBBAA` means | `unpackColor` in `src/abi.mjs`, with `cssColor` for a canvas and `pixelColor` for a pixel read back. The two APIs disagree about alpha (224) |
 | The surface budget | `SURFACE_BUDGET_PX` and `SURFACE_MAX_PX` in `src/abi.mjs`; the accounting is `WinMgr.surface`/`releaseSurface` in `src/kernel/wins.mjs` |
 | How a frame of a process's own pixels is cut into payloads | `fbShape(w, h, strips)` in `src/abi.mjs` — strips, rows, bytes, chunks, the append recopy and the syscalls a frame, all derived from `MAX_INLINE` and `BITMAP_HEADER`. In `src/abi.mjs` and not in a program because `src/bin/fbtest.mjs` and `src/bin/doom.mjs` both draw through it and a program may import nothing else. `shapeOf(strips)` in `fbtest.mjs` keeps its own signature over it: the frame is fixed there, and the probe and `www/m33.html` both call it |
-| A row's address inside a strip payload | `(y - top)` in `paintSpan`, `src/bin/doom.mjs` — the row's position WITHIN its strip and never in the frame. A strip is a payload with its own origin, so indexing by the frame row drops every write for strips 1 to 3 past the end of a 50-row buffer: 1 of 4 strips written, measured in both engines. `--negative frame-row-offset` is that world, and `bench/m37-doom/probe.mjs`'s `pixelAt` is deliberately NOT the writer's arithmetic — a reader sharing it would agree about a frame neither draws correctly |
+| A row's address inside a strip payload | `(y - top)` in `frameToStrips`, `src/bin/doom.mjs` — the row's position WITHIN its strip and never in the frame. A strip is a payload with its own origin, so indexing by the frame row drops every write for strips 1 to 3 past the end of a 50-row buffer: 1 of 4 strips written, measured in both engines. `--negative frame-row-offset` is that world, and `bench/m37-doom/assets.mjs --control strip-row-offset` is the node-side gate, reading each payload back by ALPHA and counting without computing a row address at all — a reader sharing the writer's arithmetic would agree about a frame neither addresses correctly. That control compared an object-valued reading with `!==` at first and so passed over a CORRECT renderer; the reading is a string for that reason |
 | The z-order, and who may be raised over whom | `WinMgr.stack` and `blockingFor` in `src/kernel/wins.mjs`. The page renders the order it is sent and decides nothing (226) |
 | What a modality means | `WMODAL_*` (scope) and `WMODE_*` (behaviour) in `src/abi.mjs`: two axes, because one cannot tell a tooltip from a save dialog |
 | Which bindings a process realm loses | `TARGETS` in `src/libos/lockdown.mjs`. A check enumerates it; `bench/m6-realm/program.mjs` MUST import it |
@@ -309,7 +332,9 @@ row below rather than restate it.
 | Whether a provider's `Range` may be ignored | `rangeOptional` on a row of `PROVIDERS` in `src/kernel/providers.mjs`, read by `probeProvider` and `readRange` and nowhere else. One row has it — `local`, the page's own origin — and `bench/range-optional/probe.mjs --control remote-declares` is what keeps that true: the clauses holding the remote refusal were assertions over a constant until that control existed. A 200 from a declaring row is `PROBE.SLICED` and never `PROBE.OK`, because `readRange` pays a different price there and a caller that cannot see which world it is in cannot report it (347, D46) |
 | Which bytes belong to one build | `BUILD_MANIFEST`, `DIGEST_HEX`, `parseBuildManifest` and `buildKeyFor` in `src/abi.mjs` — the kernel and the page are the two readers — generated by `write_build`/`build_id` in `scripts/publish.py`, which is the only deriver of the id. **`id` is a label and `files` is the check**, and an absent manifest leaves a boot unverified rather than refusing it. `/build.json` is the one file `_headers` sends `no-store` (`BUILD_RULE`). Constraint 359 carries the rest, including the length-only digest test that refused every mount from a correct origin |
 | The one reference the product may carry to a file it does not publish | `UNFETCHED` in `scripts/publish.py`. Each row carries a `guard` needle in `src/libos/lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back — an expiry, not a stale `KNOWN_RED` |
-| Which device the volume is on, and why | `ramMode`/`ramWhy` in `src/kernel/kernel.mjs`, published as `store`/`storeWhy` on `fsState()` and carried to the page by `seedState` in `www/shell.mjs` — the one place the page reads `up.fs`. **Data for a gate and never rendered** (364, by instruction): a desktop on OPFS and a desktop on the ramdisk are the same picture, so a check has no other way to tell them apart. The probe is `syncHandleWorks` in `src/kernel/ramdisk.mjs`, exercised and never inferred from the API's presence |
+| Whether a generated mount accepts a write, and which object stores it | `mut` on a `SynthFS`, supplied by the mount and `null` by default; `ProviderTree` in `src/kernel/providerfs.mjs` is that object for `/usr`, `/etc` and `/bench`, and `providerWritable = cfg.ephemeral === true` in `src/kernel/kernel.mjs` is the one place the flag is read (397). **Writability is the MOUNT's property and never the class's** — `/proc` and `/dev` are the same `SynthFS` and pass nothing, because a write to a filesystem regenerated per read vanishes instantly. **The store MUST be the same object `lookup` and `list` read and nothing can check that**, `lookup` being a closure, so one object is all three roles; `--control store-not-the-reader` is the world where it is not, and every verb succeeds there while no reader ever sees the result. **The flag is `cfg.ephemeral` and NOT `ramMode`**: `ramMode` is also set by a browser that refused the OPFS sync handle (363) and is forced inside the suite by `--negative patched-no-opfs`. `report.mounts.rows[].writable` is the published reading, data for a gate |
+| Which device the volume is on, and why | `ramMode`/`ramWhy` in `src/kernel/kernel.mjs`, published as `store`/`storeWhy` on `fsState()` and carried to the page by `seedState` in `www/shell.mjs` — the one place the page reads `up.fs`. **Data for a gate and never rendered** (364, by instruction): a desktop on OPFS and a desktop on the ramdisk are the same picture, so a check has no other way to tell them apart. The probe is `syncHandleWorks` in `src/kernel/ramdisk.mjs`, exercised and never inferred from the API's presence. **`cfg.ephemeral` is asked BEFORE the probe** (395), because the probe is the thing that touches OPFS and a build told to forget must not open the volume at all |
+| Whether this build's volume survives a reload | `BUILDCONF_AS` + `buildconf_text` in `scripts/publish.py`, read by the block in `www/index.html` that publishes `report.ephemeral` and passes `cfg.ephemeral`. **GENERATED AND NOT IN THE REPOSITORY**, which `_headers` and `/build.json` already show the shape of and which `publish.py`'s byte-for-byte contract forces — a rewritten repository file would break `theServedBytesAreTheRepoBytes`. `GENERATED_AS` is the one list `page_closure` and that clause both read. **The polarity follows from that and is NOT fail-closed**: absent means a developer's tree and persists, present means a published bundle and forgets (395). Two clauses in `bench/m30-endpoint/probe.py`, because the file the origin serves and the device the kernel chose are two readings; `--control omit-buildconf` moves exactly those two |
 | Whether a preflight row may refuse the boot | the fourth field of its row in `www/index.html`'s `CHECKS`, and `addRow`'s `required` argument for the three worker-probed rows. `PREFLIGHT_ROWS` in `scripts/check.py` is the harness's own copy and is deliberately not read back from the page — an expectation derived from its subject is one the subject cannot fail — so editing one fails `check_boot` until the other is edited too. Three rows are optional for three unrelated reasons (364) |
 | WHAT A FINGER's samples mean, and the numbers it is decided with | `src/wm/touch.mjs` —
 `TouchTrack`, `TapCounter`, `LONG_PRESS_MS`, `SLOP_PX`, `DOUBLE_TAP_MS`, `TARGET_MIN_PX`,
@@ -362,6 +387,10 @@ is `isTrusted: false`, counted in `stats.touchPresses`/`touchMenus`/`touchWheels
 rather than hidden, and **a clause about a MOUSE must read `rightPresses` MINUS `touchMenus`**
 (367). `#focusKeyboard` is asked per focus and never cached, because `matchMedia` at construction
 time says nothing about a reader who later docks a keyboard (370) |
+| What one key press asked for, and what a mouse sample means | `KEYMAP`, `WEAPON_KEYS`, `intentFor`, `pointerIntent` and `applyMotion` in `src/bin/doom.mjs`, with `DOOM_FORWARD`/`DOOM_SIDE`/`DOOM_TURN` as Doom's own `g_game.c` tables and `RUN_SCALE` derived from them — never a second constant, which is how the two stop being Doom's ratio. **A modifier needs no key release** and so is exact over an ABI that carries none (393): `WMOD_SHIFT` and `WMOD_ALT` ride the `mods` word of the event they modify, and `run: []` was bound to nothing for a milestone. **Alt REPLACES the turn rather than modifying it**, so the substitution is `intentFor`'s and not `applyAction`'s. `applyAction` and `applyMotion` MUST NOT be merged: one is a tic of a named direction and the other an arbitrary vector, and a merge needs a parameter telling the cases apart. Fire cannot be Doom's right Ctrl — the keysym table has no row for a bare modifier — so it is labelled, not quietly rebound |
+| Which way a monster turns to chase | `newChaseDir` in `src/bin/doom.mjs`, with `DIRS`, `OPPOSITE_DIR`, `DIAG_DIR`, `CHASE_DEAD_ZONE` and `CHASE_SWAP_ROLL` beside it, from `P_NewChaseDir` (`p_enemy.c:363-489`). `DIRS`' indices ARE `dirtype_t`'s, which is what lets `opposite[]` and `diags[]` be transcribed as tables rather than rewritten as arithmetic. **The turnaround is refused at every step and taken only as the last resort** (440): the port chose by nearest angle instead and reversed on 339 of 530 direction changes against 59 of 539. **`OPPOSITE_DIR` is kept as the table even though it is `(d + 4) % 8`**, because `OPPOSITE_DIR[DI_NODIR]` must answer `DI_NODIR` and an arithmetic form invites that row away. **The `||` in the swap test keeps the original's operand order**, the roll first, so a tall approach still consumes it; reordering changes no direction and desynchronises every later `P_Random` in the game. `P_TryWalk` sets `movedir` BEFORE it steps, so the angle is taken only if a direction survived — `P_Move`'s special branch clears it and returns true |
+| What collecting a thing does | `PICKUPS` + `collect`/`touchThings` and `CLIP_AMMO`/`MAX_AMMO`/`ammoCeiling` in `src/bin/doom.mjs`, from `p_inter.c`'s `P_TouchSpecialThing`. `THING_SPRITES` says WHICH things are collectable and this says what each is for. **A refusal is correct and is counted apart**: Doom leaves an item that would give nothing on the floor, so `pickupsRefused` is not a failure count, and an engine that always collects is identical on the first touch and strips the level. **A collected thing is marked on the thing OBJECT** — `placeThings` binned those objects by sector at load, so there is no second table keyed by index |
+| The editor's two dialogs — their boxes, rows, buttons and the type menu's anchor | `EDITOR_METRICS` in `src/bin/editor.mjs`. The close prompt is `ASK_*` + `askButtonBoxes`/`buttonAt` (declared inverses); Save As is `SA_*` + `saveAsBoxes`/`inBox` and `saveAsButtonBoxes`. **One layout for both button rows** — `buttonRowBoxes` over two lists, because the footer, the gap and the padding are the same picture in both windows. **The type menu's point is DERIVED from `saveAsBoxes` and never declared beside the drawing**: it is the type field's own bottom-left corner, so moving the row moves the popup, and nothing raises when it is wrong — the kernel opens a correct popup over the name a reader is typing (`--control anchor-on-the-name-row`). **A run is cut by `fitMono` BEFORE it is encoded**, because `DLT_ELLIPSIS` is documented in `src/abi.mjs` and implemented in no renderer — `src/wm/surface.mjs` reads `a5` only as a line width (396) |
 | What a seam is, and how far it may be dragged | `src/views/seams.mjs` — `SEAM_W`, `SEAM_GRAB`, `SEAM_FLOOR`, `SEAM_INK`, `seamFrame`, `seamAt`, `seamOffsetFor`, `seamOps`, `seamPressVerb`, `applySeamVerb`, `SEAM_SEED`, `SEAM_OPS_EACH`. Each view declares only a frozen table of rows — `{id, axis, of, lo?, hi?, span?}` — and reads the resolved frame for its geometry, its hit test and its drawing, so the hairline a reader grabs and the sections it divides cannot come apart. **What is stored is a DISPLACEMENT and not a position**: every view derives its dividers from the window's own size, so a stored position freezes one — a window widened by 400 px leaves the pane where it was and gives the whole gain to the table, which is `--control absolute-position`. **The line and the grab zone are two constants and MUST NOT be merged**: a hairline is right because the sections' own paper already reads as a division, and a one-pixel target is not hittable. **A seam reaches only the section it divides** (`span`), measured — without it a press at x = 10 on the census seam's own y re-divided a column the reader was not pointing at. **The grab is STICKY and only a release ends it**: the zone is 8 px and a sample arrives per frame, so a seam that moved only under the pointer stops dead under a normal drag — which is why `src/bin/inspect.mjs` forwards a buttonless pointer record at all. `wchan`'s seam is the one that reads content: undragged it floats up to meet a short list, and once dragged the float stops, because otherwise a process parking would move a divider just placed and a drag on a short list would do nothing. `bench/seams/probe.mjs` is the gate, with six controls; `bench/inspect/probe.py`'s `aDragOnTheSeamMovesBothSections` is the one real pointer |
 | What a column boundary is, and what a drag leaves a cell | `src/views/columns.mjs` — `COL_MIN_CHARS`, `COL_MIN_GAP`, `COL_GRAB_MIN`, `COL_SIZE_MAX`, `colInk`, `colChars`, `anchorOf`, `colSeams`, `colFrame`, `colCell`, `COL_SEED`. **A boundary IS a seam** — it declares no drag machinery and builds `src/views/seams.mjs`' rows, so the hairline and the grid cannot come apart. **The boundary is the anchor of the column to its RIGHT**: dragging it moves that column and re-prices the room of the one to its left, and nothing else in the table moves. **Keyed by head and never by index** — `timedOnly`/`dropWhenUniform` make the column set dynamic, so an offset keyed by position follows whichever column took the slot (284's lesson). **`fromRight` is an anchor and not an alignment**: `src/views/xray.mjs`' `RESULT` is `fromRight: 86, right: false`, so a boundary keyed off `right` sits on the wrong side of its own text. **A boundary IS the table's right edge for the last column, and `colSeams` declares none for it** — that edge is the section seam's line, and `syscount`'s `col:TIMED` came out 5 px from its `pane` seam, drawn and grabbable nowhere. **Four of the six tables end at `fromRight: 0`**, so there is no slack to reflow into and a narrowed column must CLIP; clipping is therefore what the drag is for. The exceptions are `debugfs`' `NAME_COLUMNS` and `BLOB_COLUMNS`, whose last column is `NAMES` anchored by `x` with `max: NAME_MAX` — this row read "every table" until the tables were counted, and a model justified by the absence of slack was being justified over four of them. **Not every column draws at its declared `max`**: `xray` declares more characters than its width holds, so `SEQ` draws 8 of 10 at every width and the claim that widening reveals nothing was false for that view.  **Each boundary gets its OWN grab zone** — half the distance to its nearer neighbour, floored at `COL_GRAB_MIN` — because two boundaries can sit 10 px apart and `seamAt` answers the first zone that holds the point, leaving the second drawn and grabbable nowhere. **`COL_MIN_CHARS` is derived from `CLIP_MARK` and not chosen**: a cell at exactly the mark's width is cut UNMARKED, which is the one reading a resizable column must never produce. **A bound reserves the OTHER column's ink in its own gap, and the pair is not symmetric** (`reserved`): the near bound protects the column before the boundary and the intruder is the boundary's own, the far bound protects the boundary's own and the intruder is the one after it. Without it a bound floors the distance between two ANCHORS and not the room a column gets — measured through the real `syscount` at its real 674 px width, `col:CALLS` declared `lo: 40` and at 48 `CALL` drew NOTHING, no head and no cells, 26 rows of table gone at a position the module called legal. `--control anchor-gap-only` is that world. **A boundary whose bounds collapse onto its anchor cannot be dragged, and that is a true statement about the table**: `xray`'s `col:SEQ` has `STEP` right-aligned 56 px to its left and declares 10 characters, which is 78 px of ink, so its own declared width does not fit its gap. `bench/columns/probe.mjs` is the gate with nine controls, `bench/seams/probe.mjs` scores the per-view wiring, and `bench/inspect/probe.py`'s `aDragOnAColumnBoundaryNarrowsThatColumn` is the one real pointer — the browser clause that found both, over a tree where every node clause was green |
 | What marks a cell as shorter than its value | `CLIP_MARK` + `clipTo` in `src/abi.mjs`, the one clipper and the one mark. **Three ASCII dots and not `…`**: `advanceWidth` prices printable ASCII, so an ellipsis character has no advance and cannot be priced by any caller measuring the result. It exists because `DLT_ELLIPSIS` is declared and implemented by NOTHING (355) — a run carrying the flag is bounded by nothing and overruns its neighbour in silence. `CLIP_MARK.length` is the budget a marked cut needs, the width the content gives up and the threshold under which a cut goes unmarked, and spelling it `3` in those three places is the drift. In `src/abi.mjs` and not in a view because `src/views/syscount.mjs` and `src/views/xray.mjs` are both readers, and it is the only module both may import. `src/views/wchan.mjs` carried a verbatim copy with a docstring that claimed the measurement rather than citing it |
@@ -397,6 +426,12 @@ count here; three successive hand-kept figures in this section were wrong
   no. 446 added view modules to it and does NOT reopen this: the answer was about `std`, not about
   the mechanism.
 - `modeString` and `joinPath` in both `src/fs/vfs.mjs` and `src/bin/ls.mjs`.
+- `ProviderTree.writeAt`/`truncate` in `src/kernel/providerfs.mjs` against `TmpFS.write`/`truncate`
+  in `src/kernel/tmpfs.mjs` — the same grow-and-splice arithmetic, written twice (397). **Blocked by
+  the keying, not by a "not yet"**: `TmpFS` is keyed by INODE and commits a size through its `VFS`'s
+  own op record, and this tree is keyed by NAME with no inode table and no journal, so the two
+  cannot share an expression. The cost is real — a zero-fill or an off-by-one fixed in one is still
+  wrong in the other.
 - `src/wm/aero.mjs`'s `UI_FONT` is a deliberately different stack — it names Selawik for a
   licensing reason its own docstring gives (37) — so merging it would change the font the advance
   table is priced against. The cost: the DOM chrome falls back through Selawik and the canvas does
@@ -732,7 +767,7 @@ Do not "fix" these. Each is load-bearing.
 - **Ask what a lever does when its subject is already correct. A lever that cannot move reports
   the same green as a passing check, and the number is the thing that lies.** Four species, three
   of them shipped on one day across three sessions, so this is a class and not three bugs. *Inert*:
-  `bench/m37-doom/probe.mjs --prove-failure` reached exactly one expression and inverted nothing,
+  M37's first probe's `--prove-failure` reached exactly one expression and inverted nothing,
   printing `failed: 0` in every world while being the string its own `control_address` cited.
   *Attached to nothing*: its `--control` re-implemented the broken arithmetic locally and asserted
   against its own copy, so it would have passed over a renderer that had been DELETED. *Half-
@@ -742,7 +777,16 @@ Do not "fix" these. Each is load-bearing.
   exist. None is catchable by running the thing and reading the number. What catches each is a
   control ON the control: an inversion must be shown to fire, a needle must appear a KNOWN number
   of times or the run refuses, a declaration that over-reaches must be named, and a rig must refuse
-  a subject it cannot host. `bench/m37-doom/probe.mjs` carries three such controls and they fire.
+  a subject it cannot host. `bench/m37-doom/assets.mjs` carries such controls and they fire.
+  A fifth species, measured 2026-12-13 and not catchable by any of the four: *shadowed*. A
+  `scripts/publish.py` control pointed a manifest row at a file under a skipped prefix to exercise
+  the skip gate, and an EARLIER gate — the per-object size ceiling — refused the 28.8 MB file
+  first, so the gate under test never ran and the control passed having reached nothing. A
+  positive control that must move nothing is indistinguishable from one whose input never
+  arrived. What closes it is asserting the subject was REACHED, not only that the outcome held.
+  A sixth, same day: a control compared an OBJECT-valued reading with `!==`, which differs by
+  identity on every run, so it reported its subject as moved in every world including a correct
+  one. A reading a control compares MUST be a primitive, or compared by value.
 - **A control's sample must be chosen by what the patch changes, and not by what the clause is
   about.** A sample confined to the region a patch leaves CORRECT agrees in both worlds, so the
   clause inverts, fires, and verifies nothing. M37's strip-offset control is the measured case: the
@@ -948,6 +992,11 @@ scripts/publish.py                   # assemble build/publish: the OS and nothin
 scripts/serve.py --root build/publish   # ...and http://127.0.0.1:8000/ is the OS, one endpoint
 python3 bench/m30-endpoint/probe.py  # does the assembled site boot, and is it only the OS? (343)
 python3 bench/m30-endpoint/probe.py --prove-failure   # ...four controls, each moving its subset
+python3 bench/m30-endpoint/probe.py --control omit-buildconf   # THE DEPLOYED SITE THAT REMEMBERS
+                                     # EVERYTHING A VISITOR SAVES: the storage flag left out of the
+                                     # bundle, which boots, mounts and draws identically (395).
+                                     # TWO clauses, because the file the origin serves and the
+                                     # device the KERNEL chose are two readings
 python3 bench/m30-endpoint/probe.py --control headers-without-csp    # the world that shipped:
                                      # COOP/COEP in `_headers` and no realm policy, so every
                                      # deployed realm can `eval`. `headers-csp-everywhere` is the
@@ -962,6 +1011,21 @@ python3 bench/m31-bin/probe.py --prove-failure  # ...and `yes` writing a LINE pe
 
 
 scripts/serve.py                     # then http://127.0.0.1:8000/www/ is the desktop
+scripts/serve.py --name "$(git branch --show-current | sed 's/^worktree-//')"
+                                     # A server put up for A human to review. Answers on
+                                     # http://<branch>.localhost:<port>/www/, derives the port from
+                                     # the branch so two reviews cannot collide, and rewrites the
+                                     # served <title> so the TAB names the branch. Measured
+                                     # 2026-12-15: eight anonymous servers across six worktrees and
+                                     # three tabs all reading `web-os`. docs/PRACTICES.md P22,
+                                     # docs/PROCEDURES.md procedure 9 step 6
+python3 bench/review-server/probe.py # does the rename cost isolation or the boot? 7 clauses: the
+                                     # derived port is stable across processes, the tab and the
+                                     # listing name the branch, the loopback spelling 307s to the
+                                     # named one, and the desktop actually comes up on it
+python3 bench/review-server/probe.py --prove-failure   # ...three worlds: the tree without --name,
+                                     # named-but-not-isolated, and the port derived with `hash()`.
+                                     # Each declares the clauses it moves and the run scores it
 scripts/serve.py --no-isolation      # omit the headers, to prove a check fails without them
 scripts/serve.py --no-csp            # omit the process realm's policy, same purpose
 scripts/serve.py --cacheable         # send no `Cache-Control` on assets, as the deployed origin
@@ -1055,7 +1119,6 @@ scripts/check_practices.py --prove-failure   # ...and it MUST catch the five bad
                                      # whether the linter said anything at all (P16)
 scripts/fsfuzz.py                    # the fs codecs under node + 10k torn journals. No browser
 scripts/mkicons.py                   # write the icons; --check is the drift gate
-scripts/mkwad.py                     # write the Doom map; --check is the drift gate
 scripts/bidi.py                      # Firefox with real trusted input, and its own self-test
 
 node bench/m7-win/probe.mjs          # the window table and one window, under node
@@ -1077,38 +1140,87 @@ node bench/ramdisk/probe.mjs         # THE RAM DEVICE UNDER THE REAL `makeIoCore
 node bench/m21-bin/probe.mjs         # can a delete-to-Bin survive a torn journal? (309, 310)
 node bench/m21-abi/probe.mjs         # `utimes` and `realpath`, every refusal asserted separately
 node bench/m23-blit/probe.mjs        # `DL_BLIT`'s codec, its five refusals and the payload map
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/probe.mjs
-                                     # M37's measurement, taken BEFORE the page existed: the
-                                     # real `renderFrame` over the real generated WAD in plain
-                                     # node. 34 clauses -- the lump directory, the map's
-                                     # geometry, the frame's coverage, the projection's own
-                                     # arithmetic at two known distances, the walk and the turn,
-                                     # and the cost of searching a sector 20x longer (388).
-                                     # ~3,100 fps, frame mean 0.32 ms, 448.5 segments a frame,
-                                     # which is 55x the 28 ms pace. It has NONE of the browser's
-                                     # four real costs and says so in its own output (387)
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/probe.mjs \
-        --prove-failure              # ...BOTH breaks, each a patched copy of the real module with
-                                     # one needle replaced -- the same line `scripts/check.py`'s
-                                     # `_m37_frame_row_offset` patches in the SERVED file -- each
-                                     # declaring the readings it must move and the readings it must
-                                     # not. Exit 4 when one over-reaches or when a needle stopped
-                                     # matching, which is the clause that keeps a vacuous break from
-                                     # reporting PASS. The first version of this flag reached one
-                                     # expression and inverted nothing
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/probe.mjs \
-        --control strip-row-offset   # ...a strip indexed by the FRAME row instead of the row
-                                     # within it: 16,000 of 64,000 pixels covered. Its `pixelAt`
-                                     # is deliberately not the writer's arithmetic, which is what
-                                     # makes this the gate on the ADDRESSING -- the browser's
-                                     # pixel clause cannot be, because page and program share
-                                     # one `renderFrame`. 16,000 of 64,000 pixels and
-                                     # `16000,0,0,0` across the strips, PRINTED on the passing
-                                     # path: a control that says PASS without saying what it
-                                     # measured is not evidence to anyone who did not write it.
-                                     # `--control no-falloff` is the mirror -- the frame is written
-                                     # correctly and only the shading reading moves -- which is what
-                                     # stops the two breaks proving one fact twice
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs
+                                     # M37's decode and renderer measurement, taken before the
+                                     # page existed: 35 clauses over Freedoom's own 27.46 MB file
+                                     # in plain node. Every asset the visuals rest on fails
+                                     # silently into a plausible picture -- a patch decoded without
+                                     # its pad byte still draws, a BSP descent with the partition
+                                     # sign inverted still finds a subsector -- so each is asserted
+                                     # against something that is not the decoder's own arithmetic.
+                                     # It also sweeps all 36 maps at 8 headings and requires every
+                                     # pixel of all 288 frames written, read off an explicit
+                                     # coverage mask: a palette-indexed frame has no spare
+                                     # sentinel, and two earlier measurements using one each
+                                     # reported correct code as broken
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs --controls
+                                     # ...the five breaks and the readings each declares it must
+                                     # move and must not. `strip-row-offset` is the gate on the
+                                     # payload addressing rather than the picture: it moves exactly
+                                     # one reading, `16000,16000,16000,16000 of 64000` to
+                                     # `16000,0,0,0 of 64000`, printed on the passing path
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/move.mjs
+                                     # can a player walk the level the way Doom's player did?
+                                     # 8 clauses over 5 real maps with a seeded walk, so a
+                                     # control's numbers are comparable. 5,862 accepted moves and
+                                     # 0 one-sided lines crossed -- checked by a segment
+                                     # intersection sharing no code with the mover
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/controls.mjs
+                                     # can a player use Doom's own controls, and pick anything up?
+                                     # 29 clauses under plain node. The run and strafe clauses
+                                     # compare against the WALKING figure rather than a constant,
+                                     # so a port scaling both by one wrong number still fails, and
+                                     # the pickup clauses assert the REFUSALS -- a stimpack at full
+                                     # health is left on the floor, and an engine that always
+                                     # collects looks identical on the first touch (393). It also
+                                     # PRICES the draw batch: the widest frame a pickup can draw is
+                                     # 11 ops of `DL_MAX_OPS`' 2043, measured from the longest
+                                     # message in `PICKUPS` rather than assumed, because a sibling
+                                     # session shipped a blank window by pricing a row at 2 ops
+                                     # where it emitted 4 and the kernel refuses an oversize batch
+                                     # WHOLE. **The inequality is not the gate** and its own control
+                                     # proves it: under `--control hud-op-miscount` the batch goes
+                                     # 11 ops to 10 and `batchFitsTheCeiling` HOLDS, because 2,000
+                                     # ops of margin cannot be crossed by any plausible edit. What
+                                     # guards it is the ARITHMETIC clause -- `hudOps` emits what
+                                     # `textOpCount` predicts for the same strings `statusLine`
+                                     # draws -- since the real defect is an estimate disagreeing
+                                     # with an emitter about one row, and `textOpCount` being
+                                     # `1 + ceil(len / DL_TEXT_BYTES_PER_OP)` makes the cheapest
+                                     # run TWO ops and not one
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/controls.mjs --controls
+                                     # ...five breaks. `no-run` is the tree as it shipped, with
+                                     # `run: []` bound to nothing, and it moves the run ratio
+                                     # alone; `always-collect` and `collect-keeps-the-thing` are
+                                     # the two separable halves of a pickup, which is why
+                                     # `clipSecondTouch` holds under the first and moves under the
+                                     # second -- it was declared on the wrong one and the gate
+                                     # refused the run
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/specials.mjs
+                                     # do a level's own numbers behave? 8 clauses: a door opens to
+                                     # four below the lowest surrounding ceiling and not its own,
+                                     # waits and shuts; a lift returns; a one-shot line is spent;
+                                     # a locked door names its key. The sharp one is that a shut
+                                     # door is a sector no player can stand in and opening it makes
+                                     # one -- reachability was tried first and measured the map
+node bench/range-optional/read-ceiling.mjs
+                                     # does a mount notice it read only the first part of an
+                                     # object? 8 clauses over two real node:http origins, one
+                                     # honouring Range and one ignoring it. The defect it is about
+                                     # shipped: READ_CEILING was 1 MiB, so the 7,345,679 B WAD
+                                     # mounted as 1,048,576 B with /usr reporting `ok: true` and
+                                     # nothing raised -- every response correct, and what the 206
+                                     # promised was a prefix
+node bench/range-optional/read-ceiling.mjs --prove-failure
+                                     # ...one control per guard, since `readRange` and `sliceWhole`
+                                     # cannot share an expression and the 200 path is the one the
+                                     # deployed origin takes. Each declares its subset; a drifted
+                                     # needle exits 4
+node --experimental-loader ./bench/m20-verbs/loader.mjs scripts/trimwad.mjs --check
+                                     # the shipped WAD is still what trimwad derives, byte
+                                     # for byte. It needs the loader because it imports the
+                                     # decoders from a program, and a program imports
+                                     # `/src/abi.mjs` by a server-absolute path
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs
                                      # M32's measurement, taken before the program existed: five
                                      # ways a trace viewer draws a clean picture of a wrong
@@ -1132,6 +1244,31 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/fs-observe/probe.m
                                      # declared clauses moved and every other clause held.
                                      # `clean-over-torn` is the sharpest — a clean replay reported
                                      # over a discarded tail, D7's shape on the filesystem
+node bench/writable-base/probe.mjs   # CAN A READER EDIT THE SYSTEM ITSELF? The ephemeral build's
+                                     # writable /usr, /etc and /bench (397) through the REAL
+                                     # dispatch table under plain node: 209 clauses over the real
+                                     # `mountProvider` and the shipped manifests, in BOTH worlds —
+                                     # with a store and without one, since the without-store world
+                                     # is what keeps ~20 existing EROFS gates honest. Each fd verb
+                                     # is asserted by its OWN name, which are not all the same:
+                                     # `write` ENOSYS, `pwrite` EROFS, `ftruncate` EINVAL
+node bench/writable-base/probe.mjs --controls   # ...six, and the one none of the others catch is
+                                     # `store-not-the-reader`: a store that is not the object
+                                     # `lookup` reads, where every VERB answers 0 and only a
+                                     # READER afterwards sees it, so a probe that wrote and read
+                                     # one fd back would pass over the whole broken world. It
+                                     # patches the shipped providerfs.mjs, because a world
+                                     # assembled in the probe is one the probe designed rather
+                                     # than one `mountProvider` can produce
+python3 bench/writable-base/accept.py   # ...AND THE SAME QUESTION AT A REAL PROMPT, both arms. It
+                                     # publishes its own bundle and starts BOTH origins, since the
+                                     # two differ by one generated file and a stale build/publish
+                                     # makes the ephemeral arm a reading about a previous assembly.
+                                     # ctrl-S on /usr/doc/doom.txt saves, `cat` reads the mark back
+                                     # in another process, a reload restores the file — and the
+                                     # developer tree answers EROFS to the same keystrokes. THE
+                                     # SECOND ARM IS NOT A COURTESY: without it the first cannot
+                                     # tell a writable base from a system where nothing is read-only
 node bench/m28-upload/probe.mjs      # what does a drop do when one of its files is refused? a
                                      # real TmpFS and a real mount table under node (351)
 node bench/m28-upload/probe.mjs --control broken-counter   # ...the typo as it shipped, with the
@@ -1226,6 +1363,14 @@ python3 bench/shell-landing/firefox-storage-mode.py --control ram-forced  # ...A
                                                  # PAGE and the kernel probes the handle itself
                                                  # (364). Each control declares the subset it
                                                  # moves, including the clauses that MUST stay red
+python3 bench/review-server/firefox-review.py    # IS `<branch>.localhost` A trustworthy origin in
+                                                 # The second engine? Whether a host name is
+                                                 # potentially trustworthy is a per-engine
+                                                 # judgement, so Chrome's answer is not evidence
+                                                 # about it — and an un-isolated origin leaves
+                                                 # `SharedArrayBuffer` undefined and the desktop
+                                                 # dead with every text clause green. Measured:
+                                                 # isolated, 3 windows, tab named. P22
 python3 bench/m14-shell/firefox-drive.py         # can a reader open anything? the launchers
 python3 bench/m14-shell/firefox-hover.py         # can the pointer reach a thumbnail?
 python3 bench/m17-wheel/firefox-scroll.py        # does the list scroll?
@@ -1340,6 +1485,29 @@ bench/m11-glass/shell.py             # `ls /usr/bin` at a real prompt on the Aer
 bench/m12-governor/shell.py          # type `winopen -n 4` and watch the glass go
 bench/m10-data/shell.py              # `files &` and `imgview &`, and a real drag
 bench/m9-modal/shell.py              # type `editor` and press its X; --clean inverts it
+bench/m9-modal/shell.py --cmd "editor -p notes.txt" --save-as   # ...and the SAVE AS dialog, opened
+                                     # with a real ctrl-shift-S. It asserts the renderer's own
+                                     # record of what it drew (`Surface.runs`) and not the
+                                     # screenshot: a drawn field and a live one are one picture.
+                                     # It then presses ctrl-T and asserts WHERE THE TYPE MENU
+                                     # LANDED, through `host.lastMenu`'s own `clientY` — at or
+                                     # below the type row's drawn baseline and above the name
+                                     # row's. **It drives at dpr 2 and that is load-bearing**: the
+                                     # anchor crosses CSS px into surface px and `Math.round(v*1)`
+                                     # is `v`, so at dpr 1 a correct conversion and a missing one
+                                     # give the SAME point and the clause verifies nothing. The
+                                     # unit error measured 650.0 against a 678.5 baseline — the
+                                     # popup 28.5 px ABOVE the field it changes, with nothing
+                                     # raised anywhere (396). A RELATION between three drawn
+                                     # positions and never a pixel against a constant (297)
+bench/m9-modal/shell.py --cmd "editor -p notes.txt" --save-as --batch-refusal
+                                     # ...Esc with eight printable keys behind it in ONE JS task.
+                                     # The guard is `if (isSaveAs && !saveAs) continue;` and
+                                     # patching it out takes four frames to ONE, 3 of 3 runs — a
+                                     # better gate than the close dialog's 2 of 3, because every
+                                     # printable byte behind the answer reaches `saveAs.stem` where
+                                     # only some batches reach `dialog.focus`. A RED is conclusive
+                                     # and a green is weak evidence (396, `docs/PRACTICES.md` P11)
 python3 bench/m14-shell/coreutils.py # mkdir, rm -r, cp, mv, sort, uniq at a real prompt
 ```
 
@@ -1389,6 +1557,26 @@ is working in. It does NOT make a reader's page current — `scripts/serve.py` a
 **The practices are reviewed at the same moment**: a review with its own schedule is a review that
 does not happen. The review deletes the rules whose `Stale when:` has come true, in that change,
 and records what it deleted.
+
+## The development lifecycle
+
+**`docs/PROCEDURES.md` procedure 9 is the order a change travels in, from an ask to `origin/main`,
+and it is the one procedure every other one sits inside.** Eight steps; the two that are a person's
+are named as such. The three an agent most often skips:
+
+- **Settle an ambiguous ask before building either reading of it** (P23). An ask with two readings
+  gets a question; an ask with one does not. The test is whether the two readings would make you
+  build different mechanisms.
+- **Branch off `origin/main`, never off local `main`.** Measured 2026-12-15: local `main` was 7
+  commits behind, and 142 behind the day before. Every worktree pushes its own branch and nothing
+  pulls.
+- **Put the review server up named for the branch** —
+  `scripts/serve.py --name "$(git branch --show-current | sed 's/^worktree-//')"` — and hand over
+  the `<branch>.localhost` URL (P22). A URL that names no branch tells a reviewer nothing about
+  which of the open worktrees they are looking at, and the tab says `web-os` for all of them.
+
+**An agent does not pass its own review.** Step 7 ends when the human says so, and "it was observed
+to work" is what the agent owes them, never "it should work".
 
 ## Path conventions in the docs
 

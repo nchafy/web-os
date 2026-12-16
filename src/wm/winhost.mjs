@@ -25,6 +25,7 @@ import {
 import { iconMarkup, iconForProgram } from "./icons.mjs";
 import {
   WEV_KEY, WEV_CLOSE, WEV_FOCUS, WEV_POINTER, WMOD_SHIFT, WMOD_CTRL, WMOD_ALT, WMOD_META,
+  WMOD_RELEASE,
   WPTR_DOWN, WPTR_UP, WPTR_MOVE, WPTR_CLICK2, WPTR_CLICK3, WPTR_LEAVE, packKeyBytes,
   WCUR_DEFAULT, WCUR_CSS,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
@@ -574,7 +575,11 @@ export class WinHost {
     });
     const term = new Terminal({
       into: win.bodyEl,
-      onKeys: (bytes, event) => this.#keys(id, bytes, event),
+      onKeys: (bytes, event, sym = 0) => this.#keys(id, bytes, event, sym),
+      /* THE ARROWS, HOME, END AND THE PAGES, which `bytesForKey` answers null for. The widget asks
+       * rather than imports: this module imports the widget, so the table going the other way
+       * would close the cycle, and `keysymForKey` stays the one definition (constraint 299). */
+      symFor: (event) => keysymForKey(event),
       /* WHERE A press on the screen puts the keyboard. The widget focuses its own `pre` by
        * default and must keep doing so for a mouse; on a touchscreen the `pre` is not an editing
        * host and the helper takes it instead. `#focusKeyboard` is the one place that is decided,
@@ -815,6 +820,17 @@ export class WinHost {
       + "caret-color:transparent;z-index:1;pointer-events:none";
     win.bodyEl.append(el);
     entry.softKeys = el;
+
+    /* `keyup` beside `keydown`, and the two are NOT symmetric in what they mean. A press is a
+     * character or a command; a release is only ever the end of a hold, which is why nothing reads
+     * one unless it asked (389). `preventDefault` is NOT called on a release: there is no default
+     * action on a key going up to suppress, and calling it anyway would be cargo. */
+    el.addEventListener("keyup", (e) => {
+      const bytes = bytesForKey(e);
+      const sym = bytes ? 0 : keysymForKey(e);
+      if (!bytes && !sym) return;
+      this.#keys(entry.id, bytes, e, sym, true);
+    });
 
     el.addEventListener("keydown", (e) => {
       const bytes = bytesForKey(e);
@@ -1059,17 +1075,30 @@ export class WinHost {
 
   /** One key press into one window. `sym` is the keysym and is used only when there are no
    *  bytes — the two are disjoint at the source as well as in the record. */
-  #keys(id, bytes, event, sym = 0) {
+  #keys(id, bytes, event, sym = 0, release = false) {
     const entry = this.get(id);
     if (!entry) return;
-    this.stats.keys += 1;
-    const mods = modifierBits(event);
+    /* A release is the same record with one bit set (389, `WMOD_RELEASE`). The page sends every
+     * one it sees and the kernel drops those no window asked for, which is constraint 226's split:
+     * the page decides nothing about who may hear what.
+     *
+     * A release is not counted as a key, and that is not bookkeeping. `stats.keys` and
+     * `stats.keysyms` are what checks read to say how many presses a reader made, so counting a
+     * release in them doubles every figure: m18 asserts a process saw two keysyms and the page's
+     * own counter went to four, against a process that correctly saw two. The releases have their
+     * own counter. */
+    const mods = modifierBits(event) | (release ? WMOD_RELEASE : 0);
+    if (release) {
+      this.stats.keyReleases = (this.stats.keyReleases | 0) + 1;
+    } else {
+      this.stats.keys += 1;
+    }
     /* A KEYSYM RECORD IS `a = 0` WITH THE SYM IN `c`, which is what `keysymOf` reads and what makes
      * `keyBytesOf` answer empty for it. Counted apart from the byte keys, because "the arrows
      * arrived" and "the keyboard works" are different claims and a check asserting the first should
      * not be satisfiable by the second. */
     if (!bytes && sym) {
-      this.stats.keysyms = (this.stats.keysyms | 0) + 1;
+      if (!release) this.stats.keysyms = (this.stats.keysyms | 0) + 1;
       this.post({ t: "win-in", win: id, evs: [{ type: WEV_KEY, mods, a: 0, b: 0, c: sym }] });
       return;
     }
@@ -1081,6 +1110,14 @@ export class WinHost {
 
   #focus(id, inward) {
     if (!this.frames.has(id)) return;
+    /* THE TEXT WIDGET IS TOLD EVEN WHEN THE PROCESS IS NOT. A selection is drawn filled while the
+     * keyboard is here and outlined while it is elsewhere, and this is the one place that is
+     * known: on a coarse-pointer device the focus lives in the 1x1 helper and the `pre` never has
+     * it (constraint 370), so the widget cannot read its own. Before the suppression below,
+     * because a silent focus still moved the keyboard — what it suppresses is the EVENT to the
+     * process, not the fact. */
+    const held = this.get(id);
+    if (held && held.term) held.term.setFocused(!!inward);
     /* A FOCUS THIS HOST CAUSED ITSELF IS NOT AN EVENT. `#surface` restores the keyboard to a
      * canvas it has just replaced, and a program must not be told its focus changed when it did
      * not — the one that would be told is mid-resize, and the record lands between two
@@ -1126,6 +1163,26 @@ export class WinHost {
     const resurface = !!entry.surface;
     const hadFocus = resurface
       && entry.surface.el.ownerDocument.activeElement === entry.surface.el;
+    /**
+     * WHETHER THE RESTORE AT THE END OF THIS METHOD IS ANNOUNCED, AND IT IS A FIRST SURFACE THAT
+     * MUST BE.
+     *
+     * A FIRST surface removes the focused `pre` below, which moves focus to the body and fires its
+     * `blur` listener — so the program is told `WEV_FOCUS a: 0`. Restoring the keyboard silently
+     * after that leaves it believing it is unfocused FOR THE REST OF ITS LIFE, because no second
+     * event is ever due: the canvas already holds the focus, so no later press produces one.
+     * Measured on `src/bin/editor.mjs`, whose selection drew as the idle outline on a window that
+     * had the keyboard (`bench/text-select/editor.py`); it had no symptom before, because no
+     * program read the event. The blur is real and the focus that follows it is real, so both are
+     * announced and the program's last reading is the true one.
+     *
+     * A RE-SURFACE IS THE OPPOSITE CASE AND KEEPS ITS SILENCE, for the reason the restore's own
+     * paragraph gives: a program re-asks on every resize, and two records per animation frame lap
+     * a 256-record ring. There is no `pre` to blur by then either, so a re-surface has nothing to
+     * balance — which is why one flag cannot serve both and this is a question rather than a
+     * constant.
+     */
+    entry.silentFocus = resurface;
     if (entry.surface) {
       // A RESIZE, which the kernel has already accounted. The old canvas goes rather than being
       // resized in place: a canvas's `width` assignment clears it anyway, so keeping it would
@@ -1140,7 +1197,7 @@ export class WinHost {
        * trusted count is what every real-key clause in this suite asserts on. */
       this.retired.trusted += entry.term.trustedKeys;
       this.retired.synthetic += entry.term.synthKeys;
-      entry.term.el.remove();
+      entry.term.destroy();
       entry.term = null;
     }
     entry.surface = new Surface({
@@ -1159,11 +1216,12 @@ export class WinHost {
        * the tail and appends instead of coalescing. Two records per frame against a 256-record
        * ring, with `push` dropping the NEWEST when it laps — which is the final client box. The
        * keyboard must still come back to a window whose canvas was replaced under it, so the focus
-       * happens and the event does not. */
-      entry.silentFocus = true;
+       * happens and the event does not — ON A RE-SURFACE. `silentFocus` is set at the top of this
+       * method to exactly that condition, and a FIRST surface announces this focus because it has
+       * just announced the blur that preceded it. */
       this.#focusKeyboard(entry, entry.surface.el);
-      entry.silentFocus = false;
     }
+    entry.silentFocus = false;
   }
 
   #draw(m) {
@@ -1343,6 +1401,17 @@ export class WinHost {
       // deliver a payload the user never let go of.
       this.#dragRelease(entry, e, true);
     });
+    /* `keyup` on the SURFACED window's own element, which is the route a game uses. The soft-key
+     * textarea has its own pair; this is the one a desktop reader's keyboard reaches, and without
+     * it a program that asked for releases would be told about them on a touchscreen only.
+     *
+     * No `preventDefault`: a key going up has no default action to suppress. */
+    el.addEventListener("keyup", (e) => {
+      const bytes = bytesForKey(e);
+      const sym = bytes ? 0 : keysymForKey(e);
+      if (!bytes && !sym) return;
+      this.#keys(entry.id, bytes, e, sym, true);
+    });
     el.addEventListener("keydown", (e) => {
       const bytes = bytesForKey(e);
       /* A KEY THAT IS NOT BYTES TRAVELS AS A KEYSYM, and must not be dropped here. `bytesForKey`
@@ -1403,6 +1472,11 @@ export class WinHost {
       if (entry.term) {
         this.retired.trusted += entry.term.trustedKeys;
         this.retired.synthetic += entry.term.synthKeys;
+        /* AND THE WIDGET'S OWN TEARDOWN, which `entry.win.destroy()` below cannot do: the frame
+         * takes the `pre` with it, but the widget also holds a `selectionchange` listener on the
+         * DOCUMENT, and that outlives any element. Ten opened and closed terminals left ten of
+         * them, each retaining a widget and its unbounded transcript. */
+        entry.term.destroy();
       }
       if (entry.surface) entry.surface.destroy();
       entry.win.destroy();
@@ -1652,7 +1726,7 @@ export class WinHost {
     if (entry.role !== WROLE_NORMAL && entry.term && !entry.surface) {
       this.retired.trusted += entry.term.trustedKeys;
       this.retired.synthetic += entry.term.synthKeys;
-      entry.term.el.remove();
+      entry.term.destroy();
       entry.term = null;
     }
     this.#report(entry);

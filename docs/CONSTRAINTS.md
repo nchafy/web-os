@@ -4059,7 +4059,10 @@ and
     `src/kernel/io-inline.mjs` already implements the same `request()` surface, so the cost is the
     measured inline penalty (constraints 58, 59) and no second storage edge. The `bench=1` guard
     stays on `cfg.ioInline` alone: the control is still a control, and RAM mode is a product path
-    that a page may not ask for.
+    that a page may not ask for. **THAT LAST CLAUSE IS SUPERSEDED BY 395** — a page may now ask for
+    the device, and the `bench=1` guard still stays on `cfg.ioInline` alone, for a reason this
+    sentence had conflated with it: `ioInline` selects a different EDGE over the same device, and
+    only that can publish one device's latencies under another device's name.
     **THE PREFLIGHT ROW BECOMES OPTIONAL AND `required` BECOMES DATA.** `www/index.html` had the
     requirement as a test on the row's name (`name !== 'backdrop-filter'`); three of its ten rows
     are now optional for three unrelated reasons, so it is a fourth field on the row instead — a
@@ -4600,31 +4603,42 @@ and
     midpoint lands on the desktop. `CHROME_SIZES` picks the topmost *visible* frame with
     `CHROME_POINTS`' own `width > 100` filter. The gate had this right already; only the recon did
     not, which is the direction that wastes an hour rather than shipping a defect.
-386. **A generated map carries no nodes, so it is a valid WAD the vanilla engine would refuse to
-    play.** `scripts/mkwad.py` writes eleven lumps and five of them are present and empty: `SEGS`,
-    `SSECTORS`, `NODES`, `REJECT` and `BLOCKMAP`. Those five are a node builder's output, and
-    there is no node builder here — `src/bin/doom.mjs` raycasts the lines of the sector the eye is
-    in rather than descending a tree, so it needs none of them. Writing them as zero-size
-    directory entries rather than omitting them is the honest shape: the format has a place for
-    each, a reader that wants one finds it empty, and a reader that infers "this lump is absent, so
-    this is not a map" is told otherwise.
-    **The map is generated rather than downloaded, and the reason is a licence.** `doom1.wad` is id
-    Software's and is not redistributable. Freedoom's data is released under a permissive licence
-    (<https://freedoom.github.io/>), which would answer the licence and not the build: it would
-    arrive by download, and this repository has no build step and vendors no binary it did not
-    write. So the map is a script's output, on `scripts/mkicons.py`'s precedent, and `--check`
-    re-renders and compares bytes.
-    **The empty lumps are the measurement of what is owed.** A map this program cannot draw from is
-    one whose missing lumps it reads; a map a real engine cannot play is one whose missing lumps it
-    writes. Both halves are in the same file so neither can be mistaken for done.
+386. **The shipped map is derived from a real IWAD and carries every lump a vanilla engine reads,
+    and the licence argument that once forced it to be generated was answered by vendoring.** This
+    entry said the opposite until M37's second pass. It described `be253fc:scripts/mkwad.py`
+    writing eleven lumps with `SEGS`, `SSECTORS`, `NODES`, `REJECT` and `BLOCKMAP` empty, on the
+    reasoning that those five are a node builder's output, that there is no node builder here, and
+    that a raycaster over a sector's lines needs none of them. **What was falsified is the premise,
+    not the arithmetic**: the owner asked for Doom as Doom was implemented, which is a BSP
+    renderer, and a BSP renderer cannot be fed an empty `NODES`.
+    **The licence half was settled by a decision rather than by a measurement.** The old text
+    rejected Freedoom's data because it "would arrive by download, and this repository has no build
+    step and vendors no binary it did not write". Freedoom is GPL and redistributable
+    (<https://freedoom.github.io/>), the owner chose it over generated art and chose to keep the
+    27.46 MB source IWAD in the repository, so the objection is retired by that choice and not by
+    an argument. `scripts/trimwad.mjs` derives `src/share/doom/doom1.wad` from it — episode one and
+    the art episode one names, 1,303 lumps and 7.01 MB — and `--check` is the byte drift gate, on
+    `scripts/mkicons.py`'s precedent. The art is Freedoom's and not id Software's, which is a
+    visible difference in every texture and sprite and is the price of the licence.
+    **The generator and the first probe are deleted rather than annotated**, since a rig that can
+    no longer be re-run is removed and its measurement cited from the commit holding it:
+    `be253fc:scripts/mkwad.py` and `be253fc:bench/m37-doom/probe.mjs`, both readable with
+    `git show`. A sha is a stabler citation than a working-tree path, which is why the address is
+    written in that form here and not as a path the gate would resolve.
 
-387. **A software renderer's cost is the half `fbtest` deliberately left open, and it is two orders
+387. **A software renderer's cost is the half `fbtest` deliberately left open, and it is one order
     of magnitude under the channel's.** M33 priced the route from a process's bytes to a surface's
     pixels and used the cheapest per-pixel generator available, so that the generator would not
-    hide the channel behind itself. `bench/m37-doom/probe.mjs` is the other half: 34 clauses over
-    the real `renderFrame`, in plain node, reporting **3061 fps at a frame mean of 0.3248 ms and a
-    p95 of 0.5119 ms over 448.5 segments a frame** on this machine. Against the 28 ms pace that is
-    about 55 times the budget.
+    hide the channel behind itself. `bench/m37-doom/assets.mjs` is the other half: 35 clauses over
+    the real `renderFrame`, in plain node, reporting **486.8 fps at a frame mean of 2.0541 ms over
+    297 segments, 91 subsectors and 168 visplanes a frame** on E1M1 on this machine. Against the
+    28 ms pace that is about 13 times the budget.
+    **The superseded figure measured a different renderer and is kept here as the correction.** This
+    entry read 3061 fps at 0.3248 ms over 448.5 segments a frame, which was the raycaster of
+    constraint 386's first pass — no BSP descent, no visplanes, no textures, no sprites. Quoting it
+    beside the new one is the point: a 9.4x slowdown is what drawing the picture actually costs, and
+    a figure carried forward across a rewrite of its own subject would have read as a regression in
+    the channel.
     **Node has none of the browser's four real costs** — no `Atomics.wait` park, no `dataobj_set`
     crossing the SAB, no `putImageData`, no compositor — so the figure is a floor on the renderer
     and not a prediction of the product. What it rules out is a renderer of the wrong order of
@@ -4633,17 +4647,24 @@ and
     set of segments every time, so the branch predictor learns it and the figure is the best case
     rather than the typical.
 
-388. **Searching a sector's lines is linear in that sector's line count, and the early-out is what
-    makes it free rather than the geometry.** `nearestHit` walks every line of the sector the ray
-    is in, so a frame costs columns times lines-per-sector times portals-followed. On a map of
-    three sectors that is nothing. On one of id Software's it is what the BSP exists to avoid.
-    **Priced rather than asserted**: `bench/m37-doom/probe.mjs` §7 multiplies sector 0's line list
-    twenty times over with the geometry unchanged, so only the search lengthens, and the cost
-    ratio lands between 1.5 and 20. What would falsify the early-out is linear scaling — a ratio
-    at the top of that range would mean the `t >= bestT` test is not cutting the walk short.
-    So the bound on map size is the sector's line count and not the map's, and a real map's sectors
-    are small. What is owed before a retail map is playable at pace is a `BLOCKMAP` read, which is
-    the format's own answer to this and is one of the five empty lumps in constraint 386.
+388. **A level is searched through the structures the format ships for searching it — the BSP for
+    what is visible and the blockmap for what is solid — and both were owed by this entry's first
+    pass.** It described `nearestHit` walking every line of the sector the ray is in, costing
+    columns times lines-per-sector times portals-followed, priced by multiplying sector 0's line
+    list twenty times over with the geometry unchanged. **That function no longer exists**, and the
+    two things the old text named as owed are what replaced it.
+    `renderFrame` descends `NODES` front-to-back from the root, which is the last node, clipping
+    each `SEGS` run against a solid-range list and accumulating floors and ceilings as visplanes
+    for a second pass. A frame touches 91 of E1M1's 682 subsectors, so the search is bounded by
+    what is on screen and not by the map. Movement reads `BLOCKMAP` — a grid of per-cell line
+    lists, offsets in shorts from the start of the lump — so a step tests the lines of the cells a
+    bounding box touches and not a sector's whole list.
+    **What replaced a priced early-out is a counted descent.** `assets.mjs` publishes `subsDrawn`
+    and the page asserts the descent reached more than one subsector a frame, which an early-out
+    that had stopped cutting could not satisfy; `bench/m37-doom/move.mjs` walks 5 real maps on a
+    seeded path and asserts 0 one-sided lines crossed, checked by a segment intersection sharing no
+    code with the mover.
+
 
 389. **The window event ABI carries a key press and carries no key release, so a held direction
     cannot be read off the event stream.** `WEV_KEY` carries a byte count, up to four bytes and a
@@ -4766,6 +4787,2380 @@ and
     twice 70 ms apart. No finger makes that gesture, and the figure was not chosen — it was the
     first number that worked. It now drives 200 ms and 3 px, and the whole range was measured
     rather than assumed: 90 to 400 ms of contact and up to a 300 ms gap all open, 450 ms does not.
+
+391. **A read that filled its own request is not a read of the whole object, so a mount that wants
+    a file MUST say so and the read MUST be refused when bytes remain.** `READ_CEILING` was 1 MiB
+    and `/usr` is an eager mount, so the 7,345,679 B WAD mounted as exactly 1,048,576 B with the
+    provider reporting `ok: true`, 120 entries and nothing raised anywhere. **Every response was
+    correct.** The 206 served exactly the interval its `Content-Range` promised, and what it
+    promised was a prefix.
+    **The test that existed was the right test for the wrong question.** `servedLengthOf` compares
+    a body against its own header's interval, which is what catches a response rewritten in flight
+    (385), and it discards the `/total` field — so nothing on the read path could see the object
+    going on past the window. The only reader of the total was `fetchBuildManifest`'s digest test,
+    which runs solely over a tree carrying a build manifest; this repository carries none
+    (`BUILD.ABSENT`), so locally there was no second reader at all.
+    **Intent is a parameter and cannot be inferred from the bytes.** `probeProvider` legitimately
+    asks for 64 B of a 4,096 B object and slices, and those bytes are indistinguishable from a
+    truncated file. The first fix guarded both paths unconditionally and turned
+    `bench/range-optional/mangled-206.mjs` red on its own recovery, 8 of 12. So `wantWhole`
+    defaults to false and is passed true by `readRetrying` in `src/kernel/providerfs.mjs` alone,
+    and `bench/range-optional/read-ceiling.mjs` carries two clauses asserting a windowed read is
+    still answered on both the 206 and the 200 path, so the over-refusal cannot come back.
+    **Both paths need the guard and they cannot share an expression.** `readRange` reads the total
+    off `Content-Range`; `sliceWhole` has no header to read and compares the slice's end against
+    the body it was handed. The 200 path is the one the deployed origin takes (347), so a guard on
+    the 206 alone would have left the product in exactly the world that shipped.
+    **The ceiling is now 8 MiB and every provider's `maxObject` is strictly above it**, asserted in
+    a loop at module load placed BELOW the constant's declaration, because the obvious home beside
+    `PROVIDERS` is 600 lines above it and reads the binding in its temporal dead zone (301).
+    `scripts/publish.py` parses the ceiling out of the kernel rather than restating it and refuses
+    to assemble a build whose manifest names a file above it, so a map that will not mount is
+    refused at publish rather than at a reader's boot.
+    **One world is still unbuilt, and it is the deployment's own.** The deployed origin is BOTH
+    cacheable and range-ignoring, so a cache replay there answers a mount's ranged request with a
+    plain 200 and `sliceWhole` is the code under test. Nothing in the tree builds that pair.
+    `bench/range-optional/read-ceiling.mjs` covers the guard's arithmetic on both paths with a
+    control per path, under node; `bench/shell-landing/warm-cache.py` covers a cache replay but
+    serves 206 deliberately, because a 206 reaching the kernel from a non-206 origin is that rig's
+    whole subject — so it exercises the `readRange` guard and never this one. Measured 2026-12-14
+    on this branch: 8 of 8 clean, both loads `state: done` with three windows, no refusal and no
+    short read, which is a correct cached 206 not firing a guard rather than this guard being
+    reached at all.
+    **The mechanism is one line and the clauses are not.** `Handler.ranges` is a class attribute in
+    `scripts/serve.py` exactly as `cacheable` is, so a rig can set `serve.Handler.ranges = False`
+    the way `warm-cache.py` already sets `serve.Handler.cacheable = True`. What is owed is a mode
+    with its own clauses and its own control, and it is owed rather than written because the guard
+    cannot fire from a published build: `end` is `min(body.length, offset + READ_CEILING)`, so it
+    needs an object above 8 MiB and publish refuses one. That makes this verification depth rather
+    than a live defect, and it MUST NOT be reported as the latter.
+    **So the fixture is the hard part and the wiring is not.** The mode MUST serve an object
+    actually above the ceiling, or `end === body.length` and the refusal never runs — a mode whose
+    objects are all under 8 MiB passes having exercised nothing, which is the same shadowing that
+    cost this work a `scripts/publish.py` control one layer out. Publish refuses to assemble such
+    an object, so the rig MUST mint one itself and MUST say in its reading that it did. A clause
+    MUST assert the guard was reached and not merely that nothing refused.
+
+392. **A manifest row is the base's shape, and two pages restate that shape by hand, so adding one
+    directory to `/usr` breaks a check that mentions neither the directory nor the file that added
+    it.** Measured 2026-12-14: `src/share/doom/doom1.wad` is one new row in `USR_ENTRIES`, it
+    introduces one new path component, and the full suite went from 38 of 38 to 36 of 38 with both
+    failures in milestones that have nothing to do with the map.
+    **The two break in different shapes, which is why one fix does not suggest the other.** `m19a`
+    counts: `BASE_DIRS_DEEP` was 8 and the seed's own recursive verify reported 9 missing
+    directories, so the clause asserting the base is absent from a fresh home failed on the count
+    rather than on the absence. `m10` indexes: `SHARE_ROWS` lists `/usr/share`'s entries so a row
+    can be picked by name, `doom` sorts second, and `logo.rgba` moved from index 2 to index 3 — so
+    the drag took `logo.png` and three clauses about a raw bitmap were answered by a 16x16, 146 B
+    PNG the viewer has no decoder for.
+    **Both failed loudly and both named the cause in their own readings**, which is what the
+    existing shapes were built for. `m10`'s list is by name against a literal index for exactly this
+    reason and its comment says so; `m19a` reads `dirsMissingCount` rather than a diagnostic list
+    truncated at 8, which M32 changed when the eighth directory sat on the cap and recorded that a
+    ninth would pass against a stale constant. The ninth directory is this one.
+    **Neither constant is derivable from the page that holds it.** `files` publishes its rows only
+    in the account it returns on exit, which is after the drag, and a seed's verify runs inside a
+    process. So the restatement stays, and what this entry buys is the address of both copies: a
+    manifest row that adds a path component MUST be followed by a read of `BASE_DIRS_DEEP` in
+    `www/m19a.html` and `SHARE_ROWS` in `www/m10.html`.
+
+393. **A modifier is not a key whose release has to be waited for, so Doom's run and strafe are
+    exact over an ABI that carries no key release — and a control bound to nothing is
+    indistinguishable from one bound and ineffective.** Constraint 389 is right that a held
+    DIRECTION cannot be read: there is no release record, so a program cannot tell a key still down
+    from one pressed once. The error was extending that to `key_speed` and `key_strafe`. A modifier
+    does not need a release because it rides the `mods` word of the very event it modifies, so
+    `WMOD_SHIFT` and `WMOD_ALT` arrive with the arrow press and are not a second event at all.
+    **What shipped was a keymap row bound to nothing.** `KEYMAP` in `src/bin/doom.mjs` carried
+    `run: []` for a whole milestone, and `src/doc/doom.txt` told the reader that run and the
+    Alt-strafe were unavailable because "a modifier held across a press cannot be read without a
+    release". That sentence was false when it was written. The symptom was not an error: a player
+    reported the game felt slow, which is what an unbound speed key feels like from the outside.
+    **Alt replaces the turn rather than modifying it**, which is `g_game.c`'s own behaviour: with
+    `key_strafe` held the turn keys become strafe keys, so there is no sense in which a turn also
+    happened. The substitution therefore belongs in `intentFor` and not in `applyAction`, or every
+    caller would have to remember the swap.
+    **One default cannot be honoured and is labelled rather than quietly rebound.** `key_fire` is
+    right Ctrl pressed ALONE, and `src/abi.mjs`'s keysym table has no row for a bare modifier, so
+    a Ctrl press on its own reaches a process as nothing. Fire is on `f`, and the manual page says
+    which default it stands in for — `src/wm/chords.mjs`'s precedent for a gesture this shell may
+    not have (312).
+    **The mouse is the half the missing release never reached, and it was being dropped on the
+    floor.** The event loop read `ev.type !== WEV_KEY` and skipped everything else, so no pointer
+    event had ever reached the program. A pointer event carries a POSITION rather than a held
+    state, so a turn taken from the delta between two samples needs nothing the ABI does not
+    already send. Coalescing is the right setting for it and not a hazard: `Window.pushPointer`
+    merges by replacing the TAIL, while `push` drops the NEWEST record when the ring is full, so
+    for a program turning motion into a camera angle the record lost without coalescing is the most
+    current one — 500 appended moves drop 247 and tail-replaced drop 0 (`bench/m19-hover/`, 223).
+    **A `WPTR_LEAVE` record is not a sample.** Its `a`/`b` are not a position (304), so a sampler
+    that reads one turns the view by the distance from the last real point to a field that is not a
+    coordinate. `lastPointer` is cleared on a leave, which makes the next real event a baseline.
+    **A finger gets none of this, by construction and correctly.** `WinHost.#wireTouch` suppresses
+    `pointermove` in the capture phase while a touch gesture is a scroll (`stats.touchSuppressed`),
+    because a finger has exactly one drag and the window body spends it on scrolling (367, D48). So
+    continuous movement from pointer motion is mouse-only, a touchscreen reader's route to turning
+    is the wheel or the keys, and a clause asserting motion-driven movement under touch emulation
+    would go red over a product behaving as designed.
+    `bench/m37-doom/controls.mjs` is the gate, with five controls. `no-run` is the tree as it
+    shipped and moves the run ratio alone; `mouse-absolute` turns from the pointer's absolute x
+    rather than the delta, which still moves the view when the mouse moves and so is invisible by
+    playing.
+
+394. **The window ABI carries a key release, opt-in per window, and 389's deferral is lifted.**
+    Constraint 389 recorded that a press arrives and a release does not, so a held direction cannot
+    be read, and declined to fix it: "a released key is a fact every program would then have to
+    handle and no other program needs it yet." That reason is what shapes the fix rather than an
+    argument against it. A release is `WMOD_RELEASE` on an ordinary `WEV_KEY`, and a window is sent
+    one only if it set `WINF_KEY_RELEASE` on `win_create` — so `sh`, `files` and `editor` are
+    unaffected by construction and not by review.
+    **The flags word already existed and nothing could set it.** `win_create`'s signature has read
+    `(w, h, owner, flags, x, y, title)` since M7, the handler never read A3, and
+    `src/libos/syscall.mjs`'s `winCreate` passed a literal 0 in that slot — so the extension point
+    was documented, reachable by the kernel and unreachable by any program. Both halves were
+    needed.
+    **The gate is the kernel's and not the page's** (226). `src/wm/winhost.mjs` sends every release
+    it sees and `WinMgr.feed` drops the ones no window asked for, counted as
+    `stats.releasesDropped`. The page holds no per-window policy it would have to be kept in step
+    with.
+    **A release is not a press and must not be counted as one.** `stats.keys` and `stats.keysyms`
+    are what checks read to say how many presses a reader made; counting a release in them doubled
+    every figure, and `m18` failed asserting a process saw two keysyms while the page's own counter
+    read four — over a process that correctly saw two. The releases have their own counter.
+    **What it closes, measured.** Three attempts at smooth movement failed before this because a
+    hold had to be inferred from the platform's key repeat (393). A platform repeats only the last
+    key pressed, so a second held direction expired while the first was still down: walking and
+    turning at once was impossible by construction, which is what a reader reported after each
+    attempt. `bench/m37-doom/controls.mjs` now asserts two directions held together produce two
+    thrusts a tic, and that releasing one leaves the other held. The repeat machinery stays as the
+    fallback for a window that did not ask, with `--control hold-without-a-repeat` on that path.
+
+395. **A deployed reader's edits must not outlive their tab, so the build chooses the storage
+    device and the flag is a file the publisher writes rather than one it rewrites.** Asked for:
+    *"instead of having the save be persistent, when saving changes they should all just be in the
+    local browser. on reload it should reset. only when an admin/edit flag is enabled will saves be
+    persistent."* The device already existed — 364 built the ramdisk for a browser that refuses the
+    OPFS sync handle — so this adds no storage code at all. `cfg.ephemeral` is asked in
+    `src/kernel/kernel.mjs` BEFORE `syncHandleWorks`, because the probe is the thing that touches
+    OPFS and an ephemeral boot must not: a reader who is told their session will be forgotten and
+    whose volume is opened anyway has been told something false.
+    **THE FLAG IS GENERATED AND THE REPOSITORY HAS NO COPY, which is forced by a clause that was
+    already there.** The first design rewrote `export const EPHEMERAL = false` to `true` inside a
+    published copy of a repository file. `scripts/publish.py`'s own header says every published file
+    is copied byte for byte and no path inside one is edited, and
+    `theServedBytesAreTheRepoBytes` in `bench/m30-endpoint/probe.py` asserts exactly that — so the
+    rewrite would have shipped and then reddened a clause about something else, which is the worst
+    available order for finding it out. `_headers` and `/build.json` already show the shape a
+    generated file takes here, and `BUILDCONF_AS` joins them. `GENERATED_AS` is the one list the
+    closure walker and the byte-identity clause both read, so a fourth generated file needs no
+    second edit.
+    **THAT FIXES THE POLARITY AND COSTS THE FAIL-CLOSED DEFAULT, WHICH IS STATED RATHER THAN
+    QUIETLY TRADED.** Absence now means the repository — a developer's tree — and so means
+    persistence; presence means a published bundle and means ephemeral. The safer default would be
+    the other way round, and it is unavailable: a generated-only file is absent in every local tree,
+    so defaulting to ephemeral would make the flag unreachable and the feature a no-op. What guards
+    the deployed direction instead is that `publish.py` always writes the file (`--omit buildconf`
+    is the one world without it, and it is that gate's own negative control) and that
+    `thePublishedBuildIsToldToForgetItsVolume` reads it off the wire of the ASSEMBLED bundle. A
+    malformed flag is the one remaining asymmetric case and takes the ephemeral branch.
+    **TWO CLAUSES AND NOT ONE, because the file and the device are two readings.** A flag the page
+    fetched and failed to pass through leaves `store: 'opfs'` under a correct bundle, with no error
+    anywhere and an identical desktop; `theBootedProductForgetsItsVolume` reads
+    `report.seed.store`, which is the kernel's own answer. `--control omit-buildconf` moves exactly
+    those two and nothing else — the world boots, mounts every tree and draws every icon, which is
+    the whole reason this defect would have shipped unnoticed.
+    **WHAT IT COSTS, MEASURED AND UNMEASURED.** An ephemeral volume takes 364's inline storage edge,
+    so a deployed reader loses the I/O worker's head-of-line protection (constraints 58, 59). Those
+    figures were taken against OPFS flushes — a 260 µs `flush()` against a 5 µs write — and a
+    ramdisk performs none, so they are an upper bound and the ramdisk's own contention cost is
+    **not measured**. `STORE.quota` is `null` on RAM (364), so `df` draws `-` and a runaway write
+    grows tab memory with nothing to refuse it.
+    **AND IT BREAKS ONE EXISTING PROBE'S POSITIVE CONTROL, WHICH IS A REFUSAL AND NOT A CLAUSE.**
+    `bench/shell-landing/firefox-storage-mode.py` asserts `aDefaultProfileIsOnOpfs` as its declared
+    positive control — without it, a machine that can never get a handle reads as every mode being
+    the cause — and its own header documents `--url https://nickchafy.com/`. Against a published
+    build the kernel forces the ramdisk before the probe runs, so that control goes red for a reason
+    that is not a storage mode, while the two refusing-mode clauses pass HAVING MEASURED NOTHING:
+    `ram` is the answer in every profile there. That is the *positive control that reached nothing*
+    species. The probe now reads `report.ephemeral` and refuses the run outright, because a harness
+    must fail when it cannot reach what it was pointed at — a clause would have been one more
+    verdict about a device the run could not see. `bench/m19a-seed/probe.py` and `check_m2` remain
+    exposed the same way and are recorded against 364, unchanged. Found by a critic.
+
+396. **A dialog that is a text pane inside a glass frame is the one window in this shell that does
+    not look like the shell, so the editor's two dialogs draw display lists — and the second one's
+    `win_menu` anchor changes unit when it is surfaced.** Asked for: *"i want to make the save
+    prompt for text editor in web-os to follow the same aesthetic as the desktop+window pane
+    aesthetic, insteado f just text."* Both dialogs wrote bytes with `fs.write`, which the page
+    rendered with `src/wm/terminal.mjs` — a white monospace pane behind Aero chrome, beside a
+    document that had been a display list since M29.
+    **`win_surface` IS A ONE-WAY DOOR, so the text write is GONE and not kept beside the drawing.**
+    `Window.writeCells` answers -EINVAL once a window has a surface (`src/kernel/wins.mjs`), so a
+    dialog cannot be half-converted: a `fs.write` left in place is an errno nobody reads.
+    **THE ANCHOR IS THE WHOLE OF WHAT SURFACING COST THE SAVE AS DIALOG.** `win_menu` takes surface
+    px for a surfaced window and CELLS for a text one (248). The text version found its own type
+    line by searching the written block for its label and used that index as the row — derived, so a
+    moved line could not move the popup. The surfaced version derives it the same way from a
+    different source: `saveAsBoxes` is the one definition of where the type FIELD is, and the popup
+    opens at that field's bottom-left corner. **Nothing raises when this is wrong** — the kernel
+    opens a correct popup, with the right rows and icons, over the name a reader is typing — so
+    `--control anchor-on-the-name-row` in `bench/m29-editor/probe.mjs` is the gate, and it moves
+    `sa-anchor` while leaving `sa-rows` intact.
+    **A REPAINT REPLACES AN APPEND, AND THAT CHANGES WHAT A REFUSAL IS.** The text dialog grew
+    downwards: nine call sites wrote `["", "  <why>", ...saveAsField()]`, adding the message and
+    re-writing the field under it, and `top` tracked how far the type line had slid. A surface has no
+    transcript, so a refusal is `saveAs.note` — one line, replaced — through one `noteSaveAs`.
+    **TWO STALE BOOLEANS, ONE FIXED PER DIALOG, AND THE SECOND WAS FOUND BY LOOKING FOR THE FIRST
+    AGAIN.** `isDialog` and `isSaveAs` are taken once per drained batch, and `answerAsk`/`closeSaveAs`
+    set their object to null — so the rest of the batch still entered the branch and dereferenced it.
+    The exception escapes `run` and kills the process, so the answer meaning *keep editing* destroyed
+    the editor and the unsaved document. `bench/m9-modal/shell.py --batch-refusal` races the close
+    dialog's and fires 2 of 3; `--save-as --batch-refusal` races this one and fires **3 of 3**,
+    measured, four frames down to one. The difference is the dereference: on the Save As dialog every
+    printable byte behind the answer reaches `saveAs.stem`, where only some batches reach
+    `dialog.focus`. **A green run of either is weak evidence and a red one is conclusive.**
+    **AND `DLT_ELLIPSIS` IS NOT IMPLEMENTED, measured, which is why the program cuts its own runs.**
+    `src/wm/surface.mjs`'s `DL_TEXT` branch reads `a5` only as a line width and `fillText`s the whole
+    string, so a run handed a `maxWidth` overflows its box in silence. `fitMono` is the program doing
+    the cut, `--control ellipsis-trusted` is the world that trusts the flag, and
+    `src/bin/files.mjs` still trusts it — recorded here rather than fixed, because the real fix is
+    implementing `a5` in the renderer.
+    **AND THE ANCHOR'S UNIT WAS WRONG IN THE FIRST CUT OF THIS CHANGE, WITH A CLAUSE AND A CONTROL
+    BOTH WATCHING IT.** `saveAsBoxes` answers in CSS px; `win_menu` takes surface px. The painter
+    passed the corner through unconverted, so the popup opened at HALF the offset on this project's
+    own dpr 2 — about 45 px above the field, over the title and the folder row — and nothing raised,
+    because the kernel opens a correct popup at a point nobody is looking at. The clause could not
+    see it: it read `saveAsBoxes`, which is CSS px and CORRECT in both worlds, and
+    `anchor-on-the-name-row` re-implemented the bend against that same pure function. **What closes
+    it is making the CONVERSION a published function** — `saveAsMenuAt(w, h, scale)` — and scoring
+    it at more than one ratio, since `Math.round(v * 1)` is `v` and the two worlds are identical at
+    dpr 1. `--control menu-anchored-in-css-px` is that world and it throws if it differs from the
+    correct answer at scale 1, which is the control on the control. **A clause over a pure CSS
+    geometry cannot gate a value that crosses into another unit**, and that is the general form.
+    Found by a critic, not by a run.
+    **A SECOND DEFECT OF THE SAME CLASS SAT BESIDE IT: `const sym = ev.a | 0` SHADOWED
+    `keysymOf(ev)`.** A keysym record carries `ev.a === 0` and the symbol in `ev.c` (`src/abi.mjs`),
+    and the branch is only entered when `keyBytesOf` came back empty — so the local was always 0,
+    `step` was always 0, and Left/Right moved the Save As ring NOWHERE while the close dialog's
+    identical pair worked. Nothing threw and nothing drew wrong; two documented keys were simply
+    inert. Also found by a critic.
+
+397. **On an ephemeral build the provider-backed mounts are writable in memory, so a reader can
+    break the system and get a pristine one back by reloading. `/proc` and `/dev` are not, and
+    writability is the MOUNT's property and never the class's.** Asked for: *"i would prefer if the
+    entire filesystem is editable by the user"*, *"even if it breaks things. this allows the user to
+    play around and see what happens when things are changed"*, *"and then on reload it is fixed"*.
+    The reader's own report was a Save As that could not escape `/usr/doc`: the dialog derives its
+    folder from `savePath` and offers no way to change it, and `nameFault` refuses a `/` on purpose
+    so the folder line cannot say something untrue — so on a read-only file it is a dead end by
+    construction. It adds no storage code and no syscall: `/usr`'s bytes were already fully resident
+    (constraint 78), so making them writable is handing the filesystem the tree it already reads, as
+    a BACKING STORE.
+    **THE FLAG IS `cfg.ephemeral` AND NOT `ramMode`, and that is what makes it shippable.**
+    `cfg.ephemeral` is 395's generated flag, `BUILDCONF_AS` — absent in the repository, present in a
+    published bundle — so the registered suite mounts `MNT_RO` exactly as before and roughly twenty
+    existing EROFS expectations stand unedited, across `m19a`, `m20`, `m22`,
+    `bench/m3-provider/probe.mjs` and `bench/m5-sh/program.mjs`, plus four negative controls whose
+    `Expect(held=..)` partitions would otherwise be wrong. `ramMode` is the wrong flag twice over: it
+    is also set by a browser that refused the OPFS sync handle (363), and
+    `--negative patched-no-opfs` forces it inside the suite, which would have made `/usr` writable in
+    a registered control.
+    **THREE LAYERS REFUSE A WRITE AND ALL THREE HAD TO BE ADDRESSED**, each independent of the other
+    two: the MOUNT's flag (`mountReadOnly`, read at `open`, at every metadata verb and at the path
+    `truncate`), the FILESYSTEM (`SynthFS`'s `#mutErrno`, deliberately ahead of the lookup —
+    constraint 158), and the DESCRIPTION (`F_SYNTH`'s ops row, which carried no `write` at all, so a
+    `write(2)` there answered -ENOSYS and not -EROFS). A change to one alone is invisible: clearing
+    `MNT_RO` by itself changes nothing a clause can see, which `scripts/check.py`'s own
+    `seed-moves-base` control had already recorded as measured.
+    **THE STORE MUST BE THE SAME OBJECT `lookup` AND `list` READ, AND NOTHING CAN CHECK THAT** —
+    `lookup` is a closure. `ProviderTree` makes the tree that object and `mountProvider` builds all
+    three mounts from it. `--control store-not-the-reader` is the world where it is not: every verb
+    SUCCEEDS, a created name cannot be opened, a listing never gains it, and a rename lists under
+    neither name. Read-after-write through one fd still works there, which is why a probe that only
+    wrote and read one fd back would pass over the whole broken world.
+    **A DIRECTORY IS NOW A ROW AND NOT A DERIVATION.** The manifest implies `/usr/lib` from
+    `/usr/lib/syscall.mjs`; an empty directory a reader makes is implied by nothing, so the implied
+    set is seeded at construction and maintained from then on. Deriving and recording cannot coexist
+    — the derivation would delete it on the next read, with nothing raised anywhere.
+    **SYMLINK AND LINK STAY REFUSED, WITH EPERM AND NOT EROFS.** The mount is writable, so EROFS
+    would name a reason that is not the reason. `SynthFS.lstat` throws EIO on a LINK node
+    (constraint 77), so a created symlink would be a name nothing could stat — unreadable rather
+    than unwritable — and a tree keyed by name with no inode table (`synthIno` hashes the path)
+    cannot express a second link.
+    **NOTHING PERSISTS, AND IT TAKES TWO INDEPENDENT FACTS, WHICH IS ITSELF THE FINDING.** A
+    provider mount is not `durable`, so `mountOp` answers 0 without journalling — and `SynthFS`'s
+    mutators return `null`, which `mountOp` reads as a legal no-op. Either alone suffices, so a
+    control on one of them cannot move the no-journal clause; the control has to patch both.
+    **MEASURED END TO END, IN TWO ARMS, BECAUSE ONE ARM PROVES NOTHING.** Against the assembled
+    bundle: `ctrl-S` on `/usr/doc/doom.txt` answers `[saved 13083 byte(s)]`, `cat` reads the mark
+    back in a different process, `mkdir /usr/freshdir` lands and `ls /usr` lists it, `rm` leaves
+    `cat: ENOENT` — and after a reload the file is back, the mark is gone and the directory is gone.
+    Against the developer tree on the same repo with no `buildconf.mjs`, the same keystrokes answer
+    `EROFS — NOT saved` and `mkdir: /usr/freshdir: EROFS`. The second arm is not a courtesy: without
+    it the first cannot tell a writable base from a system where nothing is read-only, which is the
+    anti-vacuity shape `bench/m19a-seed-firefox/firefox-session.py` already records for the seed.
+    **WHAT IT COSTS.** A writable `/usr` adds heap pressure on a volume that has none to spare:
+    `STORE.quota` is `null` on RAM (395), so nothing refuses a runaway write, and no byte ceiling was
+    added here — one would refuse at one door and not the other. `SynthFS.statfs` still reports no
+    blocks, so `df` draws a dash for a filesystem that accepts writes; `fstat` on an open fd reports
+    a live size with the open-time mode and times; and `d.rel` goes stale across a rename of that
+    name, after which the fd falls back to its open-time snapshot.
+    **AND IT MAKES `/etc` WRITABLE, WHICH CONSTRAINT 340 CALLED READ-ONLY FOR A REASON THAT DOES NOT
+    APPLY HERE.** 340's argument is about a DURABLE writable `/etc` — it would need `/etc/skel`'s
+    provider-served bytes copied into the volume at boot, asking constraint 28's question a second
+    time. An in-memory one copies nothing and survives nothing, so 340's clause stands unedited for
+    the developer tree and for every persistent build.
+    **REJECTED, AND PRICED BEFORE IT WAS REJECTED.** Copying the whole base into the volume at boot
+    reuses the seed path and needs no filesystem code, and it costs ~450 ms: 119 files and
+    9,372,417 B, scaled from `bench/m19a-seed/results-headless.json`'s `nofsync` phase at
+    3.681 ms/file, 247 journal records, and it roughly doubles `/usr`'s resident footprint. The bytes
+    are nearly free — all 248 chunks are ~1.24 ms of device write — so the cost is per-file fixed
+    overhead and the WAD is not it. Hosting `/usr` on `TmpFS` was rejected separately: its `write` is
+    a whole-file copy-on-write, `realpath` would answer -ENOSYS there by `LEXICAL_REALPATH`'s own
+    rule, and its `VFS` stamps real mtimes where `www/m19.html` specifies the Date column over `/usr`
+    as the unknown mark BECAUSE a provider inode publishes mtime 0.
+398. **A monster was drawn at its SPAWN point for the whole of M37, animating and turning, while
+    the mobj that could see and shoot the player walked away from it — and 140 clauses held over
+    it.** `placeThings` bins THING objects, whose `x`/`y` are the map entry's and never change.
+    `addSprites` read the position from the thing and the frame and the facing from `th.mo`, so a
+    monster that moved kept a fully animated copy of itself standing where the level put it. The
+    live mobj was drawn nowhere at all.
+    **Three reader reports are this one line.** An enemy standing idle is the pinned sprite. One
+    that cannot be killed is the same sprite, since a shot tests the live position the sprite is
+    not at. And being attacked by an enemy nowhere on screen is the mobj, which was never drawn.
+    Each was investigated as a separate defect first — the sight test, the REJECT table and the
+    fire rate were all measured and two of them corrected — and none of that was the cause.
+    **Measured on E1M1**, 400 tics after one gunshot: of 29 monsters, 2 had moved more than 48
+    units, by 211 and 317. For one of them, 647 pixels of a frame depend on the live mobj list, and
+    the thing's own copy contributed 2 sprites to a frame rendered with that list withheld.
+    **A sprite COUNT cannot find this.** The sprite was always in the vissprite list, at the wrong
+    coordinates, so a clause counting what a frame draws holds in both worlds. What separates them
+    is a frame drawn with the live mobj list WITHHELD, where a monster must contribute nothing: the
+    mobj is the only record of where a monster is. `--control sprite-at-spawn` in
+    `bench/m37-doom/fight.mjs` is the shipped renderer, and it moves that reading 0 to 2.
+    **Withdrawing one thing to price it is the wrong instrument, measured.** The first form of the
+    clause removed the picked monster's thing from its bin and compared pixels. The bin holds three
+    things of that type and under the broken renderer they draw over each other at the spawn, so
+    the removal moved the vissprite count 27 to 26 and changed exactly 0 pixels — a clean reading
+    over the defect it was written for, which is the fourth species of inert lever in `CLAUDE.md`
+    §Verification arriving by a fifth route. The count over every thing that has a mobj has no such
+    hiding place.
+    A second fixture error on the way: the viewpoint was chosen by standability alone and landed
+    behind a wall, which reads as "the monster is not drawn" and is the fixture's fault, not the
+    renderer's. `standOff` asks `sightBetween` for that reason.
+
+399. **Use found only the NEAREST line, so five of E1M1's twenty doors could not be opened and a
+    reader ran out of map.** `PTR_UseTraverse` is run against each line a ray crosses, in order of
+    distance, and a line with no special does NOT end the search: it asks `P_LineOpening`, stops
+    with `sfx_noway` only when the gap is shut — "can't use through a wall" — and otherwise returns
+    true, carrying the trace to the line behind it. A special line fires and the traverse returns
+    false, which is where one-special-per-press comes from.
+    This port took the nearest crossed line and fired or refused it. That is right whenever a door
+    is the first thing in front of the player and wrong whenever anything two-sided is nearer — the
+    step the door rests on, the edge of its alcove — which in a real map is most of them.
+    **Measured** by pressing Use at a standable spot in front of all 20 of E1M1's manual doors:
+    20 open with the traverse, 15 without, and 5 of the 20 are reached only by passing a non-special
+    line first. `--control use-stops-at-the-first-line` in `bench/m37-doom/specials.mjs` is that
+    world.
+    **All eight of that file's existing clauses held over it, because every one of them called
+    `fireLine` directly.** A door that opens when the engine is told which line to open is a
+    different claim from a door that opens when a player presses a key at it, and only the second
+    is what a reader does. The clause is `doorsOpenedByUse`, and `tracedPastAnOpenLine` is beside it
+    so that the pair reads the TRAVERSE: without the second, the clause still holds in a world where
+    every door happens to be the nearest line.
+    **The new clause reads its own level, measured.** A level is mutable data shared by every block
+    in `readingsOf`, and the block before it leaves a door standing open; over the shared copy the
+    clause read 18 of 20, the two shortfalls being doors another clause had already opened.
+    A reachability flood was tried first as the instrument and is not one. It answers in sectors,
+    and a door's own line has its MIDPOINT inside the shut door sector, which is never standable —
+    so asking `sectorAt` at a line's midpoint reports every door on the map as unreachable, which
+    is an artefact of the question. `docs/designs/REVIEW-FINDINGS.md`' standing point about proxies
+    applies: count what a player does, not where a grid says they are.
+
+400. **A monster did not notice a player standing against it, because the behind-back test lost its
+    inner exception.** `P_LookForPlayers` consults the 180-degree arc only beyond `MELEERANGE`:
+
+        if (an > ANG90 && an < ANG270) {
+            dist = P_AproxDistance (...);
+            // if real close, react anyway
+            if (dist > MELEERANGE)
+                continue;        // behind back
+        }
+
+    This port kept the arc and dropped the distance test, so a player who walked up to a monster
+    from its side or its back was standing against something that would never wake. A reader meets
+    that as an enemy that stands there doing nothing however close they get, and reported it three
+    times.
+    **Measured on E1M1**, touching each monster from directly behind it: 25 of 28 notice the player
+    with the exception, 1 of 28 without. `--control arc-with-no-melee-exception` in
+    `bench/m37-doom/fight.mjs` is that world.
+    **Every existing arc clause held over it**, because each asks from IN FRONT or from well
+    behind. The defect lives in the overlap of "behind" and "touching", and no fixture stood there —
+    a clause per axis does not cover the corner where two axes meet.
+    **The other half of the same report is geometry and not a defect, and the measurement says so.**
+    Over 2,000 tics from the spawn, all 9 hits the player took came from a monster that was drawn
+    on screen, 853 to 1,093 units away, inside the 90-degree field. At that range a zombieman is
+    about 10 px tall, which is what the original draws too. What made it read as an invisible
+    attacker is 398 and this: nothing ever closed the distance, so the only monsters acting were
+    the far ones with a clear line.
+
+401. **A weapon fired on a key EVENT where Doom reads a held BUTTON, so a weapon had no rate and a
+    direction press stopped the chaingun dead.** `P_PlayerThink` samples
+    `cmd->buttons & BT_ATTACK` once a tic (`p_user.c`), and `A_WeaponReady` accepts that sample only
+    once the psprite is back in `S_*_READY` (`p_pspr.c:300-348`) — so the state chain IS the
+    cooldown and a held button is a STATE, not an event.
+
+    This port called `fireWeapon` from `handleKey`. Two consequences, and neither is visible from
+    `fireWeapon`, which was correct throughout:
+
+    - **No rate.** `player.fireTics` was set by every shot and never read to refuse one, so a
+      player who mashed the key fired as fast as the keyboard repeats.
+    - **The chaingun stops when you move.** `src/wm/winhost.mjs` does not read `event.repeat`, so a
+      held key arrives as a stream of presses — and a keyboard auto-repeats only its NEWEST key.
+      Press a direction and the stream becomes that direction's, so the burst ends.
+
+    **Measured at the keyboard, in `bench/m37-doom/play.mjs`.** Holding fire for 60 tics with
+    nothing else pressed: 15 shots fixed, 60 shipped. The same 60 tics with a direction pressed on
+    tic 5: **15 fixed, 6 shipped** — the six tics before the repeats moved. Mashing the pistol every
+    tic: 4 fixed (its chain is 4+6+4 = 14 tics, so 60 tics allows 5 at most), 60 shipped.
+
+    **Two controls, because the defect has two halves and one patch cannot be both.**
+    `--control no-refire-gate` removes the one gate in `fireWeapon`, and
+    `--control fire-on-the-key-event` is the whole of what `git show HEAD:src/bin/doom.mjs` was,
+    in three edits. The two are told apart by the RATIO between the chaingun's two readings and
+    not by either alone: 60/60 for the gate alone against 60/6 for the shipped world. A control
+    declaring only "the rates moved" would not distinguish them.
+
+    **The rig had to be built before any of it was assertable.** 146 clauses were green over all
+    four of 398, 399, 400 and this, because every other rig in `bench/m37-doom/` calls an engine
+    function and reads what it returned, and each of the four is about the ROUTE from a key to the
+    screen. `play.mjs` presses keys instead, and asserts the live loop's own call order against
+    `src/bin/doom.mjs`'s text so it cannot drift into measuring a loop nobody runs.
+
+    `A_ReFire`'s placement came with it: `player.refire` is zeroed the moment the button is up and
+    incremented per shot, which is what `P_GunShot`'s `accurate = !player->refire` reads, so the
+    first shot of a burst is dead-centre and the rest spray. `P_CheckAmmo`'s fallback chain
+    (plasma → chaingun → shotgun → pistol → rocket → BFG at >40 cells → fist) came with it too.
+
+402. **`P_CheckSight` has no distance term, and a 2,048-unit cap on it was the second half of "the
+    enemies just stand there".** `p_sight.c`'s `P_CheckSight` tests the REJECT table, then
+    `P_CrossBSPNode` over the sight line; there is no range check anywhere in it, and
+    `P_LookForPlayers` applies none either. This port carried `if (dist > SIGHT_RANGE) return;`,
+    so a monster more than 2,048 units away never woke however clear the line.
+
+    E1M1's main courtyard is wider than that, which is why the reader met rows of monsters standing
+    still in the open. The line is deleted rather than raised: a cap at any value is a different
+    algorithm, and the REJECT table (commit `de1381f`) is the real cheap rejection Doom uses.
+
+403. **Damage must wake a monster, and `P_DamageMobj` does it outside the pain branch.**
+    `p_inter.c:755-789`: `target->reactiontime = 0` and `MF_JUSTHIT` are set for every hit, and the
+    promotion out of `S_*_STND` happens whether or not `painchance` rolled. A port that woke a
+    monster only when it flinched leaves a monster with a bad roll standing still while being shot,
+    which is the "enemies I can't kill" report — they were killable, and they never reacted.
+
+404. **A monster with no brakes fires about four times too often.** `A_Chase` (`p_enemy.c:838-927`)
+    carries two that this port had neither of: a `MF_JUSTATTACKED` branch that clears the flag,
+    calls `P_NewChaseDir` and returns without attacking, and `&& !actor->movecount` on the missile
+    gate, so a monster must finish its current leg of movement before shooting again.
+    `P_CheckMissileRange`'s `MF_JUSTHIT` clause (`p_enemy.c:534-540`) is the matching release: a
+    monster that was just hit answers true at once and shoots back.
+
+405. **`P_CheckMeleeRange` adds the TARGET's radius and not the attacker's.**
+    `p_enemy.c:489-503`: `dist = P_AproxDistance(...); if (dist >= MELEERANGE - 20*FRACUNIT +
+    pl->info->radius) return false;` — one subtraction of the 20-unit slack and one radius, the
+    player's. This port added the attacker's radius as well and applied the slack twice over, so an
+    imp reached about 1.5× as far as it should and a reader was hit from outside arm's length.
+
+406. **Every locked door in the episode was locked for ever, because the card the player picked up
+    and the card the door read were two different objects.** `P_GiveCard` writes
+    `player->cards[]` (`p_inter.c:281`) and `EV_VerticalDoor` reads that same array
+    (`p_doors.c:369-410`) — one fact, one place. This port had `collect` write `player.keys` and
+    `fireLine` ask `world.keys`, a `Set` **nothing in the tree ever added to**:
+    `grep -rn "keys\.add" src bench www` returned nothing. So the pickup printed "Picked up a blue
+    keycard." and the door did not move. E1M1 has one blue keycard and four blue-locked lines, and
+    none of them is optional.
+
+    The second copy is gone rather than synchronised. A value crossing a boundary is declared once
+    and derived on the other side; here it was born drifted, which is the case the rule is for.
+
+    **Two controls, in opposite directions, because one reading cannot see both.**
+    `--control no-lock` opens every locked door and moves `lockedRefused`;
+    `--control key-on-the-world` restores the world-level set and moves `lockedOpensWithKey`.
+    A tree with only the first clause is green in the shipped world.
+
+    **The fixture had to stop writing the door's own copy.** `bench/m37-doom/specials.mjs` set
+    `w2.keys = new Set(["blue"])` and asserted the door opened — which is true in a tree where the
+    pickup is wired to nothing at all. It now collects `PICKUPS[5]` through the real `collect` and
+    presses the door with that player, so the clause spans the boundary the defect lived on.
+
+407. **The deathmatch and skill filter reached monsters only, so E1M1 handed out the deathmatch
+    arsenal.** `P_SpawnMapThing` (`p_mobj.c:1014-1053`) drops a thing with `MTF_MULTIPLAYER` and a
+    thing outside the skill's bit **before it looks up a type at all**, so an item is filtered by
+    exactly the two tests a monster is. This port ran `thingAppears` inside `spawnMobjs`' monster
+    branch, below `if (!info) continue;`, so it reached no item: every filtered weapon, powerup and
+    ammo box stood in the level and every one was collectable. A player finished the first level
+    with the plasma gun and 200 armour.
+
+    **Measured on E1M1 at the default skill: 74 of its things are filtered, and a deathmatch
+    thing answers 0 touches where it answered 1.** `--control filter-monsters-only` is the shipped
+    world. The clip and stimpack clauses **hold** under it, which is the informative half — both
+    fixtures use things that appear at every skill, so 46 clauses about collecting were green over
+    a level that was handing out the arsenal.
+
+    The flag is read off the WAD's own bit in the rig and never through `thingAppears`, because
+    that function is the subject: a reading derived from the code under test agrees with it in
+    every world.
+
+408. **There was no thing-vs-thing collision anywhere, so a player walked through every monster,
+    barrel and column — and so did every monster.** `P_CheckPosition` walks the blockmap's THING
+    lists before its line lists (`p_map.c:398-432`), and `PIT_CheckThing` (`p_map.c:252-343`) is a
+    box of the two radii summed:
+
+        blockdist = thing->radius + tmthing->radius;
+        if ( abs(thing->x - tmx) >= blockdist || abs(thing->y - tmy) >= blockdist )
+            return true;                       // didn't hit it
+        if (thing == tmthing) return true;     // don't clip against self
+        ...
+        return !(thing->flags & MF_SOLID);
+
+    This port had no thing pass at all, so a corridor of imps was empty floor.
+
+    **`MF_SOLID` was a column nothing in the table carried.** All ten monsters and the barrel were
+    missing it. **And 33 other rows disagreed with `info.c` about radius or height** — every corpse
+    was 16 where `info.c` says 20, every floor decoration 48, 64 or 108 tall where `info.c` says
+    16, and the big tree 108 against 16. The table is now compared row by row against `info.c`'s
+    own `mobjinfo` and **0 of 90 rows differ**, by a script that reads the released source rather
+    than by eye.
+
+    **A corpse is not solid.** `P_KillMobj` clears `MF_SOLID` (`p_inter.c:694`), so the thing that
+    was holding a doorway stops holding it the moment it dies.
+
+    **Three controls, because the pass is wrong in three separable ways.** `--control no-thing-clip`
+    is the tree as it shipped and moves the two "does it block" readings; `--control
+    a-corpse-stays-solid` lives in `bench/m37-doom/fight.mjs`, which kills a monster for real;
+    `--control furniture-without-a-radius` is the fourth species of inert lever, caught here as a
+    **live defect in the first draft of this very change**: the solid furniture list held raw
+    `level.things` rows, which carry no `radius`, so `blockdist` was `NaN`, every `>=` against it
+    was false, and the function fell through to "blocked" **for every position on the map**. An
+    engine that refuses everywhere answers a "does it block" clause exactly as a correct one does.
+    What separates them is the clause asserting the step BESIDE the thing is still allowed, and
+    that is why it is there.
+
+    **Two fixture errors, both of which read as a broken engine.** The subject must stand in clear
+    space: E1M1's first column is in a row of them and its first monster is in a squad, so both
+    "beside" probes were refused by the neighbour. And the probe must stand on the subject's OWN
+    floor — left at the spawn's floor the step rule refuses it with `why: "step"`, a refusal
+    nothing to do with the thing test and one a clause reading only `ok` cannot tell apart. In the
+    fight rig the probe IS the player, saved and restored, because a separate probe object is
+    blocked by the player standing beside the corpse: the player is in Doom's blockmap like
+    anything else, which is also why a monster cannot walk through one.
+
+409. **The Doom launcher was filed as a text file, because the Type cell asked what its bytes are
+    before asking what the thing is.** `FORMAT_BY_EXT` maps `.desktop` to `DOBJ_TEXT` and its own
+    comment says why — *"`DESKTOP_ENTRY_EXT` is the mark and this is what the bytes ARE — two
+    separate facts, and a reader of entries wants the first"* — but `kindOf` in `src/bin/files.mjs`
+    tested `row.format` above `row.exec`, so every launcher on the desktop reported `text`.
+
+    `APP` is freedesktop's own word: a desktop entry's `Type=` key reads `Application`, abbreviated
+    as `DIR`, `PROG` and `LINK` already are. The discriminator is `row.argv`, which `makeRow` sets
+    from the parsed entry, so the cell costs no extra read. It sits above `row.link` too: a
+    shortcut whose entry parsed is an application however it is stored, while a symlink to a
+    location stays a `LINK`.
+
+    **Three clauses, asserted together**, because a cell that answered one word for everything
+    satisfies any one of them alone: `doom.desktop` reads `APP`, `note.txt` reads `text`, and
+    `logo.rgba` reads `bitmap`. They read `cells.type` — what the program DREW — and not `format`.
+
+    **`bench/m21-files/probe.mjs` could not run at all, and had not been able to for some time.**
+    `files.run` is `async`, the rig never awaited it, so every `account` was a Promise and every
+    `account.rows` was `undefined`: it threw on its first clause. **No registered check runs it**,
+    which is how a rig with 90 expectations stayed broken in the tree. Awaiting it — and the four
+    helper arrows that call it — brings all 90 back, and `--prove-failure` inverts all 90 with none
+    already failing.
+
+    **`bench/m20-verbs/probe.mjs` was broken the same way, and its fake was hiding two more
+    things.** Awaiting it reached code that had never run: `env.fs.symlink is not a function`,
+    because the fake filesystem has no link verbs and the Bin's origin record IS a symlink (309) —
+    constraint 98's rule, a double gentler than the thing it stands for. And four of its delete
+    clauses described the PRE-BIN world, asserting `rmdir`'s ENOTEMPTY over a verb that has been a
+    `rename` into the Bin since M21. 99 of 99 now, and all 99 invert.
+
+    **Two rigs, 189 expectations, neither reachable, neither registered.** `audit()` requires a
+    registered check per `MILESTONES.md` row; it says nothing about a bench rig that `CLAUDE.md`
+    lists as a command. A rig nothing runs is a rig nothing notices breaking.
+
+410. **A grate was drawn before every sprite, so anything behind it was drawn over it — the
+    reader's "some objects are see through when it shouldn't be".** `R_StoreWallRange` saves a
+    two-sided line's middle texture as `maskedtexturecol` and does not draw it; `R_DrawMasked`
+    (`r_things.c:891-894`) draws it **interleaved with the vissprites in depth order**. One behind
+    a sprite is rendered first by `R_DrawSprite` (`r_things.c:802-806`) and the sprite lands on
+    top; one in front is left for the tail loop and draws over the sprite.
+
+    This port drew it inline, in the wall pass, so every sprite afterwards covered it. Episode one
+    carries 246 such lines — E1M1's `AQMETL21`, E1M5 and E1M7's `MIDBARS3`, E1M9's `SMGLASS1`.
+
+    **The picture cannot be read for this, and that is why the reading is WHEN.** The two orders
+    write the same pixels and differ only where a sprite happens to overlap a grate; every other
+    pixel of both frames is identical. So `renderFrame`'s stats count each masked seg by when it
+    drew — `maskedEarly` behind a sprite, `maskedLate` in the tail — and a seg drawn during the
+    wall pass appears in neither. Measured over episode one with the live mobjs at eight headings:
+    **48 late, 22 early, 39,378 masked pixels**, and both arms are asserted so neither is
+    structurally untested.
+
+    `maskedPixels` is the separate question of whether deferring the draw dropped the texture
+    altogether, which is this change's own plausible failure.
+
+    **The control had to be one edit that is really the shipped world.** Adding the inline draw
+    alone paints the grate TWICE: `wallPixels` moves and `maskedPixels` holds, so the control
+    reaches its subject and reports the wrong thing. It therefore draws inline AND leaves the
+    column unrecorded, taking `maskedPixels` 39,378 → 0 while `maskedSegs`, `maskedEarly` and
+    `maskedLate` all hold — the seg is still visited in depth order, and only where its pixels were
+    written has changed. **`wallPixels` holds and `distinctIndices` moves**, which looks
+    contradictory and is the measurement: over E1M1's first frame the inline draw writes the same
+    COUNT of pixels and the gun then paints over some of them. A declaration naming `wallPixels`
+    was refused by the gate for exactly that reason.
+
+    **Still owed on the same code path:** a masked middle texture tiles vertically here, where
+    `R_RenderMaskedSegRange` clips the column to the texture's own height and does not repeat it.
+    A tall opening therefore shows a stack of grates where the original shows one.
+
+411. **A monster behind a shut door ran on the spot for ever: `P_Move`'s tail was missing, so a
+    refused step opened nothing.** `P_Move` (`p_enemy.c:272-333`) does not simply report a failed
+    `P_TryMove`. When the step is refused it asks whether the box crossed any special line, and if
+    it did, it clears `movedir` and fires each of them backwards through the list:
+
+        if (!numspechit) return false;
+        actor->movedir = DI_NODIR;
+        good = false;
+        while (numspechit--) {
+            ld = spechit[numspechit];
+            if (P_UseSpecialLine (actor, ld, 0)) good = true;
+        }
+        return good;
+
+    This is the whole of how a monster gets through a door in Doom, and the port had none of it.
+    `checkPosition` discarded the special lines it walked past, so a zombie behind E1M1's first
+    door chose a direction, was refused, chose another, and never arrived. A reader meets that as a
+    level whose monsters stay where they spawned — which is the third of the three reports behind
+    this run, and the one that survived 407 and 408.
+
+    `checkPosition` now collects `spechit`, `tryMove` carries it on every refusal, and `stepDir`
+    carries the tail above. **`moveDir` is cleared whether or not a door opened**, which is the
+    original's own behaviour and not an oversight: the step did not happen, so the direction must be
+    re-chosen rather than retried against a door that is still shut. A `true` return means
+    "something happened", never "the monster moved".
+
+    **`P_UseSpecialLine`'s two non-player tests are the gate, in its order** (`p_switch.c:299-316`).
+    The secret flag first: a line carrying `ML_SECRET` (`doomdata.h:126`) is refused to anything
+    without a player, so a monster cannot walk a reader's secret door open from the other side.
+    Episode one hides five such manual doors — one on E1M1, three on E1M3, one on E1M6 — so this is
+    a live refusal and not a theoretical one. Then an allowlist of four manual doors: 1, 32, 33 and
+    34. Only row 1 carries `monster` here, because 32/33/34 are the manual KEY doors and
+    `fireLine`'s `row.key` test refuses them anyway; the outcomes agree and the two differ by one
+    tic, since the original's `P_UseSpecialLine` answers `true` for a monster at a locked manual
+    door and `A_Chase` therefore waits a tic before re-choosing. Not modelled, and stated here
+    rather than left to be rediscovered.
+
+    **Measured on E1M1 with a real monster out of `world.mobjs`, driven through `stepDir`: 19 of
+    the 20 manual doors reachable, 18 opened, and the one refused is the secret one.** The control
+    `no-spechit` is the tree as it shipped and takes that 18 to 0.
+
+    **The informative half is what the control leaves alone.** `monsterMayOpenDR` — the clause
+    asserting that `fireLine` accepts a monster at a DR door — holds at 1 in both worlds. It was
+    green for the whole milestone over an engine in which no monster had ever opened a door,
+    because it reached `fireLine` directly and the mover was never the subject. The same shape as
+    399: a clause that calls the inner function proves the inner function.
+
+    The probe drives a **real monster** and not a mobj-shaped literal, because `stepDir` reads
+    `info.speed`, the radius, the height and the dropoff flag, and a literal is a second definition
+    of a monster that agrees with the engine until one of them changes. **The standoff is the
+    nearest of three** and that is load-bearing: a zombie's speed is 8 and its radius 20, so a spot
+    40 units out leaves the box 12 short of the line after one step and the door is never touched —
+    a clause standing too far away holds in both worlds.
+
+412. **A hitscan had no `z`: every bullet was level, so a monster on a ledge was shot through the
+    wall beneath it and a monster in a pit shot back as though it were standing alongside.**
+    `P_LineAttack` is two passes and the port had neither. `P_AimLineAttack` (`p_map.c:1018-1051`)
+    opens a slope window of `+/- 100*FRACUNIT/160`, narrows it at every two-sided line it crosses,
+    and sets `aimslope` to the midpoint of the first thing that fits — that is Doom's auto-aim.
+    `PTR_ShootTraverse` (`p_map.c:899-1012`) then fires at that one slope: a two-sided line is a
+    wall for THIS shot only when the slope misses its opening at that line's distance, and a thing
+    is hit only when the slope falls between its bottom and top as seen from the muzzle.
+
+    The port resolved every wall first, shortened the ray, and then took the nearest thing within
+    its radius of the line. Horizontally that is right. Vertically it does not exist, so a thing's
+    floor made no difference to whether a bullet reached it and a line either blocked every shot or
+    none.
+
+    **`shootz` is `t1->z + (t1->height>>1) + 8` and NOT the view height** (`p_map.c:1027`). The eye
+    the renderer draws from is 41 units up; the muzzle is 36. Five units of difference changes
+    which monsters are hit by nothing measurable over three maps —
+    `--control eye-at-the-view-height`
+    moves 3 of 243 across the level/off-level line and no hit count by more than 3 — so the only
+    thing that can catch it is a clause reading the figure itself.
+
+    **The intercepts are sorted by distance and lines and things interleave.** Resolving every wall
+    and then searching cannot express "the shot passed over the step and hit the imp behind it",
+    because whether the step is a wall depends on the slope at the step's own distance.
+
+    **A monster's bullet is `P_LineAttack` too, and that is the second half of "I am being shot by
+    enemies I cannot see".** `attackPlayer` stood on `sightBetween3D` plus a hand-rolled "does the
+    ray pass within the player's radius" test — the horizontal half of `A_PosAttack` with the
+    vertical half absent, and with nothing in the way able to stop the bullet, not even another
+    monster. A sight line between two eye points says nothing about whether a bullet at a given
+    slope clears the geometry between them. The player is therefore an intercept like any other
+    thing: leaving it out of the list makes every monster's bullet a miss.
+
+    **`A_SPosAttack` fires three traces and not one.** `rollDamage` sums a row's `shots` into one
+    figure, which is right for a claw and wrong for a shotgun guy — three bullets that can hit three
+    different things cannot be one trace carrying their total.
+
+    **Measured over E1M1, E1M3 and E1M5, every live monster approached from a standable spot with a
+    sight line and shot twice, once level and once at `P_BulletSlope`'s aim: 220 monsters span the
+    shooter's eye and 209 are hit by both; 23 are clear of it and 0 are hit by a level shot, 8 by an
+    aimed one.** The remaining 15 are correctly unshootable — Doom's aim window is `+/- 100/160` and
+    its auto-aim reaches 1024 units, so a thing high above at range cannot be shot at all.
+
+    **Three declarations on one control were wrong before the gate settled them**, and each is a
+    different mistake. `eye-at-the-view-height` was declared as moving its figure ALONE, on the
+    reasoning that 5 units cannot change a hit count; it moves five more readings, because the test
+    is whether the eye is inside the body and a body's top edge is exactly where 5 units decides.
+    `wall-after-thing`'s needle stopped existing, and its replacement moves the slope sweep in the
+    direction that reads backwards until the mechanism is named: hits go DOWN, because a farther
+    monster absorbs the bullet, so "hit something" and "hit the thing aimed at" are two readings and
+    only the second sees it. And `every-line-passes` was first pointed at the one-sided test, where
+    **the malformed-line guard added in the same change refused the input before the gate under test
+    could run** — `CLAUDE.md`'s fifth species, a control that reached nothing and reported green.
+    Pointing it at the decision instead takes `raysHitAWall` 64 → 0.
+
+    That guard is itself the control's finding: a line FLAGGED two-sided with no back side
+    dereferenced `sides[-1]`. `P_LineOpening` guards exactly that case and `PTR_ShootTraverse`
+    cannot reach it, because a well-formed WAD never sets the flag without the side — Freedoom's
+    episode one has 0 of them. It is guarded here because the engine reads a third party's bytes,
+    so a malformed map must be a refusal and never an exception.
+
+    **Still owed on this path:** `P_ShootSpecialLine`, so a shootable switch cannot be shot; the
+    puff and blood mobjs; `P_DamageMobj`'s target switching, so a monster hit by another monster's
+    bullet does not turn on it; and `PIT_AddThingIntercepts`' box-diagonal test, which is wider than
+    a radius on the diagonals and narrower on the axes — a separate change with its own measurement.
+
+413. **A sector's `special` was read nowhere, so E1M1's nukage was decoration and its four secrets
+    were never counted.** `P_PlayerInSpecialSector` (`p_spec.c:1009-1071`) is called from
+    `P_PlayerThink` for any sector carrying a special (`p_user.c:274-275`), and it is what makes a
+    floor hurt, what counts a secret, and what ends E1M8. Over episode one that is 55 hellslime
+    sectors, 33 nukage, 9 super-hellslime and 41 secrets.
+
+    Three details are the mechanism and each has a plausible wrong reading that is drawn
+    identically.
+
+    **The cadence is `if (!(leveltime & 0x1f))` — one tic in 32, not every tic.** Reading it as
+    per-tic is 32× the damage, which kills a full-health player in a nukage pool in under three
+    seconds; reading it as a timer the player carries would give each pool its own phase, where the
+    phase is the LEVEL's. Measured: 64 tics on E1M1's sector 23 is exactly two bites of 5, taking
+    100 health to 90.
+
+    **The test is standing ON the floor** — `if (player->mo->z != sector->floorheight) return;` — so
+    a player on a lift above the slime takes nothing. The check runs AFTER the loop's floor re-read,
+    matching `P_PlayerThink`'s own order; asking it before answers about the sector the player has
+    left.
+
+    **A secret clears its own special**, which is what stops it counting twice. The sector is
+    edited, so a second visit finds an ordinary floor. Without it the tally rises every tic a reader
+    stands in the room — a number that moves and means nothing, which is harder to see than a number
+    that is absent.
+
+    **`P_SpawnSpecials`' clearing pass had to come with it, and that is not an extra.** Every light
+    spawner ends with `sector->special = 0` and the comment "nothing special about it during
+    gameplay" — `P_SpawnLightFlash` (`p_lights.c:129`), `P_SpawnStrobeFlash` (`:203`),
+    `P_SpawnGlowingLight` (`:355`), `P_SpawnFireFlicker` (`:74`) — with case 4 putting its own back,
+    because a strobe-hurt floor is both a light and a damage sector. That clearing is why
+    `P_PlayerInSpecialSector`'s `default: I_Error` is unreachable in the original: by the time a
+    player walks anywhere, only 4, 5, 7, 9, 11 and 16 are left on a sector. The lights are not built
+    here, but the STATE the game runs in is still the state after the spawn, so without the pass a
+    reader meets an unmapped special in every flickering-light room. Measured across the episode:
+    0 unknown specials after the pass, and `--control lights-keep-their-special` is the world
+    without it. The light specials are LISTED and not inferred from "what this port does not
+    implement" — the two are different lists, and the second one grows when a light is built.
+
+    The original's `default:` is `I_Error`. Here an unknown special is counted on
+    `stats.unknownSectorSpecials` and ignored: this engine reads a third party's bytes, so an
+    unmapped sector special must not take the session down.
+
+    **Still owed:** `pw_ironfeet`. The radiation suit is collected and inert (`PICKUPS`), so the
+    suit branch is transcribed and always false. Wiring it up is one assignment rather than a
+    rediscovery of this function, which is why the branch is present rather than dropped.
+
+414. **`splash: 128` sat on the rocket's row and nothing read it, so a rocket was a bullet that
+    took a while to arrive.** `P_RadiusAttack` and `PIT_RadiusAttack` (`p_map.c:1164-1216`) are
+    reached from `A_Explode`, which `info.c` hangs off the FIRST frame of the explosion chain
+    (`S_EXPLODE1`, `info.c:263`) — so the splash lands on the tic the explosion is drawn, not on
+    impact, and a missile whose death chain is skipped does no splash at all.
+
+    Three details are the mechanism and each changes the answer:
+
+    **The distance is Chebyshev, not Euclidean.** `dist = dx>dy ? dx : dy` over the absolute deltas,
+    so the blast is a SQUARE. A thing 90 units out on both axes is 90 away by this measure and 127
+    by Euclid — 38 damage against 1. A circle is the plausible wrong reading and nothing on screen
+    shows the shape of a blast, so only a clause probing the diagonal can see it.
+
+    **The thing's own radius comes off the distance**, so a wide thing is hit harder than a narrow
+    one at the same centre distance.
+
+    **The radius IS the damage.** `if (dist >= bombdamage) return true;` — there is no separate
+    range
+    figure, which is why the falloff is linear with no constant anywhere. Measured against a monster
+    at five Chebyshev distances: 128, 96, 64, 1, 0 at 0, 32, 64, 127 and 128 units from its edge.
+    Five points and not one, because any wrong reading of `damage - dist` is a different straight
+    line and one point cannot tell two lines apart.
+
+    The sight test is `P_CheckSight (thing, bombspot)` with the original's own comment "must be in
+    direct path", so a blast does not go round a corner. Asserted over every pair of live monsters
+    inside the square across episode one: 1,395 pairs, damage taken agrees with the sight line in
+    all 1,395, and 253 are spared for having none. **The episode and not E1M1**, because no pair on
+    E1M1 is both inside 128 units and out of sight of each other — that conjunct could never fire
+    there, and a clause asserting only that sight agrees holds trivially in a map where everything
+    has sight.
+
+    The Cyberdemon and the Spider Mastermind take none of it. Neither appears in episode one, so no
+    clause asserts that branch rather than one being written that reads 0 in every world.
+
+    **Two fixture errors, each reading as an engine defect.** The bomb spot was built with the
+    subject's `z` and sector rather than the bomb's, and since `PIT_RadiusAttack` ends in
+    `P_CheckSight` that is a spot with the wrong sight line — two of eight pairs disagreed with
+    their own sight test, which looks exactly like a blast going round a corner. And the sweep left
+    its damage in place: a blast hurts its neighbours, so monsters died as the sweep measured and
+    `splashInRange` — the rig's OWN count of pairs — moved in all three controls, including one
+    that cannot change a count of pairs. A denominator must be a function of the map and nothing
+    else.
+
+    **Three control needles had gone stale and were only found by sweeping every control after an
+    unrelated change to the same file.** `corpse-stays-solid`'s `mo.solid = false;` became ambiguous
+    when 408 added an identical line in `P_KillMobj`, so it had been refusing its run since then;
+    `spawn-every-thing`'s `continue` stopped existing at 407, when a filtered thing started being
+    MARKED rather than skipped; and `no-step-limit`'s line gained `, spechit` at 411. All three fail
+    loudly rather than quietly, which is the design working — but none of them is exercised by the
+    change that broke it. **Every control in a rig is re-run after any change to its subject file,
+    not only the controls the change is about.**
+
+415. **A barrel was scenery, so the 96 of them across episode one were obstacles rather than
+    weapons.** `MT_BARREL` (`info.c:1888-1912`) is `MF_SOLID|MF_SHOOTABLE|MF_NOBLOOD` with 20 hit
+    points, a radius of 10 and a height of 42 — a mobj. It sat in `world.solids`, the map's
+    immovable furniture, so it could not be shot and could not be killed. A reader who shoots a
+    barrel expects the room to go up.
+
+    **Every behavioural state in its row is `S_NULL`** — no see state, no pain state, no melee, no
+    missile, speed 0 — which is why it carries `mon: false` and `setPhase`/`runMobjTic` return no
+    action for it. `look` and `chase` returned for a barrel would hand `P_LookForPlayers` one to
+    hunt with.
+
+    **The death chain is `info.c:944-948`, and the delay in it is the mechanism:**
+
+        {SPR_BEXP,32768, 5,{NULL},     S_BEXP2}
+        {SPR_BEXP,32769, 5,{A_Scream}, S_BEXP3}
+        {SPR_BEXP,32770, 5,{NULL},     S_BEXP4}
+        {SPR_BEXP,32771,10,{A_Explode},S_BEXP5}
+        {SPR_BEXP,32772,10,{NULL},     S_NULL}
+
+    `A_Explode` is on the FOURTH frame, so 15 tics pass between a barrel dying and its blast — which
+    is what makes a row of them go up one after another rather than together. Measured: the blast
+    lands on tic 14 after the kill, and one shot into E1M1's cluster sets off 3. An engine that
+    detonates on death is identical in a screenshot, which is why `--control barrel-blows-on-death`
+    exists.
+
+    `deathChain` is an optional field written as `info.c`'s own `[letter, tics, action]` rows — the
+    shape `atk` already uses, walked by the same code. A monster's death is five frames of one
+    length with its scream and `A_Fall` at fixed steps, which two fields say; a barrel's is
+    `5,5,5,10,10` with an action on the fourth. `A_Fall` is absent from the chain and the barrel
+    still stops blocking, because `P_KillMobj` clears `MF_SOLID` for anything it kills
+    (`p_inter.c:694`).
+
+    **`BEXP` was not in the shipped WAD.** `scripts/trimwad.mjs` discovers sprites from what the
+    maps
+    PLACE, so `BAR1` was kept and the explosion was not — the same shape as `MISL` and `PUFF`, which
+    is why `CARRIED_SPRITES` exists. A sprite reached only through a state chain has to be named.
+    Its frames are `32768|n`, so the explosion is fullbright: `deathFull` carries that per row
+    rather than being inferred from having a `deathSpr`, which would be two facts in one field.
+
+    **The `solids` filter now asks `MONSTERS` and not a flag on the sprite row**, because two tables
+    saying which things are furniture is how a barrel ends up solid twice — once as scenery and once
+    as a mobj.
+
+    **`world.mobjs` stopped being a list of monsters, and three rigs assumed it was.** Two clauses
+    in
+    `bench/m37-doom/fight.mjs` went red at once over a correct engine: the slope sweep, because a
+    42-tall barrel is not a 56-tall imp, and the behind-the-back clause, because a barrel never
+    wakes. `bench/m37-doom/move.mjs`'s `liveMonsters` and its clear-space candidate changed meaning
+    without any clause going red at all. Every reading whose subject is a monster now asks for one
+    through a single `monstersOf`; the splash sweep deliberately does not filter, because a blast
+    hits a barrel.
+
+    **A control may now be several edits.** `barrels-are-scenery` needs two — the barrel left in
+    `solids` AND kept out of `spawnMobjs` — and doing only the first leaves it solid in both lists,
+    which moves one reading and reports a world that never existed. Each needle is still required to
+    match exactly once.
+
+    **`barrelHasAI` was declared as moving and holds at 0 in both worlds**: with no barrel there is
+    no object to read it off, so 0 means "no AI" in one world and "no barrel" in the other. A
+    reading whose absent case and whose negative case are the same value cannot be a control's
+    subject.
+
+416. **Episode one has 31 teleporters and this engine had none, so `fireLine` answered
+    `unimplemented` for the most-used line special in the whole episode.** Special 97 alone appears
+    23 times across E1M2, E1M4, E1M6 and E1M7 — more than any other special the engine lacked — and
+    a reader meets it as a pad they stand on while nothing happens. On E1M4, where 15 of the 31 are,
+    the level is not finishable without them.
+
+    `EV_Teleport` (`p_telept.c:45-126`) is the one special that moves a THING rather than a sector,
+    which is why nothing above it reached it: every other row in `LINE_SPECIALS` names a verb on a
+    sector and resolves its target through `targetsOf`. A teleporter's tag names where the
+    DESTINATION MARKER stands, so a row declaring `tag` would be refused outright on a map whose
+    destination sector carries no other special. The row's target is `none` and the branch sits
+    above `targetsOf`.
+
+    **The destination is an `MT_TELEPORTMAN` and not a sector.** The scan is the original's two
+    nested loops — sectors in table order, then things in spawn order — so a tag matching two
+    sectors sends a thing to the lower-numbered one. Taking the sector instead still fires, still
+    moves the reader, and lands them where no mapper put a pad;
+    `bench/m37-doom/specials.mjs --control teleport-ignores-the-tag` is the world where every
+    teleporter on a map goes to the same place, and it moves 11 readings while the count of
+    teleports does not budge.
+
+    **`side === 1` is the refusal, and without it every pad is a trap.** `EV_Teleport`'s own comment
+    is "Don't teleport if hit back of line, so you can get out of teleporter": a reader arriving on
+    the destination pad crosses the line again on the way off it, and from the back it must do
+    nothing. That is the whole reason `fireLine` grew a `side` parameter. Measured: all 31 fire
+    from the front and 0 from the back; under `--control teleport-ignores-the-side` every one fires
+    from either side and nothing is raised anywhere.
+
+    **The side a crossing carries is the side the thing came FROM, and a press carries the side it
+    is on NOW.** `P_TryMove` computes `oldside` before the move and hands THAT to
+    `P_CrossSpecialLine` (`p_map.c:505-512`); `P_UseLines` reads the user's current side
+    (`p_map.c:943-947`). Two questions, and only one call site has a "from". `P_Move`'s spechit
+    tail passes a literal 0 (`p_enemy.c:321`), so a monster working a door never gets the back-side
+    refusal at all.
+
+    **A monster crosses walk-over specials too, and this port had no route for it.** `P_TryMove`
+    calls `P_CrossSpecialLine` for every thing, and `P_CrossSpecialLine`'s own allowlist for a
+    non-player is {39, 97, 125, 126, 4, 10, 88} — the teleporters, the raise door and the two lifts
+    (`p_spec.c:166-208`). Those are exactly the seven WALK rows already carrying `monster: true`, so
+    the gate was in the table and the call was missing: the four 125s and four 126s of this episode
+    were rows no code path could reach. The cross is in `stepDir` and NOT in `tryMove`, where the
+    original has it, because the player reaches `tryMove` through `slideMove` up to three times for
+    one move and crossing from there fires a line once per attempt. Two movers, two call sites.
+    Every reading taken through `fireLine` holds in a tree with no monster crossing at all, which
+    is why `--control monsters-never-cross` drives a real monster through `stepDir`.
+
+    **The stomp is two behaviours and not one.** `PIT_StompThing` (`p_map.c:81-107`) has a PLAYER
+    kill whatever is standing on the pad for 10,000 and a MONSTER's teleport REFUSED instead —
+    "monsters don't stomp things except on boss level", which is map 30 and not in this episode.
+    One of the 31 answers `occupied` and it is correct: E1M7 line 94's pad already has a monster on
+    it. Counted apart as `teleportMonsterFoundThePadOccupied`, because "30 of 31 went" with no
+    reason attached hides a refusal for any other cause.
+
+    **`P_TeleportMove` consults no lines at all.** Floor and ceiling come from the destination
+    subsector, so a teleport lands a thing somewhere it could not have walked into — which is the
+    point of one. Running the ordinary `checkPosition` there would refuse a destination in a doorway
+    or hard against a wall, and those are where mappers put them.
+
+    **18 tics of enforced stillness, and the gate is on `P_MovePlayer` alone.** `P_PlayerThink`
+    decrements `reactiontime` and skips the move entirely while it is non-zero (`p_user.c:245-251`);
+    use and fire are sampled below it and are not refused. So the gate is in `thrustHeld`, the one
+    function this port samples the directions in, and the clause reads it THROUGH that function
+    rather than off the field — a number nothing refuses movement on is decoration. Measured: still
+    for exactly 18 tics, then thrusting.
+
+    **A W1 teleporter is spent whether or not it teleported.** `P_CrossSpecialLine` writes
+    `line->special = 0` on the statement after the `EV_Teleport` call for 39 and 125, outside any
+    test of its return value (`p_spec.c:658-662`, `:766-772`). A 125 whose marker is missing is dead
+    for the rest of the level. Transcribed rather than improved. The spend for 125/126 is INSIDE the
+    `if (!thing->player)` test, so a player crossing a monster-only line spends nothing.
+
+    **`never-spent`'s needle became two matches and the gate caught it.** The teleport branch
+    carries `if (row.once) world.spent.add(lineIndex);` one indent deeper than `fireLine`'s tail,
+    and the control's needle was a substring of both. A leading newline disambiguates. The gate
+    refusing the run is the only reason this was not a control silently patching the wrong line.
+
+    **Three of the seven controls were declared from the clause rather than from the measurement,
+    and all three were refused.** `monster-only-takes-a-player` could not move a count keyed on the
+    ROW (the sweep chose its branch by `row.monsterOnly`, not by the outcome, so dropping the gate
+    moved nothing it declared — a third outcome had to be counted). `monsters-never-cross` cannot
+    move `monsterStepRefused`, which counts steps the MOVER refused and is a reading about
+    `tryMove`. `teleport-ignores-the-tag` cannot move `w1TeleportFailedWithNoDestination`, because
+    the outer loop over tagged sectors is untouched and a tag no sector carries still finds nothing.
+
+    **The step-route control's standoff had to be chosen by the side and not by standability.**
+    Taking the first standable spot put 16 of 16 monsters BEHIND the line: they stepped, they
+    crossed, and every one was refused `back-side` — so a clause reading only "did it teleport"
+    reported 0 in a correct tree. `pointOnLineSide` picks the front. And the standoff must be
+    SHORTER than the monster's step, because a crossing is tested on the centre's path: a zombie
+    moves 8 units a tic, so a spot 22 units out leaves the centre 14 short of the line. 13 of 16
+    step through and the other 3 had their step refused; none crossed without teleporting.
+
+417. **A closing door passed straight through the player standing under it, and nothing was raised
+    anywhere.** `T_MovePlane` (`p_floor.c:46-199`) returns one of three results and this engine's
+    plane movers returned only "arrived"; the `crushed` result is what makes a door reopen on a
+    reader and a lift retreat. Without it the door's ceiling reaches the door's floor with the
+    reader between them, every height in the sector perfectly consistent, and the reader sealed into
+    the floor at full health. No screenshot and no sector reading can tell that from a correct
+    engine, which is why 23 clauses in `bench/m37-doom/specials.mjs` held over it.
+
+    Measured on E1M1's first manual door with the player in the doorway: the ceiling comes down to
+    exactly **56 above the floor — the player's own height — and goes back up**, twice in 400 tics,
+    and the player keeps all 100 health. `P_ThingHeightClip` (`p_map.c:530-556`) is what refuses the
+    tic that would leave less.
+
+    **The four arms of `T_MovePlane` are not one function with a sign.** The ceiling going UP cannot
+    be refused at all — its crush block is inside `#if 0` (`p_floor.c:178-186`) — so an opening door
+    never answers `crushed`. At the destination the plane REVERTS and still answers `pastdest`,
+    because `//return crushed;` is commented out in all four arms; that is how Doom leaves a blocked
+    door's sector at its open height with no thinker on it.
+
+    **A door reopens and a lift retreats, and the two are separate transcriptions.**
+    `T_VerticalDoor`'s crushed arm sends the door back up unless its type is `close` or `blazeClose`
+    — "DO NOT GO BACK UP!" (`p_doors.c:151-165`) — and `T_PlatRaise` waits and descends
+    (`p_plats.c:73-79`). Measured: a `close` door stops at the same 56 and keeps trying for ever,
+    with a live thinker and the reader unhurt; a lift rising into the reader peaks 56 under the
+    ceiling and retreats twice. `T_MoveFloor` reads only `pastdest` (`p_floor.c:216`), so a blocked
+    floor is not a case there — `T_MovePlane` has already put it back.
+
+    **A corpse is flattened rather than counted.** `PIT_ChangeSector` puts a dead thing on `S_GIBS`
+    and clears `MF_SOLID`, `height` and `radius` (`p_map.c:1268-1277`), so a body in a doorway stops
+    being an obstruction instead of holding the door open for ever. The same `nofit` saves a live
+    reader, so one clause cannot check both: a tree that flattens nothing is indistinguishable from
+    a correct one wherever nothing has died. There is no gib sprite in the shipped WAD, so the three
+    field writes happen and the state does not.
+
+    **`crushchange` is not a parameter here, and that is a measurement.** It makes
+    `PIT_ChangeSector` damage 10 every FOURTH tic — `!(leveltime&3)`, not every tic, which would
+    kill a 100-health player in 40 tics instead of 160. `EV_DoFloor` passes it true for one row
+    (`raiseFloorCrush`) and the ceiling crushers that use it are `EV_DoCeiling`'s 6, 25, 73 and 77.
+    Episode one uses none of them: the ten line specials its nine maps use and this engine lacks are
+    97, 48, 126, 125, 46, 20, 138, 107, 53 and 133. A `crush` argument would be a parameter every
+    caller fills with `false`, so there is none, and restoring it is part of adding a crusher. The
+    consequence is visible in `--control no-crush-test`: `playerSurvivedTheDoor` HOLDS, because
+    without a crusher the reader is not hurt — they are sealed. A clause reading health alone would
+    be green in both worlds.
+
+    **`P_ChangeSector` walks the sector's `blockbox` and this walks a box built from its own
+    boundary lines.** The granularity differs — a blockmap cell is 128 units, so Doom over-selects — and the
+    answer cannot: `P_ThingHeightClip` re-reads a thing's own position, so a thing the sector does
+    not touch is clipped to the heights it already had.
+
+    **The box read a Map with brackets, and the whole mechanism reached nothing.** `world.secLines`
+    is a `Map`, so `world.secLines[secIndex]` answered `undefined`, the box was four Infinities, and
+    the selection was EMPTY: `nofit` was false on every tic, the door closed through the reader, and
+    the new code reported the same green as a working one. It was caught by measuring the door
+    before any clause existed, and by nothing else — `--control box-selects-nothing` is that world,
+    kept as the control because it is the defect that shipped for one measurement.
+
+    **`onfloor` is read BEFORE the re-read, and that is the whole of `P_ThingHeightClip`.** A thing
+    standing on the floor rides it; one in the air is only pushed when the ceiling comes for it.
+    Deciding afterwards makes every thing a walker, so a floating monster is dragged down by any
+    door in the room. Not given a control: episode one places no floating monster, so a control over
+    it would move nothing and report PASS.
+
+418. **Every flinch was half as long as Doom's, because `info.c` gives almost every monster TWO pain
+    states and this port had one.** `S_POSS_PAIN` and `S_POSS_PAIN2` are 3 tics each
+    (`info.c:323-324`) and the second is the one carrying `A_Pain`; the port drew one state of 3 and
+    went straight back to the walk. A monster that recovers in half the tics closes sooner and fires
+    sooner, which is the difficulty complaint it was reported as, and no frame is wrong anywhere.
+
+    Measured per type by driving the state machine — `7:6 9:6 16:10 58:4 3001:4 3002:4 3003:4
+    3004:6 3005:12 3006:6` — against `info.c`: the Cyberdemon is the one monster with a SINGLE pain
+    state, at 10 tics (`info.c:826`), and the Cacodemon the one with three, `E(3) E(3) F(6)`
+    (`info.c:643-645`).
+
+    **The imp had no `pain` field at all, so it took the builder's default `"G"` where
+    `S_TROO_PAIN` is frame H** (`info.c:591`) — the wrong SPRITE as well as half the length. The
+    frames are asserted beside the lengths for that reason: once the field was added the length was
+    right and a clause on length alone would have passed over the wrong frame.
+    `--control pain-takes-the-default-frame` is that world and moves the frames and nothing else.
+
+    **The Cacodemon's third state is written as a doubled letter and not as a third list.** `"EEFF"`
+    at 3 tics is `E(3) E(3) F(3) F(3)`, and two consecutive states showing one frame are
+    indistinguishable from one state of twice the length — `walk`'s own convention in this file,
+    where a zombieman is `AABBCCDD` at 4. The alternative was a `painChain` of
+    `[frame, tics, action]` triples for a single row.
+
+    **A shorter flinch moves the picture too**, which is why `--control pain-is-one-state` declares
+    `walkedFromSpawn` and `livePixels` beside `painRuns`: a monster that recovers in half the tics
+    covers more ground over the same walk.
+
+    **The control gate refuses a `mustHold` naming a reading that does not exist.** Both controls
+    were first declared against `flinched` and `woke` — `world.stats` counters, not readings of this
+    rig — and the gate reported them as "also moved", because a key absent from the base is neither
+    moved nor held. A declaration is checked against the measurement and not against the prose.
+
+419. **A powerup grants a power with a clock, and four of the six grant nothing else.**
+    `P_GivePower` (`p_inter.c:531-573`) is six branches over `powertype_t`, and only two of them do
+    anything a player can feel today: `pw_strength` heals to `MAXHEALTH` (`p_local.h:33`) and
+    arms the fist, and `pw_ironfeet` is read by `P_PlayerInSpecialSector`.
+    `pw_invulnerability`, `pw_invisibility`,
+    `pw_allmap` and `pw_infrared` are each a single field write whose only reader is a renderer this
+    engine does not have — a `COLORMAP` swap, `MF_SHADOW`, the automap and the light level. They are
+    collected and inert, and `INERT_POWERS` names them so the inertness is DECLARED rather than
+    discovered by a reader who picks one up and sees nothing.
+
+    **The clocks are `doomdef.h`'s and are derived from `TICRATE`, never written as tics.**
+    `INVULNTICS (30*TICRATE)`, `INVISTICS (60*TICRATE)`, `INFRATICS (120*TICRATE)` and
+    `IRONTICS (60*TICRATE)` (`doomdef.h:259-262`). That derivation forced `TICRATE` to MOVE to the
+    top of the file: `POWER_TICS` is built hundreds of lines above where `TICRATE` was declared, and
+    a module-scope read of a later `const` is a temporal dead zone — the program threw
+    `Cannot access 'TICRATE' before initialization` and published nothing, which is constraint 301's
+    failure one scope in.
+
+    **`pw_strength` counts UP and every other power counts DOWN**, which is `P_GivePower`'s own
+    asymmetry (`player->powers[pw_strength] = 1` with no tic count) and `P_PlayerThink`'s
+    (`p_user.c:472-486` decrements the others; the berserk's own figure is only read for the palette
+    flash). Measured: a berserk pack heals 40 to 100, sets `readyweapon` to the fist, and its field
+    is 1 and rising rather than 2100 and falling. `--control berserk-is-a-timer` makes it a timer
+    and
+    moves `berserkCountsUp` alone.
+
+    **A timed power is always re-taken and its clock reset**, where the computer map is the one that
+    is REFUSED a second time: `P_TouchSpecialThing`'s `MF_SPECIAL` cases call `P_GivePower` and
+    return false for the map only (`p_inter.c:694-700`), so a second map is left on the floor and a
+    second sphere is picked up. Measured on a planted sphere: 1050 tics, 1030 after 20 tics, taken
+    again, 1050 again.
+
+    **The readings are absolute tic counts and not equality comparisons.** `clock === first` was the
+    first shape, and under `--control powers-grant-nothing` both sides are `undefined`, so the
+    equality holds in both worlds and the control moved nothing — constraint 415's `barrelHasAI`
+    defect, where "it was reset" and "there is no clock" produce one number.
+
+    **`timedPowerTakenAgain` HOLDS under both grant controls, and the reason is the finding.** With
+    `P_GivePower` never called the item is still taken and still reports success, which is the whole
+    shape of the defect; and with the tic count forced undefined the fall-through sets the clock to
+    1, which 20 tics later is 0 and therefore falsy, so the second sphere is accepted for the wrong
+    reason. The defect shows in the counts and never in the acceptance.
+
+420. **A missile has a height, and four separate clauses read it.** The port integrated `momz` and
+    compared it with nothing, so the whole vertical half of a projectile's flight had no
+    consequence. Each of the four is a different function in the original and each is counted
+    apart, because one "it exploded" cannot say which fired.
+
+    **The over/under test** (`PIT_CheckThing`, `p_map.c:291-297`) is what makes a missile's `z` mean
+    anything to a thing. Measured on a bystander planted beside the ray at the midpoint: at the
+    shooter's own height it is hurt, 200 units below it is flown over for 7 tics and takes nothing.
+    **The pair is the clause.** One alone passes over an engine with no height test, the other over
+    an engine that hits nothing.
+
+    **The bystander is the instrument, and a target is not.** `P_SpawnMissile` aims `momz` at the
+    TARGET's z, so a shot at something in a pit is correctly a descending shot and says nothing
+    about the test. A third thing beside the ray is the only way to ask.
+
+    **`P_ZMovement`'s two missile branches** (`p_mobj.c:283-290`, `p_mobj.c:330-347`): a missile
+    reaching the floor or the ceiling explodes AT the plane and `P_ZMovement` returns. Without them
+    a rocket fired down a stairwell went on through the floor to the edge of the map, and the `momz`
+    a fireball carries to reach a lower target kept it descending past that target for life.
+
+    **The same-species clause** (`p_map.c:299-315`): a monster's missile detonates on another of its
+    own kind and does it NO damage, while the monster that fired it is passed through. Measured: an
+    imp's fireball on an imp leaves 60 of 60 health and counts `missilesOnKin`; on a demon it does
+    damage. `missilesOnKin` is counted apart from `missileHits` for that reason — a harmless
+    detonation is not a hit, and folding the two would make it deal a rocket's damage. The
+    Hell Knight/Baron pair is transcribed although episode one has no Hell Knight: leaving it out
+    would make `sameSpecies` a test of what this WAD holds rather than of what Doom does.
+
+    **`return !(thing->flags & MF_SOLID)` for an unshootable thing** (`p_map.c:317-321`). Every mobj
+    in `world.mobjs` has a `MONSTERS` row and so is shootable, which is why this clause had nothing
+    to act on and was never noticed: the unshootable solid things are the map's own furniture, in
+    `world.solids`. A rocket passed through every column, tree and lamp in the game.
+
+    **A solid thing's record said `z: 0`.** `P_SpawnMapThing` writes `ONCEILINGZ` or `ONFLOORZ`
+    (`p_mobj.c:1056-1062`) and `P_SpawnMobj` resolves them (`p_mobj.c:813-820`); `spawnZ` is the one
+    expression and the renderer was already its other reader. Measured: 57 of 57 records now stand
+    at their own z and 51 of them are off the ground, against 6 of 57 agreeing by coincidence when
+    the literal is put back. Harmless while nothing tested a height, and wrong the moment a missile
+    gained one.
+
+    **`--control furniture-is-transparent` moves `furnitureTookNoDamage` as well, and only the run
+    said so.** A missile that passes through the column goes on to reach the player, so the shot
+    that did no damage starts doing some. The declaration was written from the sentence first and
+    corrected from the measurement.
+
+421. **A masked middle texture is clipped to its own height and hung from the sector heights, and
+    the port did neither.** Two defects in one expression, both producing the symptom a reader
+    reported as "some objects are see through when it shouldn't be". Constraint 410 fixed the
+    ORDER the grate is drawn in and left both of these standing.
+
+    **`wrap` is the difference between `R_DrawColumn` and `R_DrawMaskedColumn`, and it is not a
+    convenience.** A wall column repeats its texture down the whole opening. A masked column is a
+    run of posts drawn once from `sprtopscreen`, and a row past the end of the texture simply has
+    no post (`r_things.c:351-385`) — which is how the room behind a grate is seen at all. The port
+    had one `drawColumn` doing both, taking the wall's `% tex.h`, so every grate was tiled down its
+    window. Measured over all nine maps at eight headings: 2,624 rows of 38,700 the masked pass
+    considers are past the end of their texture, 6.8%.
+
+    **The floor in the clause is arithmetic and not a round number.** The refused rows must be at
+    least a twentieth of the rows considered, so an implementation refusing one row in a thousand
+    fails where `> 0` would pass it.
+
+    **`R_RenderMaskedSegRange`'s `find positioning`** (`r_segs.c:243-257`) is per SEG and reads the
+    sector heights: `ML_DONTPEGBOTTOM` stands the texture on the higher of the two floors, and
+    otherwise it hangs from the lower of the two ceilings, both relative to `viewz`. The port
+    passed `side.yOff` straight in as the starting `v`, which anchors the texture's row 0 at the top
+    of whatever the clip left — so every grate in the game slid with its window instead of hanging
+    where the line hangs it. The two controls are separate because the two defects are: tiling and
+    anchoring move `maskedPixels` the same direction and `maskedClipped` differently (0 against
+    1,982), which is the only reading that tells them apart.
+
+    **`maskedClipped` is counted and not inferred.** `maskedPixels` falls for a dozen reasons, so a
+    clause reading it alone cannot say whether the clip is the one that moved it.
+
+422. **A staircase is a chain of steps found by floor texture, and the port built one step.**
+    `EV_BuildStairs` (`p_floor.c:452-554`) raises the tagged sector, then walks that sector's own
+    two-sided lines for one whose FRONT side is this sector, takes the back sector if its `floorpic`
+    matches the first step's, and repeats. Only the first step carries the tag — which is why "one
+    step" and "one tagged sector" look identical from the table.
+
+    **Episode one has exactly one, and that is why nothing showed it:** special 7 on E1M3, once.
+    Measured: five steps on `FLOOR5_3`, rising from 96 to 104, 112, 120, 128 and 136, settling in
+    160 tics. Before this the staircase was a single 8-unit lip and the rest of E1M3 was
+    unreachable.
+
+    **The chain is linked by the TEXTURE, and dropping that test does not shorten the staircase —
+    it lengthens it.** `--control stairs-ignore-the-texture` builds seven steps over two textures,
+    running on into the room that shares a two-sided line with the top step.
+
+    **`stairTics` holds under that control, measured, and a clause timing a staircase therefore
+    cannot see one that is two steps too long.** The two extra steps rise 8 and 0 above their own
+    floors, so the longest travel is still the fifth step's 40 units.
+
+    **`build8` and `turbo16` are a speed/riser PAIR with a factor of sixteen between them**:
+    `FLOORSPEED/4` with an 8-unit riser against `FLOORSPEED*4` with 16 (`p_floor.c:490-500`). The
+    port defaulted to plain `FLOORSPEED`, so E1M3's staircase rose four times too fast with every
+    arrival height correct — `--control stairs-at-floor-speed` moves the tic count and nothing else,
+    which is the only reading that can see it.
+
+    **`height += stairsize` happens BEFORE the already-moving test** (`p_floor.c:524-528`), so a
+    step already in motion consumes a riser and the step after it is two risers higher. Transcribed
+    as written.
+
+    **The targets are read as a STRING and not as a count.** Five sectors all rising to 104 is five
+    steps by any count, and it is `--control stairs-share-one-height` — a platform where the map
+    wants a staircase.
+
+    **100 and 127 are written from `p_spec.c`'s table and not from a map** (`p_spec.c:1124-1130`,
+    `p_spec.c:1247-1253`). Episode one reaches neither, and a row left out because this WAD does not
+    use it is a hole the next WAD finds.
+
+423. **A pressed switch looks pressed, and nothing in this port ever changed a texture.** Every
+    switch in the game stayed in its unpressed state for the whole milestone, so a player had no way
+    to tell a switch they had thrown from one they had not — which on a map with several is the
+    difference between progress and a search.
+
+    `P_ChangeSwitchTexture` (`p_switch.c:200-263`) tests the front side's top, then middle, then
+    bottom and returns on the FIRST match, so a sidedef carrying switch art in two slots changes one
+    of them. `alphSwitchList` (`p_switch.c:49-97`) is transcribed whole, all three episodes' rows,
+    not the nineteen the shareware episode uses: `P_InitSwitchList` filters by `gamemode` at startup
+    and this port has no equivalent, and a table trimmed to the WAD in hand is a hole the next WAD
+    finds.
+
+    **`switchlist[i^1]` reads in BOTH directions off one table, and episode one needs it to.**
+    Measured: 6 of the 59 switch-art lines carry an SW2 name as their UNPRESSED art, so a one-way
+    SW1→SW2 map leaves them matching nothing. `--control switch-pairs-are-one-way` is that world and
+    moves `switchesCarryingArt` 59 to 53.
+
+    **`switchesCarryingArt` is 61 and `switchesChanged` 51, and the two are deliberately not
+    equal.** (59 and 49 when this was written; constraint 425 added special 20, and a USE
+    special with a tag is a switch, so the census moved with the table as it should.) Ten of those lines do not fire at all — their sectors already at the destination or
+    already moving — and `P_UseSpecialLine` writes `if (EV_DoDoor(...)) P_ChangeSwitchTexture(...)`,
+    so no texture changes on a refusal. A clause asserting the two equal would assert the port into
+    a bug.
+
+    **100 of the episode's 149 USE specials carry no switch art at all** — a door face wearing an SR
+    Open Door, say — and `P_ChangeSwitchTexture` correctly matches nothing there. So "changed"
+    cannot
+    be scored against "pressed", and the only reading that means anything is changed against the
+    lines that CARRY a switch texture.
+
+    **`switchesChangedToTheirPartner` and not `switchesChanged` is the assertion.** Writing any
+    other name moves a "changed" count just as well.
+
+    **`useAgain` is the whole of S1 against SR, and both edges of `BUTTONTIME` are checked.** A
+    one-shot switch is left pressed for good; a repeatable one goes on a button list and springs
+    back after 35 tics (`p_spec.h:247`). Measured: one tic short, all 15 are still pressed; one tic
+    past, all 15 have sprung back. A clause on the late edge alone passes over a button that expires
+    immediately, which is `--control button-resets-at-once`.
+
+    **The switch test is `TRIG.USE` with a target that is not `self`, and that is not a proxy.** In
+    `P_UseSpecialLine` the manual doors — 1, 26, 27, 28, 31, 32, 33, 34, 117, 118 — go to
+    `EV_VerticalDoor` and never reach `P_ChangeSwitchTexture` (`p_spec.c:1012-1030`). Those rows are
+    exactly this table's `target: "self"` rows, because a manual door acts on the line's own back
+    sector and a switch acts on a tag.
+
+424. **A bullet fires a line special, and four switches on E1M9 could not be thrown at all.**
+    `P_ShootSpecialLine` (`p_spec.c:1264-1302`) handles 24, 46 and 47; episode one uses 46 and uses
+    it four times, all on E1M9, so for a milestone that map could not be finished by any means.
+
+    **It is called BEFORE the two-sided and opening tests, and that placement is the mechanism.**
+    `PTR_ShootTraverse` runs `if (li->special) P_ShootSpecialLine(...)` as the first thing it does
+    with a line (`p_map.c:915-921`), so a shot that PASSES THROUGH a window still fires that
+    window's shoot special. Putting it on the stopping path would make a shootable switch on a
+    two-sided frame unreachable, which is most of where mappers put them. **No control for it:**
+    measured, none of E1M9's four is ever passed through from a reachable spot
+    (`shootLinesFiredPassingThrough` is 0), so this WAD cannot tell the two placements apart. The
+    placement is transcribed and said to be untested here rather than guarded by a lever that
+    reaches nothing.
+
+    **Only 46 may be fired by a non-player** (`p_spec.c:1271-1283`) — one case and a refusing
+    default — and the allowlist is asked in all three directions. A monster fires 46; a monster is
+    refused 24 at the allowlist and not somewhere incidental; a player fires 24. Without the third,
+    "a monster cannot fire 24" is satisfied by nothing being able to. **24 does not occur in episode
+    one, so it is PLANTED on a copy of a line**: the question is about the allowlist, and leaving it
+    unasked would make `MONSTER_SHOOTABLE` an assertion over a constant.
+
+    **`TRIG.SHOOT` is excluded from `fireLine`'s non-player gate, and not because a monster may
+    shoot anything.** `P_ShootSpecialLine` carries its own allowlist and neither of
+    `P_UseSpecialLine`'s two tests — no `ML_SECRET` test and no consultation of the row. Running
+    both gates refused a monster's bullet at the one special the original lets it fire, measured.
+
+    **`shootLinesFrontTexChanged` is 1 and not 4, and that is correct.** Only one of the four
+    carries switch art (`SW1STON2`); the others are SPACEW3 twice and SKSPINE2, plain wall, where
+    `P_ChangeSwitchTexture` matches nothing. A clause asserting 4 would assert the port into a bug.
+
+    **The standoff is searched, and the search succeeding is a reading of its own.** A guessed 48
+    units put the player behind a wall for three of the four, which reads as a dead engine. A spot
+    is accepted only when the trace demonstrably reaches the line.
+
+    **A fresh world per shot.** One shared world let the monster's shot on line 167 open tag 19, and
+    the player's shot at the planted 24 — also tag 19 — was then refused `already-moving`, which
+    read as a player unable to fire a shoot special at all.
+
+    **`raiseFloor` clamps to the sector's own ceiling** (`p_floor.c:371-381`), and the reading is
+    the TARGET and never "it fired": an unclamped raiseFloor fires perfectly well and then raises
+    the floor through its ceiling, leaving every success reading green and the room a solid block
+    with the player inside it. 592 of the episode's 2,868 sectors have a lowest surrounding ceiling
+    above their own, by up to 1,176 units, so the clamp is not a theoretical guard.
+    `raiseFloorCrush`'s extra -8 is not written: this table has no row for it.
+
+    **47 is owed**, because `raiseToNearestAndChange` does not exist here yet and a row pointing at
+    a verb this engine lacks would be a special that reports success and does nothing.
+
+425. **`raiseToNearestAndChange` is a PLAT that retextures its floor and stops it damaging, and the
+    port had none of the four specials that use it.** 20 (S1, `p_switch.c:383-387`), 22 (W1,
+    `p_spec.c:615-617`), 47 (G1, `p_spec.c:994-996`) and 95 (WR, `p_spec.c:892-895`) all call
+    `EV_DoPlat(line, raiseToNearestAndChange, 0)` (`p_plats.c:185-195`).
+
+    **Two of the episode's three uses turn a damaging nukage pit into a safe floor, which is what
+    the special is for.** Measured: E1M3 line 933 raises a NUKAGE1 floor at -104 carrying sector
+    special 5 to height 0, FLOOR5_2, special 0; E1M6 line 295 does the same from -128 with special
+    7. The port had 22 as a plain `raiseToNextHigher` FLOOR, so a player raised the pit and went on
+    taking damage standing on it — one of the shapes a reader reported as being damaged by nothing.
+
+    **`sec->special = 0` is the line that makes it worth having**, and the original's own comment
+    says so: `NO MORE DAMAGE, IF APPLICABLE`.
+
+    **The new floor texture comes from the ACTIVATING LINE's front sector**
+    (`sides[line->sidenum[0]].sector->floorpic`), not from the neighbour it rises to. That is how a
+    mapper chooses what the raised floor wears. `--control rtnc-takes-the-back-texture` is the
+    plausible wrong reading and leaves E1M6's pit wearing NUKAGE1 at its new height.
+
+    **Both writes happen at CREATION and not on arrival**, so a plat that never finishes has still
+    changed the texture and disarmed the floor.
+
+    **It is a plat and not a floor, and the verb matters beyond the number**: half a lift's speed
+    (`PLATSPEED/2`), and `T_PlatRaise` removes it where it arrives rather than bringing it back.
+
+    **`plat->low` is left UNSET by the original for this type**, so a `raiseToNearestAndChange`
+    rising into a player retreats towards uninitialised memory. The sector's own starting floor is
+    used instead; the departure is recorded rather than reproduced.
+
+    **`rtncSectorsRaised` is `1,1,0` and `rtncDisarmed` 2 of 3, and both zeros are correct.** E1M6
+    line 1530 points at a sector already at its destination wearing the right texture with no
+    special, so it fires, retextures to the same name and finishes in one tic. A clause asserting
+    three of everything would assert the port into a bug.
+
+    **`--control rtnc-is-a-floor-raise` does NOT move `rtncDisarmed`, and the compensation is worth
+    keeping.** Each line is fired in its own fresh world, and line 1530 shares tag 1 with the
+    demoted 22 — so in 1530's world the pit is still at -128 with special 7, and 1530 raises and
+    disarms it. The disarm moves to another line rather than disappearing, and a clause counting
+    disarms cannot see that world.
+
+    **Adding special 20 moved the switch census of constraint 423 from 59/49 to 61/51.** A USE
+    special with a tag is a switch, so the census tracked the table — which is the census being
+    coupled to its subject rather than to a constant.
+
+426. **An animated light is a thinker, and eighty sectors in episode one have one.** `p_lights.c`
+    carries four of them and `P_SpawnSpecials` (`p_spec.c:1300-1330`) says which sector gets which.
+    Measured over Freedoom's episode one: special 1 nineteen times, 2 three times, 3 twice, 8
+    thirty-eight times, 12 ten times and 17 eight times. Every one of them was a static light until
+    this, which is the largest single visual gap the port had left.
+
+    **A light spawner CONSUMES the sector's special**, with the comment "nothing special about it
+    during gameplay" (`p_lights.c:74`, `:130`, `:201`, `:354`). Special 4 is the one exception and
+    writes its own back, being a strobe and a damaging floor at once. That clearing is why
+    `P_PlayerInSpecialSector`'s `default: I_Error` is unreachable in the original, and constraint
+    413 rests on it; after the spawn the only specials left on any sector in the episode are
+    5, 7, 9 and 16, measured.
+
+    **The clearing cannot be the only record of the spawn here.** Doom loads a level once and owns
+    its `sector_t`; the parsed level in this port is shared with the renderer and several worlds are
+    built from one copy. So `spawnSectorSpecials` writes `sec.lightKind` and `sec.baseLight` — the
+    special as the WAD spelled it, and the light the WAD gave the sector — and a later `makeWorld`
+    reads those instead. Without `lightKind` the first world gets its lights and every later one
+    gets none; without `baseLight` a second world starts wherever the first world's flicker
+    stopped. `--control lights-recorded-by-clearing-alone` and
+    `--control lights-start-where-the-last-world-left-them` are those two worlds.
+
+    **The lights live in `world.lights` and NOT in `world.thinkers`, and the split is this port's
+    rather than Doom's.** Doom runs both in one thinker list and `P_RunThinkers` returns nothing;
+    `runTic` here returns how many thinkers are left, and the rigs read `w.thinkers.length` as "is
+    this special still running". A light never retires, so eighty permanent entries turn every such
+    loop into one that runs to its own cap — measured as a door taking 3,000 tics to open and a
+    `raiseToNearestAndChange` reporting 3,000 where it takes 52.
+
+    **A strobe's two halves are 5 bright and 15 or 35 dark**, `STROBEBRIGHT` with `FASTDARK` or
+    `SLOWDARK` (`p_spec.h:176-179`), measured exactly on E1M1's special 12 and E1M2's special 2. The
+    dark time is the whole difference between a fast strobe and a slow one, which is why the two
+    periods are asserted together: one constant passed to both spawners gives two correct-looking
+    strobes with one period.
+
+    **Specials 12 and 13 start with `count = 1` and every other light starts on a random count.**
+    All six of E1M1's in-sync strobes change on the same tics — one distinct edge set, measured. A
+    corridor of lamps meant to pulse as one scatters without it, and each lamp stays individually
+    correct.
+
+    **`maxtime` 64 and `mintime` 7 are MASKS and not durations.** `(P_Random() & 64) + 1` is 1 or 65
+    and nothing between, so a broken light holds its bright half for two seconds or for a single
+    tic; the dark half is 1 to 8. A port writing `% 64` produces every length up to 64 and never one
+    of 65, which is a steady flicker where the original stutters. `--control flash-uses-a-modulus`.
+
+    **`T_Glow` reverts the step that crossed a bound before it turns, so a glow never holds either
+    end of its range.** Measured on E1M2 sector 323: bounds 176..224, visited 184..216, steps -8, 0
+    and 8. **19 of the episode's 38 glows cannot move at all**, their range being 16 or less — the
+    step down is reverted and so is the step up. That is the original's behaviour and is asserted
+    with a figure so a reader meeting a static glow has one.
+
+    **Firelight's floor is the darkest neighbour PLUS 16, which lands ABOVE the sector's own light
+    where the sector is the darkest thing next to itself.** 3 of the episode's 8, measured. Clamping
+    it to `maxlight` is the obvious repair and is wrong: `T_FireFlicker` tests the current light
+    against that floor and assigns off `maxlight`, which are different numbers, so the sector
+    alternates between the two and brightens rather than dims.
+    `--control firelight-floors-at-the-room`.
+
+427. **A line can change a sector's light, and the table carries ten rows for it where the episode
+    uses one.** `EV_LightTurnOn` (`p_lights.c:41-78`), `EV_TurnTagLightsOff` (`:85-118`) and
+    `EV_StartLightStrobing` (`:239-256`), dispatched at `p_spec.c:585-605`, `:634-636`, `:718-720`,
+    `:817-829` and `p_switch.c:638-647`. Measured over Freedoom's episode one: the only use is
+    E1M3's switch 138, which lights its one tagged sector from 112 to 255. The other nine rows are
+    exercised by planting the special on E1M1's line 753, whose tag names three sectors — a table
+    written from the original rather than from this WAD is the point, and an unimplemented special
+    is silent.
+
+    **`EV_LightTurnOn`'s `bright` is declared OUTSIDE its sector loop, and that is transcribed.**
+    With `bright === 0` the first tagged sector searches its neighbours for the brightest and writes
+    it; every later tagged sector is then given THAT value, because `if (!bright)` is false by the
+    time it is reached. Measured on E1M1 tag 3: sectors 76, 126 and 129 sit at 192, 160 and 145 with
+    brightest neighbours of 192, 160 and 160, and all three come up to 192. A per-sector search is
+    the obvious repair and lights the far end of a corridor differently from the near end —
+    `--control brightest-near-is-per-sector`. The search floor is 0 and not the sector's own light,
+    so a "light turn on" can turn a sector DOWN.
+
+    **`EV_TurnTagLightsOff` is per-sector where `EV_LightTurnOn` is not**, its `min` being declared
+    inside the loop, and it starts from the sector's own light — so a sector no neighbour is darker
+    than is left alone rather than raised. The two functions' asymmetry is a reading of the code and
+    not of their names. **E1M1 tag 3 cannot see that**: each of its three sectors has a neighbour at
+    or below its own light, so an own-start and a 255-start agree about all three. E1M3 tag 20 is
+    the case that can — sectors 160 and 163 at 112 with no darker neighbour — and it is what
+    `--control turn-off-searches-from-the-top` moves.
+
+    **`EV_StartLightStrobing` skips a sector with `specialdata`**, so a sector whose floor is
+    already moving gets no strobe and the line still counts as fired. It is the one light function
+    that consults `world.active`.
+
+    **The light branch runs BEFORE `targetsOf`, unlike every other verb, and the reason is a tag of
+    0.** The first version of this said `targetsOf` refuses a tagged sector with no thinker to hang,
+    and a control written on that premise moved nothing — `targetsOf` is "the sectors with this
+    tag" and asks no more. The real reason is narrower and is the original's: none of the three
+    light functions guards against `tag === 0`, and `P_FindSectorFromLineTag` has none either, so a
+    light line with no tag acts on every UNTAGGED sector. Measured: 175 of E1M1's 182. `targetsOf`
+    answers an empty list for a tagless line, which is right for a thinker and wrong for a light.
+    `--control light-lines-need-a-thinker-target` is the placement-after world, and the planted
+    tagless line is the one clause that can see it — the episode's own light line carries a tag and
+    fires either way.
+
+    **Adding 138 and 139 moved the switch census of constraint 423 from 61/51 to 62/52, and the
+    repeatable count from 15 to 16.** A USE special with a tag is a switch, so the census tracks the
+    table. Third time: the figure is coupled to its subject, which is why it keeps moving.
+
+428. **A wall can scroll, and eleven in episode one do.** `P_UpdateSpecials`' one animating case
+    (`p_spec.c:1113-1124`): special 48 adds `FRACUNIT` to its FRONT side's `textureoffset`, every
+    tic. Measured over Freedoom's episode one: two lines on E1M2 and nine on E1M6, all `COMPBLUE`
+    and all one-sided, and every one of them was still.
+
+    **It is not a thinker and not a trigger, and `LINE_SPECIALS` MUST carry no row for 48.** The
+    registry is a list built once at load (`p_spec.c:1335-1347`), so a 48 cannot be fired, spent or
+    stopped. A row would make it all three, and the clause asserts the absence rather than assuming
+    it.
+
+    **`sidenum[0]` is the front side and the distinction is not cosmetic here.** Every special-48
+    line in the episode is one-sided, so taking the back side drops all eleven and the picture is
+    identical to a tree with no scroller at all — `--control walls-scroll-the-back-side`, which
+    moves six readings where a reader would see nothing.
+
+    **The offset has to be shown to reach the PICTURE.** Every other reading is arithmetic on a
+    field, and a field the renderer ignores satisfies all of them. So each scroller is looked at
+    from six viewpoints — three distances either side of its own midpoint, aimed at it — with the
+    lights emptied so a flicker cannot move the frame, and the frame is hashed at the base offset
+    and again 64 units along. 5 of 66 viewpoints differ; the rest are inside a wall, facing away, or too far
+    for 64 units to land on another texel. **The first attempt at this reported 0 of 54 and was
+    read as a renderer that ignores `xOff`** — the view object carried `ang` where `renderFrame`
+    reads `angle`, so every frame was empty with `wallPixels: 0`, and an undefined field is not an
+    error anywhere. A frame-difference reading MUST be taken beside a non-zero pixel count.
+
+    **`scrollBase` on the side is `baseLight`'s rule from 426**, for the same reason: the parsed
+    level is shared between worlds and with the renderer, so a second world off one level starts
+    where the first one's scroll reached unless the WAD's own offset is kept.
+
+429. **The perpetual lift, its stop, and the blazing doors — the last three line specials the
+    episode uses that the port lacked, plus two it had wrong.** `EV_DoPlat`'s `perpetualRaise`
+    (`p_plats.c:233-249`), `EV_StopPlat` (`:294-307`), `P_ActivateInStasis` (`:276-289`) and
+    `EV_DoDoor`'s blaze cases (`p_doors.c:195-215`). After this the episode's line specials are
+    complete: measured after this change, **0 line specials across all nine maps have no row**, and
+    the only sector specials left standing after the spawn are 5 (×55), 7 (×33), 9 (×41) and 16
+    (×9) — the four a player walks on.
+
+    **The perpetual lift is the only plat that is never removed.** Measured on E1M7 line 1225, tag
+    42: it runs 136..216, visits 21 distinct floors over 900 tics and spends 424 of them at the top
+    and 343 at the bottom, with its thinker still alive at the end. **Both counts are the clause and
+    neither is**: a lift removed at the top and a lift that always resumes upward each report time
+    at the top and none at the bottom after one descent. `--control perpetual-stops-at-the-top` and
+    `--control perpetual-resumes-upward` are those two worlds.
+
+    **Both bounds are clamped by the sector's own floor**, `low` down to it and `high` up to it, so
+    a lift starting outside its neighbours' range still has a range to run in. **It starts in a
+    random direction** (`P_Random() & 1`), which is the opposite of special 12's in-sync strobe
+    (426) and is deliberate: a corridor of perpetual lifts does not move as one. **E1M7's own 53
+    starts upward anyway**, so every reading taken from it holds over a port that dropped the
+    random draw; the direction is read instead off a 53 planted on one tagged line of each map that
+    has a clean one — three of the nine, starting `d`, `u`, `u`.
+
+    **A stopped plat keeps its sector's `world.active` slot.** The original leaves it on
+    `activeplats`, and that list is what `P_ActivateInStasis` searches — so dropping it would make
+    a stop permanent. Here the visible damage runs the other way too: with the sector free, the next
+    trigger builds a second thinker over the frozen one.
+    `--control a-stopped-plat-loses-its-slot`.
+
+    **A restart reports `fired: false`, and that is the original's answer.** `EV_DoPlat` calls
+    `P_ActivateInStasis` BEFORE its sector loop and that loop skips a sector with `specialdata` —
+    which a stopped plat still has — so it returns 0 having already restarted the plat. The clause
+    reads `platsRestarted`; a clause reading `fired` here would read the wrong field.
+
+    **`blazeRaise` is `openWaitClose` and `blazeOpen` is `open`, and 113 and 114 had them crossed
+    over.** 113 is `blazeClose` and was an `openWaitClose`; 114 is `blazeRaise` and was an `open`.
+    **E1M6 carries a 114**, so a door the episode uses stayed open for ever — a live defect on a
+    real line, and from in front of it a door that worked. 107, 110, 115 and 116 were absent
+    altogether, and 107 is used once on E1M6.
+
+    **A close over a closed door moves nothing, so 107's door is opened first by a planted 109.**
+    E1M6 line 2780's door is shut where the level starts: measured without the open it reports
+    `-24 -> -24` in one tic, which a removed implementation reports identically. With it: -24 to 44
+    in nine tics and back in nine, four times `VDOORSPEED` over 68 units.
+
+    **The six locked switch doors were missing.** `EV_DoLockedDoor` (`p_doors.c:300-350`):
+    133/135/137 are one-shot and 99/134/136 repeatable, all `blazeOpen`. E1M7 carries a 133 — a blue
+    key switch that did nothing. The refusal is asserted beside the opening, because a row with no
+    `key` opens for everyone and is identical on every other reading.
+
+430. **A dead monster leaves the weapon it was carrying, and a dropped item is worth half a found
+    one.** `P_KillMobj`'s drop switch (`p_inter.c:736-757`) spawns one item per armed type —
+    MT_POSSESSED a clip, MT_SHOTGUY a shotgun, MT_CHAINGUY a chaingun, MT_WOLFSS a clip — and marks
+    it `MF_DROPPED`. `DROPS` in `src/bin/doom.mjs` is that switch as data. Measured on E1M1: 14
+    items from 29 monsters, 10 shotguns and 4 clips. Before this, every corpse was scenery and no
+    figure anywhere said an item was owed, which is why the gate is a census of what the dead left
+    (`--control the-dead-drop-nothing`).
+
+    **`MF_DROPPED` is two separate arithmetics and the controls are two.** `P_TouchSpecialThing`
+    calls `P_GiveAmmo(player, am_clip, 0)` for a dropped clip and `1` for a found one, and
+    `P_GiveAmmo` reads `num ? num * clipammo[ammo] : clipammo[ammo] / 2` — 5 bullets against 10.
+    `P_GiveWeapon`'s own comment is "give one clip with a dropped weapon, two clips with a found
+    weapon", a separate line giving 4 shells against 8. Collapsing either leaves the floor looking
+    right and doubles the supply. `--control a-dropped-clip-is-a-full-clip` and
+    `--control a-dropped-weapon-is-a-found-weapon`.
+
+    **The item goes on the WORLD's list and never on `level.things`.** The parsed level is shared
+    between worlds and with the renderer (426, 428), and `placeThings` has already binned that
+    array — so a clip pushed there is on the floor of every later world off the same map, drawn
+    without having been dropped. `--control a-drop-joins-the-maps-own-things` measures 14 extra
+    pickups in a second parse of E1M1.
+
+    **A drop is drawn by the same pass as the level's own things, not a second one.** A drop is a
+    thing object with an item's type, so `taken`, `absent` and the sprite lookup all read it
+    correctly; `addSprites` concatenates the world's bin onto the level's.
+    `--control drops-are-not-drawn` is the world where the item is collectable and invisible, and
+    every count in `bench/m37-doom/fight.mjs` about dropping, collecting and halving holds there.
+
+    **The viewpoint is 220 units away and not 72, measured.** A clip sits ON the floor, so from
+    close up it is below the view: the frame is identical with the item and without it at 72, 96
+    and 160 units, and differs by 8 pixels at 220. A fixture that cannot see its subject reports a
+    renderer that ignores it.
+
+    **`sharedLevelDrops` was an inert reading and is recorded rather than quietly replaced.** It
+    read a second world's own `drops` list, which is empty in every world — including one where
+    fourteen clips have been pushed onto the shared map. The control declared it and the gate
+    refused the run, which is the right failure. What a later world offers a player is collectable
+    things, so the reading is now this map's pickup count against a second parse of the same map.
+
+    **Four controls in three rigs had gone stale under earlier commits, and this change's sweep is
+    what found them.** None was caused by the drop work: `furniture-without-a-radius` (415 rewrote
+    the mapping around a `spr` local, 0 matches), `switches-never-change` (424 added `TRIG.SHOOT`
+    to the guard, 0 matches), `secret-never-spent` (425 added a second `sec.special = 0;` at the
+    same indent, 2 matches) and `pain-is-one-state`, whose declaration over-reached once 412
+    removed target switching — the walk block's 400 tics record 0 flinches, so pain length cannot
+    reach it, and `walkedFromSpawn`/`livePixels` are moved to `mustHold` rather than dropped. A
+    needle matching 0 or 2 times refuses the run, which is the right failure; what finds it is
+    sweeping EVERY control after any change to the file they patch, not only the ones the change
+    is about.
+
+431. **`P_TryMove` does not own `thing->z`, and this port's did — so nothing in the game ever
+    fell.** `P_TryMove` (`p_map.c:450-517`) writes `floorz`, `ceilingz`, the position and the
+    sector links, and leaves the height to `P_ZMovement` (`p_mobj.c:246-349`), which runs once a
+    tic under `P_MobjThinker`'s own gate: `if (mo->z != mo->floorz || mo->momz)`. Assigning the new
+    floor inside the move made every step a teleport. Three symptoms, which look unrelated: a player
+    walked off a 128-unit ledge and ARRIVED at the bottom in the same tic, a monster whose step took
+    it over a pit stood in the air above it, and the Lost Soul — whose whole behaviour is to rise to
+    the player's eye — sat on the floor. Nothing raises an error in any of the three.
+    `--control a-step-is-a-teleport` is the tree as it shipped.
+
+    **The first tic of a fall is `-GRAVITY * 2` and not `-GRAVITY`.** The floor test is `<=` and
+    the gravity branch is its `else`, so a thing resting on the floor takes no gravity and `momz`
+    stays 0; the original special-cases exactly that case. Measured from 64 units: the heights
+    visited are `64,64,62,59,55,50,44,37,29,20,10,0`, eleven tics. Dropping the special case gives
+    `64,64,63,61,58,54,49,43,36,28,19,9,0` and twelve — one tic slower on every fall in the game,
+    with no picture and no error to show for it. `--control gravity-has-no-first-tic`.
+
+    **A player one radius past a ledge is STANDING, not falling, and both populations are
+    asserted.** `checkPosition` answers with the higher of two floors while the box straddles the
+    line, which is Doom's hanging-at-the-edge behaviour. Over 535 ledges with a drop across five
+    maps, 486 steps are accepted: 257 are still on the high floor and 229 fall, with 2,949 tics of
+    falling and a longest fall of 46 tics. All 486 end standing on a floor — which is why
+    `ledgesLandedOnTheirFloor` is the reading `a-step-is-a-teleport` must NOT move: a teleporting
+    step ends with the thing on its floor too, and what separates the two worlds is whether a tic
+    was spent getting there.
+
+    **`MF_FLOAT` and `MF_NOGRAVITY` are two flags doing two jobs, and the controls are two.**
+    Floating is the target-seeking branch; no-gravity is what the else-branch skips. Episode one has
+    no Cacodemon, but the Lost Soul carries the same pair and appears on E1M6 and E1M7. Measured: it
+    rises from -64 to -4 in 15 steps against a target eye of 28, which is exactly where
+    `dist < delta * 3` stops being true at 96 units — and with no target it does not move at all,
+    floating being a chase and not a buoyancy. `--control nothing-floats` and
+    `--control a-floater-has-gravity`; the second moves the rise as well as the fall, because a
+    floater with gravity climbs `FLOATSPEED` and is pulled back the same tic, so it never settles.
+
+    **`P_AproxDistance` is cited here and is not Doom's distance everywhere else.** The float
+    branch compares a distance against `delta * 3`, and the comparison is only Doom's if the
+    distance is `dx + dy - (min >> 1)` rather than a hypotenuse. The port's other distances are
+    still `Math.hypot` — `P_CheckMissileRange` rolls against one, so converting those sites changes
+    how often a monster fires and owes its own measurement. Stated rather than left to look like an
+    omission.
+
+    **A player in the air cannot steer.** `P_MovePlayer` (`p_user.c:156-163`) computes
+    `onground = (mo->z <= mo->floorz)` and gates both thrusts on it; the TURN is not gated, Doom
+    letting a player look around in mid-air. Before this there was no air, so the gate was
+    unreachable and its absence invisible. `--control thrust-in-the-air`.
+
+    **Missiles are deliberately not run through `zMovement`.** `P_ZMovement` explodes an
+    `MF_MISSILE` that reaches a plane, and this port integrates missiles in `runMissiles` with
+    their own `P_ExplodeMissile` call. A second explosion path here would be a second definition of
+    what hitting a floor means.
+
+    **What the view owes is not built here.** `P_ZMovement` reports the smooth step-up and the hard
+    landing rather than applying them — `P_CalcHeight`'s `viewheight`, `deltaviewheight` and the
+    16-unit walk bob are a separate piece of work, and the eye currently rides at a constant 41
+    units above `z`.
+
+
+432. **A live frame stopped equalling a static render the moment the lights began to animate, and
+    the page's pixel clause went red over a correct renderer.** `www/m37.html` samples a 5x5 lattice
+    off the window's own canvas and compares each point against a reference it renders itself, which
+    was an exact equality until 427 started `p_lights.c`'s thinkers. The report was
+    `(213,33) got rgba(0,0,35,255) want rgba(0,0,47,255)` — the same surface one `COLORMAP` row
+    darker, which is the feature working. It was proved introduced rather than latent by running the
+    gate at `b002793`, where it is 34 of 34 with 25 of 25 pixels.
+
+    **The repair is a BOUND and not a tolerance.** Each thinker publishes its own
+    `minlight`/`maxlight`, so the page renders the reference once per light level across their union
+    and collects, per sample point, the SET of colours the renderer produces there. A point no
+    animation can reach keeps exactly one colour and is still asserted exactly. Measured on E1M1:
+    nine animating sectors, light 120..192, 73 renders, 24 points with one colour and one with two
+    — and the program's `rgba(0,0,35,255)` is in that point's set. A tolerance would have accepted
+    any nearby colour at all 25.
+
+    **The width of the bound is itself a clause**, because a bound that may widen unnoticed is a
+    tolerance with extra steps: `the lights reach one sampled point of twenty-five, and nine
+    sectors` asserts both figures, and the comparison clause above it would stay green through any
+    growth in either. The figures agree across engines — Chrome at dpr 2 and Firefox at dpr 1 both
+    read nine and one.
+
+    **The bounds come off a THROWAWAY world built on a second parse of the same map.** `makeWorld`
+    spawns mobjs and marks `th.mo` on the level's things, and a thing with a mobj is drawn from its
+    mobj and never from its map entry (398) — so a world built on the reference's own level would
+    silently drop every monster from the picture the clause is about.
+
+    **Two rig defects were found by this red and are not part of it.** The Firefox gate
+    (`bench/m37-doom/firefox-doom.py`) drove at whatever work area Firefox happened to give it —
+    1070x399, 1086x564 and 1304x564 across runs — and asserted that its click had focused *a*
+    `.surface` by class name.
+    The desktop carries two: `files` is a surfaced process whose canvas fills the work area. So at
+    some layouts the real keys went to `files` while doom went on drawing its own batches, and the
+    gate reported `trusted keys: 0 of 25 lattice points changed` over a product that was fine. The
+    fix is a pinned 1400x900 viewport and an IDENTITY test against doom's own 320x200 surface; at
+    1086x604 the new assertion refuses with the window it actually hit, which is the reading the
+    class-name test could not produce.
+
+    **And the control's declaration was stale in a way `scripts/check.py` had already corrected.**
+    `FRAME_ROW_MOVES` still named `and the sample is not one flat colour`, which that control's own
+    `why` dropped as its third correction: the alpha clause reads one point per strip, and this
+    patch draws strip 0 CORRECTLY, so the broken world still shows that strip's five sampled
+    columns. Both engines measure 6 distinct colours over 25 matches, agreeing to the digit. A
+    declaration that over-reaches refuses a correct tree.
+
+433. **The eye rode at a constant 41 units, so a step up was a jump cut, a hard landing had no
+    recoil, and walking had no gait at all.** `P_CalcHeight` (`p_user.c:76-143`) is the whole of
+    where the eye sits, and none of it existed: the renderer was handed `z + VIEW_HEIGHT` and had
+    no way to know. Three absences with no error anywhere, because a frame drawn from a frozen eye
+    is a correct frame of a wrong camera — every geometry clause in six rigs stayed green through
+    all of it.
+
+    **`bob` is computed before the airborne test, and the original says why.** Its comment is
+    "needs to be calculated for gun swing even if not on ground". A port that returns early in
+    mid-air freezes the weapon as well as the eye, so the order is load-bearing rather than
+    incidental. Measured: an airborne eye is exactly `z + viewheight` with `bob` still non-zero.
+
+    **The walk cycle is 20.03 tics and not 20, and the period cannot show it.** The phase is
+    `(FINEANGLES/20*leveltime)&FINEMASK`, which is INTEGER division — 409, not 409.6 — so the cycle
+    is 8192/409 and the phase slips 12/8192 of a turn every twenty tics. Writing it as
+    `sin(2*PI*leveltime/20)` is the plausible simplification and **both forms measure a period of
+    20 tics**, because 20.03 rounds to 20 over one cycle. The clause asserting the period therefore
+    proves nothing about the constant, and says so. What separates them is the phase fifty cycles
+    in: at tic 1000 the real form puts the eye at 38.656 where the naive one is at 41, its
+    crossing. `--control the-bob-has-a-round-period` moves that one reading and nothing else, which
+    is the finding and not a weakness. The clause was written asserting a period of 21 first — a
+    guess at the measurement rather than the measurement — and it was taking the measurement that
+    showed the period was the wrong question.
+
+    **The smooth step up and the landing squat are written by `P_ZMovement`, not by its caller.**
+    `p_mobj.c:251-257` lowers `viewheight` by the step the body did not climb and sets
+    `deltaviewheight = (VIEWHEIGHT - viewheight) >> 3`; `:306` sets it to `momz >> 3`, negative, so
+    the eye drops before it climbs. This port reported both and let the program loop apply them,
+    which was a second copy of two lines — and worse, a copy **no control patching `zMovement`
+    could reach**. The rig's own step fixture had a third copy for the same reason. Both are gone:
+    `zMovement` applies, the loop counts, and `--control a-step-is-a-cut` and
+    `--control a-landing-has-no-squat` each move their own readings.
+
+    **Both `>>3` divisions are exact here**, so the fixed-point shift loses nothing: `momz` is
+    always an integer multiple of `GRAVITY`, and `VIEWHEIGHT - viewheight` is always a multiple of
+    `FRACUNIT/4`. Stated because a shift that truncates and a division that does not are the same
+    line of code, and a later change to either term would make them differ silently.
+
+    **The airborne branch computes a ceiling clamp and discards it, and that is transcribed.**
+    `p_user.c:99-105` sets `viewz` from `VIEWHEIGHT`, clamps it to `ceilingz-4`, then overwrites it
+    with `z + viewheight` without clamping again. Tidying the dead store would hold the eye below a
+    ceiling in mid-air where Doom does not — a difference a reader jumping under a low ceiling
+    sees, so the quirk is kept and named.
+
+    **The low clamp's restart is reachable only from a deep fall, and what it buys is a duration.**
+    At half height a non-positive `deltaviewheight` is forced to 1 (`p_user.c:126-130`). A 64-unit
+    fall lands at -11 a tic, bottoming the eye at 36.5 against a floor of 20.5, so it never reaches
+    the branch at all; a 400-unit fall lands at -28, giving a delta of -3.5 and reaching exactly
+    20.5. The depth and the recovery are **the same in both worlds** — the quarter-unit increments
+    carry even -3.5 back through zero eventually — so the only reading that moves is the dwell: one
+    tic against seven. `--control the-eye-stays-down` was declared on the depth and the recovery
+    first, and the gate refused the run, which is what sent the fixture after the duration.
+
+    **The deep-fall fixture drops the FLOOR rather than raising the player.** `z + 400` puts the
+    head through the spawn room's ceiling, where `zMovement`'s own clip pulls it back and spends
+    `momz`: the first attempt measured a landing speed of -12 from a notional 400-unit fall, which
+    is the 64-unit fall's own figure wearing a bigger number.
+
+    **The bob is sampled at the speed the port's own thrust reaches, with the velocity then held.**
+    Computing a terminal speed from `FORWARD_ACCEL` and `FRICTION` would restate the program's
+    arithmetic, and a round number would measure the bob of a speed no reader can walk at — so the
+    fixture presses forward for twenty tics and reads 6.498 units a tic off the result. The
+    velocity is held across the 128-tic sample rather than the walk continued, because a blocked
+    move zeroes the velocity on that axis and the trough would be the bob of a player stopping.
+    Measured at that speed: amplitude 10.555 units about a rest height of 41.
+
+    **`www/m37.html`'s reference eye is `z + VIEW_HEIGHT` and now agrees with the program only
+    because the sample is taken STANDING.** A stationary player has no momentum, so `bob` is zero
+    and `calcHeight` returns exactly `z + 41`; the page's 25 points still match to the colour. That
+    is a dependency and not a coincidence — a page that sampled after its own typing would be
+    comparing a bobbing eye against a frozen one and would report 432's symptom again, from a
+    different cause. Measured: 35 of 35 in Firefox with 25 of 25 pixels, unchanged across this
+    work.
+
+    **What the eye still owes.** `A_WeaponReady` (`p_pspr.c:330-333`) swings the gun from the same
+    `bob`, and at a DIFFERENT rate — 128 a tic against the eye's 409, with the vertical folded
+    through `&(FINEANGLES/2-1)` so the gun dips twice per horizontal sweep and never rises above
+    its rest. A port sharing one constant between the two would be wrong about both. It is a
+    separate change with its own measurement, not part of this one.
+
+434. **The gun swings off the same `bob` as the eye and at a different rate, and sharing one
+    constant between them is wrong about both.** `A_WeaponReady` (`p_pspr.c:330-333`) steps the
+    weapon's angle by 128 a tic where `P_CalcHeight` steps the eye's by `FINEANGLES/20`'s 409. The
+    gun therefore sweeps once per 64 tics against the stride's 20 — measured, off the sway's own
+    sign changes rather than off the constant. At 409 the gun would sway more than three times too
+    fast and the picture would still be a gun swaying with the walk, which is why the clause is the
+    PERIOD and not the presence of movement. `--control the-gun-shares-the-eyes-rate` is that
+    world.
+
+    **The vertical is folded through `& (FINEANGLES/2 - 1)` before the sine is read, and the fold
+    does three things at once.** It makes the dip twice as frequent as the sweep, it keeps the
+    offset non-negative — sine over 0 to pi — so the gun drops from rest and never rises above it,
+    and it HALVES the travel. The third was got wrong first: the control was declared as leaving
+    the vertical span alone, on the reasoning that a fold changes direction and not distance, and
+    the gate refused the run. Sine over a full turn spans -1 to +1 where its first half spans 0 to
+    1, so dropping the mask doubles the vertical travel from 10.555 to 21.11.
+    `--control the-gun-has-no-fold`.
+
+    **The spans are asserted against `bob` and not against constants.** `FixedMul(bob, cos)` spans
+    twice the bob across and the folded sine spans one bob down: measured 21.11 and 10.555 at a
+    walking speed of 6.498 units a tic. A port whose amplitude came from anywhere but `bob` agrees
+    with a literal and not with this.
+
+    **`psp->sx` rests at `FRACUNIT` and not at zero**, one unit right of centre — a unit a port
+    writing 0 loses silently.
+
+    **A firing weapon holds its offsets, because `A_WeaponReady` is the READY state's action.** Not
+    an optimisation and visible: a gun frozen mid-recoil does not sway, which is what makes a burst
+    read as a burst rather than a stroll. Both halves are asserted, frozen during the chain and
+    moving again after it, because "it never moves" satisfies the first alone.
+    `--control the-gun-sways-while-firing`.
+
+    **`psy` is a DELTA from this port's own psprite origin and never vanilla's absolute
+    `WEAPONTOP`.** `pspriteOrigin` derives the rest row from the FRAME, this view being 200 rows
+    with the bar drawn over it rather than vanilla's 168 with the bar below. Adding `WEAPONTOP`'s
+    32 units on top of a frame-derived origin would hang the gun 32 rows lower than its own anchor,
+    which is the shape of the defect that first put the hand across half the screen.
+
+    **The sway is written once a tic in the player's think and only READ by the renderer**, which
+    is `P_MovePsprites`' own placement — after `P_CalcHeight`, so it reads the `bob` that call just
+    computed. The order is load-bearing rather than alphabetical, and the renderer decides nothing
+    about the gait, as `R_DrawPSprite` decides nothing.
+
+    **A driven key press must be HELD across a tic, and this is why `scripts/bidi.py` grew
+    `hold_key`.** `bidi.press` puts the keyDown and the keyUp in one `input.performActions` with
+    nothing between them, so a page that reads key state once a frame can see both records in a
+    single poll and conclude the key was never held. `src/bin/doom.mjs` turns once per tic HELD, so
+    that is zero turn — and it is a race, not a defect, because vanilla's `G_BuildTiccmd` reads the
+    current key state at tic time and drops a tap spanning no tic boundary too. It was found as an
+    intermittent: the same tree gave `0 of 25 lattice points changed` in one run and `20 of 25` in
+    the next, with the focus assertion passing in both and the program drawing throughout. Holding
+    each press for 60 ms against a 28 ms tic makes the span structural rather than probabilistic:
+    23, 22 and 23 of 25 over three runs, with 102 to 103 further batches against the tapped form's
+    57 to 59. The pause rides INSIDE the action list so the driver owns the timing and no other
+    input can interleave.
+
+    **And the comment that explained the spacing had been severed from its subject** by the
+    viewport rows added in 432, which is the hazard `CLAUDE.md` names about putting a row between a
+    comment's head and its continuation. Both are restored to adjacency here.
+
+435. **Doom's four surrounding-height searches are seeded with four different values, and this port
+    seeded all three it has with a fourth behaviour belonging to none of them.** Each answered over
+    the neighbours and fell back to the sector's own height when no neighbour was found. The
+    originals:
+
+    - `P_FindLowestFloorSurrounding` (`p_spec.c:270-289`) seeds `sec->floorheight`, so the sector's
+      own floor is IN the comparison and a sector lower than every neighbour answers itself.
+    - `P_FindHighestFloorSurrounding` (`:297-316`) seeds `-500*FRACUNIT` — the own floor is NOT in
+      the comparison.
+    - `P_FindLowestCeilingSurrounding` (`:383-405`) seeds `MAXINT`, which as a `fixed_t` is
+      32767.99998 units.
+
+    **Only the first needs no degenerate geometry to bite, and it is a floor moving the wrong
+    way.** Measured over 1380 sectors across five maps: 35 are lower than every neighbour they share
+    a line with, and all 35 now answer their own floor where they answered the lowest neighbour
+    before. E1M1's sector 6 sits at 176 with its lowest neighbour at 192, so a
+    `lowerToLowestFloor` there RAISED the floor 16 units — under a line whose whole name is "lower".
+    `--control lowest-takes-the-neighbour`; the census itself holds in both worlds, being a property
+    of the map and not of the search, so a rig that counted basins would have scored the old world
+    as correct.
+
+    **The other two seeds are transcribed and NOT measured, and the clause says so with a number.**
+    They differ from an own-height fallback only for a sector sharing no two-sided line, and five
+    maps contain none — `sectorsWithNoTwoSidedLine` is 0. So that clause is an assertion over two
+    constants: it inverts and fires and proves only that the figures are the figures. Stated rather
+    than left to look like coverage.
+
+    **`turboLower` is not `lowerFloor` at four times the speed.** It is the only case in
+    `EV_DoFloor` where a destination is adjusted after it is found:
+    `if (floordestheight != sec->floorheight) floordestheight += 8*FRACUNIT` (`p_floor.c:307-315`),
+    so a turbo-lowered platform stops eight units above the highest surrounding floor and leaves a
+    lip. Measured on both of episode one's reachable specials: 36 on E1M4 and 71 on E1M2 each take
+    a sector from 80 to -40 over a surrounding -48, a gap of exactly 8, in 30 tics. The reading is
+    the GAP and not the height, because a height agrees with a constant.
+
+    **The guard is a second clause because the two halves fail in opposite directions.** Without
+    the lip the platform sits flush; with the lip applied unconditionally a sector already at that
+    height is RAISED eight units. Both controls exist and each moves one reading
+    (`--control turbo-lower-has-no-lip`, `--control turbo-lower-always-lips`) — and the headline
+    clause holds through the second, since its two real sectors are not at rest.
+    `turboLowerAtRestTics` was declared as moving there and the gate refused the run: an 8-unit
+    rise at `FLOORSPEED * 4` takes two tics and so does the no-op, the thinker running once and
+    retiring, so the durations coincide and only the DISTANCE discriminates.
+
+    **It is its own kind and not a speed.** The four rows carrying it — 36, 70, 71 and 98, which is
+    exactly Doom's set, verified against `p_spec.c:642`, `:911` and `p_switch.c:415`, `:594` — were
+    told apart from a plain lower by their `speed` override, and a behaviour inferred from a speed
+    is a behaviour nothing declares. Special 102 is `lowerFloor` and correctly keeps no lip.
+
+    **`close30ThenOpen` waits `35*30` tics and reopens to its OWN ceiling.** Two differences, both
+    in `p_doors.c`: `door->topcountdown = 35*30` (`:144`) is thirty seconds where `VDOORWAIT` is
+    four, and `door->topheight = sec->ceilingheight` (`:314`) is read at spawn while the door is
+    still up, where every other kind takes `P_FindLowestCeilingSurrounding(sec) - 4*FRACUNIT`.
+    Giving this one the shared figure reopened it to a height it never closed from — on a sector
+    whose neighbours are higher, a door that opens FURTHER than it ever was.
+
+    **Both of those are unexercised here, and the census is the evidence.** Episode one carries no
+    special 16 and no 76, counted in the same sweep that found 7 of special 36 and 9 of 71, so the
+    zero is a reading rather than an absence of one.
+
+436. **A shot left no mark on the world, and nothing in the engine could see it.** `P_SpawnPuff`
+    (`p_mobj.c:811-831`) and `P_SpawnBlood` (`p_mobj.c:838-858`) are what `PTR_ShootTraverse` calls
+    at an impact (`p_map.c:968`, `:1006-1008`), and this port called neither. The damage landed,
+    the monster flinched, and the point of impact was blank — a reader firing at a wall got no
+    feedback at all, which was reported from the product. Every figure about hitting and killing
+    was correct, which is why no existing clause saw it.
+
+    `MT_PUFF` and `MT_BLOOD` (`info.c:2070-2119`) are mobjs with `MF_NOBLOCKMAP`, so neither is in
+    the blockmap and neither collides with anything. They are kept on `world.splats`, a fourth list
+    beside `mobjs`, `missiles` and `drops`, and drawn through the vissprite path a missile already
+    uses — the same drawsegs clip them and the same sector lights them. `runSplats` has no
+    collision pass, and the height goes through `zMovement` rather than a local integrator so the
+    floor and ceiling clauses have one definition.
+
+    Five details are each a quiet failure, and a port that drops any one of them still draws a
+    sprite:
+
+    - **The impact is pulled back along the ray**, 4 units at a wall and 10 at a thing
+      (`p_map.c:951`, `:997`). Doom writes it as a correction to the fraction —
+      `in->frac - FixedDiv(4*FRACUNIT, attackrange)` — so the distance is in map units and the same
+      at every range. Spawned at the intersection itself the mark is buried in the surface, with
+      half its columns behind the wall (`--control a-mark-in-the-wall`, which moves
+      `wallPuffPullBack` alone and leaves the pixel count untouched).
+    - **A punch enters the chain two states in.** `if (attackrange == MELEERANGE)
+      P_SetMobjState(th, S_PUFF3)`, with the comment "don't make punches spark on the wall". The
+      RANGE is the test; there is no melee argument (`--control a-punch-sparks`).
+    - **Blood starts further down its chain the less the shot did**, at two thresholds:
+      13 and up at `S_BLOOD1`, 9 to 12 at `S_BLOOD2`, under 9 at `S_BLOOD3` (`p_mobj.c:855-857`).
+      So a shotgun pellet leaves the smallest mark in the game. Both edges of both thresholds are
+      asserted, because an off-by-one boundary is the defect available (`--control
+      blood-by-no-band`).
+    - **`FF_FULLBRIGHT` is on `S_PUFF1` and on no other state of either.** `info.c` writes that
+      frame as `32768`. So it is a STEP and not a per-kind flag: carried as a flag it lights all
+      four frames of every puff.
+    - **Blood falls and a puff does not.** `MT_BLOOD`'s flags are `MF_NOBLOCKMAP` alone and
+      `MT_PUFF`'s add `MF_NOGRAVITY`, so a drop is thrown up at two and lands while a puff rises at
+      one and expires in the air (`--control blood-does-not-fall`).
+
+    **The frame letters are the STATE chain's and not the sprite's**, which differ for blood:
+    `S_BLOOD1` is frame 2 and `S_BLOOD3` is frame 0, so the drop shrinks. Written in sprite order
+    it runs backwards, growing, and still draws.
+
+    **A hitscan now consumes `P_Random`, and that re-coupled three unrelated readings.** Each
+    spawner reads the table three times — twice for the height jitter
+    (`z += ((P_Random()-P_Random())<<10)`, a sixty-fourth of a unit a count) and once for
+    `tics -= P_Random()&3`. So a world that makes no marks does not take those reads and every
+    later roll lands on a different byte. `--control no-mark-at-all` therefore moves `pullsToKill`,
+    `ammoSpent` and `livePixels` as well as its own eighteen, and `--control wall-after-thing` —
+    which changes which intercept a shot resolves — stopped holding `walkedFromSpawn` and
+    `livePixels`, its FOURTH wrong declaration and the only one caused by a later change rather
+    than a misreading. The coupling is `PTR_ShootTraverse`'s own and is not withdrawable; the
+    declarations are what moved. The kill clause asserts a RANGE off the target's hit points, which
+    is why 12 pulls against 13 is inside it.
+
+    **A reading taken beside the patch instead of through it verified nothing.** `bloodBands` first
+    called `bloodStepFor` in the rig and handed the answer to `spawnSplat`, while the control that
+    collapses the bands patches `markHit`'s call — so the reading shared no code with the patch and
+    scored a collapsed engine as correct. "Attached to nothing", the second species in
+    `CLAUDE.md`'s list, found by running the control rather than by reading it.
+
+    **The melee fixture measured nothing on its first run.** A fist reaches 64 units and E1M1's
+    spawn has no wall within 64 in any of 64 headings, so `meleePuffFirstFrame` was the empty
+    string in both worlds. It now casts the full attack range, steps to inside arm's reach of what
+    it found, and punches along the same heading; `meleeSpotFound` is the reading that says it got
+    there, and it HOLDS under every control.
+
+    `bench/m37-doom/fight.mjs` is the gate: 80 clauses and five new controls. `door-to-own-ceiling`
+    in `bench/m37-doom/specials.mjs` was repointed in the same change — 435 split the expression its
+    needle named, and the rig refused the run (exit 4) rather than reading an unpatched tree.
+
+437. **A hurt monster turned on the reader whatever had hurt it, so there was no infighting.**
+    `P_DamageMobj`'s target block (`p_inter.c:906-915`) sets `target->target = source`; this port
+    set `world.player`. Doom's most recognisable emergent behaviour — a crowd tearing itself apart
+    in a crossfire — was simply absent, and no clause saw it, because the monster still woke, still
+    chased and still fired. All of that happened, at the wrong thing. Every reading added for this
+    is an IDENTITY, not a count of activity.
+
+    The block is four gates and each one changes the answer:
+
+    - **`!target->threshold` is what makes a switch STICKY.** `threshold` is set to `BASETHRESHOLD`
+      (100, `p_local.h:61`) on a switch and counted down one per chase tic by `A_Chase`
+      (`p_enemy.c:680-690`), so a monster already intent on something keeps it for about three
+      seconds. Without it a crowd under fire all converge on whoever shot last, which is the
+      opposite of the mechanism's purpose (`--control the-newest-bullet-wins`).
+    - **A dead target clears the threshold at once rather than counting it down**, so a monster
+      whose quarrel is settled is free immediately. The decrement and the clear are separate
+      failures: a port that takes the threshold but never runs it leaves a monster intent on its
+      first attacker for the rest of the level (`--control a-threshold-that-never-runs`).
+    - **`source != target`**, so a splash does not turn a monster on itself.
+    - **The two `MT_VILE` clauses are transcribed and unreachable here.** Episode one contains no
+      Archvile, counted as `vilesInEpisodeOne` so the zero is a reading rather than an absence of
+      one.
+
+    **A missile's source is its OWNER and never the missile**: `P_DamageMobj (thing, tmthing,
+    tmthing->target, ...)` (`p_map.c`). A port passing the projectile leaves a monster intent on a
+    thing that is about to be removed.
+
+    **`MF_JUSTHIT` is set INSIDE the pain branch, not beside it** (`p_inter.c:920-926`). It is what
+    makes `P_CheckMissileRange` return true at once, so a monster whose pain roll failed gets no
+    bypass — for a baron, four hits in five. This port set it unconditionally
+    (`--control every-hit-fights-back`, which needs TWO needles, because moving a statement is not
+    a substitution: deleting it alone leaves a third world the reading cannot tell from the right
+    one).
+
+    **Two of the four controls were declared wrongly and the runs corrected both.**
+    `everything-blames-the-player` was declared to hold `heldThroughASecondShooter` on the
+    reasoning that a target which never moves is trivially held; that is wrong about this reading,
+    which asks whether the target is the first shooter, and in that world it is the player
+    throughout. `the-newest-bullet-wins` was declared to move `thresholdClearedOnADeadTarget`; its
+    fixture assigns the threshold before the chase tic and the dead-target branch clears it
+    whatever the patch does, so the reading belongs to the other control.
+
+    The count is published in two — `infights` for a monster that turned on another from no target
+    or from another monster, `infightsTurned` for one that was intent on the PLAYER and has now
+    switched away. The second is the figure a reader feels, and one count cannot tell it from two
+    monsters quarrelling in a far room. `bench/m37-doom/fight.mjs` is the gate: 84 clauses.
+
+438. **A reader standing on a ledge collected what lay in the pit below, and a corpse went on
+    collecting.** `P_TouchSpecialThing`'s first two tests are a reach and a health check, and this
+    port had neither:
+
+        delta = special->z - toucher->z;
+        if (delta > toucher->height || delta < -8*FRACUNIT) return;   // out of reach
+        ...
+        if (toucher->health <= 0) return;   // Dead thing touching.
+
+    Measured over three maps before the guard was written: E1M1's rocket launcher sits at z -160
+    where a player at the same x/y stands at -24, and the old code collected it across that
+    136-unit gap. There is exactly one such pair on episode one's first three maps, so the reading
+    is the map's and not a fixture's.
+
+    **The bounds are ASYMMETRIC and neither edge is the other's mirror.** The toucher's whole
+    height above — 56 for a player — and only 8 below, because an item is collected by a body and
+    not by a pair of feet. `Math.abs(delta) > height` is the plausible wrong form and accepts an
+    item 55 units down a hole; `--control reach-by-symmetric-bounds` is that world, and it moves
+    exactly ONE reading. **The real map cannot reach that defect** — its one pair is 136 units
+    down, past even the symmetric bound — so `pickupAcrossALedge` HOLDS under it, and the clause
+    resting on the map alone would pass over it. That is why both edges of both bounds are read
+    from a placed thing as well: 56 collects, 57 does not, -8 collects, -9 does not. A test written
+    `>=` where the original has `>` is wrong only at the edge.
+
+    **The corpse guard needs both arms, and one thing per arm.** The two arms first shared one
+    clip, so under `--control a-corpse-collects` the live arm found it already taken and the
+    reading went to 0 — the control moved both and the clause could not say whether the live half
+    still worked. With a clip each the live figure is 2, which is the sharper reading: the corpse
+    left its clip on the floor. Under the control it is 1, for the opposite reason, and that is
+    declared as a second reading of the same defect rather than as noise.
+
+    **Five clauses in `bench/m37-doom/controls.mjs` went red over a CORRECT engine**, and all five
+    were a loose fixture the strict code found: `p.x = th.x; p.y = th.y` left `p.z` at the SPAWN
+    sector's floor, which is a reader hovering at whatever height the start room happens to be.
+    That was good enough only while nothing tested the vertical. `standOn` resolves the floor
+    through `checkPosition`, and `clipStoodOn`/`stimStoodOn`/`dmStoodOn` are asserted beside the
+    collection — without them a world where that spot is refused reports "the clip was not
+    collected", which is the engine's answer for a rig that never stood anywhere.
+
+    **A sixth fixture failed SILENTLY and only its control said so.** The deathmatch-filter clause
+    asserts that a filtered item is NOT collected, so the hovering player made it pass for the
+    wrong reason — and `--control filter-monsters-only`, which puts the item back, then moved
+    nothing: the guard refused it in both worlds. A clause whose subject is a refusal cannot
+    distinguish "refused by the filter" from "refused by something else", so `dmStoodOn` is
+    asserted beside it. The base run stayed green through all of this; the control sweep is what
+    found it, which is the case for sweeping every control after a change and not only the new
+    ones.
+
+    `bench/m37-doom/fight.mjs` is the gate: 87 clauses and three controls.
+
+439. **Four sites measured a monster's distance with a real Euclidean length where Doom
+    approximates.** `P_AproxDistance` (`p_maputl.c:49-57`) is
+
+        dx = abs(dx); dy = abs(dy);
+        if (dx < dy) return dx+dy-(dx>>1);
+        return dx+dy-(dy>>1);
+
+    and `p_enemy.c` and `p_mobj.c` use it at every site that compares a monster's distance against
+    a threshold: `P_CheckMeleeRange` (`:183`), `P_CheckMissileRange` (`:216`),
+    `P_LookForPlayers`' behind-the-back exception (`:545`) and `P_SpawnMissile`'s travel time
+    (`p_mobj.c:917`). This port used `Math.hypot` at all four, so every monster read as NEARER than
+    Doom thinks it is on a diagonal — it bit and fired from further out.
+
+    **The consequence was measured before the conversion, from outside the engine, with no source
+    edit**: `checkMissileRange` takes its distance as an argument, so both verdicts can be taken off
+    one saved RNG index. Over three maps and 350 tics, **75 of 2,380 firing decisions flip, 3.2%**,
+    and **0 of 2,380 melee-reach tests do**.
+
+    **That zero decides the shape of every clause here.** A sample drawn from the maps agrees in
+    both worlds for the melee threshold, so a census would invert, fire, and verify nothing — the
+    sample has to be chosen by what the change does, which is to move a distance across a fixed
+    threshold. Each fixture is a STRADDLE: a point whose true distance is inside the threshold and
+    whose approximation is outside it, at dy = dx/2 where the overestimate is widest. Each asserts
+    it IS a straddle first, so a later change to either the threshold or the formula cannot leave
+    the clause testing a point both functions agree about. The thresholds are read off the engine
+    rather than written as numbers, because a clause spelling 60 would agree with a port that moved
+    the threshold and the distance together.
+
+    **The overestimate's maximum is 11.80%, which is exactly sqrt(1.25), at dy = dx/2** —
+    maximising `(1 + k/2)/sqrt(1 + k²)` gives `k = 1/2` and `sqrt(1.25)`. The measurement landing
+    on the closed form is what says the transcription is right rather than merely plausible; an
+    earlier hand-check put the maximum at the 45-degree diagonal and got 6.07%, which is the value
+    at `k = 1` and not the maximum.
+
+    **The look fixture measured the map before it measured the rule.** It took the first awake
+    monster, and E1M1's first has no sight line at the straddle offset, so it reported "did not
+    wake" in BOTH worlds and `--control distance-by-hypot` moved only one of its two declared
+    readings. The candidate is now chosen by whether the spot is standable and has a clear line, and
+    `lookSpotFound` is asserted beside the verdict.
+
+    **Two sites are deliberately still `Math.hypot` and neither has a counterpart in the original.**
+    `sightBetween3D`'s `span` is a slope denominator, where `P_CheckSight` uses the intercept
+    FRACTION and no distance at all; and the renderer's seg length answers `R_PointToDist`, which is
+    a real distance in the original too. `P_SlideMove`'s `movelen` (`p_map.c:625`) is the one
+    genuine omission left, and `P_SlideMove` proper is owed as a whole.
+
+    `bench/m37-doom/fight.mjs` is the gate: 90 clauses.
+
+440. **A monster's chase direction is `P_NewChaseDir`'s and not an angle's, and the turnaround is
+    refused everywhere until nothing else is left.** `p_enemy.c:363-489`. The port picked the
+    direction whose angle was nearest the target's and then spiralled outward, which is a plausible
+    invention rather than a transcription (P21). What the original does: one candidate per axis with
+    a ten-unit dead zone; the DIAGONAL of the two first, by its own `diags[]` lookup; then the two
+    axes in an order a `P_Random() > 200` roll may swap; then the direction the monster was already
+    on; then a sweep of all eight in a randomly chosen direction — and at each of those steps the
+    turnaround is excluded, taken only after every other candidate has failed.
+
+    **The defect was measured from outside the engine before the change.** Walking E1M1's 29
+    monsters at the player for 400 tics and counting direction changes that were straight reversals:
+    **339 of 530, 64.0%, against 59 of 539, 10.9%, after.** That is what a reader sees as a monster
+    twitching back and forth at a corner instead of coming round it. The remaining 10.9% is the
+    original's own last-resort turnaround and the case where the monster was on no direction at all,
+    both of which the transcription keeps.
+
+    **The fixtures are spots chosen by how many directions step from them**, found by stepping all
+    eight from a 32-unit lattice over the whole map: 8,009 of E1M1's spots are fully open, 116 have
+    exactly one free direction, 175 have two. An open spot is the only place a route decision is
+    visible at all — every candidate succeeds, so the outcome IS the choice and not the geometry. A
+    one-way spot is the only place the last resort can be reached, and the two-way spot is where the
+    refusal can be read both ways round so neither answer is the sweep's order by luck.
+
+    **The turnaround refusal is read as one geometry twice.** The target is due west in both; the
+    only difference is which way the monster was already facing. Already heading east it keeps going
+    east, AWAY from its target; from no heading at all it turns and goes straight at it.
+
+    **The `||` in the swap test is transcribed with the original's operand order, and that is
+    load-bearing.** `P_Random()` is first (`p_enemy.c:408`), so the roll is read whatever the
+    magnitude comparison says. Putting the comparison first reads identically, takes the swap in
+    exactly the same cases, changes no direction anywhere — and skips the roll on a tall approach,
+    so every later `P_Random` in the game comes from a different place in the table.
+    `--control the-swap-test-reordered` is that world, and **the control first declared it on a WIDE
+    fixture, where both orders read the roll and the clause proved nothing**. It is declared on
+    `tallApproachReads` for that reason.
+
+    **`P_TryWalk` sets `movedir` before it steps, and the angle is taken only if a direction
+    survived.** `P_Move`'s special-line branch clears `movedir` and returns true — "something
+    happened", not "the monster moved" — so an unguarded `DIRS[mo.moveDir]` indexes by -1 there.
+
+    **Two readings hold under the wholesale control by coincidence, and that is recorded rather than
+    quietly dropped.** `routeReads` holds because the invention also rolls its move counter once on
+    success, and `twoWayRefusingNorth` because the angle-nearest order happens to reach the same
+    direction from that spot. A reading that agrees in both worlds is not evidence about either.
+
+    Still owed from the same function's neighbourhood: `A_Chase` turns towards its movement
+    direction by 45 degrees per tic (`p_enemy.c:692-700`) where this port snaps, and `A_Chase`'s
+    active sound consumes a `P_Random` that is not modelled.
+
+    `bench/m37-doom/fight.mjs` is the gate: 99 clauses and six controls —
+    `the-angle-picks-the-direction` (the tree as it shipped, 11% to 64%), `no-turnaround-refusal`,
+    `no-diagonal-refusal`, `no-last-resort`, `no-dead-zone` and `the-swap-test-reordered`, each
+    declaring the subset it moves.
+
+441. **`A_Chase`'s head is four mechanisms and an order, and this port had none of them.**
+    `p_enemy.c:671-775`. The order is `reactiontime`, then the threshold, then the turn, then the
+    shootable-target test — and each of the four was either absent or in the wrong place.
+
+    **The opening test is `!target || !(target->flags & MF_SHOOTABLE)`, not "is there a target".**
+    A monster that kills another holds a pointer to the corpse; Doom looks all round for a player
+    and, failing that, sets `spawnstate` — a monster giving up and standing still. This port tested
+    only for null, so a survivor went on chasing what it had killed for ever. Measured over three
+    maps with half of each level's monsters left holding a dead target, 300 tics: **13 of 15, 44 of
+    47 and 46 of 49 survivors still walking at a corpse, against 0, 0 and 0 after.** This is what a
+    reader reports as enemies milling about ignoring them, and infighting (437) is what made it
+    common. **The reading is the PHASE and not the pointer** — `P_SetMobjState` does not clear
+    `target`, so a census of dead pointers counts the correct behaviour too, and moved by 2 where
+    the phase census moves by 13.
+
+    **`A_Look` passes `allaround: false`, always** (`p_enemy.c:626`). The all-round look is
+    `A_Chase`'s argument. This port had no parameter at all and stood in for it with
+    `mo.health === hp` — "not yet hurt" — which is a different question: it made a monster that had
+    been hurt and healed blind to its own back, and gave a re-looking monster only the 180 degrees
+    in front. `lookForPlayers(world, mo, allaround)` is now the one definition, with the parameter
+    the original carries. **The four-slot `lastlook` rotation collapses because there is one
+    player**, and that is a multiplayer concern rather than a behaviour dropped.
+
+    **A hurt monster's awareness comes from `P_DamageMobj`, not from a longer-sighted `A_Look`.**
+    The clause that covered it was testing the invention: it subtracted a point of health, nulled
+    the target and ran `A_Look`. It is now two readings, and the second is what makes the first mean
+    anything — the look alone must still fail from behind, and the damage must succeed where it did.
+
+    **`P_Move` and `P_TryWalk` set no angle; `A_Chase` turns 22.5 degrees a tic.**
+    `actor->angle &= (7<<29)` snaps down to a multiple of 45 and the adjustment is `ANG90/2`, so a
+    turning monster sits between two directions for a tic and takes two to come round one step.
+    `delta` is a signed `int` over `angle_t`'s wraparound (`p_enemy.c:674`), so the test is the
+    shortest way round. This port snapped the angle the moment a direction was taken.
+    **Asserting the 45-degree grid is what a snapping port passes**, so the pair is read both ways:
+    `turnsOnTheHalfGrid` HOLDS under `--control snap-to-the-direction` and only
+    `offTheFortyFiveGrid` moves. A multiple of 45 is also a multiple of 22.5.
+
+    **The active sound's `P_Random () < 3` is read even though nothing plays a sound.** `P_Random`
+    is one table with one cursor, so a read nobody hears still advances it: dropping it moves every
+    later roll in the game — which pain chance fires, which way a direction sweep searches, what a
+    shotgun does. `world.stats.grunted` counts what would have been heard, so the read is visible
+    rather than silent. `--control no-active-sound-roll` moves `offTheFortyFiveGrid` as a
+    side-effect, and that coupling is the control's point.
+
+    **The order is not cosmetic and a clause caught it.** `mo.reaction <= 0` gates the missile test,
+    so decrementing it after that test instead of at the top delays every monster's first shot by a
+    tic; and the threshold must count down before an early return can skip it. The first draft put
+    the turn and the shootable test above the threshold block, and
+    `thresholdClearedOnADeadTarget` went red over it.
+
+    **What was measured and found FAITHFUL, so it is not to be re-investigated:** the noise alert's
+    call site (`P_FireWeapon`, once, every weapon including the fist), `P_RecursiveSound`,
+    `P_GroupLines`' both-sides line list, the REJECT lookup, and `thing.sector` maintenance in
+    `P_TryMove`. The remaining idle monsters on E1M1 are Doom's own: with the player standing 64 to
+    96 units away and firing, 23 of 29 wake; of the six, three are `MTF_AMBUSH` and blind, and three
+    are out of earshot behind a shut door. The map is fully connected by two-sided lines (182 of
+    182) and the flood reaches 38 of 182 from spawn because 64 of its two-sided lines have a zero
+    opening.
+    **0 of 9 maps draw any shootable thing from a map entry**, so 398 and 407 closed that class.
+
+    `bench/m37-doom/fight.mjs` is the gate: 102 clauses and four controls —
+    `chase-a-corpse-for-ever` (the tree as it shipped), `no-active-sound-roll`,
+    `snap-to-the-direction` and `a-look-that-sees-all-round`.
+
+442. **One application has one picture, and the two tables that decide it are keyed differently.**
+    The desktop shortcut carries `Icon=doom` and resolves through `ICON_BY_NAME` to `WICON_DOOM`;
+    the taskbar button and the start-menu row name a RUNNING program and resolve through
+    `ICON_BY_PROG` in `src/wm/icons.mjs`, which had no `doom` row and fell back to
+    `WICON_PROGRAM`. So the game wore the Freedoom wordmark on the desktop and a generic program
+    box in the taskbar, which a reader meets as the application not being recognised.
+
+    **A program is not a page.** `files` reads `row.exec` off `st.mode & 0o111`, which is false for
+    a row that has not been statted, so `iconForPath` fell past `isProgram` to `WICON_GENERIC` —
+    the blank document — and a `/usr/bin` listing drew every program as a text file. `mjs` is now a
+    row in `ICON_BY_EXT`, because an extension answers without a stat and the picture has to be
+    right before the mode is known.
+
+    **`kindOf` already answered `APP` and that half was right** (409): the Type cell tests
+    `row.argv` before `row.format`, so a launcher reads as an application and not as its bytes.
+    What was wrong was only the artwork, in the two places keyed by program name and by extension.
+
+    `scripts/mkicons.py --check` and `src/wm/icons.mjs`'s `selfTest` are unchanged by this —
+    `{drawn: 12, limit: 11}` before and after — because no icon id was added, only two rows
+    pointing at ids that already had artwork.
+443. **A fixed-point conversion is not a unit conversion, so `P_CheckMissileRange`'s `>>= FRACBITS`
+    became a divide-by-64 and every monster fired as though it were sixty-four times closer.**
+    Doom's expression is: subtract 64 from the distance, subtract another 128 when the monster has
+    no melee state ("no melee attack, so fire more"), convert fixed point to map units with
+    `dist >>= FRACBITS`, halve for the Lost Soul, Spiderdemon and Cyberdemon, clamp to 200, and
+    refuse the shot on `P_Random() < dist`. So the chance of firing is `(256 - dist) / 256`:
+    certain at point blank, about one opportunity in five at 200 units and beyond.
+    **This port holds map units already**, because nothing here is fixed point — so the shift has
+    no work to do and transcribing it as `>> 6` divided every distance by 64. A monster 1,200 units
+    away read as 18 and fired on 93% of its opportunities against Doom's 22%. The halving was
+    invented in the same pass and applied to any monster with a melee attack, where Doom applies it
+    to three named types.
+    **What a reader sees is not a fire rate.** Measured on E1M1 with the player standing on the
+    spawn: three monsters 1,171 to 1,247 units away, facing the player down an open courtyard, took
+    30 of the player's health before the player had moved. The report was being damaged by nothing,
+    then being shot by enemies that cannot be seen but can see the player — which is accurate. At
+    1,200 units a monster is about six pixels tall, so it is drawn and unreadable, and the sightline
+    is real: an independent crossing count over every linedef found 0 solid walls on each of the
+    three lines, against 4 on a line the sight test correctly refuses.
+    **The sight test was the first suspect and was exonerated by measurement.** The first counter
+    written to check it read `L.back`, a field the parser does not publish — the linedefs are
+    `right` and `left` — so every crossing counted as solid and the instrument reported 8, 11 and 12
+    walls on lines that have none. A counter whose field name is wrong reports a plausible number,
+    which is 353's shape one level out; what caught it was the two-sided count being zero on every
+    row, a reading the map cannot produce.
+    **The clause is the ratio and not the rate.** A wrong shift keeps the shape — near still fires
+    more readily than far — so a clause asserting only that close monsters fire more holds in both
+    worlds. `bench/m37-doom/fight.mjs` asserts point blank against across-the-level as a factor of
+    four, that Doom's clamp makes 200 units and 2,000 the same roll, and
+    `--control missile-range-shifted` moves all three.
+
+444. **A map's REJECT table is part of what the map means, and the engine did not read it — but
+    reading it changed no reading on E1M1, and that is the honest half.**
+    `P_CheckSight` consults REJECT before it looks at a single line: one bit per ordered pair of
+    sectors, `looker * numsectors + target`, and a set bit answers no with no geometry at all. The
+    table is not required to be symmetric and a builder may set a bit the geometry alone would not
+    justify, which is why it is the map's data and not an optimisation a port may skip.
+    Freedoom's E1M1 ships 4,141 B for 182 sectors — exactly `ceil(n*n/8)`, a complete table —
+    refusing 23,490 of 33,124 pairs, and `readLevel` discarded the lump.
+    **It fixed nothing, measured.** From the spawn, 43 of 46 monsters are now rejected outright
+    where before each cost a full sight test — but there is NO pair REJECT refuses while the
+    geometry permits, sampled over every sector a monster stands in, so the verdicts agree
+    everywhere and a standing player takes the same 21 health over 200 tics with the table and
+    without it. The three monsters that shoot a player at the spawn are permitted by the table, by
+    the geometry and by the field-of-view test, and are drawn at 6x8 px at 1,200 units: that is
+    Freedoom's map, not a defect. The table is read because `P_CheckSight` reads it.
+    **The clause with teeth is the length guard, and it needed a world the WAD does not supply.**
+    A short lump read anyway indexes past the end, where the byte is `undefined` and
+    `undefined >> k & 1` is 0 — so the table is honoured for the pairs its bytes cover and silently
+    permissive for every pair after them, making a monster's sight depend on where its sector falls
+    in an array order no reader can see. Measured: half a real table rejects 11,424 pairs rather
+    than refusing to be used. `rejectTableFor` is the one place the test lives and
+    `--control reject-read-short` patches that function, because a probe re-applying the test
+    locally would assert against its own copy and pass over an engine whose guard was deleted.
+    **It exposed a latent fixture defect, which is the second finding.** Sight did not read a
+    sector before this, so three fixtures in `bench/m37-doom/fight.mjs` teleported the player
+    without updating `sector` and no clause could see it. With the table in, those fixtures asked
+    about the room the player had left and six clauses went red over correct code. The engine was
+    never wrong — `tryMove` sets `sector` on every move and the frame loop re-reads it — so a
+    fixture that moves a thing owes what `tryMove` does.
+
+445. **A monster wakes by EAR as well as by eye, and this port had no sound at all — so half of
+    E1M1 stood still through a firefight beside it.**
+    `P_FireWeapon` ends with `P_NoiseAlert (player->mo, player->mo)`, so every shot of every
+    weapon floods sound out of the player's sector; `P_RecursiveSound` carries it through each open
+    two-sided line; and `A_Look` reads `actor->subsector->sector->soundtarget` BEFORE it looks at
+    anything. A monster in earshot takes that target with no sight test. Without it a monster woke
+    only by seeing the player, which a reader reports as enemies standing doing nothing.
+    **Measured on E1M1.** A sweep of 787 standable spots: one shot wakes 12.2 monsters on average
+    that sight alone would not. At the loudest, sector 19 at 1088,1624, a silent player wakes 0 and
+    one pistol shot wakes 7, all by ear. A shot from the spawn reaches 58 of 182 sectors, so it is
+    part of the map and not an alarm over all of it.
+    **Three details are the mechanism and not decoration.** Sound crosses an OPENING, so a shut
+    door stops it and the same door open does not — the test is `P_LineOpening`'s, and
+    `--control sound-ignores-doors` removes it, whereupon the flood reaches all 182 sectors
+    including 21 with no headroom at all. `ML_SOUNDBLOCK` costs one hop and a second stops it,
+    which is how a mapper seals a vault without sealing it visually. And `validcount` is what makes
+    the recursion settle: a sector is re-entered only when this flood reached it by a quieter route
+    (`soundtraversed <= soundblocks + 1`), so two sectors sharing two lines do not bounce.
+    **`MTF_AMBUSH` is the mapper's own exception and it is not a detail here**: 24 of E1M1's 46
+    monsters carry the deaf bit, so ignoring it changes half the map's behaviour while leaving
+    every sighting-based clause green. `--control deaf-monsters-hear` is that world.
+    **The alert is placed after the ammunition is spent and before the shot resolves**, because a
+    refused shot makes no noise — a player out of ammunition does not give their position away.
+    **The sound state lives on the world and not the sector.** Doom mutates `soundtraversed`,
+    `validcount` and `soundtarget` on a sector; a level here is read-only data shared between
+    worlds, so the three are parallel arrays by sector index beside the world's other mutable half.
+    **One clause threshold is skill-dependent and says so.** The sweep that chose the fixture ran
+    at skill 3 and counted 21 hearers without sight; the rig builds at `SKILL_DEFAULT` and counts
+    6. Both are correct readings of different monster sets, so the clause is written against the
+    rig's own figure with the other recorded beside it.
 
 446. **The program import allowlist stopped having one entry, and seven places in the tree said it
     had one.** A view module is named there so two programs can draw one picture from one

@@ -9,12 +9,55 @@ import {
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
-  WICON_SEARCH,
+  WICON_SEARCH, WICON_DOOM,
   WEV_CLIENT, clientBoxAt, pointerAt,
+  WKEY_UP, WKEY_DOWN,
 } from "../abi.mjs";
 
 const ENC = new TextEncoder();
 const DEC = new TextDecoder();
+
+/* ---- WHAT A KEY THAT IS NOT BYTES LOOKS LIKE ON A PTY
+ *
+ * A window delivers an arrow as a `WKEY_*` (constraint 299); a pty carries bytes and nothing else.
+ * `src/bin/term.mjs` is the one writer of the translation and `src/bin/sh.mjs`'s line editor the
+ * one reader, and they are two processes with no module in common — so the pair lives HERE, which
+ * both get as `env.std` at run time, rather than in either of them. A program may not import the
+ * other's table however it is published (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs`).
+ *
+ * THE ENCODING IS ECMA-48'S AND NOT THIS PROJECT'S <https://www.ecma-international.org/wp-content/
+ * uploads/ECMA-48_5th_edition_june_1991.pdf §8.3.22 CUU / §8.3.19 CUD>: CSI is ESC `[`, and the
+ * final byte is `A` for up and `B` for down. It is spelled as the standard spells it so a reader
+ * who knows a terminal is not surprised, and so these bytes mean the same thing to anything else
+ * that ever reads this pty.
+ *
+ * TWO KEYS AND NO MORE. Every other keysym is dropped by `term`, because the shell's editor is
+ * append-only — it has no cursor inside the line for Left, Home or Delete to move (`rawLine` in
+ * `src/bin/sh.mjs`) — and a key translated into bytes nothing acts on is a keystroke the reader
+ * cannot see arrive or fail.
+ */
+
+/** CSI, the two bytes every sequence here opens with. */
+export const CSI = Object.freeze([0x1b, 0x5b]);
+
+/** The final byte per keysym. The table is the fact; the two functions below are its directions. */
+const CSI_FINAL = Object.freeze({ [WKEY_UP]: 0x41, [WKEY_DOWN]: 0x42 });
+
+/** The bytes for a keysym, or `null` for one this convention does not carry. */
+export function csiForKeysym(sym) {
+  const final = CSI_FINAL[sym | 0];
+  return final === undefined ? null : new Uint8Array([...CSI, final]);
+}
+
+/** `csiForKeysym`'s declared inverse, over the FINAL BYTE a sequence ended with: the keysym it
+ *  stands for, or 0. Takes the final rather than the whole sequence because the reader is a byte
+ *  machine that has already consumed CSI and any parameters by the time it has one. */
+export function keysymForCsiFinal(final) {
+  for (const [sym, f] of Object.entries(CSI_FINAL)) {
+    if (f === (final | 0)) return Number(sym);
+  }
+  return 0;
+}
 
 /**
  * THE DESKTOP'S ICON COLUMN IS THE LEFT EDGE: cells fill down the first column before the second
@@ -515,6 +558,11 @@ export const ICON_BY_EXT = Object.freeze({
   md: WICON_TEXT,
   png: WICON_IMAGE,
   rgba: WICON_IMAGE,
+  /* A program is not a page. `row.exec` is read off `st.mode & 0o111` and is false for a row that
+   * has not been statted, so a `/usr/bin` listing fell through `isProgram` to `WICON_GENERIC` --
+   * the blank page -- and a reader met the game filed as a document. The extension answers without
+   * a stat, so this row is what makes the picture right before the mode is known (442). */
+  mjs: WICON_PROGRAM,
 });
 
 /**
@@ -572,6 +620,7 @@ export const ICON_BY_NAME = Object.freeze({
    * Inspector's launcher names it, and the name describes the PICTURE rather than that program --
    * a second observability tool gets the same row rather than a second icon. */
   "system-search": WICON_SEARCH,
+  doom: WICON_DOOM,
 });
 
 /** The icon id a `.desktop` entry's `Icon=` names, or `null` for a name this ABI cannot draw. */
@@ -606,6 +655,10 @@ export const ICON_ART = Object.freeze({
   [WICON_COMPUTER]: "computer",
   [WICON_TRASH]: "user-trash",
   [WICON_SEARCH]: "system-search",
+  /* Freedoom's own `M_DOOM` wordmark, derived by `scripts/mkdoomicon.mjs` rather than drawn.
+   * id Software's Doom logo is not redistributable, which is the same reason this port ships
+   * Freedoom's data; an icon is as much a redistribution as a sprite is. */
+  [WICON_DOOM]: "doom",
 });
 
 /** The PNG for an icon id, or `null` for an id this table has no artwork for. `null` and not a

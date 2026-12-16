@@ -337,6 +337,32 @@ class Firefox:
         actions.extend({"type": "keyUp", "value": v} for v in reversed(held))
         self.keys(actions)
 
+    def hold_key(self, name: str, ms: int) -> None:
+        """Hold a key DOWN for a measured duration, then release it — one atomic action list.
+
+        `press` puts the keyDown and the keyUp in one `performActions` with nothing between them,
+        so a page that reads key STATE once a frame can see both records in a single poll and
+        conclude the key was never held. That is not a bug in the page: Doom's own
+        `G_BuildTiccmd` reads the current key state at tic time and drops a tap that spans no tic
+        boundary, so a gate pressing that way asks for something the original does not guarantee
+        either. It fails INTERMITTENTLY, because whether the two records land in one task turn is a
+        race — measured against `src/bin/doom.mjs`, which turns once per tic held: 20 presses
+        produced 0 of 25 changed lattice points in one run and 20 of 25 in the next, same tree.
+
+        The pause is INSIDE the action list rather than a `time.sleep` between two calls, so the
+        driver owns the timing and no other input can interleave. The keyUp is in the same list for
+        `held`'s reason: a stuck key poisons every later keystroke in the session.
+        """
+        if name not in KEYS and len(name) != 1:
+            raise BidiError("no BiDi key value recorded for %r; KEYS has %s"
+                            % (name, ", ".join(sorted(KEYS))))
+        value = KEYS.get(name, name)
+        self.keys([
+            {"type": "keyDown", "value": value},
+            {"type": "pause", "duration": max(1, int(ms))},
+            {"type": "keyUp", "value": value},
+        ])
+
     def screenshot(self, path: str | pathlib.Path) -> None:
         out = self.call("browsingContext.captureScreenshot", {"context": self.ctx})
         pathlib.Path(path).write_bytes(base64.b64decode(out["data"]))

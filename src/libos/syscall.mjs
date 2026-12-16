@@ -704,13 +704,18 @@ export function poll(fds, timeoutMs = -1) {
 /* The window calls. A WINDOW IS A FILE DESCRIPTION: there is no `win_read` and no `win_poll`,
    because `read` and `poll` already work on the fd `winCreate` returns. */
 
-/** win_create({title, w, h, owner, x, y}) -> {fd, win}, or a negative errno. TWO RETURNS: the fd
- *  is what this process waits on, and the winid is what ANOTHER process names to parent a window
- *  onto this one (`owner`). */
+/** win_create({title, w, h, owner, flags, x, y}) -> {fd, win}, or a negative errno. Two returns:
+ *  the fd is what this process waits on, and the winid is what ANOTHER process names to parent a
+ *  window onto this one (`owner`).
+ *
+ *  `flags` is the word the call's signature has always carried and which this stub passed as a
+ *  literal 0, so no program could set it even though the kernel read the slot. `WINF_KEY_RELEASE`
+ *  is the only bit (389). */
 export function winCreate(spec = {}) {
   const bytes = PATH_ENC.encode(String(spec.title || ""));
   const r = syscall(
-    SYS_win_create, spec.w | 0, spec.h | 0, spec.owner | 0, 0, spec.x | 0, spec.y | 0, 0, 0,
+    SYS_win_create, spec.w | 0, spec.h | 0, spec.owner | 0, spec.flags | 0,
+    spec.x | 0, spec.y | 0, 0, 0,
     bytes, 0, bytes.length,
   );
   if (r < 0) return r;

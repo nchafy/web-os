@@ -15,6 +15,8 @@
 import {
   EHOSTGONE, EINVAL, ENOENT, EMFILE, ENOMEM, EBUSY, ST_RETURN,
   WEV_BYTES, WEV_KEY, WEV_RESIZE, WEV_DESTROYED, WEV_POINTER, WEV_MAX,
+  WMOD_RELEASE,
+  WINF_KEY_RELEASE,
   WIN_EVENT_CAP, WIN_CAP, SURFACE_BUDGET_PX, SURFACE_MAX_PX, DLOP_BYTES,
   BLUR_OFF_AT, BLUR_ON_AT, blurRingArea,
   WMODAL_NONE, WMODAL_WINDOW, WMODAL_APP, WMODAL_SYSTEM, WMODAL_MAX,
@@ -199,6 +201,10 @@ export class Window {
      *  ordering correction in the window half). The authority that comes with it is stated at
      *  `WinMgr.destroyTree`. */
     this.owner = spec.owner | 0;
+    /* `WINF_KEY_RELEASE`: whether this window asked to be told about key RELEASES (389). Stored
+     * per window rather than globally, because the whole point of the flag is that one program may
+     * have them while every other goes on seeing presses only. */
+    this.wantsKeyRelease = ((spec.flags | 0) & WINF_KEY_RELEASE) !== 0;
     /** Whether the GOVERNOR has taken this window's glass away. Written only by
      *  `WinMgr.governBlur`, and read by nothing else here: the page is told the whole flat set and
      *  draws a cheap fill for it. Not a property a process can set — a program that could ask for
@@ -1846,6 +1852,18 @@ export class WinMgr {
     const leave = ev.type === WEV_POINTER && ((ev.mods | 0) & WPTR_LEAVE) !== 0;
     if (leave && ((ev.mods | 0) & (WPTR_DOWN | WPTR_UP | WPTR_MOVE)) !== 0) {
       this.stats.badPointer += 1;
+      return false;
+    }
+    /* A release reaches only a window that asked, and the gate is here rather than in the page
+     * for constraint 226's reason: the page renders what it is told and decides nothing, so which
+     * windows may be told about a key going up is the kernel's call. The page sends every release
+     * it sees and this drops the ones nobody wants, which keeps `src/wm/winhost.mjs` free of a
+     * per-window policy it would have to be kept in step with.
+     *
+     * Dropped silently and COUNTED: a program that forgot the flag and wonders why it sees no
+     * releases has a number to look at. */
+    if (ev.type === WEV_KEY && ((ev.mods | 0) & WMOD_RELEASE) !== 0 && !w.wantsKeyRelease) {
+      this.stats.releasesDropped = (this.stats.releasesDropped | 0) + 1;
       return false;
     }
     if (ev.type === WEV_KEY || ev.type === WEV_POINTER || ev.type === WEV_WHEEL) {

@@ -14,6 +14,7 @@ AUTHORED = [
     'CLAUDE.md', 'README.md', 'CONTEXT.md', 'PLAN.md', 'MILESTONES.md',
     'docs/CONSTRAINTS.md', 'docs/PRACTICES.md', 'docs/PROCEDURES.md', 'docs/ABI.md',
     'docs/DECISIONS.md', 'docs/GLOSSARY.md', 'docs/LEARNING-MODE.md', 'docs/STYLE.md',
+    'docs/PROGRAMS.md',
     'bench/coep-tiles/README.md', 'bench/m2-attack/README.md',
     'bench/syscall-contention/README.md', 'src/README.md',
     'docs/handoff/CONTINUE-HERE.md',

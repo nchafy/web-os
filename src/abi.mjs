@@ -493,6 +493,22 @@ const INTS = {
   //: key it names differs by platform while the bit does not.
   WMOD_META: 0x8,
 
+  /**
+   * A key record that is a release, not a press. Constraint 389's own stated closure.
+   *
+   * 389 recorded that the window ABI carries a press and no release, so a held direction cannot be
+   * read, and deferred the fix: "a released key is a fact every program would then have to handle
+   * and no other program needs it yet." `src/bin/doom.mjs` needs it now, and the deferral's reason
+   * is what shapes this -- a release is OPT-IN per window (`WINF_KEY_RELEASE`), so a program that
+   * does not ask cannot be handed one. `sh`, `files` and `editor` are unaffected by construction
+   * rather than by review.
+   *
+   * It is a `mods` bit on an ordinary `WEV_KEY` and not a new event type, because a release
+   * carries exactly what a press carries -- the same bytes or keysym, the same modifiers -- and
+   * differs only in direction. A second type would duplicate `keyBytesOf` and `keysymOf`.
+   */
+  WMOD_RELEASE: 0x1000,
+
   /** `mods` on a WEV_WHEEL.
    *
    *  `WWHEEL_PAGE` says the delta is in PAGES rather than the record's normal unit — a reader's
@@ -838,11 +854,23 @@ const INTS = {
   WICON_FILES: 8,
   WICON_COMPUTER: 9,
   WICON_TRASH: 10,
+  WICON_DOOM: 11,
   /* A magnifying glass. The observability window's, and the id is named for the PICTURE and not
    * for that program: the ABI holds an icon set and knows no program names, which is the same
-   * reason `src/libos/std.mjs` owns the `.desktop` `Icon=` mapping and this table does not. */
-  WICON_SEARCH: 11,
-  WICON_LIMIT: 11,
+   * reason `src/libos/std.mjs` owns the `.desktop` `Icon=` mapping and this table does not.
+   * 12 AND NOT 11: slot 11 is `WICON_DOOM`, which was already on main when this branch claimed
+   * the same number. Shipped ABI wins and the unmerged claimant moves. */
+  WICON_SEARCH: 12,
+
+  /**
+   * `win_create`'s FLAGS word, which the ABI has always documented and nothing has ever set.
+   *
+   * `WINF_KEY_RELEASE` asks for `WMOD_RELEASE` records. A window that does not set it is never
+   * sent one, which is what lets a release exist at all without auditing every program that reads
+   * a key.
+   */
+  WINF_KEY_RELEASE: 0x1,
+  WICON_LIMIT: 12,
 
   /* These two are here and not in `src/wm/aero.mjs` because they are a fact BOTH SIDES must
    * agree on: constraint 49 requires the blur governor to account each glass element's BORDER
@@ -1015,6 +1043,7 @@ export const {
   TIOCGPGRP, TIOCSPGRP,
   WEV_BYTES, WEV_TYPE, WEV_MODS, WEV_A, WEV_B, WEV_C,
   WEV_KEY, WEV_RESIZE, WEV_CLOSE, WEV_FOCUS, WEV_DESTROYED, WEV_MAX,
+  WMOD_RELEASE,
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP, WEV_DRAG_DONE,
   WEV_STATE, WEV_ITEM, WEV_CLIENT, DPR_FIXED_ONE,
   WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R, WST_LIMIT,
@@ -1026,7 +1055,9 @@ export const {
   WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_SEPARATOR, WITEM_CONTAINER, WITEM_DISABLED,
   WITEM_CONTEXT, WITEM_TRAY, WITEM_FLAGS_ALL,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM, WICON_TERMINAL,
-  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_SEARCH, WICON_LIMIT,
+  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_DOOM,
+  WICON_SEARCH, WICON_LIMIT,
+  WINF_KEY_RELEASE,
   DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP, DOBJ_FMT_MAX,
   BMP_W, BMP_H, BITMAP_HEADER,
   DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DRAG, DOBJ_WHERE_DROP, DOBJ_WHERE_MAX,
@@ -3313,7 +3344,7 @@ export function selfTest() {
    * reads `NaN`, or a program tests `mods & undefined` and gets 0, with nothing thrown anywhere. */
   const MODS_EXPORTED = {
     WPTR_DOWN, WPTR_UP, WPTR_MOVE, WPTR_CLICK2, WPTR_CLICK3, WPTR_LEAVE,
-    WMOD_SHIFT, WMOD_CTRL, WMOD_ALT, WMOD_META,
+    WMOD_SHIFT, WMOD_CTRL, WMOD_ALT, WMOD_META, WMOD_RELEASE,
     WWHEEL_PAGE, WWHEEL_COALESCED,
   };
   for (const [name, bit] of modsBits) {
@@ -3407,9 +3438,20 @@ export function selfTest() {
   if (!isPinnedRow(WITEM_TRAY | WITEM_MENU) || isTrayRow(WITEM_TRAY | WITEM_MENU)) {
     fail("WITEM_TRAY|WITEM_MENU is not a pinned button");
   }
+  if ((WMOD_RELEASE & (WMOD_SHIFT | WMOD_CTRL | WMOD_ALT | WMOD_META)) !== 0) {
+    fail("WMOD_RELEASE collides with a modifier bit");
+  }
   const icons = [WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
     WICON_TERMINAL, WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH,
-    WICON_SEARCH];
+    WICON_DOOM, WICON_SEARCH];
+  /* The list above is written out by hand, so a new `WICON_*` added to `INTS` and NOT added here
+     leaves every clause below passing over a SHORTER table than the one that exists -- dense,
+     collision-free and correct about eleven of twelve ids. Counting the constants is what closes
+     it, and it is derived from `INTS` by prefix for the reason the `mods` namespace is. */
+  const iconKeys = Object.keys(INTS).filter((k) => k.startsWith("WICON_") && k !== "WICON_LIMIT");
+  if (iconKeys.length !== icons.length) {
+    fail(`the icon list has ${icons.length} rows against ${iconKeys.length} WICON_* constants`);
+  }
   if (new Set(icons).size !== icons.length) fail("two icon ids collide");
   if (Math.min(...icons) !== 0 || Math.max(...icons) !== WICON_LIMIT
     || icons.length !== WICON_LIMIT + 1) {

@@ -125,28 +125,28 @@ const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lessons', 'l
  * rows of the base. A byte constant is a number that goes stale on the next edit to any program,
  * and a harness that fails for that reason teaches a reader to lower it. So both totals are
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
- * and a `stat` of all 115 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
+ * and a `stat` of all 119 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 115
+const BASE_FILES = 119
 /**
  * HOW MANY ENTRIES THOSE TOP DIRECTORIES HOLD ONE LEVEL DEEP, which is a DIFFERENT NUMBER from
  * `BASE_FILES` even while the two coincide.
  *
  * A one-level `ls` counts a nested directory as ONE ROW and does not walk it, so the two are equal
- * only while every nested directory holds exactly one file. `share/archives` is the only nested
- * directory and holds one `.deb`, which is why they agree today; the next nested directory with two
+ * only while every nested directory holds exactly one file. There are two — `share/archives` holds
+ * one `.deb` and `share/doom` one IWAD — which is why they agree today; a nested directory with two
  * files in it separates them, so they stay two constants. The `entries` clause's other term carries
  * it anyway — the copy's listing must equal the BASE's, which is a comparison and not a literal —
  * and `BASE_FILES` gates the two RECURSIVE readings, `chunksDerived` and `identical`.
  *
  * Measured over `USR_ENTRIES` with
  * `node -e "import('./src/kernel/providerfs.mjs').then(…)"`:
- * bin 42, doc 42, icons 11, include 1, lessons 12, lib 2, share 5.
+ * bin 43, doc 43, icons 13, include 1, lessons 12, lib 2, share 5.
  *
  * Both figures track `USR_ENTRIES.length`, so a milestone that installs a program or a manual page
  * moves them. They coincide because every top-level directory holds files rather than directories:
- * `share/archives` is the only nested one and holds a single `.deb`, so its parent counts 5 either
- * way. A second nested directory with two files in it separates them, which is why they stay two
+ * `share/archives` and `share/doom` hold one file each, so `share` counts 5 either
+ * way. A nested directory with two files in it separates them, which is why they stay two
  * constants.
  *
  * A STALE FIGURE HERE FAILS SIX CLAUSES AT ONCE AND NAMES NONE OF THEM. Installing 37 manual pages
@@ -158,7 +158,7 @@ const BASE_FILES = 115
  * `secondCopy`, which is right, while the term that fails is `firstCopy.files`, which it never
  * shows.
  */
-const BASE_TOP_ENTRIES = 115
+const BASE_TOP_ENTRIES = 119
 /** HOW MANY DIRECTORIES THE SEED MAKES: `/home` and the staging root the rename publishes from,
  *  and nothing of the base — `BASE_IN_HOME` in `src/kernel/seed.mjs` is an empty allowlist. The
  *  seed never creates `SEED_DEST` itself; the rename makes it, which is what makes its appearance
@@ -182,14 +182,20 @@ const HOME_XDG = Object.freeze(['.config', '.local/share', '.local/state'])
  *  walk reports and what its `verify` names as missing when the home holds none of the base, where
  *  `BASE_DIRS` is what a ONE-LEVEL `ls` sees — the same two-constant split `BASE_FILES` and
  *  `BASE_TOP_ENTRIES` make, and for the same reason. `BASE_DIRS.length` is 7 here and the measured
- *  figure is 8.
+ *  figure is 9.
  *
  *  M32 MOVED IT FROM 7 TO 8 by adding `/usr/lessons`, and the clause that reads it was CHANGED in
  *  the same edit: it compared `dirsMissing.length`, which `bench/m19a-seed/program.mjs` truncates
  *  at 8 for diagnostics, so eight directories sat exactly on the cap and a ninth would have left
  *  the figure at 8 and the clause passing against whatever this constant said. It reads
- *  `dirsMissingCount` now, which is the real count. */
-const BASE_DIRS_DEEP = 8
+ *  `dirsMissingCount` now, which is the real count.
+ *
+ *  M37 moved it from 8 to 9 by adding `/usr/share/doom`, and that edit is what the warning above
+ *  was written for: the ninth directory is the one the truncated list cannot show. The clause
+ *  failed loudly with `dirsMissingCount: 9` against a constant of 8, which is the reading the
+ *  earlier shape would have hidden. A directory under the base is a row in `USR_ENTRIES`, so this
+ *  constant moves whenever a manifest row introduces a path component that was not there. */
+const BASE_DIRS_DEEP = 9
 /** What the seed REPORTS leaving behind, which is the base's top level with a leading slash. A
  *  seed that copied nothing and said nothing about it cannot be told from a base that mounted
  *  empty, which is why `left` is a published field and not a comment. */

@@ -771,6 +771,13 @@ async function main () {
   if (CFG.liveOnly) {
     const s = await liveDesktop(boot)
     if (s) {
+      /* THE SESSION IS PUBLISHED IN THE LIVE MODE AND ONLY THERE. A driver aiming at something this
+       * desktop DREW has to read the renderer's own record — `entry.surface.runs` — and the host is
+       * the only route to it; `bench/m9-modal/shell.py --answer` clicks the close dialog's buttons
+       * that way rather than restating `ASK_*` geometry it would then have to keep in step.
+       * `?live=1` is already a driver's mode and not the product path (the bare URL carries no
+       * proofs), so this adds no handle to the shipped desktop. */
+      globalThis.M9.live = s
       globalThis.M9.verdict = 'live'
       globalThis.M9.state = 'done'
     }

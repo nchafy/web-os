@@ -107,9 +107,10 @@ async function loadProviders() {
    * path fixed while this control claimed to be scoring the code as it shipped. */
   const needles = [
     // The probe: enter the recovery only for a declaring row. Removed by never entering it.
-    ['    if (provider.rangeOptional === true) {\n      const whole = '
-      + 'await fetchWhole(url, fetchImpl);',
-      '    if (false) {\n      const whole = await fetchWhole(url, fetchImpl);'],
+    /* The probe's recovery now wraps its own `fetchWhole`, so the needle is the `if` alone and
+     * the `try` below it is untouched. It was the two lines together until that fix (391). */
+    ['    if (provider.rangeOptional === true) {\n      /* Wrapped, for the reason the first',
+      '    if (false) {\n      /* Wrapped, for the reason the first'],
     // The read: refuse a non-declaring row, then recover. Removed by refusing unconditionally.
     ['    if (provider.rangeOptional !== true) {\n      throw new FsError("EIO", path,\n'
       + '        `${complaint}. This provider does not declare that its Range may be ignored, '
@@ -176,6 +177,48 @@ try {
     "a 206 whose body is shorter than its own Content-Range is not taken at face value",
     probed.why !== PROBE.OK,
     { why: probed.why, detail: probed.detail });
+
+  /* The recovery's own fetch can fail, and the probe must still answer with a verdict.
+   *
+   * This is a defect that shipped, found by a critic on the combined diff and confirmed here. The
+   * recovery's `fetchWhole` was not wrapped, while the ranged call above it is, so a transport
+   * failure during the recovery rejected out of `probeProvider` with a bare `TypeError`. The
+   * consequence was not a worse message but a different code path: `mountProvider` calls the probe
+   * OUTSIDE a `try`, so the rejection skipped `probeWorthRetrying`'s loop -- which exists for
+   * exactly this failure -- and skipped the refusal that names the provider and the path, leaving
+   * `/usr` refused on the first ask with `EIO: "Failed to fetch"` and nothing saying about what.
+   *
+   * A local `fetchImpl` and not the shared origin above: the fault being measured is the ABSENCE
+   * of a response, which a working server cannot produce. `fetchWhole` sends no `Range`, so the
+   * two requests are told apart by that and the double is faithful to the real sequence. */
+  {
+    const sawRange = [];
+    const refusing = async (_url, init) => {
+      const ranged = Boolean(init && init.headers && init.headers.Range);
+      sawRange.push(ranged ? "ranged" : "whole");
+      if (ranged) {
+        return new Response(new Uint8Array(0), {
+          status: 206, headers: { "Content-Range": "bytes 0-63/4096" },
+        });
+      }
+      throw new TypeError("Failed to fetch");
+    };
+    let got = null, threw = null;
+    try {
+      got = await probeProvider("local", "src/abi.mjs", { want: 64, fetchImpl: refusing });
+    } catch (e) {
+      threw = String((e && e.message) || e);
+    }
+    clause("theProbeAnswersWhenTheRecoveryCannotBeMade",
+      "a transport failure during the recovery is a verdict, not a rejection out of the probe",
+      threw === null && got && got.ok === false && got.why === PROBE.UNREACHABLE,
+      { threw, why: got && got.why, requests: sawRange.join(",") });
+    clause("andTheVerdictNamesBothHalves",
+      "and it names the transport failure and the header that sent it down the recovery",
+      Boolean(got && String(got.detail).includes("Failed to fetch")
+        && String(got.detail).includes("bytes 0-63/4096")),
+      { detail: got && got.detail });
+  }
 
   if (declared) {
     clause("theProbeRecovered",

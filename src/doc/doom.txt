@@ -1,14 +1,17 @@
-doom -- walk a Doom map, drawn one screen column at a time.
+doom -- walk a Doom level, drawn the way Doom drew it.
 
-It reads a real WAD: the lump directory, and then `THINGS`, `LINEDEFS`,
-`SIDEDEFS`, `VERTEXES` and `SECTORS` out of one map. Those five are enough to
-know where the walls are, which side of each is which sector, how high every
-floor and ceiling sits, and where the player starts.
+It reads a real IWAD and renders the way the 1993 engine did: the level's
+`NODES`, `SSECTORS` and `SEGS` are a BSP tree, and the renderer descends it
+front to back, drawing wall columns as it goes and clipping each against a
+list of solid screen ranges. There is no depth buffer. Floors and ceilings
+are not drawn with the walls; they accumulate as visplanes -- one per height,
+flat and light level -- and are filled in a second pass. Sprites are drawn
+last, back to front, clipped against the segments already standing.
 
-It draws walls, portals, floors and ceilings by casting one ray per screen
-column into the sector the eye is in, following each two-sided linedef it
-crosses until it reaches a solid wall. Each segment it crosses reveals a band
-of floor and a band of ceiling, which is what a visplane is, one column wide.
+Light is not computed. Each sector carries a light level, and the renderer
+picks a pre-shaded row out of `COLORMAP` -- 34 rows of 256 bytes over the
+256-colour `PLAYPAL` -- by light and distance. That is why the picture dims
+with depth without anything being multiplied.
 
 The picture reaches the screen the way any process's pixels do -- as a bitmap
 data object blitted onto a window surface, four strips and one draw call to a
@@ -22,81 +25,243 @@ SYNOPSIS
 
 OPTIONS
 
-  -w WAD       which WAD to read, /usr/share/webos1.wad by default
+  -w WAD       which WAD to read, /usr/share/doom/doom1.wad by default
   -m MAP       which map lump to walk, E1M1 by default; case does not matter
   -f MS        milliseconds between frames, 28 by default; 0 turns pacing off
   -s STRIPS    how many strips one frame is split into, 4 by default
   -c MS        how long the process may live, 300000 by default
   -n FRAMES    stop after this many frames; absent means run to the ceiling
+  -k SKILL     0 to 4, Hurt Me Plenty by default, as the menu is
+  -M SENS      mouse sensitivity; see MOUSE above for why its default is not
+               Doom's own 5
 
 It takes no operands. A map name that is not in the WAD is refused by name,
 as is a WAD whose header is not one.
 
+`-f` is not a frame-rate control on its own. One tic of the world runs per
+frame, which is what makes 28 ms Doom's own 35 Hz clock, so `-f 8` draws at
+about 120 fps and also runs the world three and a half times too fast: a door
+that takes 62 tics takes 62 frames. Separating the two needs a tic that runs
+on its own clock while the renderer interpolates between them, which is what
+the later source ports do and is not built here. The renderer has the room --
+it spends about 2.4 ms of a 28 ms frame, and the rest is sleep.
+
 
 KEYS
 
-  up, w        walk forward
-  down, s      walk back
+  up, down     walk forward and back
   left, right  turn
-  ,  .         turn, for a reader whose arrows are taken
-  a  d         step sideways
-  q            quit
+  w  s         walk forward and back
+  q  e         turn
+  a  d  ,  .   step sideways, as Doom's own strafe keys do
+  shift        run, held with any of the above
+  alt          strafe: held, the turn keys step sideways instead
+  space        open a door, work a switch, use what is in front of you
+  1 - 7        select a weapon by slot
+  tab          the automap
+  f            fire
+  x            quit
 
-A key moves the eye for one frame and then stops. The window event ABI
-carries a press and carries no release, so a held key cannot be told from a
-key that is still down: every direction is cleared at the top of each frame,
-and walking is a repeat rather than a hold. Constraint 389 carries the
-measurement. A reader's keyboard sends an auto-repeat while a key is held, so
-holding a direction does walk -- at the keyboard's repeat rate rather than the
-frame rate.
+MOUSE
+
+  move         turn, and walk forward and back
+  left         fire
+  right        strafe: horizontal motion steps sideways and does not turn
+  middle       walk forward
+
+The mouse is the one input with no granularity problem, and on a keyboard-
+only session it is what makes the game feel slow. A key moves the eye for one
+tic and stops, because the window event ABI carries a press and no release,
+so a held key cannot be told from one still down -- constraint 389 has the
+measurement, and holding a direction walks at the keyboard's repeat rate
+rather than the frame rate. A pointer event carries a position instead of a
+held state, so a turn taken from the delta between two samples needs nothing
+the ABI does not already send.
+
+Doom's own bindings are arrows to move and turn, Ctrl to fire, space to use,
+right Alt to strafe, right Shift to run, 1 to 7 for weapons and Tab for the
+map. All of those are honoured here except fire. A modifier is not subject to
+the missing release -- it rides the `mods` word of the event it modifies, so
+run and strafe are exact -- but fire is right Ctrl pressed ALONE, and the
+keysym table has no row for a bare modifier: a Ctrl press on its own reaches a
+program as nothing at all. So fire is on `f` here, and says so rather than
+appearing to be Doom's binding. Constraint 393 carries the reasoning.
+
+What the mouse does not reproduce is the desk. The real driver read a relative
+motion from the mouse itself and never ran out of room; a pointer event here
+is absolute within the window, so a long turn reaches the frame's edge and
+stops. Closing that needs a pointer lock, which no syscall offers.
+
+The turn rate is Doom's formula over a converted unit, and the conversion is
+why `-M`'s default is not 5. `G_BuildTiccmd` reads `mouse_x` in MICKEYS, which
+a DOS driver reported at 200 to the inch; a pointer event carries CSS pixels,
+96 to the inch. Taking the formula's input to be a pixel gave 0.044 degrees
+of turn per pixel -- a quarter turn costing two thousand pixels of travel.
+What the conversion does not recover is the mouse: a 1993 ball mouse counted
+a few hundred to the inch and a modern one counts thousands, and no API says
+which. So the default is chosen against a reference this port can state -- a
+quarter turn costs about the width of the view -- and it is this port's figure
+rather than the original's.
+
+SKILL
+
+`-k` is the skill, and it decides which monsters the map places at all, not
+how hard they hit. Each thing carries flags for the skills it appears on, and
+`P_SpawnMapThing` skips the ones that do not apply along with every thing
+marked multiplayer-only. Both filters were missing, so every monster a map
+defined spawned at once: on E1M1 that is 53 against the 29 Hurt Me Plenty
+places, with 7 of them appearing on no skill at all.
+
+  0  I'm Too Young To Die    fewest monsters, and the player takes half damage
+  1  Hey, Not Too Rough      the same monster set as 0
+  2  Hurt Me Plenty          the default, as the menu's is
+  3  Ultra-Violence          every monster bar the multiplayer-only ones
+  4  Nightmare               the same set as 3; the respawning is not built
+
+A finger is not a mouse here, and that is deliberate. The shell suppresses
+buffered pointer motion while a touch gesture is a scroll, because a finger
+has one drag and the window body spends it on scrolling. So turning by motion
+is mouse-only; on a touchscreen, turn with the keys.
+
+
+MOVEMENT
+
+Movement is Doom's, not a camera's. A step is refused by the same rules the
+game used: the blockmap is searched for nearby lines, each candidate is
+tested against the player's bounding box, and a two-sided line is passable
+only through the opening its two sectors leave. A floor up to 24 units above
+the current one is climbed; higher is refused. Walking into a wall at an
+angle slides along it.
+
+Walking over a trigger line fires it, and `space` works the manual ones.
+Doors open to four units below the lowest neighbouring ceiling, wait, and
+shut; lifts drop to the lowest neighbouring floor and return. A locked door
+is refused by the colour of the key it wants.
+
+A press traces the lines in front of you in order of distance, as
+`PTR_UseTraverse` does. A line with nothing on it is passed through while it
+leaves an opening, so a door behind the step it rests on is still reached; a
+shut gap stops the press, which is Doom's "can't use through a wall".
 
 
 WHAT IT IS NOT
 
-It does not walk a BSP. A real engine reads `NODES` and `SEGS` and descends a
-tree the map's author's node builder wrote; this one searches the lines of the
-sector the ray is in. That is correct and it is linear in the sector's line
-count, so it is free on a map of this size and would not be on one of id
-Software's. Constraint 388 carries where the two cross.
+It is Doom's renderer and its level mechanics. It is not yet Doom.
 
-It draws no textures. The WAD it ships with carries no texture lumps, so a
-wall's colour is derived from the texture name its sidedef names, modulated by
-the sector's light level and the distance. Reading `TEXTURE1`, `PNAMES` and
-the patch lumps is the next piece of work and it is not done.
+There are no actors. Monsters are drawn where the level places them, from
+their first sprite frame, and they do not think, move or attack. Doom's
+state machine is not built.
 
-It draws no sprites and runs no actors. `THINGS` is read for the player's
-start and nothing else moves.
+Items are collected, with Doom's own figures and its own refusals: a clip
+gives ten bullets, a weapon hands over two clips and selects itself, and a
+stimpack at full health is left on the floor rather than destroyed. The keys
+open the doors that ask for them. What is collected is counted and said.
+
+Weapons fire. The fist, pistol, shotgun and chaingun trace a ray with Doom's
+own spread; the rocket launcher, plasma gun and BFG spawn a projectile that
+travels, as the imp's, cacodemon's and baron's fireballs do. A fireball can
+be stepped out of, and it hits a monster standing in the way.
+
+The status bar is a line of text over the bottom of the view, not Doom's
+32-pixel strip of artwork with its digit font and its face.
+
+There is no sound.
+
+
+WHAT IS TRANSCRIBED, AND WHAT IS NOT
+
+Every quantity below is either taken from Doom's own source or marked as this
+port's. The distinction is kept because a figure that merely looks right is a
+new mechanism with its own faults, and those faults arrive looking like the
+subject's. The repository records this as `docs/PRACTICES.md` P21.
+
+Transcribed, with the function that owns each:
+
+  P_Random               the 256-byte table and its index; every chance rolls
+                         against it
+  P_Thrust               forwardmove * 2048 in 16.16, so 0.78 units a tic
+                         walking and 1.56 running
+  P_XYMovement           FRICTION 0xE800, STOPSPEED 0x1000
+  P_MovePlayer           angleturn << 16, which is 3.52 degrees a tic
+  G_BuildTiccmd          the mouse: angleturn -= mousex * 8
+  P_CheckMissileRange    dist - 64, less 128 with no melee, clamped at
+                         200, refused on P_Random() < dist
+  P_GunShot              the angle error, and 5*(P_Random()%3+1) a bullet
+  p_enemy.c attacks      every monster's roll, sides and multiplier
+  P_TouchSpecialThing    what each pickup gives, and what it refuses
+  P_DamageMobj           painchance as a byte, armour by class
+  P_DeathThink           the eye sinking a unit a tic to 6
+  P_Move                 eight directions, and no sliding for a monster
+  P_NoiseAlert           a shot floods sound through open lines; a monster in
+  P_RecursiveSound       earshot wakes without seeing you, ML_SOUNDBLOCK costs
+                         a hop, MTF_AMBUSH monsters stay deaf
+  A_Look                 what the sector heard, before what the monster sees
+  st_stuff.c             the bar's own coordinates
+  info.c                 the psprite chains, with their own per-state tics
+
+This port's, because the original has nothing to transcribe:
+
+  the hold window        Doom has a key release and this ABI does not, so a
+                         held key is inferred from the repeat rate. The rate
+                         is measured rather than chosen; the window around it
+                         is not. Constraint 393 carries the reasoning.
+  the frame interval     28 ms, from this machine's own measurement
+
+Still this port's, where the original DOES have something and it has not been
+taken yet. Each is owed:
+
+  splash damage          a rocket explodes and damages only what it struck.
+                         `P_RadiusAttack` is not built, so the blast has no
+                         radius and firing one at your feet is safe.
+  PSPRITE_VISIBLE        the weapon is placed by how much of it shows, which
+                         is a framing figure. R_DrawPSprite places it from
+                         psp->sy against centeryfrac, which assumes a 168-row
+                         view; this port renders 200 and paints the bar over
+                         the bottom 32. Taking the real formula means
+                         splitting the view, which moves every clause that
+                         measures the picture.
+  MONSTERS               info.c is 967 states and this is their shape rather
+                         than their contents: two standing frames, a doubled
+                         walk, a three-state attack, a flinch, a death run.
+                         What it loses is every state that does not fit that
+                         shape -- the Lost Soul's charge, the Cacodemon's
+                         float, and every A_ action outside the seven named.
+  SIGHT_RANGE            2048 units. P_CheckSight has no range limit at all;
+                         this is a bound on the search and not a behaviour,
+                         but it is still a figure the original does not have.
 
 
 THE WAD IT SHIPS WITH
 
-/usr/share/webos1.wad is generated by `scripts/mkwad.py`, not downloaded: the
-retail map data is id Software's and is not redistributable. It is three
-sectors -- two rooms joined by a corridor, each with its own floor height,
-ceiling height and light level, which is what makes a portal visible as a
-portal.
+/usr/share/doom/doom1.wad is derived from Freedoom, which is BSD-licensed and
+redistributable, by `scripts/trimwad.mjs`. It carries episode one -- nine
+maps -- with the palette, the colormap, the texture directory and the sprites
+those maps need. `scripts/trimwad.mjs --check` re-derives it and compares
+bytes.
 
-It is a valid WAD that the vanilla engine would refuse to play, because that
-engine needs the nodes and this file's `NODES`, `SEGS`, `SSECTORS`, `REJECT`
-and `BLOCKMAP` lumps are present and empty. Constraint 386 carries why.
+It is not Doom's data. Freedoom is a free replacement for it: the engine is
+the same and the art is not id Software's, so the monsters and textures a
+reader sees are Freedoom's. `src/share/doom/PROVENANCE.txt` carries the
+version, the release URL and the checksums of both the source and the derived
+file.
 
-A real WAD plays. `-w` takes any path the filesystem can read, and a 4 MB
-`doom1.wad` copied into the session tree is read in 64 chunks and parsed by
-the same code. The nodes in it are ignored, the textures in it are not drawn,
-and the map is walked.
+`-w` takes any path the filesystem can read, so a reader who owns the retail
+data can point it at `doom.wad` and walk id's own maps with it.
 
 
 WHAT IT REPORTS
 
-On exit: the WAD read and the map walked, with the lump, line, sector and
-thing counts that were found in it; then frames, elapsed milliseconds, frames
+On exit: the WAD read and the map walked, with the lump, linedef, sector,
+thing and node counts found in it; then frames, elapsed milliseconds, frames
 per second, and the mean, 95th percentile and maximum frame time. Render time
 is reported against call time, so the cost of deciding what a frame looks like
 can be told from the cost of handing it over.
 
-Then the shape of the work itself: segments crossed, portals followed, pixels
-written, and columns that reached the portal bound without finding a wall. A
-map whose sectors do not close shows up as open columns and nowhere else.
+Then the shape of the work: segments drawn, subsectors the descent reached,
+visplanes allocated, and wall, plane and sprite pixels counted apart. Two
+silent corruptions are counted because neither raises -- a visplane span
+written over another, which makes a region of the frame vanish while the rest
+stays plausible, and a flat the map names that did not resolve.
 
 The window is 960 by 600 and the surface is 320 by 200, which is mode 13h.
 The page stretches one to the other, so a surface pixel is three device pixels

@@ -17,7 +17,8 @@
 
 import {
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM, WICON_TERMINAL,
-  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_SEARCH, WICON_LIMIT,
+  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_DOOM,
+  WICON_SEARCH, WICON_LIMIT,
 } from "../abi.mjs";
 
 /**
@@ -37,6 +38,11 @@ const ICON_BY_PROG = Object.freeze({
    * and its caption, taskbar button and jump list draw the generic executable, because an
    * `Icon=` in a `.desktop` entry reaches the DESKTOP's row and nothing the shell draws. */
   inspect: WICON_SEARCH,
+  /* The taskbar button and the start-menu row, which are the two places a RUNNING program is
+   * named. Without this row they drew `WICON_PROGRAM` while the desktop shortcut drew the
+   * wordmark from its own `Icon=doom`, so one application had two pictures depending on where a
+   * reader met it (442). */
+  doom: WICON_DOOM,
 });
 
 /**
@@ -88,6 +94,7 @@ export const ICON_NAME = Object.freeze({
   [WICON_COMPUTER]: "Computer",
   [WICON_TRASH]: "Recycle Bin",
   [WICON_SEARCH]: "Search",
+  [WICON_DOOM]: "Doom",
 });
 
 /**
@@ -270,6 +277,34 @@ const DRAWINGS = {
     <circle cx="20" cy="20" r="12.5" fill="#8fa6bd"/>
     <circle cx="20" cy="20" r="10" fill="url(#g-lens-${u})"/>
     <circle cx="16" cy="15.5" r="3.4" fill="#ffffff" opacity=".55"/>`,
+  /* The one drawing here that is not a transcription, and it is worth saying which.
+   *
+   * The desktop's Doom icon IS Freedoom's own `M_DOOM` wordmark, derived from the WAD by
+   * `scripts/mkdoomicon.mjs` -- a real transcription, because a process draws it as pixels. The
+   * shell draws its icons as SVG instead (`DL_BLIT` has no path op, D42), and there is no way to
+   * transcribe a raster wordmark into vectors: an SVG tracing of it would be a drawing OF the logo
+   * rather than the logo.
+   *
+   * So this is a plaque in the shell's own idiom, standing in where the taskbar and the start menu
+   * cannot show the real thing. `docs/PRACTICES.md` P21 is about behaviour and quantities, not
+   * decoration -- but the distinction between "this is the artwork" and "this evokes it" is worth
+   * keeping in the one place the two renderings of a subject disagree.
+   */
+  [WICON_DOOM]: (u) => `
+    <defs>
+      <linearGradient id="g-doom-${u}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#8d2b22"/>
+        <stop offset="1" stop-color="#4a120d"/>
+      </linearGradient>
+    </defs>
+    <rect x="6" y="12" width="36" height="24" rx="3" fill="url(#g-doom-${u})"
+      stroke="#2a0906" stroke-width="1.2"/>
+    <path d="M6 14h36v5H6z" fill="#ffffff" opacity=".12"/>
+    <g fill="#e8c9a0">
+      <path d="M11 20h3v8h-3zM15 20h3v2h-3zM15 26h3v2h-3zM18 22h1v4h-1z"/>
+      <path d="M22 20h3v8h-3zM26 20h3v8h-3zM23 20h5v2h-5zM23 26h5v2h-5z"/>
+      <path d="M31 20h3v8h-3zM35 20h3v8h-3zM32 20h5v2h-5zM32 26h5v2h-5z"/>
+    </g>`,
 };
 
 /** The id to draw for anything unknown. A row whose icon this file does not have must still be
