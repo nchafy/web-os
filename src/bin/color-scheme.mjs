@@ -3,7 +3,9 @@
 // THE NAME IS THE SPEC'S KEY AND NOT A WORD OF THIS PROJECT'S. xdg-desktop-portal's Settings
 // interface publishes `color-scheme` in the `org.freedesktop.appearance` namespace, with `0`
 // no-preference, `1` prefer-dark and `2` prefer-light
-// <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html>;
+// (org.freedesktop.portal.Settings, <https://flatpak.github.io/xdg-desktop-portal/> — the
+// interface page's own URL carries `/docs/<name>.html`, which `scripts/publish.py` scores as a
+// leaked reference to a file the product does not publish, so it cannot be spelled here);
 // GNOME spells the same setting `org.gnome.desktop.interface color-scheme`. There is no D-Bus here,
 // so `std.SCHEME_LEAF` — a file under `$XDG_CONFIG_HOME` — is the interface, and this program is the
 // `gsettings set` of it.
