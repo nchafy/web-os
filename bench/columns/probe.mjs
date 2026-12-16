@@ -245,6 +245,52 @@ const M_RENDER_STATE = {
 };
 
 /**
+ * How many rows a sweep tells a view it drew. `wchan` places its band from it and refuses a
+ * non-finite answer, so it is required rather than defaulted.
+ */
+const DROP_ROWS = 20;
+
+/**
+ * Each view that can draw a table with a column missing, and how to ask it for that table.
+ *
+ * The subject is a frame that genuinely lacks a row. Every division is otherwise carried -- a
+ * column at the table's right edge has a boundary like any other now -- so the fallback path in
+ * `colFrame` is reached only when the drawn column set is smaller than the one the seam rows were
+ * built from. `syscount` drops its four `timedOnly` columns whenever no call in the table is
+ * timed, which is a quiet desktop, and `wchan` withholds `ON` when no row in view names a
+ * resource. `xray`'s table is fixed and it has no entry here, which is why the clause is asked per
+ * view rather than once over the set.
+ *
+ * `syscount` is composed here out of its own published parts rather than read off one call, and
+ * that is the one place this file assembles a view. Its `colBudgetFor` always budgets the full
+ * `COLUMNS`, so the reduced budget is unreachable through it -- `render` is what builds the
+ * reduced one, and what is written here is `render`'s own composition: `colFrame(cols, frame,
+ * right, TEXT_PX - 1)` with `cols` from `columnsFor`, `frame` from `seamFrameOf(box, off, cols)`
+ * and `right` the pane's left edge less the gap, which the metrics publish as `tableRightFor`.
+ * Nothing is re-derived; a second expression for `right` here would be a budget fitted to a width
+ * the view never drew at.
+ */
+const DROPPED = {
+  syscount: (mod, M) => {
+    const cols = mod.columnsFor([{ timed: 0 }], {});
+    return {
+      cols,
+      frame: (w, off) => M.seamFrameFor(w, H, off, undefined, cols),
+      budget: (C, w, off) => C.colFrame(cols, M.seamFrameFor(w, H, off, undefined, cols),
+        M.tableRightFor(w, off), M.TEXT_PX - 1),
+    };
+  },
+  wchan: (mod, M) => {
+    const cols = mod.columnsFor([]);
+    return {
+      cols,
+      frame: (w, off) => M.seamFrameFor(w, H, off, DROP_ROWS, cols),
+      budget: (C, w, off) => M.colBudgetFor(w, H, off, DROP_ROWS, cols),
+    };
+  },
+};
+
+/**
  * A fixture table's seam frame, built the way a view builds one.
  *
  * A hand-written `{ id, pos }` row is a second answer to where a division rests, and under a width
@@ -648,6 +694,55 @@ async function clauses(C, views = {}) {
       starvedByCol.slice(0, 2).join(" | ")
       || `${dragStates} reachable states, every column above ${CLIP_MARK.length} characters`);
 
+    /* ...and the same sweep over a table with a column DROPPED, which is where the frame genuinely
+       lacks a row.
+       Every division is otherwise carried, so the fallback-to-resting path in `colFrame` is
+       unreachable from the full table: a column at the table's right edge has a boundary like any
+       other. A dropped column is the route that is left. The seam rows are built from the view's
+       whole `COLUMNS` at module scope and the budget is given the reduced list, so a row the
+       reduced table has no column for is filtered out and the remaining rows still resolve their
+       own positions and bounds against the full table -- which is the shipping arrangement and not
+       a fixture. Measured on syscount's quiet-desktop table, four of its eight columns dropped: 84
+       reachable states leave `FAIL%` with zero characters when the frame's divisions are only put
+       back in order, and none when the floors are re-applied to them.
+       The clause fails if the view stops dropping anything, because a sweep over a full table here
+       would be the full sweep above under a second name -- a rig that cannot host its subject must
+       refuse it rather than report a clean number. */
+    const drop = DROPPED[v.id] ? DROPPED[v.id](mod, M) : null;
+    if (drop) {
+      const starvedDropped = [];
+      let dropStates = 0;
+      for (const w of WIDTHS) {
+        const ids = drop.frame(w, {}).filter((r) => r.id.startsWith("col:")).map((r) => r.id);
+        const to = (off2, id, which) => {
+          const row = drop.frame(w, off2).find((r) => r.id === id);
+          return row ? { ...off2, [id]: (which === "lo" ? row.lo : row.hi) - row.at } : off2;
+        };
+        for (const first of ids) {
+          for (const a of ["lo", "hi"]) {
+            const reach = [to({}, first, a)];
+            for (const second of ids) {
+              if (second === first) continue;
+              for (const z of ["lo", "hi"]) reach.push(to(to({}, first, a), second, z));
+            }
+            for (const off2 of reach) {
+              dropStates += 1;
+              const thin = drop.budget(C, w, off2).filter((c) => c.chars < COL_MIN_CHARS);
+              if (thin.length) {
+                starvedDropped.push(`${w} ${JSON.stringify(off2)} -> `
+                  + thin.map((c) => `${c.head}:${c.chars}`).join(","));
+              }
+            }
+          }
+        }
+      }
+      clauseThat(`...and no reachable ${v.id} drag starves a column when one is dropped`,
+        drop.cols.length < M.COLUMNS.length && starvedDropped.length === 0,
+        starvedDropped.slice(0, 2).join(" | ")
+        || `${drop.cols.length} of ${M.COLUMNS.length} columns drawn, ${dropStates} reachable `
+        + "states, every column above the mark");
+    }
+
     /* ...and no drag on a section seam starves a column, which no column boundary's own bound can
        prevent: the pane divider moves the table's right edge and carries every `fromRight` anchor
        with it. Asked at the seam's own `lo` and past it, since the clamp is what is being checked
@@ -838,15 +933,23 @@ const CONTROLS = [
       "  for (let i = 1; i <= n; i += 1) {\n    if (at[i] < at[i - 1]) at[i] = at[i - 1];\n  }",
     ]),
     why: "the frame's divisions put back in order but not re-floored, which is the weaker test the "
-      + "box model shipped with. A column anchored at the table's right edge has no boundary of "
-      + "its own, so no frame row names it and `colFrame` reads its division at rest -- while a "
-      + "neighbour dragged into it has actually moved. Measured on xray at 1600 px with "
-      + "`{\"col:RESULT\": 92}`: RESULT one pixel wide and zero characters, the whole column gone, "
-      + "at a position its own bound calls legal",
-    /* The reachable-drag clause alone. Monotonicity is enough to keep every width non-negative, so
-       the pair sweep's own crossing test holds in this world -- a zero-width column is ordered. */
-    moves: VIEWS.map((v) => `...and no reachable ${v.id} drag leaves a column at or under the `
-      + "clip mark"),
+      + "box model shipped with. A division the frame carries no row for falls back to its resting "
+      + "position, so a neighbour cascading into it is measured against a number that has not "
+      + "moved. The route is a DROPPED column: `syscount` withholds its four `timedOnly` columns "
+      + "on a quiet desktop, and the seam rows are built from the whole table, so the budget is "
+      + "given a list the frame has rows beyond. Measured there: 84 reachable states leave "
+      + "`FAIL%` with zero characters, the whole column gone, at positions its own bounds call "
+      + "legal",
+    /* One clause, and the two that are absent are the finding. It was three until the column at the
+       table's right edge gained a boundary of its own: every division is carried now, so the
+       right-edge route this was first measured on -- xray at 1600 px with `{"col:RESULT": 92}`,
+       RESULT one pixel wide -- is unreachable, and the control moved 0 of 3 over a world it could
+       no longer build. `wchan` drops `ON`, which is an INTERIOR column, so its reduced table still
+       has a frame row for every division it budgets and the fallback is never taken there either.
+       The guard is live by one route and the control has to be pointed at that route.
+       Monotonicity is also enough to keep every width non-negative, so the pair sweep's own
+       crossing test holds in this world: a zero-width column is ordered. */
+    moves: ["...and no reachable syscount drag starves a column when one is dropped"],
   },
   {
     name: "no-char-epsilon",
