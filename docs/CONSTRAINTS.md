@@ -7260,3 +7260,27 @@ and
     the kernel touches `self` at module scope BY DESIGN (constraint 1) and a page's inline module
     needs a DOM — and the one in-scope exemption, `src/libos/process.mjs`, names the substring of
     the throw it owes, so a module excused once that starts failing differently still fails.
+
+400. **A count derived once and then SPELLED is a count nothing re-derives, and the sentence saying
+    where it came from is what stops anyone checking.** `bench/m19a-seed/probe.py` asserted
+    `walk.get("files") == 39` under a docstring reading *"39 files is `USR_ENTRIES.length`, not a
+    figure chosen here."* That sentence was true when it was written and is the whole defect: it
+    reads as a derivation and is a literal, so a reader who meets it stops looking. The base is 123
+    rows on this branch, so the clause was wrong by 84.
+    **IT IS WRONG BY A DIFFERENT AMOUNT ON EVERY BRANCH, WHICH IS WHAT MAKES IT A CLASS AND NOT AN
+    INCIDENT.** Reported by the `web-os teaching gaps audit` session and not measured here: the same
+    line is verbatim on its branch with 118 rows, so it is wrong by 79 there against 84 here — one
+    defect, two wrong numbers, neither throwing. The fix is `base_file_count()`, which parses
+    `USR_ENTRIES` at import and REFUSES on a renamed table, on zero `name:` rows and on a duplicate
+    name. Proven capable of failing rather than capable of returning 123: two mutants into the real
+    `src/kernel/providerfs.mjs`, each caught by its own message, tree restored.
+    **AND THE PARSE MUST BE NARROWED TO THE TABLE'S BODY, which is a second false reading the first
+    one hides.** Measured here: a bare `name: "` matches **132** times in
+    `src/kernel/providerfs.mjs` and only **123** of them are `/usr` rows, so an un-narrowed count
+    over-reports by 9 — and the peer reports 127 against 118 on its branch, 9 false positives drawn
+    from a different set of rows. A count taken without narrowing is wrong on both trees, in the
+    same direction, and raises nothing: it would have replaced a literal that was too small with a
+    derivation that is too big, and the clause would have gone green on neither.
+    **This probe is not a registered check, so no sweep said any of it.** `www/m19a.html`'s own
+    `BASE_FILES` is the registered half and it failed loudly the same day (396, 397's company) —
+    the difference between the two is a sweep, not a better comment.
