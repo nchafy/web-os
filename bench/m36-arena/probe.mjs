@@ -41,6 +41,8 @@ import {
   WEV_KEY, WEV_CLIENT, POLLIN, packKeyBytes, WKEY_RIGHT, WKEY_HOME, dprFixed,
 } from "../../src/abi.mjs";
 import * as std from "../../src/libos/std.mjs";
+import { ENOENT } from "../../src/abi.mjs";
+import { procDouble } from "../doubles.mjs";
 import { readFileSync, writeFileSync, mkdtempSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -247,14 +249,15 @@ function stubEnv({ argv, pid = 7, script = [], create = null,
   const WINFD = 5;
   const calls = {
     write: 0, open: 0, readdir: 0, close: 0,
-    create: 0, surface: 0, draw: 0, read: 0, destroy: 0, poll: 0,
-  };
+    create: 0, surface: 0, draw: 0, read: 0, destroy: 0, poll: 0, stat: 0, openRefused: 0};
   const log = {
     out: "", err: "", created: [], surfaced: [], drawn: [], destroyed: [], listed: "", calls,
   };
   const batches = script.slice();
   const env = {
     argv, pid, std,
+    /* `run` arms a SIGUSR1 handler so a colour-scheme switch reaches it. (98) */
+    proc: procDouble(),
     write(fd, bytes) {
       calls.write += 1;
       const s = new TextDecoder().decode(bytes);
@@ -262,7 +265,24 @@ function stubEnv({ argv, pid = 7, script = [], create = null,
       return bytes.length;
     },
     fs: {
-      open(path) { calls.open += 1; log.listed = path; return DIRFD; },
+      /* THERE IS NO SESSION TREE HERE AND THE DOUBLE SAYS SO WITH AN ERRNO. `run` resolves its
+         colour-scheme path through the real `std.sessionDir`, which stats the home directory, and
+         this fake filesystem knows only `/proc/<pid>`. -ENOENT is the answer the kernel would give
+         for a volume with no home, and `sessionDir` takes its documented `BASE_DIR` fallback and
+         names the errno in `why` — so the program runs the branch a fresh volume runs. Answering 0
+         would claim a directory this double cannot then list. (98) */
+      stat() { calls.stat += 1; return -ENOENT; },
+      /* IT ADMITS ONLY THE DIRECTORY IT CAN LIST. Returning one fd for every path was the double
+         being GENTLER than the kernel, not merely narrower: `run` reads its colour-scheme file
+         through the real `std.readScheme`, which then held a fd this fake cannot read and died
+         inside `slurp`. -ENOENT is the documented quiet branch there — no setting, default scheme,
+         empty `why` — and it is the truth about a fake filesystem that holds one directory. (98) */
+      open(path) {
+        calls.open += 1;
+        if (!path.startsWith("/proc/")) { calls.openRefused += 1; return -ENOENT; }
+        log.listed = path;
+        return DIRFD;
+      },
       readdir(fd, cookie) {
         calls.readdir += 1;
         if (fd !== DIRFD) return -8;
@@ -786,12 +806,20 @@ function score(mod) {
      one `/proc` listing, one `win_create`, two `win_surface` (the scale-1 first ask and the page's
      ratio), one `win_read` per batch, one `win_destroy`, two `write`s of the startup lines, and one
      draw per change. Eleven allocations, two frees, two coalesces and three replays happened in
-     between and not one of them is here. */
+     between and not one of them is here.
+
+     THE SCHEME COSTS TWO OF THESE AND THEY ARE LISTED RATHER THAN FOLDED IN. A switchable colour
+     scheme (449) makes every program stat its home to find `$XDG_CONFIG_HOME` and then open the
+     setting, so `stat: 1` and the second `open` are startup's price for it — and the open is
+     REFUSED here, which is the fresh-volume branch and not a fault. They are named because this
+     clause is a price and a price that absorbs new calls silently has stopped being one. */
   clause(
     "the syscalls a driven run spends are the startup's, the window's, and one draw per change",
     driven.log.calls,
-    { write: 2, open: 1, readdir: 2, close: 1,
-      create: 1, surface: 2, draw: 6, read: 5, destroy: 1, poll: 5 });
+    /* The key ORDER is the counter object's own, because the comparison is by serialisation. */
+    { write: 2, open: 2, readdir: 2, close: 1,
+      create: 1, surface: 2, draw: 6, read: 5, destroy: 1, poll: 5,
+      stat: 1, openRefused: 1 });
   clause("a run says where the keys are, and the path it says resolves",
     { said: driven.log.out.includes(std.docPathFor("arena")),
       costs: driven.log.out.includes("0 syscalls"), stderr: driven.log.err,

@@ -24,11 +24,12 @@ THE SETTING ITSELF
 ~/.config/color-scheme, one word on one line: light, dark or auto. Comments
 beginning `#` and blank lines are ignored and the first word wins. It is the
 file xdg-desktop-portal publishes as `color-scheme` in the
-`org.freedesktop.appearance` namespace
-(<https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html>),
-with 0 no-preference, 1 prefer-dark and 2 prefer-light; there is no D-Bus here,
-so the file is the interface. You can read it with `cat` and fix it with
-`editor`, and this window's foot prints its path for that reason.
+`org.freedesktop.appearance` namespace, with 0 no-preference, 1 prefer-dark and
+2 prefer-light; there is no D-Bus here, so the file is the interface. The
+namespace is org.freedesktop.portal.Settings, documented at
+<https://flatpak.github.io/xdg-desktop-portal/>. You can read the file with
+`cat` and fix it with `editor`, and this window's foot prints its path for
+that reason.
 
 An unreadable word is not an error you have to recover from. The scheme falls
 back to light and the reason is reported, so a typo leaves you with a desktop
