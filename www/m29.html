@@ -301,12 +301,22 @@ function drawnLines (entry) {
 /**
  * THE CARET'S DRAWN RECTANGLE, in SURFACE px, or null.
  *
- * FOUND BY ITS INK AND ITS WIDTH, not by its position: it is the only fill in a batch carrying
- * `CARET_INK` — the status plate and the rule above it are two other colours — and it is one CSS px
- * wide. `rects` records the op's own coordinates and not the half-pixel offset a stroke renders
- * with, which is why this can be compared against an arithmetic the page did.
+ * FOUND BY ITS INK AND THEN BY BEING THE LAST OF THEM, not by its position. The caret is a
+ * CELL-WIDE BLOCK filled with `MARK_INK`, and a selection's spans carry the same ink — one
+ * constant, because a caret and a selection are both "where the text is marked" — so the colour
+ * alone is not a discriminator. `src/bin/editor.mjs` pushes the spans and THEN the caret, so the
+ * backwards walk below finds the caret first. This page never drags a selection, but the walk's
+ * direction is what keeps that from mattering.
+ *
+ * ONLY THE FILL IS TAKEN, so an UNFOCUSED caret — which is a `DL_STROKE_RECT` and not a fill — is
+ * null here. Every proof on this page raises the window first (`win-raise` in `openEditor`), which
+ * is what makes that safe; a page that asserted on a caret without the keyboard would read as
+ * "not drawn at all".
+ *
+ * `rects` records the op's own coordinates and not the half-pixel offset a stroke renders with,
+ * which is why this can be compared against an arithmetic the page did.
  */
-const CARET_RGBA = 0x8fd0ffff
+const CARET_RGBA = 0x000000ff
 function caretRect (entry) {
   const rects = entry.surface.report().rects
   for (let i = rects.length - 1; i >= 0; i -= 1) {
@@ -321,7 +331,7 @@ function caretRect (entry) {
  *
  * FOUND BY INK AND THEN BY GUTTER. `BAR_THUMB` is the one colour nothing else in this program's
  * batch uses — the track and the status plate share `FOOT_FILL`, the thumb's leading edge is
- * `INK_DIM`'s, and the caret is `FOCUS_RING`'s — so the two thumbs are the two fills carrying it,
+ * `INK_DIM`'s, and the caret is `MARK_INK`'s — so the two thumbs are the two fills carrying it,
  * and which axis each belongs to is decided by WHICH GUTTER CONTAINS IT rather than by its shape. A
  * test on the shape would read a tall horizontal thumb in a narrow window as the vertical one.
  *

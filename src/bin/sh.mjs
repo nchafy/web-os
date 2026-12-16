@@ -10,6 +10,7 @@ import {
   DT_DIR, ECHO, EINTR, ENOENT, ICANON, O_APPEND, O_CREAT, O_RDONLY, O_TRUNC, O_WRONLY,
   S_IFDIR, S_IFMT, SPAWN_CLOSE, SPAWN_DUP2, SIGNAL_NAME, VEOF, VERASE, VINTR, VKILL, WNOHANG,
   SIGINT, SIGQUIT, SIGTSTP, SIG_HANDLE, SIG_IGN,
+  WKEY_UP, WKEY_DOWN,
 } from "/src/abi.mjs";
 
 const NAME = "sh";
@@ -87,6 +88,11 @@ function makeSession(env) {
      * commands a reader typed ahead. It is a Uint8Array and never a string: a multi-byte character
      * can straddle the cut. */
     pending: null,
+    /* THE LINES THIS SHELL HAS RUN, oldest first, capped at `MAX_HISTORY`. The up arrow walks it.
+     * IN THE SHELL AND NOT IN THE TERMINAL, which is where a terminal emulator would be tempted to
+     * put it: the shell is the only process that knows where a line begins and ends, and a widget
+     * recalling into a prompt it does not own would fight `cat` and `editor` for the keyboard. */
+    history: [],
     pgid: 0,
     exiting: false,
     // A record of what ran, for the proofs: the page cannot see a pipeline from outside.
@@ -808,6 +814,20 @@ const caretOf = (b) => [94, (b + 64) & 0xff];
  *  without limit. Read by BOTH input paths, because they are one rule about one shell. */
 const MAX_LINE = 1024 * 1024;
 
+/**
+ * HOW MANY LINES THE UP ARROW CAN REACH BACK THROUGH.
+ *
+ * A bound and not a tuning: history lives in this process's memory and a shell left open all day
+ * would otherwise grow one entry per command for ever. 200 is bash's own `HISTSIZE` default
+ * <https://www.gnu.org/software/bash/manual/bash.html#index-HISTSIZE>, cited rather than chosen —
+ * a figure measured on this machine would be this machine's typing, not a reader's.
+ *
+ * IT IS NOT WRITTEN TO A FILE. There is no `.bash_history` here: the session tree would have to be
+ * opened, written and fsynced per command, and the one reader of that file would be the shell that
+ * wrote it. A reader who wants a command kept puts it in a script.
+ */
+export const MAX_HISTORY = 200;
+
 const ENC = new TextEncoder();
 
 /** Bytes straight at the terminal, retrying once past an -EINTR for `writePrompt`'s reason
@@ -873,6 +893,54 @@ function completeWord(sh, text) {
 }
 
 /**
+ * KEEP A LINE FOR THE UP ARROW.
+ *
+ * TWO LINES ARE REFUSED AND BOTH REFUSALS ARE BASH'S. A blank line is nothing to recall, and a
+ * repeat of the line already at the end would make the arrow walk through a reader's own
+ * repetitions one press at a time (`HISTCONTROL=ignoredups`
+ * <https://www.gnu.org/software/bash/manual/bash.html#index-HISTCONTROL>).
+ *
+ * THE DROP IS FROM THE FRONT. The oldest line is the one a reader is least likely to want, and the
+ * alternative — refusing to record once full — makes a long session's history frozen at its start.
+ */
+export function remember(sh, line) {
+  const kept = String(line);
+  if (!kept.trim()) return;
+  if (sh.history.length && sh.history[sh.history.length - 1] === kept) return;
+  sh.history.push(kept);
+  if (sh.history.length > MAX_HISTORY) sh.history.splice(0, sh.history.length - MAX_HISTORY);
+}
+
+/**
+ * ONE STEP THROUGH THE HISTORY, as arithmetic: `{at, text, draft}`, or `null` for a step that goes
+ * nowhere.
+ *
+ * `at` IS AN INDEX THAT MAY REACH `history.length`, and that slot is the LIVE LINE rather than a
+ * command — which is what makes the last Down give a reader their half-typed line back instead of
+ * the oldest command or an empty prompt. Past either end is a no-op and NOT a wrap: a reader
+ * holding Up at the top of the list would otherwise be dropped at the bottom of it.
+ *
+ * `draft` IS CARRIED THROUGH rather than written by this function, because the caller's copy is the
+ * one the next step reads and a pure function cannot assign it. It is captured on the step that
+ * LEAVES the live slot and on no other, so walking up three and back down three returns the
+ * original text and not the first command walked past.
+ *
+ * AN EMPTY DRAFT IS A DRAFT. `null` means "none was ever taken", which is why the fallback is `""`
+ * rather than the caller's text: a reader who pressed Up at an empty prompt must come back to an
+ * empty prompt.
+ */
+export function historyStep(history, at, draft, step, typed) {
+  const next = (at | 0) + (step | 0);
+  if (next < 0 || next > history.length) return null;
+  const keep = at === history.length ? String(typed) : draft;
+  return {
+    at: next,
+    text: next === history.length ? (keep === null || keep === undefined ? "" : keep) : history[next],
+    draft: keep,
+  };
+}
+
+/**
  * One line, typed. Answers `{line}`, or `{eof: true}`, or `{intr: true}` for a signal.
  *
  * -EINTR IS A NORMAL RETURN AND NOT AN ERROR (constraint 131): `unInterrupted` absorbs the second
@@ -899,6 +967,42 @@ function rawLine(sh) {
   const dec = new TextDecoder();
   let text = "";
   let tabs = 0;
+  /* WHERE THE UP ARROW HAS WALKED TO, as an index into `sh.history`. It starts PAST THE END, which
+   * is the position meaning "the line being typed" — so the first Up lands on the last command and
+   * the walk needs no separate "have we started" flag. Per call and not per shell: a reader who
+   * abandons a line and gets a new prompt starts from the end again, as bash does. */
+  let histAt = sh.history.length;
+  /* The half-typed line the first Up replaced, so the last Down can put it back. `null` until
+   * there is one, which is distinguishable from an empty draft — a reader who pressed Up at an
+   * empty prompt and walked back down must be given the empty line and not the last command. */
+  let draft = null;
+  /* THE ESCAPE SEQUENCE BEING READ: 0 for none, 1 after ESC, 2 after CSI. A byte machine and not
+   * a regexp, because a sequence can be split across two reads of the master — 64-byte reads and
+   * a three-byte sequence, so the seam is reachable. */
+  let esc = 0;
+  const [ESC_B, CSI_OPEN] = env.std.CSI;
+
+  /**
+   * REDRAW THE LINE AS `next`, erasing what is on screen first.
+   *
+   * ONE ERASE PER CHARACTER AND NOT PER BYTE, which is `VERASE`'s rule above: the terminal advances
+   * its column once per character, so a multi-byte character costs exactly one `ERASE_SEQ`.
+   */
+  const redraw = (next) => {
+    for (let k = 0; k < text.length; k += 1) echoBytes(sh, ERASE_SEQ);
+    text = next;
+    if (text) echoBytes(sh, ENC.encode(text));
+  };
+
+  /** Up (-1) or Down (+1) through the history. Answers nothing; it redraws or it does not. The
+   *  ARITHMETIC is `historyStep`'s, which is pure and asserted; this is the I/O around it. */
+  const recall = (step) => {
+    const got = historyStep(sh.history, histAt, draft, step, text);
+    if (!got) return;
+    histAt = got.at;
+    draft = got.draft;
+    redraw(got.text);
+  };
 
   /**
    * ONE LINE OUT OF A BUFFER, AND WHATEVER CAME AFTER IT IS KEPT FOR THE NEXT PROMPT.
@@ -916,6 +1020,33 @@ function rawLine(sh) {
   /** One byte of input. A result ends the line; `null` means keep reading. */
   const feed = (bytes, i) => {
     const b = bytes[i];
+    /* ---- AN ESCAPE SEQUENCE, CONSUMED WHOLE -------------------------------------------------
+     *
+     * BEFORE EVERY OTHER TEST, because the bytes inside one are ORDINARY CHARACTERS: the `[` and
+     * the `A` of an up arrow are printable, so a parser that ran after the printable branch would
+     * type `[A` into the line it was meant to recall.
+     *
+     * A BYTE THAT IS NOT `[` AFTER ESC FALLS THROUGH RATHER THAN BEING EATEN. Escape is a real key
+     * on this keyboard (`bytesForKey` sends 27 for it), so a reader who presses it and then types
+     * would otherwise lose the character after it — the sequence is abandoned and the byte is
+     * offered to the rest of this function, which is where a lone ESC was already dropped.
+     *
+     * THE PARAMETER BYTES ARE CONSUMED AND NOT READ. `term` sends no parameters, and a sequence
+     * from anything else that does is still swallowed rather than typed, which is the whole of what
+     * this reader owes it. */
+    if (esc === 1) {
+      esc = 0;
+      if (b === CSI_OPEN) { esc = 2; return null; }
+    } else if (esc === 2) {
+      // 0x30..0x3f are ECMA-48's parameter bytes; anything from 0x40 up is the final byte.
+      if (b >= 0x30 && b <= 0x3f) return null;
+      esc = 0;
+      const sym = env.std.keysymForCsiFinal(b);
+      if (sym === WKEY_UP) recall(-1);
+      else if (sym === WKEY_DOWN) recall(1);
+      return null;
+    }
+    if (b === ESC_B) { esc = 1; return null; }
     if (b !== TAB) tabs = 0;
     if (b === LF || b === CR) {
       echoBytes(sh, CRLF);
@@ -1063,6 +1194,10 @@ function interactive(sh) {
       // A signal discarded the half-typed line; `rawLine` has already drawn the caret and the
       // newline, so the next prompt starts clean.
       if (got.intr) continue;
+      /* REMEMBERED BEFORE IT RUNS, so a command that hangs or kills this shell is still the one
+       * the next prompt's Up arrow offers. Only the EDITED path records: the cooked path is a
+       * pipe or a script, where there is no arrow key and nothing to recall into. */
+      remember(sh, got.line);
       if (!sh.exiting) runLine(sh, got.line);
       continue;
     }

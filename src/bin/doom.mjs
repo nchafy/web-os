@@ -335,7 +335,7 @@ export function rejectBytesNeeded(nSec) {
 }
 
 /**
- * The REJECT lump a level may use, or `null` (396).
+ * The REJECT lump a level may use, or `null` (444).
  *
  * **The length test lives here and nowhere else.** A table for `n` sectors needs
  * `ceil(n*n/8)` bytes and some WADs ship an empty or stub REJECT deliberately. Reading a short one
@@ -535,7 +535,7 @@ export function readLevel(wad, mapName) {
    * `P_CheckSight` consults it BEFORE any geometry and answers no on a set bit, so it is not only
    * an optimisation -- a map's REJECT is part of what the map means, and a builder may set a bit
    * that the geometry alone would not justify. Freedoom's E1M1 rejects 23,490 of its 33,124 pairs,
-   * so an engine that skips it runs a different map (396).
+   * so an engine that skips it runs a different map (444).
    *
    * **A short lump is ignored whole rather than read partially.** A table for `n` sectors needs
    * `ceil(n*n/8)` bytes, and some WADs ship an empty REJECT deliberately; reading past the end
@@ -2946,7 +2946,7 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
     // stacked. Doom's `P_SectorActive`.
     active: new Map(),
     spent: new Set(),                 // once-only lines that have fired
-    /* Sound, as `P_RecursiveSound` floods it (397). Three parallel arrays by sector index and a
+    /* Sound, as `P_RecursiveSound` floods it (445). Three parallel arrays by sector index and a
      * counter, because the level is read-only data shared between worlds and Doom's own fields
      * (`soundtraversed`, `validcount`, `soundtarget`) live on a sector it may mutate. `validCount`
      * is the generation stamp that makes a flood forget the previous one without clearing. */
@@ -4880,7 +4880,7 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
       frame: info.stand[0],
       target: null,
       /* `MF_AMBUSH`, set from the thing's own `MTF_AMBUSH` bit by `P_SpawnMapThing`. A deaf
-       * monster ignores a gunshot it would otherwise hear and must see the player itself (397).
+       * monster ignores a gunshot it would otherwise hear and must see the player itself (445).
        * The mapper's flag, so it is read per thing and never per type. */
       deaf: (th.flags & MTF_AMBUSH) !== 0,
       reaction: info.reaction,
@@ -5080,7 +5080,7 @@ export const MISSILE_RANGE = 2048;
 export const SIGHT_EYE_FRACTION = 0.75;
 
 /**
- * `P_CheckSight`'s own first test: the map's REJECT table (396).
+ * `P_CheckSight`'s own first test: the map's REJECT table (444).
  *
  * A set bit means the two sectors cannot possibly be connected, and Doom returns false without
  * looking at a single line. The index is `looker * numsectors + target`, and the order is the
@@ -5382,7 +5382,7 @@ export function doAction(world, mo, action) {
   if (!player) return;
 
   if (action === "look") {
-    /* `A_Look` asks what it HEARD before it looks (397).
+    /* `A_Look` asks what it HEARD before it looks (445).
      *
      * The order is the original's and it matters: a monster whose sector the last gunshot reached
      * takes that target without any sight test at all. A DEAF monster -- `MTF_AMBUSH`, which a
@@ -5767,7 +5767,7 @@ export function noiseAlert(world, target, emitter) {
  * the REFUSAL. So the chance of firing is `(256 - dist) / 256`: point blank is certain, 200 units
  * and beyond is about one opportunity in five.
  *
- * The shift is the correction (395). `dist >>= FRACBITS` in the original converts fixed point to
+ * The shift is the correction (443). `dist >>= FRACBITS` in the original converts fixed point to
  * map units, and this port already holds map units -- so transcribing the shift as `>> 6` divided
  * every distance by 64 and turned a monster 1,200 units away from a 22% chance into a 94% one.
  * Measured on E1M1: three monsters across the courtyard, with a real open sightline and no wall
@@ -5874,7 +5874,7 @@ export function attackPlayer(world, mo) {
   }
   /* A monster that throws a PROJECTILE throws one, and does not trace. `A_TroopAttack`,
    * `A_HeadAttack` and `A_BruisAttack` all call `P_SpawnMissile`; tracing them made a fireball
-   * undodgeable, which is the difference between Doom and a shooting gallery (395). */
+   * undodgeable, which is the difference between Doom and a shooting gallery (443). */
   const kind = MONSTER_MISSILE[mo.type];
   if (kind) {
     if (!sightBetween3D(world.level, mo, player)) return { hit: false, why: "no line" };
@@ -6482,7 +6482,7 @@ export function fireWeapon(world, player, inChain = false) {
   }
   if (w.ammo) player.ammo[w.ammo] -= cost;
 
-  /* `P_FireWeapon` ends with `P_NoiseAlert (player->mo, player->mo)` (397), so the alert is per
+  /* `P_FireWeapon` ends with `P_NoiseAlert (player->mo, player->mo)` (445), so the alert is per
    * SHOT and per weapon -- including the fist, which is in `P_FireWeapon` like everything else.
    * It is here, after the ammunition is spent and before the shot resolves, because a refused
    * shot makes no noise: a player out of ammunition does not give their position away. */

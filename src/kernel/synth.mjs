@@ -2,9 +2,12 @@
 // pair of pure functions over a relative path, `lookup` and `list`, and a new generated FILE is a
 // row in a table.
 //
-// THE ONE INVARIANT: a generated filesystem is read-only, and refuses every mutation with a single
-// configured errno. Not in `src/fs/` because it reads live kernel state, so it is not a total
-// function over its input and `fsfuzz.py`'s purity lint would reject it.
+// THE DEFAULT IS READ-ONLY, and a mount that wants otherwise hands over a BACKING STORE. Every
+// mutation is refused with a single configured errno unless `mut` is supplied, and `mut` is the
+// mount's to pass: `/usr`, `/etc` and `/bench` are the same class as `/proc` and `/dev`, so
+// writability cannot be a property of this file (397). Not in `src/fs/` because it reads live
+// kernel state, so it is not a total function over its input and `fsfuzz.py`'s purity lint would
+// reject it.
 
 import { fnv1aString, NAME_MAX } from "../abi.mjs";
 import { DIR, FILE, LINK, FsError, splitPath } from "../fs/vfs.mjs";
@@ -34,6 +37,13 @@ function node(raw) {
     content: raw.content,
     target: raw.target,
     size: raw.size,
+    // MILLISECONDS, as `writeStat` multiplies them to nanoseconds, and 0 where a generator names
+    // none — which is every generator but a writable backing store, so `/proc` and `/dev` are
+    // unchanged. Without them `utimes` on a writable mount succeeds and is unreadable, which is a
+    // verb that silently does nothing.
+    atime: raw.atime || 0,
+    mtime: raw.mtime || 0,
+    ctime: raw.ctime || 0,
     // Content changes between one read and the next. See `#info`.
     volatile: raw.volatile === true,
   };
@@ -60,14 +70,27 @@ export class SynthFS {
    *  `sinks` is the set of relative names that may be opened for WRITING, and it exists for one
    *  row: `/dev/null`. The bytes go nowhere — the description is `makeSink`, with no object and no
    *  lifetime behind it — which is why a sink is not a character device (constraint 211). Default
-   *  empty, so every other generated mount refuses every write. */
-  constructor({ name, lookup, list, mutErrno = "EROFS", sinks = [] }) {
+   *  empty, so every other generated mount refuses every write.
+   *
+   *  `mut` IS THE BACKING STORE, AND IT IS WHAT MAKES A MOUNT WRITABLE (397). Default null, so
+   *  `/proc` and `/dev` pass nothing and refuse everything as before. The store owns the bytes and
+   *  the names; this class owns the refusals and the record shape. The verbs it must answer are
+   *  `bytesOf`, `writeAt`, `truncate`, `create`, `mkdir`, `rmdir`, `unlink`, `rename`, `chmod`,
+   *  `chown` and `utimes`, each throwing `FsError` rather than returning a code: `calls.mjs` and
+   *  the `F_SYNTH` ops row both run them inside `errnoOfFsError`.
+   *
+   *  THE STORE MUST BE THE SAME OBJECT `lookup` AND `list` READ, or a write lands somewhere no
+   *  read can see it. Nothing here can check that — `lookup` is a closure — so it is the mount's
+   *  obligation, which is why `src/kernel/providerfs.mjs` builds all three from one `ProviderTree`.
+   */
+  constructor({ name, lookup, list, mutErrno = "EROFS", sinks = [], mut = null }) {
     this.name = name;
     this.dev = 0;
     this.#lookup = lookup;
     this.#list = list;
     this.#mutErrno = mutErrno;
     this.#sinks = new Set(sinks);
+    this.#mut = mut || null;
   }
 
   #lookup;
@@ -75,6 +98,8 @@ export class SynthFS {
   #mutErrno;
 
   #sinks;
+
+  #mut;
 
   setDev(dev) {
     this.dev = dev | 0;
@@ -122,9 +147,9 @@ export class SynthFS {
       uid: n.uid,
       gid: n.gid,
       size,
-      atime: 0,
-      mtime: 0,
-      ctime: 0,
+      atime: n.atime,
+      mtime: n.mtime,
+      ctime: n.ctime,
       target: n.target,
     };
   }
@@ -184,7 +209,17 @@ export class SynthFS {
      * opens with O_WRONLY|O_CREAT|O_TRUNC, so `echo hi > /dev/null` would still answer EROFS. The
      * row EXISTS, so creating it is satisfied by finding it, and truncating something that keeps no
      * bytes is a no-op. */
-    if (!isSink && (opts.create || opts.wantW)) throw new FsError(this.#mutErrno, rel);
+    if (!isSink && !this.#mut && (opts.create || opts.wantW)) {
+      throw new FsError(this.#mutErrno, rel);
+    }
+    /* A WRITABLE MOUNT CREATES THE ROW *BEFORE* THE LOOKUP, because `#need` is what turns a miss
+     * into ENOENT and `O_CREAT` is the caller saying a miss is not an error. `dirOk` is excluded:
+     * `O_CREAT|O_DIRECTORY` would otherwise leave a FILE row behind and then refuse it ENOTDIR. */
+    if (this.#mut && opts.create && !opts.dirOk) {
+      const had = !!this.#lookup(rel);
+      if (had && opts.excl) throw new FsError("EEXIST", rel);
+      if (!had) this.#mut.create(rel, opts.mode);
+    }
     const n = this.#need(rel);
     if (n.type === DIR && !opts.dirOk) throw new FsError("EISDIR", rel);
     if (opts.dirOk && n.type !== DIR) throw new FsError("ENOTDIR", rel);
@@ -196,6 +231,9 @@ export class SynthFS {
     return {
       synth: true,
       sink: isSink,
+      // THE STORE RIDES THE DECISION, so `calls.mjs` puts it on the description and the `F_SYNTH`
+      // ops row writes through it. Null on every read-only mount, which is what both of them test.
+      mut: this.#mut,
       rel,
       type: n.type,
       ino: info.ino,
@@ -218,28 +256,54 @@ export class SynthFS {
     return this.#sinks.has(relParts(rel).join("/"));
   }
 
-  /** Every mutation, refused in one place with one errno. */
+  /** Every mutation with no backing store, refused in one place with one errno. */
   #refuse(rel) {
     throw new FsError(this.#mutErrno, rel, `${this.name} is generated and cannot be written`);
   }
 
-  mkdir(cred, rel) { return this.#refuse(rel); }
+  /** Every mutation WITH one, run in one place. `null` is `metaOp`'s no-op op record: a generated
+   *  mount is never `durable`, so `mountOp` discards the record and answers 0 synchronously. */
+  #apply(rel, run) {
+    if (!this.#mut) return this.#refuse(rel);
+    run(this.#mut);
+    return null;
+  }
 
-  rmdir(cred, rel) { return this.#refuse(rel); }
+  mkdir(cred, rel, opts = {}) {
+    return this.#apply(rel, (mut) => mut.mkdir(rel, opts.mode));
+  }
 
-  unlink(cred, rel) { return this.#refuse(rel); }
+  rmdir(cred, rel) { return this.#apply(rel, (mut) => mut.rmdir(rel)); }
 
-  rename(cred, from, to) { return this.#refuse(from); }
+  unlink(cred, rel) { return this.#apply(rel, (mut) => mut.unlink(rel)); }
 
-  symlink(cred, target, rel) { return this.#refuse(rel); }
+  rename(cred, from, to) { return this.#apply(from, (mut) => mut.rename(from, to)); }
 
-  link(cred, from, to) { return this.#refuse(to); }
+  /** REFUSED EVEN WITH A BACKING STORE, and EPERM rather than `mutErrno`: the mount is writable, so
+   *  EROFS would name a reason that is not the reason. `lstat` throws EIO on a LINK node by design
+   *  (constraint 77), so a symlink created here would be a name nothing could stat — unreadable
+   *  rather than unwritable. Teaching resolution to follow one is a separate change. */
+  symlink(cred, target, rel) {
+    if (!this.#mut) return this.#refuse(rel);
+    throw new FsError("EPERM", rel,
+      `${this.name} is writable but cannot hold a symlink: lstat answers EIO on a LINK node (77)`);
+  }
 
-  chmod(cred, rel) { return this.#refuse(rel); }
+  /** Also refused with a store, for a different reason: a generated mount is keyed by NAME and has
+   *  no inode table (`synthIno` hashes the path), so two names cannot share one file. */
+  link(cred, from, to) {
+    if (!this.#mut) return this.#refuse(to);
+    throw new FsError("EPERM", to,
+      `${this.name} is keyed by name and has no inode table, so a second link is not expressible`);
+  }
 
-  chown(cred, rel) { return this.#refuse(rel); }
+  chmod(cred, rel, mode) { return this.#apply(rel, (mut) => mut.chmod(rel, mode)); }
 
-  utimes(cred, rel) { return this.#refuse(rel); }
+  chown(cred, rel, uid, gid) { return this.#apply(rel, (mut) => mut.chown(rel, uid, gid)); }
+
+  utimes(cred, rel, atime, mtime) {
+    return this.#apply(rel, (mut) => mut.utimes(rel, atime, mtime));
+  }
 
   /** A generated filesystem has no blocks, so it reports none rather than making `df` lie. */
   statfs() {

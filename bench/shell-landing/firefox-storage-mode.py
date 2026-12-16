@@ -97,6 +97,7 @@ STATE = r"""JSON.stringify((() => {
     sync: by['OPFS sync handle'] || null,
     storageRefused: typeof r.storageRefused === 'string' ? r.storageRefused : null,
     store: (r.seed && r.seed.store) || null,
+    ephemeral: r.ephemeral === true,
     storeWhy: (r.seed && r.seed.storeWhy) || '',
     windows: document.querySelectorAll('.window').length,
     why: typeof r.why === 'string' ? r.why.slice(0, 400) : '',
@@ -375,6 +376,21 @@ def main(argv: list[str] | None = None) -> int:
         "everyModePublishedAVerdict", not unread,
         "modes that never settled: %s" % (unread or "none"),
     ))
+    #: AND THE RIG REFUSES A SUBJECT IT CANNOT HOST, BEFORE SCORING THE DEVICE. A PUBLISHED build
+    #: carries `www/buildconf.mjs` and so forces the ramdisk by construction (395), which makes
+    #: `aDefaultProfileIsOnOpfs` — this file's own declared positive control — red for a reason that
+    #: has nothing to do with a storage mode, while the two refusing-mode clauses below pass HAVING
+    #: MEASURED NOTHING: `ram` is the answer in every profile there. That is the "positive control
+    #: that reached nothing" species `CLAUDE.md` names, and it arrives through this file's own
+    #: documented `--url` invocation. So it is a FATAL refusal and not a clause: a run that cannot
+    #: reach the device it is about must say so rather than report a verdict about it.
+    if (base.get("ephemeral") is True) or any(
+            (results.get(label) or {}).get("ephemeral") is True for label, _p, _c in MODES):
+        print("FATAL: this build forgets its volume by construction (report.ephemeral is true, "
+              "constraint 395), so every profile reads store='ram' and the OPFS device this probe "
+              "is about is unreachable. Point --url at a tree served by scripts/serve.py, where the "
+              "generated www/buildconf.mjs is absent and the volume is durable.")
+        return 3
     clauses.append((
         "aDefaultProfileIsOnOpfs", (base.get("store") or "") == "opfs",
         "default-profile store=%r — the POSITIVE CONTROL for the device: without it a machine that "

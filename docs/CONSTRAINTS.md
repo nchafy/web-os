@@ -4059,7 +4059,10 @@ and
     `src/kernel/io-inline.mjs` already implements the same `request()` surface, so the cost is the
     measured inline penalty (constraints 58, 59) and no second storage edge. The `bench=1` guard
     stays on `cfg.ioInline` alone: the control is still a control, and RAM mode is a product path
-    that a page may not ask for.
+    that a page may not ask for. **THAT LAST CLAUSE IS SUPERSEDED BY 395** — a page may now ask for
+    the device, and the `bench=1` guard still stays on `cfg.ioInline` alone, for a reason this
+    sentence had conflated with it: `ioInline` selects a different EDGE over the same device, and
+    only that can publish one device's latencies under another device's name.
     **THE PREFLIGHT ROW BECOMES OPTIONAL AND `required` BECOMES DATA.** `www/index.html` had the
     requirement as a test on the row's name (`name !== 'backdrop-filter'`); three of its ten rows
     are now optional for three unrelated reasons, so it is a fourth field on the row instead — a
@@ -4932,98 +4935,190 @@ and
     thrusts a tic, and that releasing one leaves the other held. The repeat machinery stays as the
     fallback for a window that did not ask, with `--control hold-without-a-repeat` on that path.
 
-395. **A fixed-point conversion is not a unit conversion, so `P_CheckMissileRange`'s `>>= FRACBITS`
-    became a divide-by-64 and every monster fired as though it were sixty-four times closer.**
-    Doom's expression is: subtract 64 from the distance, subtract another 128 when the monster has
-    no melee state ("no melee attack, so fire more"), convert fixed point to map units with
-    `dist >>= FRACBITS`, halve for the Lost Soul, Spiderdemon and Cyberdemon, clamp to 200, and
-    refuse the shot on `P_Random() < dist`. So the chance of firing is `(256 - dist) / 256`:
-    certain at point blank, about one opportunity in five at 200 units and beyond.
-    **This port holds map units already**, because nothing here is fixed point — so the shift has
-    no work to do and transcribing it as `>> 6` divided every distance by 64. A monster 1,200 units
-    away read as 18 and fired on 93% of its opportunities against Doom's 22%. The halving was
-    invented in the same pass and applied to any monster with a melee attack, where Doom applies it
-    to three named types.
-    **What a reader sees is not a fire rate.** Measured on E1M1 with the player standing on the
-    spawn: three monsters 1,171 to 1,247 units away, facing the player down an open courtyard, took
-    30 of the player's health before the player had moved. The report was being damaged by nothing,
-    then being shot by enemies that cannot be seen but can see the player — which is accurate. At
-    1,200 units a monster is about six pixels tall, so it is drawn and unreadable, and the sightline
-    is real: an independent crossing count over every linedef found 0 solid walls on each of the
-    three lines, against 4 on a line the sight test correctly refuses.
-    **The sight test was the first suspect and was exonerated by measurement.** The first counter
-    written to check it read `L.back`, a field the parser does not publish — the linedefs are
-    `right` and `left` — so every crossing counted as solid and the instrument reported 8, 11 and 12
-    walls on lines that have none. A counter whose field name is wrong reports a plausible number,
-    which is 353's shape one level out; what caught it was the two-sided count being zero on every
-    row, a reading the map cannot produce.
-    **The clause is the ratio and not the rate.** A wrong shift keeps the shape — near still fires
-    more readily than far — so a clause asserting only that close monsters fire more holds in both
-    worlds. `bench/m37-doom/fight.mjs` asserts point blank against across-the-level as a factor of
-    four, that Doom's clamp makes 200 units and 2,000 the same roll, and
-    `--control missile-range-shifted` moves all three.
+395. **A deployed reader's edits must not outlive their tab, so the build chooses the storage
+    device and the flag is a file the publisher writes rather than one it rewrites.** Asked for:
+    *"instead of having the save be persistent, when saving changes they should all just be in the
+    local browser. on reload it should reset. only when an admin/edit flag is enabled will saves be
+    persistent."* The device already existed — 364 built the ramdisk for a browser that refuses the
+    OPFS sync handle — so this adds no storage code at all. `cfg.ephemeral` is asked in
+    `src/kernel/kernel.mjs` BEFORE `syncHandleWorks`, because the probe is the thing that touches
+    OPFS and an ephemeral boot must not: a reader who is told their session will be forgotten and
+    whose volume is opened anyway has been told something false.
+    **THE FLAG IS GENERATED AND THE REPOSITORY HAS NO COPY, which is forced by a clause that was
+    already there.** The first design rewrote `export const EPHEMERAL = false` to `true` inside a
+    published copy of a repository file. `scripts/publish.py`'s own header says every published file
+    is copied byte for byte and no path inside one is edited, and
+    `theServedBytesAreTheRepoBytes` in `bench/m30-endpoint/probe.py` asserts exactly that — so the
+    rewrite would have shipped and then reddened a clause about something else, which is the worst
+    available order for finding it out. `_headers` and `/build.json` already show the shape a
+    generated file takes here, and `BUILDCONF_AS` joins them. `GENERATED_AS` is the one list the
+    closure walker and the byte-identity clause both read, so a fourth generated file needs no
+    second edit.
+    **THAT FIXES THE POLARITY AND COSTS THE FAIL-CLOSED DEFAULT, WHICH IS STATED RATHER THAN
+    QUIETLY TRADED.** Absence now means the repository — a developer's tree — and so means
+    persistence; presence means a published bundle and means ephemeral. The safer default would be
+    the other way round, and it is unavailable: a generated-only file is absent in every local tree,
+    so defaulting to ephemeral would make the flag unreachable and the feature a no-op. What guards
+    the deployed direction instead is that `publish.py` always writes the file (`--omit buildconf`
+    is the one world without it, and it is that gate's own negative control) and that
+    `thePublishedBuildIsToldToForgetItsVolume` reads it off the wire of the ASSEMBLED bundle. A
+    malformed flag is the one remaining asymmetric case and takes the ephemeral branch.
+    **TWO CLAUSES AND NOT ONE, because the file and the device are two readings.** A flag the page
+    fetched and failed to pass through leaves `store: 'opfs'` under a correct bundle, with no error
+    anywhere and an identical desktop; `theBootedProductForgetsItsVolume` reads
+    `report.seed.store`, which is the kernel's own answer. `--control omit-buildconf` moves exactly
+    those two and nothing else — the world boots, mounts every tree and draws every icon, which is
+    the whole reason this defect would have shipped unnoticed.
+    **WHAT IT COSTS, MEASURED AND UNMEASURED.** An ephemeral volume takes 364's inline storage edge,
+    so a deployed reader loses the I/O worker's head-of-line protection (constraints 58, 59). Those
+    figures were taken against OPFS flushes — a 260 µs `flush()` against a 5 µs write — and a
+    ramdisk performs none, so they are an upper bound and the ramdisk's own contention cost is
+    **not measured**. `STORE.quota` is `null` on RAM (364), so `df` draws `-` and a runaway write
+    grows tab memory with nothing to refuse it.
+    **AND IT BREAKS ONE EXISTING PROBE'S POSITIVE CONTROL, WHICH IS A REFUSAL AND NOT A CLAUSE.**
+    `bench/shell-landing/firefox-storage-mode.py` asserts `aDefaultProfileIsOnOpfs` as its declared
+    positive control — without it, a machine that can never get a handle reads as every mode being
+    the cause — and its own header documents `--url https://nickchafy.com/`. Against a published
+    build the kernel forces the ramdisk before the probe runs, so that control goes red for a reason
+    that is not a storage mode, while the two refusing-mode clauses pass HAVING MEASURED NOTHING:
+    `ram` is the answer in every profile there. That is the *positive control that reached nothing*
+    species. The probe now reads `report.ephemeral` and refuses the run outright, because a harness
+    must fail when it cannot reach what it was pointed at — a clause would have been one more
+    verdict about a device the run could not see. `bench/m19a-seed/probe.py` and `check_m2` remain
+    exposed the same way and are recorded against 364, unchanged. Found by a critic.
 
-396. **A map's REJECT table is part of what the map means, and the engine did not read it — but
-    reading it changed no reading on E1M1, and that is the honest half.**
-    `P_CheckSight` consults REJECT before it looks at a single line: one bit per ordered pair of
-    sectors, `looker * numsectors + target`, and a set bit answers no with no geometry at all. The
-    table is not required to be symmetric and a builder may set a bit the geometry alone would not
-    justify, which is why it is the map's data and not an optimisation a port may skip.
-    Freedoom's E1M1 ships 4,141 B for 182 sectors — exactly `ceil(n*n/8)`, a complete table —
-    refusing 23,490 of 33,124 pairs, and `readLevel` discarded the lump.
-    **It fixed nothing, measured.** From the spawn, 43 of 46 monsters are now rejected outright
-    where before each cost a full sight test — but there is NO pair REJECT refuses while the
-    geometry permits, sampled over every sector a monster stands in, so the verdicts agree
-    everywhere and a standing player takes the same 21 health over 200 tics with the table and
-    without it. The three monsters that shoot a player at the spawn are permitted by the table, by
-    the geometry and by the field-of-view test, and are drawn at 6x8 px at 1,200 units: that is
-    Freedoom's map, not a defect. The table is read because `P_CheckSight` reads it.
-    **The clause with teeth is the length guard, and it needed a world the WAD does not supply.**
-    A short lump read anyway indexes past the end, where the byte is `undefined` and
-    `undefined >> k & 1` is 0 — so the table is honoured for the pairs its bytes cover and silently
-    permissive for every pair after them, making a monster's sight depend on where its sector falls
-    in an array order no reader can see. Measured: half a real table rejects 11,424 pairs rather
-    than refusing to be used. `rejectTableFor` is the one place the test lives and
-    `--control reject-read-short` patches that function, because a probe re-applying the test
-    locally would assert against its own copy and pass over an engine whose guard was deleted.
-    **It exposed a latent fixture defect, which is the second finding.** Sight did not read a
-    sector before this, so three fixtures in `bench/m37-doom/fight.mjs` teleported the player
-    without updating `sector` and no clause could see it. With the table in, those fixtures asked
-    about the room the player had left and six clauses went red over correct code. The engine was
-    never wrong — `tryMove` sets `sector` on every move and the frame loop re-reads it — so a
-    fixture that moves a thing owes what `tryMove` does.
+396. **A dialog that is a text pane inside a glass frame is the one window in this shell that does
+    not look like the shell, so the editor's two dialogs draw display lists — and the second one's
+    `win_menu` anchor changes unit when it is surfaced.** Asked for: *"i want to make the save
+    prompt for text editor in web-os to follow the same aesthetic as the desktop+window pane
+    aesthetic, insteado f just text."* Both dialogs wrote bytes with `fs.write`, which the page
+    rendered with `src/wm/terminal.mjs` — a white monospace pane behind Aero chrome, beside a
+    document that had been a display list since M29.
+    **`win_surface` IS A ONE-WAY DOOR, so the text write is GONE and not kept beside the drawing.**
+    `Window.writeCells` answers -EINVAL once a window has a surface (`src/kernel/wins.mjs`), so a
+    dialog cannot be half-converted: a `fs.write` left in place is an errno nobody reads.
+    **THE ANCHOR IS THE WHOLE OF WHAT SURFACING COST THE SAVE AS DIALOG.** `win_menu` takes surface
+    px for a surfaced window and CELLS for a text one (248). The text version found its own type
+    line by searching the written block for its label and used that index as the row — derived, so a
+    moved line could not move the popup. The surfaced version derives it the same way from a
+    different source: `saveAsBoxes` is the one definition of where the type FIELD is, and the popup
+    opens at that field's bottom-left corner. **Nothing raises when this is wrong** — the kernel
+    opens a correct popup, with the right rows and icons, over the name a reader is typing — so
+    `--control anchor-on-the-name-row` in `bench/m29-editor/probe.mjs` is the gate, and it moves
+    `sa-anchor` while leaving `sa-rows` intact.
+    **A REPAINT REPLACES AN APPEND, AND THAT CHANGES WHAT A REFUSAL IS.** The text dialog grew
+    downwards: nine call sites wrote `["", "  <why>", ...saveAsField()]`, adding the message and
+    re-writing the field under it, and `top` tracked how far the type line had slid. A surface has no
+    transcript, so a refusal is `saveAs.note` — one line, replaced — through one `noteSaveAs`.
+    **TWO STALE BOOLEANS, ONE FIXED PER DIALOG, AND THE SECOND WAS FOUND BY LOOKING FOR THE FIRST
+    AGAIN.** `isDialog` and `isSaveAs` are taken once per drained batch, and `answerAsk`/`closeSaveAs`
+    set their object to null — so the rest of the batch still entered the branch and dereferenced it.
+    The exception escapes `run` and kills the process, so the answer meaning *keep editing* destroyed
+    the editor and the unsaved document. `bench/m9-modal/shell.py --batch-refusal` races the close
+    dialog's and fires 2 of 3; `--save-as --batch-refusal` races this one and fires **3 of 3**,
+    measured, four frames down to one. The difference is the dereference: on the Save As dialog every
+    printable byte behind the answer reaches `saveAs.stem`, where only some batches reach
+    `dialog.focus`. **A green run of either is weak evidence and a red one is conclusive.**
+    **AND `DLT_ELLIPSIS` IS NOT IMPLEMENTED, measured, which is why the program cuts its own runs.**
+    `src/wm/surface.mjs`'s `DL_TEXT` branch reads `a5` only as a line width and `fillText`s the whole
+    string, so a run handed a `maxWidth` overflows its box in silence. `fitMono` is the program doing
+    the cut, `--control ellipsis-trusted` is the world that trusts the flag, and
+    `src/bin/files.mjs` still trusts it — recorded here rather than fixed, because the real fix is
+    implementing `a5` in the renderer.
+    **AND THE ANCHOR'S UNIT WAS WRONG IN THE FIRST CUT OF THIS CHANGE, WITH A CLAUSE AND A CONTROL
+    BOTH WATCHING IT.** `saveAsBoxes` answers in CSS px; `win_menu` takes surface px. The painter
+    passed the corner through unconverted, so the popup opened at HALF the offset on this project's
+    own dpr 2 — about 45 px above the field, over the title and the folder row — and nothing raised,
+    because the kernel opens a correct popup at a point nobody is looking at. The clause could not
+    see it: it read `saveAsBoxes`, which is CSS px and CORRECT in both worlds, and
+    `anchor-on-the-name-row` re-implemented the bend against that same pure function. **What closes
+    it is making the CONVERSION a published function** — `saveAsMenuAt(w, h, scale)` — and scoring
+    it at more than one ratio, since `Math.round(v * 1)` is `v` and the two worlds are identical at
+    dpr 1. `--control menu-anchored-in-css-px` is that world and it throws if it differs from the
+    correct answer at scale 1, which is the control on the control. **A clause over a pure CSS
+    geometry cannot gate a value that crosses into another unit**, and that is the general form.
+    Found by a critic, not by a run.
+    **A SECOND DEFECT OF THE SAME CLASS SAT BESIDE IT: `const sym = ev.a | 0` SHADOWED
+    `keysymOf(ev)`.** A keysym record carries `ev.a === 0` and the symbol in `ev.c` (`src/abi.mjs`),
+    and the branch is only entered when `keyBytesOf` came back empty — so the local was always 0,
+    `step` was always 0, and Left/Right moved the Save As ring NOWHERE while the close dialog's
+    identical pair worked. Nothing threw and nothing drew wrong; two documented keys were simply
+    inert. Also found by a critic.
 
-397. **A monster wakes by EAR as well as by eye, and this port had no sound at all — so half of
-    E1M1 stood still through a firefight beside it.**
-    `P_FireWeapon` ends with `P_NoiseAlert (player->mo, player->mo)`, so every shot of every
-    weapon floods sound out of the player's sector; `P_RecursiveSound` carries it through each open
-    two-sided line; and `A_Look` reads `actor->subsector->sector->soundtarget` BEFORE it looks at
-    anything. A monster in earshot takes that target with no sight test. Without it a monster woke
-    only by seeing the player, which a reader reports as enemies standing doing nothing.
-    **Measured on E1M1.** A sweep of 787 standable spots: one shot wakes 12.2 monsters on average
-    that sight alone would not. At the loudest, sector 19 at 1088,1624, a silent player wakes 0 and
-    one pistol shot wakes 7, all by ear. A shot from the spawn reaches 58 of 182 sectors, so it is
-    part of the map and not an alarm over all of it.
-    **Three details are the mechanism and not decoration.** Sound crosses an OPENING, so a shut
-    door stops it and the same door open does not — the test is `P_LineOpening`'s, and
-    `--control sound-ignores-doors` removes it, whereupon the flood reaches all 182 sectors
-    including 21 with no headroom at all. `ML_SOUNDBLOCK` costs one hop and a second stops it,
-    which is how a mapper seals a vault without sealing it visually. And `validcount` is what makes
-    the recursion settle: a sector is re-entered only when this flood reached it by a quieter route
-    (`soundtraversed <= soundblocks + 1`), so two sectors sharing two lines do not bounce.
-    **`MTF_AMBUSH` is the mapper's own exception and it is not a detail here**: 24 of E1M1's 46
-    monsters carry the deaf bit, so ignoring it changes half the map's behaviour while leaving
-    every sighting-based clause green. `--control deaf-monsters-hear` is that world.
-    **The alert is placed after the ammunition is spent and before the shot resolves**, because a
-    refused shot makes no noise — a player out of ammunition does not give their position away.
-    **The sound state lives on the world and not the sector.** Doom mutates `soundtraversed`,
-    `validcount` and `soundtarget` on a sector; a level here is read-only data shared between
-    worlds, so the three are parallel arrays by sector index beside the world's other mutable half.
-    **One clause threshold is skill-dependent and says so.** The sweep that chose the fixture ran
-    at skill 3 and counted 21 hearers without sight; the rig builds at `SKILL_DEFAULT` and counts
-    6. Both are correct readings of different monster sets, so the clause is written against the
-    rig's own figure with the other recorded beside it.
-
+397. **On an ephemeral build the provider-backed mounts are writable in memory, so a reader can
+    break the system and get a pristine one back by reloading. `/proc` and `/dev` are not, and
+    writability is the MOUNT's property and never the class's.** Asked for: *"i would prefer if the
+    entire filesystem is editable by the user"*, *"even if it breaks things. this allows the user to
+    play around and see what happens when things are changed"*, *"and then on reload it is fixed"*.
+    The reader's own report was a Save As that could not escape `/usr/doc`: the dialog derives its
+    folder from `savePath` and offers no way to change it, and `nameFault` refuses a `/` on purpose
+    so the folder line cannot say something untrue — so on a read-only file it is a dead end by
+    construction. It adds no storage code and no syscall: `/usr`'s bytes were already fully resident
+    (constraint 78), so making them writable is handing the filesystem the tree it already reads, as
+    a BACKING STORE.
+    **THE FLAG IS `cfg.ephemeral` AND NOT `ramMode`, and that is what makes it shippable.**
+    `cfg.ephemeral` is 395's generated flag, `BUILDCONF_AS` — absent in the repository, present in a
+    published bundle — so the registered suite mounts `MNT_RO` exactly as before and roughly twenty
+    existing EROFS expectations stand unedited, across `m19a`, `m20`, `m22`,
+    `bench/m3-provider/probe.mjs` and `bench/m5-sh/program.mjs`, plus four negative controls whose
+    `Expect(held=..)` partitions would otherwise be wrong. `ramMode` is the wrong flag twice over: it
+    is also set by a browser that refused the OPFS sync handle (363), and
+    `--negative patched-no-opfs` forces it inside the suite, which would have made `/usr` writable in
+    a registered control.
+    **THREE LAYERS REFUSE A WRITE AND ALL THREE HAD TO BE ADDRESSED**, each independent of the other
+    two: the MOUNT's flag (`mountReadOnly`, read at `open`, at every metadata verb and at the path
+    `truncate`), the FILESYSTEM (`SynthFS`'s `#mutErrno`, deliberately ahead of the lookup —
+    constraint 158), and the DESCRIPTION (`F_SYNTH`'s ops row, which carried no `write` at all, so a
+    `write(2)` there answered -ENOSYS and not -EROFS). A change to one alone is invisible: clearing
+    `MNT_RO` by itself changes nothing a clause can see, which `scripts/check.py`'s own
+    `seed-moves-base` control had already recorded as measured.
+    **THE STORE MUST BE THE SAME OBJECT `lookup` AND `list` READ, AND NOTHING CAN CHECK THAT** —
+    `lookup` is a closure. `ProviderTree` makes the tree that object and `mountProvider` builds all
+    three mounts from it. `--control store-not-the-reader` is the world where it is not: every verb
+    SUCCEEDS, a created name cannot be opened, a listing never gains it, and a rename lists under
+    neither name. Read-after-write through one fd still works there, which is why a probe that only
+    wrote and read one fd back would pass over the whole broken world.
+    **A DIRECTORY IS NOW A ROW AND NOT A DERIVATION.** The manifest implies `/usr/lib` from
+    `/usr/lib/syscall.mjs`; an empty directory a reader makes is implied by nothing, so the implied
+    set is seeded at construction and maintained from then on. Deriving and recording cannot coexist
+    — the derivation would delete it on the next read, with nothing raised anywhere.
+    **SYMLINK AND LINK STAY REFUSED, WITH EPERM AND NOT EROFS.** The mount is writable, so EROFS
+    would name a reason that is not the reason. `SynthFS.lstat` throws EIO on a LINK node
+    (constraint 77), so a created symlink would be a name nothing could stat — unreadable rather
+    than unwritable — and a tree keyed by name with no inode table (`synthIno` hashes the path)
+    cannot express a second link.
+    **NOTHING PERSISTS, AND IT TAKES TWO INDEPENDENT FACTS, WHICH IS ITSELF THE FINDING.** A
+    provider mount is not `durable`, so `mountOp` answers 0 without journalling — and `SynthFS`'s
+    mutators return `null`, which `mountOp` reads as a legal no-op. Either alone suffices, so a
+    control on one of them cannot move the no-journal clause; the control has to patch both.
+    **MEASURED END TO END, IN TWO ARMS, BECAUSE ONE ARM PROVES NOTHING.** Against the assembled
+    bundle: `ctrl-S` on `/usr/doc/doom.txt` answers `[saved 13083 byte(s)]`, `cat` reads the mark
+    back in a different process, `mkdir /usr/freshdir` lands and `ls /usr` lists it, `rm` leaves
+    `cat: ENOENT` — and after a reload the file is back, the mark is gone and the directory is gone.
+    Against the developer tree on the same repo with no `buildconf.mjs`, the same keystrokes answer
+    `EROFS — NOT saved` and `mkdir: /usr/freshdir: EROFS`. The second arm is not a courtesy: without
+    it the first cannot tell a writable base from a system where nothing is read-only, which is the
+    anti-vacuity shape `bench/m19a-seed-firefox/firefox-session.py` already records for the seed.
+    **WHAT IT COSTS.** A writable `/usr` adds heap pressure on a volume that has none to spare:
+    `STORE.quota` is `null` on RAM (395), so nothing refuses a runaway write, and no byte ceiling was
+    added here — one would refuse at one door and not the other. `SynthFS.statfs` still reports no
+    blocks, so `df` draws a dash for a filesystem that accepts writes; `fstat` on an open fd reports
+    a live size with the open-time mode and times; and `d.rel` goes stale across a rename of that
+    name, after which the fd falls back to its open-time snapshot.
+    **AND IT MAKES `/etc` WRITABLE, WHICH CONSTRAINT 340 CALLED READ-ONLY FOR A REASON THAT DOES NOT
+    APPLY HERE.** 340's argument is about a DURABLE writable `/etc` — it would need `/etc/skel`'s
+    provider-served bytes copied into the volume at boot, asking constraint 28's question a second
+    time. An in-memory one copies nothing and survives nothing, so 340's clause stands unedited for
+    the developer tree and for every persistent build.
+    **REJECTED, AND PRICED BEFORE IT WAS REJECTED.** Copying the whole base into the volume at boot
+    reuses the seed path and needs no filesystem code, and it costs ~450 ms: 119 files and
+    9,372,417 B, scaled from `bench/m19a-seed/results-headless.json`'s `nofsync` phase at
+    3.681 ms/file, 247 journal records, and it roughly doubles `/usr`'s resident footprint. The bytes
+    are nearly free — all 248 chunks are ~1.24 ms of device write — so the cost is per-file fixed
+    overhead and the WAD is not it. Hosting `/usr` on `TmpFS` was rejected separately: its `write` is
+    a whole-file copy-on-write, `realpath` would answer -ENOSYS there by `LEXICAL_REALPATH`'s own
+    rule, and its `VFS` stamps real mtimes where `www/m19.html` specifies the Date column over `/usr`
+    as the unknown mark BECAUSE a provider inode publishes mtime 0.
 398. **A monster was drawn at its SPAWN point for the whole of M37, animating and turning, while
     the mobj that could see and shoot the player walked away from it — and 140 clauses held over
     it.** `placeThings` bins THING objects, whose `x`/`y` are the map entry's and never change.
@@ -6975,3 +7070,95 @@ and
     `scripts/mkicons.py --check` and `src/wm/icons.mjs`'s `selfTest` are unchanged by this —
     `{drawn: 12, limit: 11}` before and after — because no icon id was added, only two rows
     pointing at ids that already had artwork.
+443. **A fixed-point conversion is not a unit conversion, so `P_CheckMissileRange`'s `>>= FRACBITS`
+    became a divide-by-64 and every monster fired as though it were sixty-four times closer.**
+    Doom's expression is: subtract 64 from the distance, subtract another 128 when the monster has
+    no melee state ("no melee attack, so fire more"), convert fixed point to map units with
+    `dist >>= FRACBITS`, halve for the Lost Soul, Spiderdemon and Cyberdemon, clamp to 200, and
+    refuse the shot on `P_Random() < dist`. So the chance of firing is `(256 - dist) / 256`:
+    certain at point blank, about one opportunity in five at 200 units and beyond.
+    **This port holds map units already**, because nothing here is fixed point — so the shift has
+    no work to do and transcribing it as `>> 6` divided every distance by 64. A monster 1,200 units
+    away read as 18 and fired on 93% of its opportunities against Doom's 22%. The halving was
+    invented in the same pass and applied to any monster with a melee attack, where Doom applies it
+    to three named types.
+    **What a reader sees is not a fire rate.** Measured on E1M1 with the player standing on the
+    spawn: three monsters 1,171 to 1,247 units away, facing the player down an open courtyard, took
+    30 of the player's health before the player had moved. The report was being damaged by nothing,
+    then being shot by enemies that cannot be seen but can see the player — which is accurate. At
+    1,200 units a monster is about six pixels tall, so it is drawn and unreadable, and the sightline
+    is real: an independent crossing count over every linedef found 0 solid walls on each of the
+    three lines, against 4 on a line the sight test correctly refuses.
+    **The sight test was the first suspect and was exonerated by measurement.** The first counter
+    written to check it read `L.back`, a field the parser does not publish — the linedefs are
+    `right` and `left` — so every crossing counted as solid and the instrument reported 8, 11 and 12
+    walls on lines that have none. A counter whose field name is wrong reports a plausible number,
+    which is 353's shape one level out; what caught it was the two-sided count being zero on every
+    row, a reading the map cannot produce.
+    **The clause is the ratio and not the rate.** A wrong shift keeps the shape — near still fires
+    more readily than far — so a clause asserting only that close monsters fire more holds in both
+    worlds. `bench/m37-doom/fight.mjs` asserts point blank against across-the-level as a factor of
+    four, that Doom's clamp makes 200 units and 2,000 the same roll, and
+    `--control missile-range-shifted` moves all three.
+
+444. **A map's REJECT table is part of what the map means, and the engine did not read it — but
+    reading it changed no reading on E1M1, and that is the honest half.**
+    `P_CheckSight` consults REJECT before it looks at a single line: one bit per ordered pair of
+    sectors, `looker * numsectors + target`, and a set bit answers no with no geometry at all. The
+    table is not required to be symmetric and a builder may set a bit the geometry alone would not
+    justify, which is why it is the map's data and not an optimisation a port may skip.
+    Freedoom's E1M1 ships 4,141 B for 182 sectors — exactly `ceil(n*n/8)`, a complete table —
+    refusing 23,490 of 33,124 pairs, and `readLevel` discarded the lump.
+    **It fixed nothing, measured.** From the spawn, 43 of 46 monsters are now rejected outright
+    where before each cost a full sight test — but there is NO pair REJECT refuses while the
+    geometry permits, sampled over every sector a monster stands in, so the verdicts agree
+    everywhere and a standing player takes the same 21 health over 200 tics with the table and
+    without it. The three monsters that shoot a player at the spawn are permitted by the table, by
+    the geometry and by the field-of-view test, and are drawn at 6x8 px at 1,200 units: that is
+    Freedoom's map, not a defect. The table is read because `P_CheckSight` reads it.
+    **The clause with teeth is the length guard, and it needed a world the WAD does not supply.**
+    A short lump read anyway indexes past the end, where the byte is `undefined` and
+    `undefined >> k & 1` is 0 — so the table is honoured for the pairs its bytes cover and silently
+    permissive for every pair after them, making a monster's sight depend on where its sector falls
+    in an array order no reader can see. Measured: half a real table rejects 11,424 pairs rather
+    than refusing to be used. `rejectTableFor` is the one place the test lives and
+    `--control reject-read-short` patches that function, because a probe re-applying the test
+    locally would assert against its own copy and pass over an engine whose guard was deleted.
+    **It exposed a latent fixture defect, which is the second finding.** Sight did not read a
+    sector before this, so three fixtures in `bench/m37-doom/fight.mjs` teleported the player
+    without updating `sector` and no clause could see it. With the table in, those fixtures asked
+    about the room the player had left and six clauses went red over correct code. The engine was
+    never wrong — `tryMove` sets `sector` on every move and the frame loop re-reads it — so a
+    fixture that moves a thing owes what `tryMove` does.
+
+445. **A monster wakes by EAR as well as by eye, and this port had no sound at all — so half of
+    E1M1 stood still through a firefight beside it.**
+    `P_FireWeapon` ends with `P_NoiseAlert (player->mo, player->mo)`, so every shot of every
+    weapon floods sound out of the player's sector; `P_RecursiveSound` carries it through each open
+    two-sided line; and `A_Look` reads `actor->subsector->sector->soundtarget` BEFORE it looks at
+    anything. A monster in earshot takes that target with no sight test. Without it a monster woke
+    only by seeing the player, which a reader reports as enemies standing doing nothing.
+    **Measured on E1M1.** A sweep of 787 standable spots: one shot wakes 12.2 monsters on average
+    that sight alone would not. At the loudest, sector 19 at 1088,1624, a silent player wakes 0 and
+    one pistol shot wakes 7, all by ear. A shot from the spawn reaches 58 of 182 sectors, so it is
+    part of the map and not an alarm over all of it.
+    **Three details are the mechanism and not decoration.** Sound crosses an OPENING, so a shut
+    door stops it and the same door open does not — the test is `P_LineOpening`'s, and
+    `--control sound-ignores-doors` removes it, whereupon the flood reaches all 182 sectors
+    including 21 with no headroom at all. `ML_SOUNDBLOCK` costs one hop and a second stops it,
+    which is how a mapper seals a vault without sealing it visually. And `validcount` is what makes
+    the recursion settle: a sector is re-entered only when this flood reached it by a quieter route
+    (`soundtraversed <= soundblocks + 1`), so two sectors sharing two lines do not bounce.
+    **`MTF_AMBUSH` is the mapper's own exception and it is not a detail here**: 24 of E1M1's 46
+    monsters carry the deaf bit, so ignoring it changes half the map's behaviour while leaving
+    every sighting-based clause green. `--control deaf-monsters-hear` is that world.
+    **The alert is placed after the ammunition is spent and before the shot resolves**, because a
+    refused shot makes no noise — a player out of ammunition does not give their position away.
+    **The sound state lives on the world and not the sector.** Doom mutates `soundtraversed`,
+    `validcount` and `soundtarget` on a sector; a level here is read-only data shared between
+    worlds, so the three are parallel arrays by sector index beside the world's other mutable half.
+    **One clause threshold is skill-dependent and says so.** The sweep that chose the fixture ran
+    at skill 3 and counted 21 hearers without sight; the rig builds at `SKILL_DEFAULT` and counts
+    6. Both are correct readings of different monster sets, so the clause is written against the
+    rig's own figure with the other recorded beside it.
+

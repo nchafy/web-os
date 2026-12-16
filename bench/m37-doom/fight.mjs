@@ -71,7 +71,7 @@ function readingsOf(mod) {
         if (!mod.sightBetween(ctx.lvl, mo.x, mo.y, x, y)) continue;
         ctx.p.x = x;
         ctx.p.y = y;
-        // `tryMove` sets `sector` on every move, so a teleporting fixture owes the same (396).
+        // `tryMove` sets `sector` on every move, so a teleporting fixture owes the same (444).
         ctx.p.sector = mod.sectorAt(ctx.lvl, x, y);
         /* ...and it sets `z`, `floorZ` and `ceilZ`, which this did not. The player therefore stood
          * at the SPAWN's floor height wherever it was put: on E1M1, z 0 inside a sector whose floor
@@ -880,7 +880,7 @@ function readingsOf(mod) {
    * state, clamp to 200, and refuse on `P_Random() < dist`. So the chance is `(256 - dist) / 256`
    * -- certain at point blank, about one opportunity in five at 200 units and beyond.
    *
-   * The defect this is about shipped (395): `dist >>= FRACBITS` was transcribed as `>> 6`, which
+   * The defect this is about shipped (443): `dist >>= FRACBITS` was transcribed as `>> 6`, which
    * is the fixed-point conversion written as a divide-by-64 over a port that already holds map
    * units. A monster 1,200 units away fired on 94% of its opportunities instead of 22%, and on
    * E1M1 three of them across an open courtyard took 30 of the player's health before the player
@@ -2613,7 +2613,7 @@ const BREAKS = {
       "rejectContradictions", "firesPointBlank", "firesAcrossTheLevel"],
   },
   "missile-range-shifted": {
-    why: "the shift that shipped (395): `dist >>= FRACBITS` transcribed as `>> 6` over a port "
+    why: "the shift that shipped (443): `dist >>= FRACBITS` transcribed as `>> 6` over a port "
       + "that already holds map units, so every distance is divided by 64. This isolates the "
       + "shift rather than restoring the whole shipped expression, so it composes with the "
       + "corrected subtraction and lands past the end of the roll: 1,200 units becomes 18, minus "

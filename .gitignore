@@ -1,5 +1,11 @@
 .venv/
 __pycache__/
+
+# `bench/review-server/probe.py --control port-from-hash` writes a patched COPY of
+# `scripts/serve.py` here, because serve.py resolves src/abi.mjs from its own __file__ and a copy
+# outside scripts/ parses no ABI. The probe deletes it; a run that is killed does not, and a leaked
+# copy of the server must never be committable.
+scripts/_serve_port_control_*.py
 *.pyc
 build/
 node_modules/

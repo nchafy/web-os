@@ -3,7 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>web-os</title>
+<title>Nick Chafy</title>
+<!-- The paths are absolute `/www/` for `/www/shell.mjs`'s reason: the page is served from the root
+     and this file is not, so a relative href would resolve against `/` and 404 on the deployed
+     origin. A `.png` and not a `.svg`: `scripts/publish.py`'s `REF` scan reads the first and not
+     the second, so a vector here would be named by the product and published by nothing.
+
+     THE ARTWORK IS A SUPPLIED FILE AND HAS NO GENERATOR, by instruction. It is the one image in
+     this repository that `scripts/` cannot reproduce, so it is edited by replacing it — there is
+     no `--check` to re-run and nothing to keep in step with it. One file at one size serves both
+     rows: 447 px square is larger than either asks for, and a browser downscaling a smooth
+     photographic source is the correct operation on it.
+
+     ITS CORNERS MUST BE TRANSPARENT, and a replacement that forgets this is the defect to look
+     for. The file as supplied was opaque white outside the lens, which a browser draws as a white
+     TILE around the mark on any chrome that is not white — measured on a light tab bar, where it
+     read as a box with a circle in it. The white was cleared by flood-filling from the border
+     only: the lens carries white specular streaks of its own, and a test over the whole image
+     punches holes through them. -->
+<link rel="icon" type="image/png" href="/www/favicon.png">
+<link rel="apple-touch-icon" href="/www/favicon.png">
 <style>
   :root { color-scheme: dark; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center;
@@ -460,7 +479,59 @@ async function live () {
    * takes `booted`, so this adds no second definition of the order — it only puts the page between
    * the kernel coming up and the first staging wait. That is where a mount refusal is ALREADY
    * known, and ten seconds before its only other symptom: a dock that published no rows. */
-  const staging = { into: desktop, report, say, label: 'index', liveClass: 'live' }
+  /**
+   * WHICH DEVICE THIS BUILD'S VOLUME LIVES ON, read before the kernel comes up because the kernel
+   * chooses the device before the storage edge starts (`cfg.ephemeral`, constraint 364).
+   *
+   * DYNAMICALLY IMPORTED FOR `/www/shell.mjs`'S REASON above: a static import would make this
+   * screen's own refusal depend on the module resolving, and `scripts/check.py`'s boot check serves
+   * `www/` as the document root.
+   *
+   * THE FILE IS GENERATED AND IS NOT IN THE REPOSITORY, which is `_headers`' and `/build.json`'s
+   * arrangement and is forced by `scripts/publish.py`'s own contract: every published file is copied
+   * BYTE FOR BYTE and no path inside one is edited, asserted by `theServedBytesAreTheRepoBytes` in
+   * `bench/m30-endpoint/probe.py`. A flag the publisher rewrote in place would break that, so the
+   * flag is a NEW file the publisher writes and the repository has none.
+   *
+   * THAT FIXES THE POLARITY: absent means the repository, which is a developer's tree, which keeps
+   * its volume. Present means a published bundle, which is ephemeral. The default is therefore NOT
+   * fail-closed and this is the one place that says so — what guards the deployed direction is that
+   * `scripts/publish.py` always writes the file (only `--omit buildconf` suppresses it, as that
+   * gate's own negative control) and `bench/m30-endpoint/probe.py` asserts the ASSEMBLED bundle
+   * carries it and reads `true`. A malformed flag is the remaining asymmetric case, and it takes the
+   * ephemeral branch: a developer loses a reload where a visitor would lose their privacy.
+   */
+  let ephemeral = false
+  try {
+    const conf = await import('/www/buildconf.mjs')
+    if (typeof conf.EPHEMERAL !== 'boolean') {
+      throw new Error('EPHEMERAL is ' + typeof conf.EPHEMERAL + ', not a boolean')
+    }
+    ephemeral = conf.EPHEMERAL
+  } catch (error) {
+    /* TWO CASES THROUGH ONE BRANCH, told apart by the message. A 404 is the repository and is
+     * normal; anything else is a file that exists and could not be read, which takes the ephemeral
+     * side and SAYS so rather than quietly keeping a volume the build may have meant to forget. */
+    const why = String((error && error.message) || error)
+    const missing = /\b404\b|Failed to fetch|NetworkError|error loading dynamically imported/i
+      .test(why)
+    if (!missing) {
+      ephemeral = true
+      say('buildconf: /www/buildconf.mjs loaded but did not publish a usable flag, so this session'
+        + ' will FORGET its files — ' + why)
+    }
+  }
+  report.ephemeral = ephemeral
+  /* THE PANEL AND NOT THE UI, which is what keeps this inside 364's *"dont mention it in ui"*.
+   * That instruction is about the storage REFUSAL — telling a reader their browser declined a
+   * capability they cannot do anything about — and `diag.open = false` above means every `say`
+   * line lands in a closed `<details>` a reader opens on purpose. The flag itself is published as
+   * DATA on `report.ephemeral`, which is what `bench/m30-endpoint/probe.py` reads. */
+  say(ephemeral
+    ? 'storage: this session is ephemeral — saved files are gone on reload.'
+    : 'storage: this build keeps its volume, so saved files survive a reload.')
+  const staging = { into: desktop, report, say, label: 'index', liveClass: 'live',
+    cfg: { ephemeral } }
   staging.booted = await shell.bootShell(staging)
   const mounts = report.mounts
   if (mounts && (mounts.mixed || mounts.idDrift)) {

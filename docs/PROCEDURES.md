@@ -55,6 +55,7 @@ Two rules about the corpus itself, both of which have cost a session real work:
 | add a program's help page | [6](#6-add-a-help-page-under-usrdoc) |
 | take a milestone to done | [7](#7-take-a-milestone-to-done) |
 | run the suite with other agents present | [8](#8-run-the-suite-when-other-agents-are-working) |
+| take any change from an ask to `origin/main` | [9](#9-take-a-change-from-an-ask-to-originmain) |
 
 ---
 
@@ -435,6 +436,76 @@ subscriptable` at import. Use `-I` for the pure-text gates — `check_links.py`,
 **`check_links.py` is no longer sub-second.** It blames every line anchor to compare the citation's
 age against its target's, which is about 8 s against 0.14 s before. Still cheap enough to run on
 every doc edit, but long enough that a reader who expects instant output may think it has hung.
+
+---
+
+## 9 Take a change from an ask to `origin/main`
+
+The outer loop every other procedure sits inside. Procedures 1 to 7 say how to add a *thing*; this
+says how a change becomes a commit on `origin/main`, and where a human stands in the way.
+
+**An agent working here is not the reviewer of its own work.** Steps 6 and 7 are a human's, and the
+agent's job is to make them cheap: one URL, one tab that names the branch, one statement of what
+was measured.
+
+1. **Scope it.** Name the files the change touches and the acceptance criterion — what a correct
+   result looks like, as something that can be read off a run. **No gate.**
+2. **Define the design and the requirements, and ASK when the ask is ambiguous.** An ask with two
+   readings MUST be put to the human before either is built; an ask with one reading MUST NOT be.
+   `docs/PRACTICES.md` P23 carries the incident and the test for which it is. A requirement settled
+   here is written down in the change's own commit message or design note, never only in a session.
+   **No gate.**
+3. **Cut a worktree off `origin/main`, never off local `main`.** `git fetch origin main` first.
+   Local `main` is routinely far behind — measured 2026-12-15: 7 commits, and 142 on 2026-12-14 —
+   because every worktree pushes its own branch and nothing pulls. A branch cut from a stale base
+   rebases onto a tree it was never written against. **No gate.**
+4. **Make the change**, to the conventions in `CLAUDE.md` and whichever of procedures 1 to 7 the
+   change is an instance of. **Gated by those procedures' own gates.**
+5. **Verify it.** The registered check and its negative control (procedure 2), then the four text
+   gates — `scripts/check_links.py`, `scripts/check_pages.py`, `scripts/check_practices.py` and
+   `scripts/check_style.py` — then the full suite under procedure 8 if the change can reach it.
+   **A check that has not been seen to fail has not been checked**: run the control. **Gated** by
+   `scripts/check.py`'s `audit()`.
+
+   **A ratchet already over its ceiling on the base is not this change's to close, but this change
+   MUST NOT raise it.** Score it by difference, not by colour: run the gate on `origin/main` in a
+   throwaway worktree, and compare. Measured 2026-12-15 on this procedure's own branch — S3 was
+   12717 against 12528 on `origin/main` alone, and 12760 with the branch on top, so 43 of the
+   violations were the branch's and 189 were already there. Removing the 43 was the obligation;
+   closing the 189 is a separate change. Attributing all 232 to whoever rebases last is how a
+   ratchet stops being read at all.
+
+   **`check_style.py` is the one most often forgotten, and it is a ratchet rather than a test**:
+   every ceiling in `scripts/check_style_budget.json` may only FALL, so a single new first-person
+   word in a docstring turns the tree red for a change that is otherwise clean. Measured on this
+   procedure's own branch: one `my` in a usage example took S1 to 226 against 225, and the three
+   gates listed before it all passed.
+6. **Start the review server, named for the branch, and hand over the URL.**
+
+   ```sh
+   scripts/serve.py --name "$(git branch --show-current | sed 's/^worktree-//')"
+   ```
+
+   It prints `http://<branch>.localhost:<derived port>/www/`. The host and the tab both carry the
+   branch, the port is derived from the branch so two reviews cannot collide, and
+   `bench/review-server/probe.py` is the gate that the rename costs neither cross-origin isolation
+   nor the boot. `docs/PRACTICES.md` P22 carries why an anonymous server is a defect.
+   **Gated** by `bench/review-server/probe.py`.
+7. **Iterate until the human passes it.** Each round: change, re-verify (step 5), tell the human
+   what moved. The server does not need restarting for a code change — `scripts/serve.py` reads from
+   disk per request and sends `no-store` — but **the reader's loaded page does need a hard reload**
+   (P1, P2). An agent MUST NOT record a review as passed on its own reading. **No gate** — this is
+   the one step in this file that is a person.
+8. **Close the server and merge.** Kill it **by the PID this session started** and never by pattern:
+   `pkill -f serve.py` reaches every other worktree's review server (P14). Then rebase onto
+   `origin/main`, resolve conflicts, and re-take any audit the rebase invalidated — P17, because the
+   merge-base moved — before merging. Push the branch; a fast-forward of `main` is the merge.
+   **No gate.**
+
+**Where the gates actually are.** Of the eight steps, two are gated by a script (5 and 6), three by
+the procedure they delegate to (4), and the rest by nobody. Steps 2 and 7 are human by construction:
+no check can tell a requirement that was agreed from one that was assumed, or a review that happened
+from one that was declared.
 
 ---
 
