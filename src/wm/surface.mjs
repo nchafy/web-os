@@ -165,7 +165,7 @@ export class Surface {
      * were scaled, worst 2.10%, in alternating single frames, which is a 2% pulse at ~30 Hz
      * through every glyph on the window. Pinning the box to the store spends the same frame
      * showing a strip of `.window-body` at the right and bottom edges instead, which is what a
-     * native resize looks like and moves nothing a reader is reading. (402)
+     * native resize looks like and moves nothing a reader is reading. (453)
      *
      * WHY IT CANNOT BE PINNED FOR EVERYONE. `src/bin/doom.mjs` asks for 320x200 inside a 960x600
      * window and `src/bin/imgview.mjs` for a fixed first surface: the stretch IS their picture,

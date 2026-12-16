@@ -423,7 +423,7 @@ def art_coverage() -> list[str]:
     the two tables "are checked against each other by `scripts/check.py`'s `the icon artwork covers
     every icon id` rather than kept in step by hand" — and `scripts/check.py` contains no such
     check and no reference to `ICON_ART` at all. A sentence naming a gate is what stops anyone
-    looking for it (400).
+    looking for it (451).
 
     IT IS KEYED BY ID AND `--check` IS KEYED BY NAME, which is why one cannot stand in for the
     other. The PNG drift gate iterates `sorted(DRAWINGS)` — leaf names — so RENUMBERING an icon

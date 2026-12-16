@@ -5119,6 +5119,7 @@ and
     a whole-file copy-on-write, `realpath` would answer -ENOSYS there by `LEXICAL_REALPATH`'s own
     rule, and its `VFS` stamps real mtimes where `www/m19.html` specifies the Date column over `/usr`
     as the unknown mark BECAUSE a provider inode publishes mtime 0.
+
 398. **A monster was drawn at its SPAWN point for the whole of M37, animating and turning, while
     the mobj that could see and shoot the player walked away from it — and 140 clauses held over
     it.** `placeThings` bins THING objects, whose `x`/`y` are the map entry's and never change.
@@ -7161,7 +7162,8 @@ and
     at skill 3 and counted 21 hearers without sight; the rig builds at `SKILL_DEFAULT` and counts
     6. Both are correct readings of different monster sets, so the clause is written against the
     rig's own figure with the other recorded beside it.
-395. **A colour is owed a floor against what it is DRAWN ON, and two of them were derived from a
+
+448. **A colour is owed a floor against what it is DRAWN ON, and two of them were derived from a
     surface they are not drawn on — so a light default made a desktop name and a selected row's
     icon unreadable, both found by a reader looking at the screen.**
     Both are the palette's own defect and neither is a scheme's: the roles were correct for the
@@ -7207,7 +7209,7 @@ and
     background IS the paper — a fix that painted every notch in the band's colour would be the same
     defect pointing the other way.
 
-396. **A setting reaches a process by a signal and the chrome by a poll, and the two are one
+449. **A setting reaches a process by a signal and the chrome by a poll, and the two are one
     switch on screen — so a probe that reads "the screen changed" passes with either half dead.**
     `color-scheme` writes `~/.config/color-scheme` and then walks `/proc` raising `SIGUSR1`; each
     program's `poll` answers -EINTR, re-reads the file and repaints. The page cannot be signalled —
@@ -7240,7 +7242,7 @@ and
     deletes the re-skin. `chrome_moved` compares the INTERSECTION and answers false for an empty
     overlap: two readings with no program in common say nothing about colour.
 
-397. **`node --check` parses and does not execute, so a module that throws the instant it is
+450. **`node --check` parses and does not execute, so a module that throws the instant it is
     evaluated is invisible to every fast gate in this repository.** Constraint 301 recorded this for
     a page's entry point and 288 for an inline module; this is the same hole one layer down, and it
     cost a desktop. A `let BAND;` placed BELOW the `bindPalette()` call that assigns it left the
@@ -7261,7 +7263,7 @@ and
     needs a DOM — and the one in-scope exemption, `src/libos/process.mjs`, names the substring of
     the throw it owes, so a module excused once that starts failing differently still fails.
 
-400. **A count derived once and then SPELLED is a count nothing re-derives, and the sentence saying
+451. **A count derived once and then SPELLED is a count nothing re-derives, and the sentence saying
     where it came from is what stops anyone checking.** `bench/m19a-seed/probe.py` asserted
     `walk.get("files") == 39` under a docstring reading *"39 files is `USR_ENTRIES.length`, not a
     figure chosen here."* That sentence was true when it was written and is the whole defect: it
@@ -7282,10 +7284,10 @@ and
     same direction, and raises nothing: it would have replaced a literal that was too small with a
     derivation that is too big, and the clause would have gone green on neither.
     **This probe is not a registered check, so no sweep said any of it.** `www/m19a.html`'s own
-    `BASE_FILES` is the registered half and it failed loudly the same day (396, 397's company) —
+    `BASE_FILES` is the registered half and it failed loudly the same day (449, 450's company) —
     the difference between the two is a sweep, not a better comment.
 
-401. **A drift gate keyed by NAME is blind to a renumber keyed by ID, and the comment saying
+452. **A drift gate keyed by NAME is blind to a renumber keyed by ID, and the comment saying
     otherwise named a check that did not exist.** `scripts/mkicons.py`'s `DRAWINGS` carried, for as
     long as it had more than one reader, the sentence that it and `src/libos/std.mjs`'s `ICON_ART`
     *"are checked against each other by `scripts/check.py`'s `the icon artwork covers every icon id`
@@ -7315,7 +7317,7 @@ and
     (`Math.max(...icons) !== WICON_LIMIT`, `icons.length !== WICON_LIMIT + 1`, and no duplicates),
     so a renumber that sets the limit to the row count fails at module load.
 
-402. **A canvas sized `width: 100%` is a LIVE BINDING to a box that moves before its backing store
+453. **A canvas sized `width: 100%` is a LIVE BINDING to a box that moves before its backing store
     does, so every frame of a resize drag RESAMPLES a 1:1 surface — and three instruments reported
     that nothing moved.** `src/wm/surface.mjs` styles every surface canvas `width: 100%;
     height: 100%`, which is load-bearing for the kernel's area accounting (D31) and the governor's
@@ -7356,3 +7358,5 @@ and
     beside `doom` at `100%` / `1 1 auto`. A rule that pinned everything or nothing satisfies the
     first two and fails the third. `--control no-pin` is the tree as it shipped and moves exactly
     those three.
+
+

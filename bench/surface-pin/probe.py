@@ -12,7 +12,7 @@ a new surface and the process repaints — one frame later. The browser spends t
 the old pixels into the new box, so for a surface that is meant to be 1:1 the whole picture is
 scaled by (box / store) and every baseline on it moves. Measured at dpr 2 on a 5 CSS px per frame
 drag: 40 of 136 animation frames scaled, worst 2.10%, in ALTERNATING SINGLE FRAMES — a ~30 Hz
-pulse, which is what "undulate" was. (402)
+pulse, which is what "undulate" was. (453)
 
 THE RULE. A surface granted EQUAL to its client box intends 1:1 and has its CSS box pinned to its
 backing store; a surface granted SMALLER intends scaling and keeps the fill. Nothing is declared:
