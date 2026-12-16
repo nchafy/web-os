@@ -6501,3 +6501,63 @@ and
     through `&(FINEANGLES/2-1)` so the gun dips twice per horizontal sweep and never rises above
     its rest. A port sharing one constant between the two would be wrong about both. It is a
     separate change with its own measurement, not part of this one.
+
+434. **The gun swings off the same `bob` as the eye and at a different rate, and sharing one
+    constant between them is wrong about both.** `A_WeaponReady` (`p_pspr.c:330-333`) steps the
+    weapon's angle by 128 a tic where `P_CalcHeight` steps the eye's by `FINEANGLES/20`'s 409. The
+    gun therefore sweeps once per 64 tics against the stride's 20 — measured, off the sway's own
+    sign changes rather than off the constant. At 409 the gun would sway more than three times too
+    fast and the picture would still be a gun swaying with the walk, which is why the clause is the
+    PERIOD and not the presence of movement. `--control the-gun-shares-the-eyes-rate` is that
+    world.
+
+    **The vertical is folded through `& (FINEANGLES/2 - 1)` before the sine is read, and the fold
+    does three things at once.** It makes the dip twice as frequent as the sweep, it keeps the
+    offset non-negative — sine over 0 to pi — so the gun drops from rest and never rises above it,
+    and it HALVES the travel. The third was got wrong first: the control was declared as leaving
+    the vertical span alone, on the reasoning that a fold changes direction and not distance, and
+    the gate refused the run. Sine over a full turn spans -1 to +1 where its first half spans 0 to
+    1, so dropping the mask doubles the vertical travel from 10.555 to 21.11.
+    `--control the-gun-has-no-fold`.
+
+    **The spans are asserted against `bob` and not against constants.** `FixedMul(bob, cos)` spans
+    twice the bob across and the folded sine spans one bob down: measured 21.11 and 10.555 at a
+    walking speed of 6.498 units a tic. A port whose amplitude came from anywhere but `bob` agrees
+    with a literal and not with this.
+
+    **`psp->sx` rests at `FRACUNIT` and not at zero**, one unit right of centre — a unit a port
+    writing 0 loses silently.
+
+    **A firing weapon holds its offsets, because `A_WeaponReady` is the READY state's action.** Not
+    an optimisation and visible: a gun frozen mid-recoil does not sway, which is what makes a burst
+    read as a burst rather than a stroll. Both halves are asserted, frozen during the chain and
+    moving again after it, because "it never moves" satisfies the first alone.
+    `--control the-gun-sways-while-firing`.
+
+    **`psy` is a DELTA from this port's own psprite origin and never vanilla's absolute
+    `WEAPONTOP`.** `pspriteOrigin` derives the rest row from the FRAME, this view being 200 rows
+    with the bar drawn over it rather than vanilla's 168 with the bar below. Adding `WEAPONTOP`'s
+    32 units on top of a frame-derived origin would hang the gun 32 rows lower than its own anchor,
+    which is the shape of the defect that first put the hand across half the screen.
+
+    **The sway is written once a tic in the player's think and only READ by the renderer**, which
+    is `P_MovePsprites`' own placement — after `P_CalcHeight`, so it reads the `bob` that call just
+    computed. The order is load-bearing rather than alphabetical, and the renderer decides nothing
+    about the gait, as `R_DrawPSprite` decides nothing.
+
+    **A driven key press must be HELD across a tic, and this is why `scripts/bidi.py` grew
+    `hold_key`.** `bidi.press` puts the keyDown and the keyUp in one `input.performActions` with
+    nothing between them, so a page that reads key state once a frame can see both records in a
+    single poll and conclude the key was never held. `src/bin/doom.mjs` turns once per tic HELD, so
+    that is zero turn — and it is a race, not a defect, because vanilla's `G_BuildTiccmd` reads the
+    current key state at tic time and drops a tap spanning no tic boundary too. It was found as an
+    intermittent: the same tree gave `0 of 25 lattice points changed` in one run and `20 of 25` in
+    the next, with the focus assertion passing in both and the program drawing throughout. Holding
+    each press for 60 ms against a 28 ms tic makes the span structural rather than probabilistic:
+    23, 22 and 23 of 25 over three runs, with 102 to 103 further batches against the tapped form's
+    57 to 59. The pause rides INSIDE the action list so the driver owns the timing and no other
+    input can interleave.
+
+    **And the comment that explained the spacing had been severed from its subject** by the
+    viewport rows added in 432, which is the hazard `CLAUDE.md` names about putting a row between a
+    comment's head and its continuation. Both are restored to adjacency here.

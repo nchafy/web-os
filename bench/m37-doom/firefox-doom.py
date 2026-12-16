@@ -239,18 +239,30 @@ LIVE_WINDOW = """JSON.stringify((() => {
   return null;
 })())"""
 
-#: How the presses are sent, and why not in one call. `bidi.press(times=n)` puts every keyDown and
-#: keyUp into ONE `input.performActions`, so all n arrive inside one frame -- and a press is one
-#: frame of movement (constraint 389), so n presses in one frame is ONE frame of turn, about
-#: 0.0088 rad. Measured: that moved a single colour channel by 1. Spacing them puts each in its own
-#: frame, so the turn accumulates to about 1.3 rad over 20.
 #: The viewport the whole gate runs at. Wide enough that the work area floats windows rather than
 #: maximizing them (constraint 369) and that doom's 960x600 frame is not clamped.
 VIEW_W = 1400
 VIEW_H = 900
 
+#: How the presses are sent, and why not in one call. `bidi.press(times=n)` puts every keyDown and
+#: keyUp into ONE `input.performActions`, so all n arrive inside one frame -- and a press is one
+#: frame of movement (constraint 389), so n presses in one frame is ONE frame of turn, about
+#: 0.0088 rad. Measured: that moved a single colour channel by 1. Spacing them puts each in its own
+#: frame, so the turn accumulates to about 1.3 rad over 20.
+#:
+#: And each press is HELD for a measured duration rather than tapped, which is what made this
+#: clause intermittent: `press` leaves nothing between the keyDown and the keyUp, so both records
+#: can land in one of the program's polls and the key reads as never held. The program turns once
+#: per TIC HELD, so that is zero turn -- and it is a race, not a defect, since vanilla's
+#: `G_BuildTiccmd` drops a tap spanning no tic boundary too. Measured on one tree: 0 of 25 points
+#: changed in one run and 20 of 25 in the next. `bidi.hold_key` is the primitive.
 TURN_PRESSES_LIVE = 20
 TURN_GAP_S = 0.05
+
+#: How long each ArrowLeft is held down, in milliseconds. The program's tic is 28 ms, so this is
+#: comfortably more than one and the key cannot be missed by a poll; the pause rides inside the
+#: action list so the driver owns the timing.
+TURN_HOLD_MS = 60
 
 #: How many of the 25 must move. A MAJORITY and not all of them, because a turn far enough can land
 #: a point back on a colour it already had: measured 14 of 25 at one frame of turn, 25 of 25 at 20
@@ -297,7 +309,7 @@ def trusted_keys_walk(ff) -> bool:
         return False
     before = ff.evaluate(LIVE_WINDOW) or before
     for _ in range(TURN_PRESSES_LIVE):
-        ff.press("ArrowLeft")
+        ff.hold_key("ArrowLeft", TURN_HOLD_MS)
         time.sleep(TURN_GAP_S)
     time.sleep(0.5)
     after = ff.evaluate(LIVE_WINDOW) or before

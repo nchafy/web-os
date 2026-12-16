@@ -2105,6 +2105,24 @@ export const DELTA_VIEW_STEP = 1 / 4;
  *  because a shift that truncates and a division that does not are the same line of code. */
 export const VIEW_SHIFT = 8;
 
+/**
+ * The gun's sway, and it is NOT the eye's (434).
+ *
+ * `A_WeaponReady` (`p_pspr.c:330-333`) steps the weapon's angle by 128 a tic where `P_CalcHeight`
+ * steps the eye's by `BOB_PER_TIC`'s 409. Both read the same `player->bob`, so a port sharing ONE
+ * constant between them would be wrong about both: at 409 the gun would sway more than three times
+ * too fast, and at 128 the stride would slow to 64 tics.
+ *
+ * The vertical is folded through `& (FINEANGLES/2 - 1)` before the sine is read, which is the whole
+ * of the figure-eight. Two consequences, both visible: the gun dips TWICE per horizontal sweep, and
+ * because the folded index only ever covers the table's first half -- sine over 0 to pi -- the
+ * offset is never negative, so the gun drops from rest and never rises above it.
+ */
+export const WEAPON_SWAY_PER_TIC = 128;
+
+/** `psp->sx`'s rest value is `FRACUNIT`, one unit right of centre, and not zero. */
+export const WEAPON_REST_SX = 1;
+
 /** `GRAVITY` (`p_local.h:53`), one unit of downward velocity per tic, per tic. */
 export const GRAVITY = 1;
 /** `FLOATSPEED` (`p_local.h:30`): what a floating monster climbs or sinks in one tic. */
@@ -2408,6 +2426,12 @@ export function spawnPlayer(level) {
     deltaviewheight: 0,
     bob: 0,
     viewz: 0,
+    /* `pspdef_t`'s `sx`/`sy` (`p_pspr.h`), which `A_WeaponReady` writes and `R_DrawPSprite` reads
+     * (434). They are the WEAPON's offsets and not the eye's: the gun sways at its own rate off
+     * the same `bob`. `psy` is held as a DELTA from this port's own psprite origin rather than
+     * from vanilla's `WEAPONTOP`, which assumes a 168-row view. */
+    psx: WEAPON_REST_SX,
+    psy: 0,
     /* `player->mo->reactiontime`, which on a PLAYER means only one thing: the 18 tics after a
      * teleport during which `P_PlayerThink` skips `P_MovePlayer` entirely (`p_user.c:245-251`,
      * 416). A monster's field of the same name is its wake delay, and the two never meet. */
@@ -6343,8 +6367,10 @@ export function drawPlayerSprite(r, player, stats) {
      *
      * `PSPRITE_ORIGIN` is that `sy`, derived from the frame so the gun's foot still rests on the
      * bar rather than taken from `WEAPONTOP`, which assumes vanilla's 168-row view. */
-    const x0 = Math.round(-patch.leftOffset);
-    const y0 = Math.round(PSPRITE_ORIGIN - patch.topOffset);
+    /* `psp->sx` and `psp->sy`, written once a tic by `weaponSway` and only read here -- the
+     * renderer decides nothing about the gait, as `R_DrawPSprite` decides nothing (434). */
+    const x0 = Math.round(player.psx - patch.leftOffset);
+    const y0 = Math.round(PSPRITE_ORIGIN + player.psy - patch.topOffset);
     // Full brightness for a flash; the room's own light for the gun, read at the player's sector.
     const sec = player.sector >= 0 ? r.level.sectors[player.sector] : null;
     const row = bright ? 0 : wallLightRow(sec ? sec.light : 255, 64);
@@ -7629,6 +7655,32 @@ export function calcHeight(world, player, onground) {
 }
 
 /**
+ * `A_WeaponReady`'s sway (`p_pspr.c:330-333`): where the gun is this tic.
+ *
+ * **It is the READY state's action, so a firing weapon holds its last offsets.** That is not an
+ * optimisation and it is visible: a gun frozen mid-recoil does not sway, which is what makes a
+ * burst look like a burst rather than a walk. The guard is `fireTics`, the port's own name for the
+ * state chain still running.
+ *
+ * `psy` is returned as a DELTA from the psprite origin rather than as vanilla's absolute
+ * `WEAPONTOP + ...`, because `pspriteOrigin` derives this port's rest row from the FRAME -- the
+ * view here is 200 rows with the bar drawn over it, not vanilla's 168 with the bar below. Adding
+ * `WEAPONTOP` on top of a frame-derived origin would hang the gun 32 rows lower than its own
+ * anchor and is the shape of the defect that first put the hand across half the screen.
+ */
+export function weaponSway(world, player) {
+  if (player.fireTics > 0) return { sx: player.psx, sy: player.psy };
+  const angle = (WEAPON_SWAY_PER_TIC * world.tics) & (BOB_FINEANGLES - 1);
+  player.psx = WEAPON_REST_SX + player.bob * Math.cos((2 * Math.PI * angle) / BOB_FINEANGLES);
+  /* `angle &= FINEANGLES/2-1` BEFORE the sine, and the mask is the figure-eight. Folding the full
+   * turn into the table's first half makes the dip twice as frequent as the sweep and never
+   * negative, so the gun drops from rest and does not rise above it. */
+  const half = angle & (BOB_FINEANGLES / 2 - 1);
+  player.psy = player.bob * Math.sin((2 * Math.PI * half) / BOB_FINEANGLES);
+  return { sx: player.psx, sy: player.psy };
+}
+
+/**
  * `P_DeathThink`'s view half (`p_user.c:181-190`): the eye SINKS, it does not drop.
  *
  * Doom lowers `viewheight` by one unit a tic until it reaches 6, so dying is a second-long fall to
@@ -7749,6 +7801,7 @@ export async function run(env) {
      * own amplitude -- which is zero for a player who never moved and for a port with no bob at
      * all, so it is the one reading that separates those two. */
     viewStepUps: 0, viewSquats: 0, viewBobPeak: 0,
+    gunSwayPeak: 0,
     /* The controls, counted apart from each other so a dead one is visible as a zero. `runSteps`
      * and `strafeSteps` are the two modifiers constraint 393 is about, and `pointers` against
      * `mouseTurns` separates "the mouse reaches this program" from "the mouse moves the player":
@@ -8010,6 +8063,10 @@ export async function run(env) {
       ? calcHeight(world, player, player.z <= player.floorZ)
       : deathView(world, player);
     account.viewBobPeak = Math.max(account.viewBobPeak, player.bob);
+    /* `P_MovePsprites`, which `P_PlayerThink` runs AFTER `P_CalcHeight` -- the sway reads the
+     * `bob` that call just computed, so the order is load-bearing and not alphabetical (434). */
+    weaponSway(world, player);
+    account.gunSwayPeak = Math.max(account.gunSwayPeak, Math.abs(player.psx - WEAPON_REST_SX));
 
     const a = performance.now();
     const st = renderFrame(r, {

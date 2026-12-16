@@ -587,6 +587,84 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- the gun's sway, which is the WALK's effect on the weapon (434) ----------------------- */
+
+  /* `A_WeaponReady` reads the same `player.bob` the eye does and steps its angle at 128 a tic
+   * against the eye's 409, so the two rates are what must be measured apart. A port sharing one
+   * constant draws a gun that sways with the stride and is wrong by a factor of three; the
+   * horizontal period is the reading that sees it, and it is taken off the sway's own sign changes
+   * rather than computed from the constant. */
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    out.swayAtRestX = p.psx;
+    out.swayAtRestY = p.psy;
+    // A walking speed from the port's own thrust, as `move.mjs` takes it.
+    for (let t = 0; t < 20; t += 1) {
+      mod.applyAction(w, p, "forward", false);
+      mod.moveWithMomentum(w, p);
+    }
+    const held = [p.momx, p.momy];
+    const xs = [], ys = [];
+    for (let t = 0; t < 256; t += 1) {
+      w.tics = t;
+      p.momx = held[0];
+      p.momy = held[1];
+      mod.calcHeight(w, p, true);
+      mod.weaponSway(w, p);
+      xs.push(p.psx);
+      ys.push(p.psy);
+    }
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    out.swayWalkingX = r3(Math.max(...xs) - Math.min(...xs));
+    out.swayWalkingY = r3(Math.max(...ys) - Math.min(...ys));
+    /* The gun NEVER rises above its rest row: the vertical index is folded into the sine table's
+     * first half, so the offset is sine over 0 to pi and non-negative. A port that skipped the
+     * fold would swing the gun up as far as it swings down, which is a different gait and not a
+     * smaller one. */
+    /* The `bob` the sway is reading, published so the span clauses can be written against it
+     * rather than against a literal. One figure, read off the player the sway just used. */
+    out.bobAmplitudeAtTheGun = r3(p.bob);
+    out.swayNeverRisesAboveRest = Math.min(...ys) >= 0 ? 1 : 0;
+    out.swayLowestY = r3(Math.min(...ys));
+    // The horizontal period, off the upward crossings of the rest value.
+    const upsX = [];
+    for (let t = 1; t < xs.length; t += 1) {
+      if (xs[t - 1] <= mod.WEAPON_REST_SX && xs[t] > mod.WEAPON_REST_SX) upsX.push(t);
+    }
+    out.swayPeriodX = upsX.length >= 2 ? upsX[1] - upsX[0] : 0;
+    /* ...and the vertical period, which must be HALF the horizontal one. That ratio is the whole
+     * of the figure-eight and is the clause the fold is about: counting the dips per sweep sees a
+     * missing mask where an amplitude never would. */
+    let dips = 0;
+    for (let t = 1; t < ys.length - 1; t += 1) {
+      if (ys[t] > ys[t - 1] && ys[t] >= ys[t + 1]) dips += 1;
+    }
+    out.swayDipsPerSample = dips;
+
+    /* A FIRING weapon holds its offsets, `A_WeaponReady` being the ready state's action. Measured
+     * by putting the state chain into flight and stepping the sway against a changed tic: an
+     * engine that swayed through a burst would move here. */
+    p.momx = held[0];
+    p.momy = held[1];
+    w.tics = 40;
+    mod.calcHeight(w, p, true);
+    mod.weaponSway(w, p);
+    const beforeFire = [p.psx, p.psy];
+    p.fireTics = mod.fireTicsOf(p.weapon);
+    w.tics = 47;
+    mod.calcHeight(w, p, true);
+    mod.weaponSway(w, p);
+    out.swayFrozenWhileFiring = p.psx === beforeFire[0] && p.psy === beforeFire[1] ? 1 : 0;
+    p.fireTics = 0;
+    w.tics = 54;
+    mod.calcHeight(w, p, true);
+    mod.weaponSway(w, p);
+    out.swayResumesAfterFiring = p.psx !== beforeFire[0] ? 1 : 0;
+  }
+
   return out;
 }
 
@@ -735,9 +813,91 @@ ok("and the ops it emits are the ops the ABI's own estimate predicts",
 ok("and the cheapest text run is two ops, never one", BASE.cheapestRunOps === 2,
   { cheapest: BASE.cheapestRunOps });
 
+/* ---- the gun's sway (434) -------------------------------------------------------------------- */
+
+/* A standing gun sits at `FRACUNIT` right of centre and at its rest row exactly. The x rest is 1
+ * and not 0 -- `psp->sx = FRACUNIT + ...` -- which is a unit a port writing 0 silently loses. */
+ok("a standing gun is one unit right of centre and on its rest row",
+  BASE.swayAtRestX === 1 && BASE.swayAtRestY === 0,
+  { sx: BASE.swayAtRestX, sy: BASE.swayAtRestY });
+/* The spans, asserted AGAINST `bob` rather than against constants: `FixedMul(bob, cos)` spans twice
+ * the bob horizontally and `FixedMul(bob, sin[folded])` spans one bob down. A port whose amplitude
+ * came from anywhere but `bob` agrees with a constant and not with this. */
+ok("the sway spans twice the bob across and one bob down, off the walk's own figure",
+  BASE.swayWalkingX === BASE.bobAmplitudeAtTheGun * 2
+    && BASE.swayWalkingY === BASE.bobAmplitudeAtTheGun,
+  { across: BASE.swayWalkingX, down: BASE.swayWalkingY, bob: BASE.bobAmplitudeAtTheGun });
+/* The RATE, which is the clause this is all for. `A_WeaponReady` steps 128 a tic and `P_CalcHeight`
+ * steps 409, so the gun sweeps once per 64 tics where the stride runs once per 20. A port sharing
+ * one constant between them is wrong by more than a factor of three and the picture still looks
+ * like a gun swaying -- which is why the period is measured and not the presence of movement. */
+ok("the gun sweeps once per 64 tics where the stride runs once per 20",
+  BASE.swayPeriodX === 64,
+  { gunPeriod: BASE.swayPeriodX, eyePeriod: 20, gunStep: 128, eyeStep: 409 });
+/* The fold: `angle &= FINEANGLES/2-1` before the sine makes the vertical twice as frequent as the
+ * horizontal, never negative, and HALF the travel -- sine over its first half spans 0 to 1 where
+ * over a full turn it spans -1 to +1. The span clause above therefore already sees a missing fold,
+ * and the dip count is here because it names the gait rather than catching it by distance. */
+ok("...and dips twice per sweep, never rising above its rest row",
+  BASE.swayDipsPerSample === 8 && BASE.swayNeverRisesAboveRest === 1 && BASE.swayLowestY === 0,
+  { dips: BASE.swayDipsPerSample, perSweep: 256 / BASE.swayPeriodX,
+    lowest: BASE.swayLowestY, neverRises: BASE.swayNeverRisesAboveRest });
+/* And a firing weapon holds its offsets, `A_WeaponReady` being the READY state's action. Both
+ * halves: frozen during the chain and moving again after it, since "it never moves" satisfies the
+ * first alone. */
+ok("a firing gun holds its offsets and sways again once the chain is done",
+  BASE.swayFrozenWhileFiring === 1 && BASE.swayResumesAfterFiring === 1,
+  { frozen: BASE.swayFrozenWhileFiring, resumed: BASE.swayResumesAfterFiring });
+
 /* ---- the breaks ---------------------------------------------------------------------------- */
 
 const BREAKS = {
+  "the-gun-shares-the-eyes-rate": {
+    why: "the weapon stepped at `BOB_PER_TIC` instead of its own 128, which is the plausible "
+      + "defect: both read the same `player->bob`, so one constant looks like the economical "
+      + "choice. The gun then sweeps once per 20 tics against Doom's 64 -- more than three times "
+      + "too fast -- and the picture is still a gun swaying with the walk, which is why the PERIOD "
+      + "is the reading and not the presence of movement (`p_pspr.c:330`, 434).",
+    find: "  const angle = (WEAPON_SWAY_PER_TIC * world.tics) & (BOB_FINEANGLES - 1);",
+    with: "  const angle = (BOB_PER_TIC * world.tics) & (BOB_FINEANGLES - 1);",
+    mustMove: ["swayPeriodX", "swayDipsPerSample", "swayWalkingX"],
+    /* `swayWalkingX` moves by 0.001 and the reason is worth keeping, because it was declared as
+     * holding and the gate refused the run. 128 divides 8192 evenly, so the sweep lands exactly on
+     * the table's extremes -- tic 0 at angle 0 and tic 32 at 4096 -- and 409 never does. The span
+     * is therefore 21.109 rather than 21.110: not noise, and not an amplitude change either, but
+     * the sampled extreme of a cycle that is never sampled at its peak.
+     *
+     * The VERTICAL span and the fold hold, because the rate is independent of both: a clause on
+     * `swayWalkingY` or on "it never rises" scores this world as correct. */
+    mustHold: ["swayWalkingY", "swayNeverRisesAboveRest", "swayLowestY",
+      "swayAtRestX", "swayAtRestY", "bobAmplitudeAtTheGun"],
+  },
+  "the-gun-has-no-fold": {
+    why: "`angle &= FINEANGLES/2-1` dropped, so the vertical reads the sine over a full turn "
+      + "instead of its first half. The gun then rises as far above its rest row as it drops below "
+      + "and dips once per sweep rather than twice (`p_pspr.c:332`, 434).",
+    find: "  const half = angle & (BOB_FINEANGLES / 2 - 1);",
+    with: "  const half = angle;",
+    mustMove: ["swayDipsPerSample", "swayNeverRisesAboveRest", "swayLowestY", "swayWalkingY"],
+    /* `swayWalkingY` was declared as HOLDING on the reasoning that a fold changes the direction and
+     * not the distance. The measurement says the opposite and the gate refused the run: sine over a
+     * full turn spans -1 to +1 where its first half spans 0 to 1, so the vertical travel DOUBLES,
+     * 10.555 to 21.11. The fold is what halves it, and the comment claiming otherwise was an
+     * analysis written without running anything. */
+    mustHold: ["swayWalkingX", "swayPeriodX", "swayAtRestX", "swayAtRestY"],
+  },
+  "the-gun-sways-while-firing": {
+    why: "the ready-state guard dropped, so the weapon keeps swaying through a burst. "
+      + "`A_WeaponReady` is the READY state's action and a firing weapon holds its last offsets; "
+      + "without that a gun frozen mid-recoil walks, and a burst reads as a stroll (434).",
+    find: "  if (player.fireTics > 0) return { sx: player.psx, sy: player.psy };",
+    with: "  if (false) return { sx: player.psx, sy: player.psy };",
+    mustMove: ["swayFrozenWhileFiring"],
+    /* `swayResumesAfterFiring` holds: a gun that never stopped is also a gun that moves after the
+     * chain, so the resumption clause alone passes over this world. Both halves exist for that. */
+    mustHold: ["swayResumesAfterFiring", "swayPeriodX", "swayWalkingX", "swayWalkingY",
+      "swayDipsPerSample"],
+  },
   "no-run": {
     why: "the run modifier is read but never applied, which is the tree as it shipped: `run: []` "
       + "was in KEYMAP and nothing scaled a step by it. A player's only symptom is that the game "
