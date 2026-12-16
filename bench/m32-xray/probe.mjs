@@ -756,10 +756,23 @@ if (XRAY) {
    * most recently and missed the other eleven, and NOTHING caught it — the corpus audit checked
    * the `calls:`, `verdict:` and `honesty:` fields and never this one. It was found by reading a
    * file. So the clause resolves the reference rather than checking the field is non-empty:
-   * `--only X` must have a `name="X"` registration in `scripts/check.py`, and a `node`/`python3`
-   * invocation must name a file that is on disk. */
+   * `--only X` must have a `name="X"` registration in the harness, and a `node`/`python3`
+   * invocation must name a file that is on disk.
+   *
+   * THE REGISTRY IS THE SUBJECT, NOT ONE FILE. This read `scripts/check.py` alone, which was the
+   * whole registry until the check bodies moved to `scripts/checks/*.py`; after the split every
+   * `name="mNN"` lived in a module this never opened, so eleven lessons whose references all
+   * resolve were reported as naming checks that do not exist. A harness that is not reading what
+   * it was pointed at must fail rather than score a correct tree, so an empty `scripts/checks/`
+   * is named here instead of arriving as one problem per lesson. */
   const checkProblems = [];
-  const checkSrc = fs.readFileSync("scripts/check.py", "utf8");
+  const checkModules = fs.existsSync("scripts/checks")
+    ? fs.readdirSync("scripts/checks").filter((f) => f.endsWith(".py")) : [];
+  if (checkModules.length === 0) {
+    checkProblems.push("scripts/checks/ holds no modules, so no registration can be found at all");
+  }
+  const checkSrc = ["scripts/check.py", ...checkModules.map((f) => `scripts/checks/${f}`)]
+    .map((f) => fs.readFileSync(f, "utf8")).join("\n");
   for (const l of parsedLessons) {
     const want = String(l.head.check || "").trim();
     if (!want) { checkProblems.push(`${l.f}: no check: field`); continue; }
