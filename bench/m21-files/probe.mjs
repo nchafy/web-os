@@ -343,7 +343,7 @@ const doneEvent = (effect, target) => ({
 /** Run `files` with a scripted event stream. `S` is 1 for the whole run — no `WEV_CLIENT` is
  *  delivered — so a CSS pixel and a surface pixel are the same number and a press can be aimed with
  *  `FILES_METRICS.rowMid` directly. The dpr case is the browser page's. */
-function drive(fs, data, argv, script) {
+async function drive(fs, data, argv, script) {
   const out = [];
   const win = new FakeWin(script);
   const env = {
@@ -356,7 +356,10 @@ function drive(fs, data, argv, script) {
     std,
     write: (fd, bytes) => { out.push(std.text(bytes)); return bytes.length; },
   };
-  const account = runFiles(env);
+  /* AWAITED. `files.run` is `async`, so this returned `{account: Promise}` and every
+   * `account.rows` read as undefined -- the rig threw on its first clause and had been doing
+   * so unnoticed, because no registered check runs it. */
+  const account = await runFiles(env);
   return { account, win, stdout: out.join("") };
 }
 
@@ -373,6 +376,13 @@ const freshFs = () => {
   fs.seedFile(`${HOME}/doomed.txt`, "doomed\n");
   fs.seedFile(`${HOME}/keep.txt`, "keep\n");
   fs.seedFile(`${HOME}/logo.rgba`, "rgba-ish\n");
+  /* A REAL LAUNCHER, so the Type cell has a desktop entry to describe. Its bytes are TEXT and the
+   * thing is an APPLICATION, which is two facts about one file -- `kindOf` asked the first and so
+   * filed the Doom launcher as a text file (409). `note.txt` is the arm that keeps TEXT meaning
+   * TEXT: without it a `kindOf` that answered APP for everything would pass. */
+  fs.seedFile(`${HOME}/doom.desktop`,
+    "[Desktop Entry]\nType=Application\nName=Doom\nIcon=doom\nExec=doom\n");
+  fs.seedFile(`${HOME}/note.txt`, "a note\n");
   fs.seedDir(`${HOME}/full`);
   fs.seedFile(`${HOME}/full/child.txt`, "child\n");
   fs.seedDir("/tmp");
@@ -396,12 +406,25 @@ const listing = (fs, path) => fs.namesIn(path);
   const data = new FakeData();
   // The row is clicked and the Delete key pressed, which is a reader's own route — and the SAME
   // `runVerb` a menu row reaches, so the key is the cheaper half to drive.
-  const first = drive(fs, data, [HOME], []);
+  const first = await drive(fs, data, [HOME], []);
   const y = yOf(first.account, "doomed.txt");
-  const deleted = drive(fs, data, [HOME], [
+  const deleted = await drive(fs, data, [HOME], [
     [pressEvent(40, y), releaseEvent(40, y)],
     [keysymEvent(WKEY_DELETE)],
   ]);
+
+  /* THE TYPE CELL, over the three rows that must disagree. A launcher is an APPLICATION, a plain
+   * text file is TEXT, and a picture is its own format -- asserted together, because a cell that
+   * answered one word for everything satisfies any single one of them (409). The cell is read
+   * through `cells.type`, which is what the program DREW, and not through `format`. */
+  const cellType = (name) => {
+    const row = first.account.rows.find((r) => r.name === name);
+    return row ? row.cells.type : "(no row)";
+  };
+  check("a desktop launcher's Type cell says it is an application", cellType("doom.desktop"),
+    "APP");
+  check("and a plain text file still says text", cellType("note.txt"), "text");
+  check("and a picture still says its own format", cellType("logo.rgba"), "bitmap");
 
   // THE TWO RECORDS, READ OUT OF THE FILESYSTEM AND NOT OUT OF THE ACCOUNT.
   check("the delete left the payload in the Bin", fs.kindAt(`${BIN}/doomed.txt`), T_FILE);
@@ -416,7 +439,7 @@ const listing = (fs, path) => fs.namesIn(path);
 
   // THE BIN LISTS THE PAYLOAD AND NOT THE RECORD, which is the join running in the one direction
   // that leaves no bytes invisible.
-  const binned = drive(fs, data, [BIN], []);
+  const binned = await drive(fs, data, [BIN], []);
   check("the Bin lists the payload and not the record",
     binned.account.rows.map((r) => r.name), ["doomed.txt"]);
   check("and the row carries its origin",
@@ -426,7 +449,7 @@ const listing = (fs, path) => fs.namesIn(path);
   // RESTORE, from the Bin's own context menu: the row is right-clicked, the menu's first row is
   // `Restore`, and the item report runs it.
   const ry = yOf(binned.account, "doomed.txt");
-  const restored = drive(fs, data, [BIN], [
+  const restored = await drive(fs, data, [BIN], [
     [pressEvent(40, ry, 2)],
     [itemEvent(0, 0)],
   ]);
@@ -445,26 +468,26 @@ const listing = (fs, path) => fs.namesIn(path);
   check("and no record was stranded", restored.account.bin.stranded, 0);
 }
 
-const occupied = (argv) => {
+const occupied = async (argv) => {
   const fs = freshFs();
   const data = new FakeData();
-  const first = drive(fs, data, [HOME], []);
+  const first = await drive(fs, data, [HOME], []);
   const y = yOf(first.account, "doomed.txt");
-  drive(fs, data, [HOME], [[pressEvent(40, y), releaseEvent(40, y)],
+  await drive(fs, data, [HOME], [[pressEvent(40, y), releaseEvent(40, y)],
     [keysymEvent(WKEY_DELETE)]]);
   // THE READER MAKES A NEW FILE OF THE SAME NAME WHILE THE OLD ONE IS IN THE BIN, which is the
   // whole case: the origin path is occupied by bytes the delete never saw.
   fs.seedFile(`${HOME}/doomed.txt`, "mine now\n");
-  const binned = drive(fs, data, [BIN], []);
+  const binned = await drive(fs, data, [BIN], []);
   const ry = yOf(binned.account, "doomed.txt");
-  const run = drive(fs, data, [BIN, ...argv], [
+  const run = await drive(fs, data, [BIN, ...argv], [
     [pressEvent(40, ry, 2)],
     [itemEvent(0, 0)],
   ]);
   return { fs, run };
 };
 {
-  const { fs, run } = occupied([]);
+  const { fs, run } = await occupied([]);
   const refusal = run.account.refusals.find((r) => r.what === "doomed.txt");
   check("a restore onto an occupied path refuses by name",
     refusal ? [refusal.what, refusal.errno] : null, ["doomed.txt", "EEXIST"]);
@@ -477,7 +500,7 @@ const occupied = (argv) => {
 {
   // THE CONTROL'S WORLD: the pre-check gone, and `vfs.rename` clobbering because that is what it
   // does — the reader's file is destroyed by a restore that reports success.
-  const { fs, run } = occupied(["--restore-overwrites"]);
+  const { fs, run } = await occupied(["--restore-overwrites"]);
   check("`--restore-overwrites` refuses nothing", run.account.refusals.length, 0);
   check("and it DESTROYS the reader's own file", fs.textAt(`${HOME}/doomed.txt`), "doomed\n");
   check("and it reports the restore as done",
@@ -488,9 +511,9 @@ const occupied = (argv) => {
 {
   const fs = freshFs();
   const data = new FakeData();
-  const first = drive(fs, data, ["/tmp/out"], []);
+  const first = await drive(fs, data, ["/tmp/out"], []);
   const gy = yOf(first.account, "gone.txt");
-  const run = drive(fs, data, ["/tmp/out"], [
+  const run = await drive(fs, data, ["/tmp/out"], [
     [pressEvent(40, gy), releaseEvent(40, gy)],
     [keysymEvent(WKEY_DELETE)],
   ]);
@@ -500,9 +523,9 @@ const occupied = (argv) => {
   check("and nothing went to the Bin", run.account.bin.binned, []);
   check("and no Bin was created", fs.kindAt(BIN), -E.ENOENT);
 
-  const second = drive(fs, data, ["/tmp/out"], []);
+  const second = await drive(fs, data, ["/tmp/out"], []);
   const fy = yOf(second.account, "full");
-  const full = drive(fs, data, ["/tmp/out"], [
+  const full = await drive(fs, data, ["/tmp/out"], [
     [pressEvent(40, fy), releaseEvent(40, fy)],
     [keysymEvent(WKEY_DELETE)],
   ]);
@@ -516,9 +539,9 @@ const occupied = (argv) => {
 {
   const fs = freshFs();
   const data = new FakeData();
-  const first = drive(fs, data, [HOME], []);
+  const first = await drive(fs, data, [HOME], []);
   const fy = yOf(first.account, "full");
-  const run = drive(fs, data, [HOME], [
+  const run = await drive(fs, data, [HOME], [
     [pressEvent(40, fy), releaseEvent(40, fy)],
     [keysymEvent(WKEY_DELETE)],
   ]);
@@ -534,17 +557,17 @@ const occupied = (argv) => {
 {
   const fs = freshFs();
   const data = new FakeData();
-  const binIt = (name) => {
-    const seen = drive(fs, data, [HOME], []);
+  const binIt = async (name) => {
+    const seen = await drive(fs, data, [HOME], []);
     const y = yOf(seen.account, name);
-    return drive(fs, data, [HOME], [
+    return await drive(fs, data, [HOME], [
       [pressEvent(40, y), releaseEvent(40, y)],
       [keysymEvent(WKEY_DELETE)],
     ]);
   };
-  binIt("doomed.txt");
+  await binIt("doomed.txt");
   fs.seedFile(`${HOME}/doomed.txt`, "the second one\n");
-  const second = binIt("doomed.txt");
+  const second = await binIt("doomed.txt");
   check("a second delete of one name is numbered",
     second.account.bin.binned.map((b) => b.name), ["doomed.txt (2)"]);
   check("and both payloads are in the Bin with their own bytes",
@@ -558,7 +581,7 @@ const occupied = (argv) => {
   // A FILE WHOSE NAME IS A RECORD'S NAME. `freeFrom`'s `reserve` is what stops the payload taking
   // a name whose record would overwrite a standing one.
   fs.seedFile(`${HOME}/doomed.txt.origin`, "not a record\n");
-  const third = binIt("doomed.txt.origin");
+  const third = await binIt("doomed.txt.origin");
   check("a file named like a record does not take a name whose record is taken",
     third.account.bin.binned.map((b) => b.name), ["doomed.txt.origin (2)"]);
   check("and the standing record still points where it did",
@@ -570,12 +593,12 @@ const occupied = (argv) => {
 {
   const fs = freshFs();
   const data = new FakeData();
-  const first = drive(fs, data, [HOME], []);
+  const first = await drive(fs, data, [HOME], []);
   const y = yOf(first.account, "doomed.txt");
-  drive(fs, data, [HOME], [[pressEvent(40, y), releaseEvent(40, y)], [keysymEvent(WKEY_DELETE)]]);
-  const binned = drive(fs, data, [BIN], []);
+  await drive(fs, data, [HOME], [[pressEvent(40, y), releaseEvent(40, y)], [keysymEvent(WKEY_DELETE)]]);
+  const binned = await drive(fs, data, [BIN], []);
   const ry = yOf(binned.account, "doomed.txt");
-  const run = drive(fs, data, [BIN], [
+  const run = await drive(fs, data, [BIN], [
     [pressEvent(40, ry), releaseEvent(40, ry)],
     [keysymEvent(WKEY_DELETE)],
   ]);
@@ -585,7 +608,7 @@ const occupied = (argv) => {
   /* AND THE RECORD IS LEFT STANDING, which is the one place this design leaks and it is counted
    * rather than hidden: a payload removed inside the Bin leaves its origin record, which the next
    * listing reports as stranded and draws no row for. It names nothing a reader can act on. */
-  const after = drive(fs, data, [BIN], []);
+  const after = await drive(fs, data, [BIN], []);
   check("and the orphaned record is reported as stranded, not drawn",
     [after.account.rows.length, after.account.bin.strandedRecords], [0, 1]);
 }
@@ -593,7 +616,7 @@ const occupied = (argv) => {
 {
   const fs = freshFs();
   const data = new FakeData();
-  const first = drive(fs, data, [HOME], []);
+  const first = await drive(fs, data, [HOME], []);
   const ky = yOf(first.account, "keep.txt");
   const dy = yOf(first.account, "doomed.txt");
   /* TWO ROWS SELECTED, THEN ONE OF THEM REMOVED UNDER THE WINDOW BY A SECOND PROCESS — which is
@@ -626,7 +649,7 @@ const occupied = (argv) => {
     std,
     write: (fd, bytes) => { out.push(std.text(bytes)); return bytes.length; },
   };
-  const account = runFiles(env);
+  const account = await runFiles(env);
   check("the file really went away under the window",
     [removed, fs.kindAt(`${HOME}/doomed.txt`)], [true, -E.ENOENT]);
   check("F5 was counted once", account.refreshes, 1);
@@ -659,7 +682,7 @@ const occupied = (argv) => {
     std,
     write: (fd, bytes) => { out.push(std.text(bytes)); return bytes.length; },
   };
-  const account = runFiles(env);
+  const account = await runFiles(env);
   check("`--stale-listing` still counts the F5", account.refreshes, 1);
   check("and still serves the row that is gone",
     account.rows.some((r) => r.name === "doomed.txt"), true);
@@ -673,10 +696,10 @@ const occupied = (argv) => {
   fs.seedFile("/tmp/src/dropped.txt", "from elsewhere\n");
   const offerFd = data.publishDrop([DOBJ_PATHS], [[DOBJ_PATHS, std.bytes("/tmp/src/dropped.txt")]]);
   const offer = data.objects.get(offerFd).offer;
-  const first = drive(fs, data, [HOME], []);
+  const first = await drive(fs, data, [HOME], []);
   // AIMED AT THE HEADER'S OWN STRIP, which is outside the viewport: a drop there lands in the open
   // directory, which is the case a reader hits most.
-  const run = drive(fs, data, [HOME], [
+  const run = await drive(fs, data, [HOME], [
     [{ type: WEV_DRAG_ENTER, mods: 0, a: 10, b: 2, c: offer }],
     [dropEvent(40, 2, offer)],
   ]);
@@ -694,7 +717,7 @@ const occupied = (argv) => {
     run.account.selected.map((i) => run.account.rows[i].name), ["dropped.txt"]);
 
   // A SECOND DROP OF THE SAME NAME IS REFUSED BY THE KERNEL'S OWN EEXIST, through `O_EXCL`.
-  const again = drive(fs, data, [HOME], [[dropEvent(40, 2, offer)]]);
+  const again = await drive(fs, data, [HOME], [[dropEvent(40, 2, offer)]]);
   const refusal = again.account.refusals.find((r) => r.what === "dropped.txt");
   check("a drop onto a name the directory holds says EEXIST",
     refusal ? [refusal.what, refusal.errno] : null, ["dropped.txt", "EEXIST"]);
@@ -703,9 +726,9 @@ const occupied = (argv) => {
     fs.textAt(`${HOME}/dropped.txt`), "from elsewhere\n");
 
   // AND A DROP ON A DIRECTORY ROW LANDS IN THAT DIRECTORY.
-  const seen = drive(fs, data, [HOME], []);
+  const seen = await drive(fs, data, [HOME], []);
   const fy = yOf(seen.account, "full");
-  const into = drive(fs, data, [HOME], [[dropEvent(40, fy, offer)]]);
+  const into = await drive(fs, data, [HOME], [[dropEvent(40, fy, offer)]]);
   check("a drop on a directory row lands in that directory",
     fs.textAt(`${HOME}/full/dropped.txt`), "from elsewhere\n");
   check("and the program named the row it landed on",
@@ -718,37 +741,37 @@ const occupied = (argv) => {
   const data = new FakeData();
   const fd = data.publishDrop([DOBJ_TEXT], [[DOBJ_TEXT, std.bytes("just words")]]);
   const offer = data.objects.get(fd).offer;
-  const run = drive(fs, data, [HOME], [[dropEvent(40, 2, offer)]]);
+  const run = await drive(fs, data, [HOME], [[dropEvent(40, 2, offer)]]);
   const refusal = run.account.refusals.find((r) => r.what === "a drop");
   check("a drop with no path list is refused by name",
     refusal ? refusal.why : null, "offered text and no path list");
   check("and nothing landed", run.account.dropped, []);
 }
 
-const dragFrom = (dirPath, name, argv, mods) => {
+const dragFrom = async (dirPath, name, argv, mods) => {
   const fs = freshFs();
   const data = new FakeData();
-  const seen = drive(fs, data, [dirPath], []);
+  const seen = await drive(fs, data, [dirPath], []);
   const y = yOf(seen.account, name);
-  const run = drive(fs, data, [dirPath, ...argv], [
+  const run = await drive(fs, data, [dirPath, ...argv], [
     [pressEvent(40, y), moveEvent(80, y, mods)],
     [doneEvent(data.drags.length >= 0 ? DOBJ_EFFECT_MOVE : 0, 9)],
   ]);
   return { fs, data, run };
 };
 {
-  const { data, run } = dragFrom(HOME, "logo.rgba", [], 0);
+  const { data, run } = await dragFrom(HOME, "logo.rgba", [], 0);
   check("a plain drag of a row in the session tree offers a MOVE",
     run.account.effectsOffered.map((e) => e.effect), [DOBJ_EFFECT_MOVE]);
   check("and the mask the kernel was handed is that alone",
     data.drags.map((d) => d.effects), [DOBJ_EFFECT_MOVE]);
 }
 {
-  const { data } = dragFrom(HOME, "logo.rgba", [], WMOD_CTRL);
+  const { data } = await dragFrom(HOME, "logo.rgba", [], WMOD_CTRL);
   check("ctrl forces a COPY", data.drags.map((d) => d.effects), [DOBJ_EFFECT_COPY]);
 }
 {
-  const { data } = dragFrom(HOME, "logo.rgba", ["--move-forced-copy"], 0);
+  const { data } = await dragFrom(HOME, "logo.rgba", ["--move-forced-copy"], 0);
   check("`--move-forced-copy` offers a COPY whatever the modifier",
     data.drags.map((d) => d.effects), [DOBJ_EFFECT_COPY]);
 }
@@ -759,16 +782,16 @@ const dragFrom = (dirPath, name, argv, mods) => {
   const data = new FakeData();
   fs.seedDir("/tmp/ro");
   fs.seedFile("/tmp/ro/logo.rgba", "rgba-ish\n");
-  const seen = drive(fs, data, ["/tmp/ro"], []);
+  const seen = await drive(fs, data, ["/tmp/ro"], []);
   const y = yOf(seen.account, "logo.rgba");
-  drive(fs, data, ["/tmp/ro"], [[pressEvent(40, y), moveEvent(80, y)]]);
+  await drive(fs, data, ["/tmp/ro"], [[pressEvent(40, y), moveEvent(80, y)]]);
   check("a plain drag of a row outside the session tree offers a COPY",
     data.drags.map((d) => d.effects), [DOBJ_EFFECT_COPY]);
 }
 {
   // THE RECEIPT. A MOVE says the drop was DELIVERED and not that it was collected, so the original
   // goes to the Bin and is one Restore away rather than gone.
-  const { fs, run } = dragFrom(HOME, "logo.rgba", [], 0);
+  const { fs, run } = await dragFrom(HOME, "logo.rgba", [], 0);
   check("a MOVE receipt took the original out of the directory",
     fs.kindAt(`${HOME}/logo.rgba`), -E.ENOENT);
   check("and put it in the Bin, with its origin record",
@@ -782,9 +805,9 @@ const dragFrom = (dirPath, name, argv, mods) => {
   // A DROP ON THIS WINDOW'S OWN WINDOW MOVES NOTHING, because `landOne` already refused it.
   const fs = freshFs();
   const data = new FakeData();
-  const seen = drive(fs, data, [HOME], []);
+  const seen = await drive(fs, data, [HOME], []);
   const y = yOf(seen.account, "logo.rgba");
-  const run = drive(fs, data, [HOME], [
+  const run = await drive(fs, data, [HOME], [
     [pressEvent(40, y), moveEvent(80, y)],
     [doneEvent(DOBJ_EFFECT_MOVE, WIN_ID)],
   ]);
@@ -800,12 +823,12 @@ const dragFrom = (dirPath, name, argv, mods) => {
    * halves, in one window, with the target winid the SAME. */
   const fs = freshFs();
   const data = new FakeData();
-  const seen = drive(fs, data, [HOME], []);
+  const seen = await drive(fs, data, [HOME], []);
   const ry = yOf(seen.account, "logo.rgba");
   const fy = yOf(seen.account, "full");
   const offer = data.objects.get(
     data.publishDrop([DOBJ_PATHS], [[DOBJ_PATHS, std.bytes(`${HOME}/logo.rgba`)]])).offer;
-  const run = drive(fs, data, [HOME], [
+  const run = await drive(fs, data, [HOME], [
     [pressEvent(40, ry), moveEvent(80, fy)],
     [dropEvent(40, fy, offer)],
     [doneEvent(DOBJ_EFFECT_MOVE, WIN_ID)],
@@ -822,9 +845,9 @@ const dragFrom = (dirPath, name, argv, mods) => {
 {
   const fs = freshFs();
   const data = new FakeData();
-  const seen = drive(fs, data, [HOME], []);
+  const seen = await drive(fs, data, [HOME], []);
   const y = yOf(seen.account, "keep.txt");
-  const run = drive(fs, data, [HOME], [[pressEvent(40, y, 2)]]);
+  const run = await drive(fs, data, [HOME], [[pressEvent(40, y, 2)]]);
   check("a row menu outside the Bin carries no Restore",
     run.win.menus.map((m) => m.items.map((r) => r.label).filter((l) => l !== "")),
     [["Open", "Cut", "Copy", "Delete", "Rename"]]);
@@ -838,9 +861,9 @@ const dragFrom = (dirPath, name, argv, mods) => {
   const data = new FakeData();
   fs.seedDir(BIN);
   fs.seedFile(`${BIN}/orphan.txt`, "no record\n");
-  const seen = drive(fs, data, [BIN], []);
+  const seen = await drive(fs, data, [BIN], []);
   const y = yOf(seen.account, "orphan.txt");
-  const run = drive(fs, data, [BIN], [[pressEvent(40, y, 2)], [itemEvent(0, 0)]]);
+  const run = await drive(fs, data, [BIN], [[pressEvent(40, y, 2)], [itemEvent(0, 0)]]);
   check("a payload with no origin record has Restore DISABLED",
     run.win.menus.map((m) => (m.items[0].flags & WITEM_DISABLED) !== 0), [true]);
   const refusal = run.account.refusals.find((r) => r.what === "orphan.txt");

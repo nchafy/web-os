@@ -34,6 +34,11 @@ const ICON_BY_PROG = Object.freeze({
   imgview: WICON_IMAGE,
   desktop: WICON_COMPUTER,
   clip: WICON_TEXT,
+  /* The taskbar button and the start-menu row, which are the two places a RUNNING program is
+   * named. Without this row they drew `WICON_PROGRAM` while the desktop shortcut drew the
+   * wordmark from its own `Icon=doom`, so one application had two pictures depending on where a
+   * reader met it (442). */
+  doom: WICON_DOOM,
 });
 
 /**

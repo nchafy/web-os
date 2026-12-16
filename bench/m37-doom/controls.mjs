@@ -338,6 +338,20 @@ function readingsOf(mod) {
 
   // Put the player on top of a real clip from the real map, rather than inventing a thing: a
   // fixture thing would prove the collector and say nothing about the table it is keyed by.
+  /* Stand the player ON the thing, feet and all. `p.x = th.x; p.y = th.y` alone leaves `p.z` at
+   * the SPAWN sector's floor, which is a reader hovering at whatever height the start room happens
+   * to be -- and that was good enough only while `touchThings` had no vertical test. The guard
+   * (438) found it at once: 5 of these clauses went red over a CORRECT engine, which is the loose
+   * fixture being caught by the strict code rather than the other way round. */
+  const standOn = (level, p, th) => {
+    p.x = th.x; p.y = th.y;
+    const pos = mod.checkPosition(level, p, th.x, th.y);
+    if (pos) {
+      p.z = pos.floorZ; p.floorZ = pos.floorZ;
+      p.ceilZ = pos.ceilZ; p.sector = pos.sector;
+    }
+    return Boolean(pos);
+  };
   const clipAt = lvl.things.findIndex((t) => t.type === 2007);
   const stimAt = lvl.things.findIndex((t) => t.type === 2011);
   out.mapHasAClip = clipAt >= 0 ? 1 : 0;
@@ -347,7 +361,7 @@ function readingsOf(mod) {
     const level = mod.readLevel(wad, "E1M1");
     const p = mod.spawnPlayer(level);
     const th = level.things[clipAt];
-    p.x = th.x; p.y = th.y;
+    out.clipStoodOn = standOn(level, p, th) ? 1 : 0;
     const before = p.ammo.bull;
     const got = mod.touchThings(level, p);
     out.clipTaken = got.filter((g) => !g.refused).length;
@@ -363,7 +377,7 @@ function readingsOf(mod) {
     const level = mod.readLevel(wad, "E1M1");
     const p = mod.spawnPlayer(level);
     const th = level.things[stimAt];
-    p.x = th.x; p.y = th.y;
+    out.stimStoodOn = standOn(level, p, th) ? 1 : 0;
     // At full health a stimpack gives nothing AND stays on the floor. The second half is the one
     // an always-collecting engine gets wrong, and it is invisible in the moment.
     p.health = 100;
@@ -378,6 +392,40 @@ function readingsOf(mod) {
     out.stimWhenHurtTaken = taken.filter((g) => !g.refused && g.index === stimAt).length;
     out.stimHealedBy = p.health - 60;
     out.stimGoneAfter = th.taken === true ? 1 : 0;
+  }
+
+  /* ---- which things are in the level at all ---------------------------------------------------
+   *
+   * `P_SpawnMapThing` drops a deathmatch-only thing and an out-of-skill thing before it looks up a
+   * type, so the filter reaches an ITEM exactly as it reaches a monster. This port ran it inside
+   * the monster branch and so reached no item: E1M1's deathmatch arsenal stood in the level and
+   * was collectable (407).
+   *
+   * The candidate is found by the WAD's own flag bit and NOT by `thingAppears`, because that
+   * function is the subject here -- a reading derived from the code under test agrees with it in
+   * every world.
+   */
+  {
+    const level = mod.readLevel(wad, "E1M1");
+    mod.makeWorld(level);                      // the spawn pass is where the filter is applied
+    out.thingsInMap = level.things.length;
+    out.thingsFiltered = level.things.filter((t) => t.absent).length;
+    out.dmWeaponsInMap = level.things.filter(
+      (t) => (t.flags & mod.MTF_MULTIPLAYER) !== 0
+        && mod.PICKUPS[t.type] && mod.PICKUPS[t.type].give === "weapon").length;
+
+    const dmAt = level.things.findIndex(
+      (t) => (t.flags & mod.MTF_MULTIPLAYER) !== 0 && mod.PICKUPS[t.type]);
+    out.dmThingFound = dmAt >= 0 ? 1 : 0;
+    out.dmThingTouches = -1;
+    if (dmAt >= 0) {
+      const p = mod.spawnPlayer(level);
+      // Through `standOn` for the clip fixture's reason (438): without it the player hovers at the
+      // START room's floor and the vertical guard refuses in EVERY world -- which is why
+      // `--control filter-monsters-only` moved nothing here until this was fixed.
+      out.dmStoodOn = standOn(level, p, level.things[dmAt]) ? 1 : 0;
+      out.dmThingTouches = mod.touchThings(level, p).filter((g) => g.index === dmAt).length;
+    }
   }
 
   /* ---- the ceilings, which are the other half of a refusal ----------------------------------- */
@@ -477,6 +525,163 @@ function readingsOf(mod) {
     out.cheapestRunOps = textOpCount(1);
   }
 
+  /**
+   * The powerups, which `collect` took and granted nothing for (419). Three behaviours in
+   * `P_GivePower` (`p_inter.c:287-331`) and the port had one, so a reader could take the same
+   * computer map twice, a berserk pack healed them not at all, and the radiation suit was collected
+   * while `playerInSpecialSector` asked for a key no row ever wrote.
+   *
+   * Every figure below is read off the engine after a REAL collection through `touchThings`, not
+   * off `POWER_TICS`: the table is the subject, so asserting it back would assert nothing.
+   */
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const put = (p, type) => {
+      /* E1M1 carries no powerup at all, so the thing is PLANTED on the probe's own level. The
+       * alternative is a map that happens to have one, which makes the clause depend on a level's
+       * furniture rather than on `P_GivePower`. */
+      const th = { type, x: p.x, y: p.y, angle: 0, flags: 7, taken: false, absent: false };
+      lvl.things.push(th);
+      return th;
+    };
+    // A radiation suit: taken, and the key the sector code reads is the key that is written.
+    {
+      const p = mod.spawnPlayer(lvl);
+      const at = lvl.things.length;
+      const th = put(p, 2025);
+      const got = mod.touchThings(lvl, p).filter((g) => g.index === at);
+      out.suitTaken = got.length && !got[0].refused ? 1 : 0;
+      out.suitTics = (p.powers && p.powers.ironfeet) || 0;
+      out.suitIsNotInert = got.length && got[0].inert === false ? 1 : 0;
+      th.taken = true;
+    }
+    // A berserk pack: heals a hurt player to 100, puts the fist up, and ages rather than expires.
+    {
+      const p = mod.spawnPlayer(lvl);
+      p.health = 40;
+      p.weapon = 2;
+      const at = lvl.things.length;
+      const th = put(p, 2023);
+      const got = mod.touchThings(lvl, p).filter((g) => g.index === at);
+      out.berserkTaken = got.length && !got[0].refused ? 1 : 0;
+      out.berserkHealedTo = p.health;
+      out.berserkArmsTheFist = p.weapon === 1 ? 1 : 0;
+      // "Strength counts up to diminish fade" -- it is an age and not a timer.
+      const was = p.powers.strength;
+      mod.tickPowers(p);
+      out.berserkCountsUp = p.powers.strength > was ? 1 : 0;
+      th.taken = true;
+    }
+    // A timed power is always taken, and taking it again RESETS the clock rather than refusing.
+    {
+      const p = mod.spawnPlayer(lvl);
+      const at = lvl.things.length;
+      const th = put(p, 2022);
+      mod.touchThings(lvl, p);
+      /* Absolute tic counts and not comparisons. `clock === first` was the first shape and it is
+       * the `barrelHasAI` defect (415): with no grant at all both sides are `undefined`, so "the
+       * clock was reset" and "there is no clock" read the same 1 and the control moved nothing. */
+      out.timedPowerFirstTics = p.powers.invulnerability | 0;
+      for (let i = 0; i < 20; i += 1) mod.tickPowers(p);
+      out.timedPowerTicsAfter20 = p.powers.invulnerability | 0;
+      th.taken = false;
+      const again = mod.touchThings(lvl, p).filter((g) => g.index === at);
+      out.timedPowerTakenAgain = again.length && !again[0].refused ? 1 : 0;
+      out.timedPowerTicsAfterRetake = p.powers.invulnerability | 0;
+      th.taken = true;
+    }
+    // ...and the computer map is the ONE power Doom refuses a second time.
+    {
+      const p = mod.spawnPlayer(lvl);
+      const at = lvl.things.length;
+      const th = put(p, 2026);
+      mod.touchThings(lvl, p);
+      out.mapTakenOnce = th.taken === true ? 1 : 0;
+      th.taken = false;
+      const again = mod.touchThings(lvl, p).filter((g) => g.index === at);
+      out.mapRefusedTwice = again.length && again[0].refused === true ? 1 : 0;
+      out.mapLeftOnTheFloor = th.taken === true ? 0 : 1;
+    }
+  }
+
+  /* ---- the gun's sway, which is the WALK's effect on the weapon (434) ----------------------- */
+
+  /* `A_WeaponReady` reads the same `player.bob` the eye does and steps its angle at 128 a tic
+   * against the eye's 409, so the two rates are what must be measured apart. A port sharing one
+   * constant draws a gun that sways with the stride and is wrong by a factor of three; the
+   * horizontal period is the reading that sees it, and it is taken off the sway's own sign changes
+   * rather than computed from the constant. */
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    w.player = p;
+    out.swayAtRestX = p.psx;
+    out.swayAtRestY = p.psy;
+    // A walking speed from the port's own thrust, as `move.mjs` takes it.
+    for (let t = 0; t < 20; t += 1) {
+      mod.applyAction(w, p, "forward", false);
+      mod.moveWithMomentum(w, p);
+    }
+    const held = [p.momx, p.momy];
+    const xs = [], ys = [];
+    for (let t = 0; t < 256; t += 1) {
+      w.tics = t;
+      p.momx = held[0];
+      p.momy = held[1];
+      mod.calcHeight(w, p, true);
+      mod.weaponSway(w, p);
+      xs.push(p.psx);
+      ys.push(p.psy);
+    }
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    out.swayWalkingX = r3(Math.max(...xs) - Math.min(...xs));
+    out.swayWalkingY = r3(Math.max(...ys) - Math.min(...ys));
+    /* The gun NEVER rises above its rest row: the vertical index is folded into the sine table's
+     * first half, so the offset is sine over 0 to pi and non-negative. A port that skipped the
+     * fold would swing the gun up as far as it swings down, which is a different gait and not a
+     * smaller one. */
+    /* The `bob` the sway is reading, published so the span clauses can be written against it
+     * rather than against a literal. One figure, read off the player the sway just used. */
+    out.bobAmplitudeAtTheGun = r3(p.bob);
+    out.swayNeverRisesAboveRest = Math.min(...ys) >= 0 ? 1 : 0;
+    out.swayLowestY = r3(Math.min(...ys));
+    // The horizontal period, off the upward crossings of the rest value.
+    const upsX = [];
+    for (let t = 1; t < xs.length; t += 1) {
+      if (xs[t - 1] <= mod.WEAPON_REST_SX && xs[t] > mod.WEAPON_REST_SX) upsX.push(t);
+    }
+    out.swayPeriodX = upsX.length >= 2 ? upsX[1] - upsX[0] : 0;
+    /* ...and the vertical period, which must be HALF the horizontal one. That ratio is the whole
+     * of the figure-eight and is the clause the fold is about: counting the dips per sweep sees a
+     * missing mask where an amplitude never would. */
+    let dips = 0;
+    for (let t = 1; t < ys.length - 1; t += 1) {
+      if (ys[t] > ys[t - 1] && ys[t] >= ys[t + 1]) dips += 1;
+    }
+    out.swayDipsPerSample = dips;
+
+    /* A FIRING weapon holds its offsets, `A_WeaponReady` being the ready state's action. Measured
+     * by putting the state chain into flight and stepping the sway against a changed tic: an
+     * engine that swayed through a burst would move here. */
+    p.momx = held[0];
+    p.momy = held[1];
+    w.tics = 40;
+    mod.calcHeight(w, p, true);
+    mod.weaponSway(w, p);
+    const beforeFire = [p.psx, p.psy];
+    p.fireTics = mod.fireTicsOf(p.weapon);
+    w.tics = 47;
+    mod.calcHeight(w, p, true);
+    mod.weaponSway(w, p);
+    out.swayFrozenWhileFiring = p.psx === beforeFire[0] && p.psy === beforeFire[1] ? 1 : 0;
+    p.fireTics = 0;
+    w.tics = 54;
+    mod.calcHeight(w, p, true);
+    mod.weaponSway(w, p);
+    out.swayResumesAfterFiring = p.psx !== beforeFire[0] ? 1 : 0;
+  }
+
   return out;
 }
 
@@ -552,19 +757,53 @@ ok("a motion of nothing turns nothing", BASE.idleMotionTurns === 0,
 ok("the map carries the items these clauses are about",
   BASE.mapHasAClip === 1 && BASE.mapHasAStimpack === 1,
   { clip: BASE.mapHasAClip, stimpack: BASE.mapHasAStimpack });
-ok("standing on a clip collects it", BASE.clipTaken === 1 && BASE.clipGoneAfter === 1,
-  { taken: BASE.clipTaken, gone: BASE.clipGoneAfter });
+/* `clipStoodOn` is the fixture's own reading and not decoration: it says the player reached the
+ * floor under the clip. Without it a world where `checkPosition` refuses that spot reports "the
+ * clip was not collected", which is the engine's answer for a rig that never stood anywhere. */
+ok("standing on a clip collects it",
+  BASE.clipStoodOn === 1 && BASE.clipTaken === 1 && BASE.clipGoneAfter === 1,
+  { stood: BASE.clipStoodOn, taken: BASE.clipTaken, gone: BASE.clipGoneAfter });
 ok("and it gives Doom's own clip of ten", BASE.clipGave === 10, { gave: BASE.clipGave });
 ok("and it says so", BASE.clipSays === 1, { said: BASE.clipSays });
 ok("and standing there again collects nothing", BASE.clipSecondTouch === 0,
   { second: BASE.clipSecondTouch });
-ok("a stimpack at full health is refused", BASE.stimAtFullRefused === 1,
+ok("a stimpack at full health is refused",
+  BASE.stimStoodOn === 1 && BASE.stimAtFullRefused === 1,
   { refused: BASE.stimAtFullRefused });
+/* `P_GivePower`'s three behaviours, each read after a real collection. The suit's key is asserted
+ * by its TIC COUNT and not by its presence, because `playerInSpecialSector` reads `powers.ironfeet`
+ * and the row said `suit`: a key nothing writes is indistinguishable from a power nothing grants. */
+ok("a radiation suit is taken and writes the key the sector code reads",
+  BASE.suitTaken === 1 && BASE.suitTics === 60 * 35 && BASE.suitIsNotInert === 1,
+  { taken: BASE.suitTaken, tics: BASE.suitTics, notInert: BASE.suitIsNotInert });
+ok("a berserk pack heals to 100, puts the fist up, and counts up rather than down",
+  BASE.berserkTaken === 1 && BASE.berserkHealedTo === 100 && BASE.berserkArmsTheFist === 1
+  && BASE.berserkCountsUp === 1,
+  { taken: BASE.berserkTaken, health: BASE.berserkHealedTo, fist: BASE.berserkArmsTheFist,
+    countsUp: BASE.berserkCountsUp });
+ok("a timed power is always taken again and its clock reset, never refused",
+  BASE.timedPowerFirstTics === 30 * 35
+  && BASE.timedPowerTicsAfter20 === 30 * 35 - 20
+  && BASE.timedPowerTakenAgain === 1
+  && BASE.timedPowerTicsAfterRetake === 30 * 35,
+  { first: BASE.timedPowerFirstTics, after20: BASE.timedPowerTicsAfter20,
+    takenAgain: BASE.timedPowerTakenAgain, afterRetake: BASE.timedPowerTicsAfterRetake });
+ok("...and the computer map is the one power a second of which is left on the floor",
+  BASE.mapTakenOnce === 1 && BASE.mapRefusedTwice === 1 && BASE.mapLeftOnTheFloor === 1,
+  { once: BASE.mapTakenOnce, refused: BASE.mapRefusedTwice, left: BASE.mapLeftOnTheFloor });
 ok("and is still on the floor afterwards", BASE.stimStillThere === 1,
   { stillThere: BASE.stimStillThere });
 ok("and the same one heals exactly ten when hurt",
   BASE.stimWhenHurtTaken === 1 && BASE.stimHealedBy === 10,
   { taken: BASE.stimWhenHurtTaken, healed: BASE.stimHealedBy });
+/* `dmStoodOn` is load-bearing, not decoration: the player must actually be ON the item for a
+ * refusal to mean the FILTER. Without it the vertical guard (438) refuses in every world and
+ * `--control filter-monsters-only` moves nothing -- measured, and the gate caught it. */
+ok("the deathmatch and skill filter reaches an item and not only a monster",
+  BASE.dmThingFound === 1 && BASE.dmStoodOn === 1 && BASE.thingsFiltered > 0
+    && BASE.dmWeaponsInMap > 0 && BASE.dmThingTouches === 0,
+  { filtered: BASE.thingsFiltered, ofThings: BASE.thingsInMap, stood: BASE.dmStoodOn,
+    deathmatchWeapons: BASE.dmWeaponsInMap, touches: BASE.dmThingTouches });
 ok("a backpack doubles the ammo ceiling",
   BASE.bulletCeiling === 200 && BASE.bulletCeilingWithPack === 400,
   { plain: BASE.bulletCeiling, withPack: BASE.bulletCeilingWithPack });
@@ -599,9 +838,91 @@ ok("and the ops it emits are the ops the ABI's own estimate predicts",
 ok("and the cheapest text run is two ops, never one", BASE.cheapestRunOps === 2,
   { cheapest: BASE.cheapestRunOps });
 
+/* ---- the gun's sway (434) -------------------------------------------------------------------- */
+
+/* A standing gun sits at `FRACUNIT` right of centre and at its rest row exactly. The x rest is 1
+ * and not 0 -- `psp->sx = FRACUNIT + ...` -- which is a unit a port writing 0 silently loses. */
+ok("a standing gun is one unit right of centre and on its rest row",
+  BASE.swayAtRestX === 1 && BASE.swayAtRestY === 0,
+  { sx: BASE.swayAtRestX, sy: BASE.swayAtRestY });
+/* The spans, asserted AGAINST `bob` rather than against constants: `FixedMul(bob, cos)` spans twice
+ * the bob horizontally and `FixedMul(bob, sin[folded])` spans one bob down. A port whose amplitude
+ * came from anywhere but `bob` agrees with a constant and not with this. */
+ok("the sway spans twice the bob across and one bob down, off the walk's own figure",
+  BASE.swayWalkingX === BASE.bobAmplitudeAtTheGun * 2
+    && BASE.swayWalkingY === BASE.bobAmplitudeAtTheGun,
+  { across: BASE.swayWalkingX, down: BASE.swayWalkingY, bob: BASE.bobAmplitudeAtTheGun });
+/* The RATE, which is the clause this is all for. `A_WeaponReady` steps 128 a tic and `P_CalcHeight`
+ * steps 409, so the gun sweeps once per 64 tics where the stride runs once per 20. A port sharing
+ * one constant between them is wrong by more than a factor of three and the picture still looks
+ * like a gun swaying -- which is why the period is measured and not the presence of movement. */
+ok("the gun sweeps once per 64 tics where the stride runs once per 20",
+  BASE.swayPeriodX === 64,
+  { gunPeriod: BASE.swayPeriodX, eyePeriod: 20, gunStep: 128, eyeStep: 409 });
+/* The fold: `angle &= FINEANGLES/2-1` before the sine makes the vertical twice as frequent as the
+ * horizontal, never negative, and HALF the travel -- sine over its first half spans 0 to 1 where
+ * over a full turn it spans -1 to +1. The span clause above therefore already sees a missing fold,
+ * and the dip count is here because it names the gait rather than catching it by distance. */
+ok("...and dips twice per sweep, never rising above its rest row",
+  BASE.swayDipsPerSample === 8 && BASE.swayNeverRisesAboveRest === 1 && BASE.swayLowestY === 0,
+  { dips: BASE.swayDipsPerSample, perSweep: 256 / BASE.swayPeriodX,
+    lowest: BASE.swayLowestY, neverRises: BASE.swayNeverRisesAboveRest });
+/* And a firing weapon holds its offsets, `A_WeaponReady` being the READY state's action. Both
+ * halves: frozen during the chain and moving again after it, since "it never moves" satisfies the
+ * first alone. */
+ok("a firing gun holds its offsets and sways again once the chain is done",
+  BASE.swayFrozenWhileFiring === 1 && BASE.swayResumesAfterFiring === 1,
+  { frozen: BASE.swayFrozenWhileFiring, resumed: BASE.swayResumesAfterFiring });
+
 /* ---- the breaks ---------------------------------------------------------------------------- */
 
 const BREAKS = {
+  "the-gun-shares-the-eyes-rate": {
+    why: "the weapon stepped at `BOB_PER_TIC` instead of its own 128, which is the plausible "
+      + "defect: both read the same `player->bob`, so one constant looks like the economical "
+      + "choice. The gun then sweeps once per 20 tics against Doom's 64 -- more than three times "
+      + "too fast -- and the picture is still a gun swaying with the walk, which is why the PERIOD "
+      + "is the reading and not the presence of movement (`p_pspr.c:330`, 434).",
+    find: "  const angle = (WEAPON_SWAY_PER_TIC * world.tics) & (BOB_FINEANGLES - 1);",
+    with: "  const angle = (BOB_PER_TIC * world.tics) & (BOB_FINEANGLES - 1);",
+    mustMove: ["swayPeriodX", "swayDipsPerSample", "swayWalkingX"],
+    /* `swayWalkingX` moves by 0.001 and the reason is worth keeping, because it was declared as
+     * holding and the gate refused the run. 128 divides 8192 evenly, so the sweep lands exactly on
+     * the table's extremes -- tic 0 at angle 0 and tic 32 at 4096 -- and 409 never does. The span
+     * is therefore 21.109 rather than 21.110: not noise, and not an amplitude change either, but
+     * the sampled extreme of a cycle that is never sampled at its peak.
+     *
+     * The VERTICAL span and the fold hold, because the rate is independent of both: a clause on
+     * `swayWalkingY` or on "it never rises" scores this world as correct. */
+    mustHold: ["swayWalkingY", "swayNeverRisesAboveRest", "swayLowestY",
+      "swayAtRestX", "swayAtRestY", "bobAmplitudeAtTheGun"],
+  },
+  "the-gun-has-no-fold": {
+    why: "`angle &= FINEANGLES/2-1` dropped, so the vertical reads the sine over a full turn "
+      + "instead of its first half. The gun then rises as far above its rest row as it drops below "
+      + "and dips once per sweep rather than twice (`p_pspr.c:332`, 434).",
+    find: "  const half = angle & (BOB_FINEANGLES / 2 - 1);",
+    with: "  const half = angle;",
+    mustMove: ["swayDipsPerSample", "swayNeverRisesAboveRest", "swayLowestY", "swayWalkingY"],
+    /* `swayWalkingY` was declared as HOLDING on the reasoning that a fold changes the direction and
+     * not the distance. The measurement says the opposite and the gate refused the run: sine over a
+     * full turn spans -1 to +1 where its first half spans 0 to 1, so the vertical travel DOUBLES,
+     * 10.555 to 21.11. The fold is what halves it, and the comment claiming otherwise was an
+     * analysis written without running anything. */
+    mustHold: ["swayWalkingX", "swayPeriodX", "swayAtRestX", "swayAtRestY"],
+  },
+  "the-gun-sways-while-firing": {
+    why: "the ready-state guard dropped, so the weapon keeps swaying through a burst. "
+      + "`A_WeaponReady` is the READY state's action and a firing weapon holds its last offsets; "
+      + "without that a gun frozen mid-recoil walks, and a burst reads as a stroll (434).",
+    find: "  if (player.fireTics > 0) return { sx: player.psx, sy: player.psy };",
+    with: "  if (false) return { sx: player.psx, sy: player.psy };",
+    mustMove: ["swayFrozenWhileFiring"],
+    /* `swayResumesAfterFiring` holds: a gun that never stopped is also a gun that moves after the
+     * chain, so the resumption clause alone passes over this world. Both halves exist for that. */
+    mustHold: ["swayResumesAfterFiring", "swayPeriodX", "swayWalkingX", "swayWalkingY",
+      "swayDipsPerSample"],
+  },
   "no-run": {
     why: "the run modifier is read but never applied, which is the tree as it shipped: `run: []` "
       + "was in KEYMAP and nothing scaled a step by it. A player's only symptom is that the game "
@@ -627,8 +948,11 @@ const BREAKS = {
       + "never comes up and one press walks for ever. `releaseHold` itself is untouched and passes "
       + "its own clauses -- the defect is the composition, which is why only a clause driving the "
       + "loop's own branch order can see it.",
-    find: "  if (HELD_ACTIONS.includes(action)) {",
-    with: "  if (want.release) return {};\n  if (HELD_ACTIONS.includes(action)) {",
+    /* The needle gained `|| BUTTON_ACTIONS.includes(action)` at 401, when the trigger became a
+     * sampled button like the directions. */
+    find: "  if (HELD_ACTIONS.includes(action) || BUTTON_ACTIONS.includes(action)) {",
+    with: "  if (want.release) return {};\n"
+      + "  if (HELD_ACTIONS.includes(action) || BUTTON_ACTIONS.includes(action)) {",
     mustMove: ["heldAfterLift", "heldLongAfterLift", "releasesCounted"],
     mustHold: ["liftSaysRelease", "liftKeepsItsAction", "heldAfterPress", "tapUnits",
       "facingEast", "barPixels"],
@@ -699,6 +1023,61 @@ const BREAKS = {
     with: "    th.taken = false;",
     mustMove: ["clipGoneAfter", "clipSecondTouch", "stimGoneAfter"],
     mustHold: ["clipGave", "stimStillThere", "runRatio", "armsRow"],
+  },
+
+  /* The tree as it shipped: the filter still runs, and still reaches only monsters. The clip and
+   * stimpack readings HOLD, which is the informative half -- those fixtures use things that
+   * appear at every skill, so a clause about collecting was green over a level handing out the
+   * deathmatch arsenal (407). */
+  "filter-monsters-only": {
+    why: "the deathmatch and skill filter applied to monsters alone, which is how this port "
+      + "shipped: all 52 of E1M1's filtered things stand in the level and all are collectable, "
+      + "among them two shotguns, two chainguns and a plasma gun (407)",
+    find: "    th.absent = !thingAppears(th, skill);",
+    with: "    th.absent = false;",
+    mustMove: ["thingsFiltered", "dmThingTouches"],
+    mustHold: ["dmThingFound", "dmWeaponsInMap", "thingsInMap", "clipGave", "clipGoneAfter",
+      "stimStillThere", "runRatio", "armsRow"],
+  },
+  /* ---- the powerups (419) ---- */
+  "powers-grant-nothing": {
+    why: "the tree before 419: `collect`'s power branch took the item and granted nothing. A "
+      + "berserk pack healed nothing, a radiation suit wrote no key so every nukage floor leaked "
+      + "through it, and a second computer map was destroyed for no effect. Every pickup still "
+      + "reported `took`, so the count of powerups collected was right in both worlds",
+    find: "    if (!givePower(player, row.kind)) return no;",
+    with: "    if (false) return no;",
+    mustMove: ["suitTics", "berserkHealedTo", "berserkCountsUp", "timedPowerFirstTics",
+      "timedPowerTicsAfter20", "timedPowerTicsAfterRetake", "mapRefusedTwice",
+      "mapLeftOnTheFloor"],
+    /* `timedPowerTakenAgain` HOLDS: granting nothing does not stop the item being taken, which is
+     * the whole shape of this defect -- the pickup reports success and nothing happens. */
+    mustHold: ["suitTaken", "berserkTaken", "berserkArmsTheFist", "timedPowerTakenAgain",
+      "mapTakenOnce", "stimAtFullRefused", "clipGave"],
+  },
+  "every-power-is-refusable": {
+    why: "`P_GivePower`'s timed branch dropped, so every power falls through to \"already got "
+      + "it\" and a second invulnerability sphere is refused where Doom resets the clock. The "
+      + "FIRST of each is identical in both worlds, which is why the clause takes two",
+    find: "  const tics = POWER_TICS[kind];",
+    with: "  const tics = undefined; void POWER_TICS;",
+    /* `timedPowerTakenAgain` holds, and the reason is worth keeping: falling through to the
+     * refusable branch sets the clock to 1, which 20 tics later is 0 and therefore falsy, so the
+     * second sphere IS accepted. The defect shows in the tic counts and not in the acceptance. */
+    mustMove: ["suitTics", "timedPowerFirstTics", "timedPowerTicsAfter20",
+      "timedPowerTicsAfterRetake"],
+    mustHold: ["timedPowerTakenAgain", "suitTaken", "berserkHealedTo", "berserkArmsTheFist",
+      "mapRefusedTwice", "mapTakenOnce"],
+  },
+  "berserk-is-a-timer": {
+    why: "`pw_strength` counted DOWN with the timed powers, where `P_PlayerThink` counts it UP -- "
+      + "\"Strength counts up to diminish fade\" (`p_user.c:302-304`). The pack's number is how "
+      + "long ago it was taken, so a timer expires a power that never expires",
+    find: "  if (pw.strength) pw.strength += 1;",
+    with: "  if (pw.strength) pw.strength -= 1;",
+    mustMove: ["berserkCountsUp"],
+    mustHold: ["berserkHealedTo", "berserkTaken", "berserkArmsTheFist", "suitTics",
+      "timedPowerTicsAfter20"],
   },
 };
 

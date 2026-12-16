@@ -161,7 +161,8 @@ def affected(paths: Sequence[str]) -> Tuple[List[str], Dict[str, List[str]], Lis
     widened = [path for path in paths
                if any(path == part or path.startswith(part) for part in WIDENS_EVERYTHING)]
     if widened:
-        return names, {name: ["a change outside any page's import graph"] for name in names}, widened
+        reason = "a change outside any page's import graph"
+        return names, {name: [reason] for name in names}, widened
 
     why: Dict[str, List[str]] = {}
     for name, root, document in rows:
@@ -178,7 +179,8 @@ def affected(paths: Sequence[str]) -> Tuple[List[str], Dict[str, List[str]], Lis
     unplaced = [path for path in paths
                 if not any(path in reasons for reasons in why.values())]
     if unplaced:
-        return names, {name: ["could not place %s" % ", ".join(unplaced)] for name in names}, unplaced
+        reason = "could not place %s" % ", ".join(unplaced)
+        return names, {name: [reason] for name in names}, unplaced
     return sorted(why, key=names.index), why, []
 
 

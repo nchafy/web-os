@@ -51,6 +51,12 @@ const WIN_H = 600;
  *  milliseconds, so 29 would be 34.48 with no step in between. It is also Doom's own tic. */
 export const INTERVAL_MS_DEFAULT = 28;
 
+/** `doomdef.h:122`: Doom's clock, 35 tics a second. Every speed and duration in this file is per
+ *  tic or in tics. Declared HERE rather than beside the door speeds it was written with, because
+ *  `POWER_TICS` is derived from it hundreds of lines earlier and a `const` read above its own
+ *  declaration throws `Cannot access 'TICRATE' before initialization` at module load (301). */
+export const TICRATE = 35;
+
 /** How long the process may live, in ms. The frames are not the lifetime: this program holds its
  *  window up and keeps answering keys until the ceiling. */
 export const CEILING_MS = 300000;
@@ -323,6 +329,27 @@ function mapLumpsOf(wad, mapName) {
 
 const rec = (bytes, width) => Math.floor(bytes.length / width);
 
+/** How many bytes a REJECT table needs: one bit per ordered pair of sectors. */
+export function rejectBytesNeeded(nSec) {
+  return Math.ceil((nSec * nSec) / 8);
+}
+
+/**
+ * The REJECT lump a level may use, or `null` (444).
+ *
+ * **The length test lives here and nowhere else.** A table for `n` sectors needs
+ * `ceil(n*n/8)` bytes and some WADs ship an empty or stub REJECT deliberately. Reading a short one
+ * anyway indexes past the end, where the byte is `undefined` and `undefined >> k & 1` is 0 — so the
+ * table would be honoured for the pairs its bytes cover and silently permissive for every pair
+ * after them. That is a half-honoured table which raises nothing, reports nothing, and makes a
+ * monster's sight depend on where its sector falls in an array order no reader can see.
+ * `null` permits every pair, which is the conservative direction and the one a port can explain.
+ */
+export function rejectTableFor(bytes, nSec) {
+  if (!bytes) return null;
+  return bytes.length >= rejectBytesNeeded(nSec) ? bytes : null;
+}
+
 export function readLevel(wad, mapName) {
   const lumps = mapLumpsOf(wad, mapName);
   const need = (n) => {
@@ -503,11 +530,31 @@ export function readLevel(wad, mapName) {
     };
   })() : null;
 
+  /* REJECT: which pairs of sectors cannot possibly see each other, as one bit per ordered pair.
+   *
+   * `P_CheckSight` consults it BEFORE any geometry and answers no on a set bit, so it is not only
+   * an optimisation -- a map's REJECT is part of what the map means, and a builder may set a bit
+   * that the geometry alone would not justify. Freedoom's E1M1 rejects 23,490 of its 33,124 pairs,
+   * so an engine that skips it runs a different map (444).
+   *
+   * **A short lump is ignored whole rather than read partially.** A table for `n` sectors needs
+   * `ceil(n*n/8)` bytes, and some WADs ship an empty REJECT deliberately; reading past the end
+   * yields `undefined`, whose bitwise AND is 0, which would answer "may see" for the tail and
+   * reject-as-written for the head -- a half-honoured table nothing reports. `null` means no table
+   * and every pair is permitted, which is the conservative direction.
+   */
+  const rjb = lumps.has("REJECT") ? need("REJECT") : null;
+  const rejectNeeds = rejectBytesNeeded(nSec);
+  const reject = rejectTableFor(rjb, nSec);
+
   const spawnThing = things.find((t) => t.type === 1) || null;
 
   return {
     name: mapName,
     vertX, vertY, sectors, sides, lines, segs, subs, nodes, things, subSector, blockmap,
+    reject,
+    rejectBytes: rjb ? rjb.length : 0,
+    rejectNeeds,
     // The BSP root is the LAST node, always. Doom's builder emits children before parents.
     root: nNode - 1,
     spawn: spawnThing,
@@ -774,6 +821,15 @@ export function renderFrame(r, view) {
     // clobber is SILENT -- the frame stays plausible and a region of it simply vanishes.
     planeSpanClobbers: 0,
     sprites: 0, spritePixels: 0,
+    /* The masked middle textures, counted by WHEN each was drawn: `maskedEarly` is a grate a
+     * sprite in front of it rendered first, `maskedLate` is `R_DrawMasked`'s tail. Their sum is
+     * `maskedSegs`, and a grate drawn during the WALL pass appears in neither -- which is how
+     * constraint 410's world is told apart from this one. */
+    maskedSegs: 0, maskedEarly: 0, maskedLate: 0, maskedPixels: 0,
+    /* Rows a masked column declined to draw because they are past the end of its texture. In the
+     * original these rows have no post; the port tiled them, which is the same count written as
+     * grate. Counted rather than inferred: `maskedPixels` alone falls for a dozen reasons. */
+    maskedClipped: 0,
     missingFlats: 0, missingFlatNames: [],
   };
   r.stats = stats;
@@ -785,12 +841,23 @@ export function renderFrame(r, view) {
    * cheaper half of that trade at these counts, and it keeps the renderer stateless about them:
    * `view.missiles` is the whole input and a frame with none costs one empty Map. */
   const flying = new Map();
-  for (const m of view.missiles || []) {
-    const s = m.sector;
-    if (s === undefined || s < 0) continue;
+  const bin = (s, rec) => {
+    if (s === undefined || s < 0) return;
     let list = flying.get(s);
     if (!list) { list = []; flying.set(s, list); }
-    list.push(m);
+    list.push(rec);
+  };
+  for (const m of view.missiles || []) {
+    // An explosion is its own light in Doom; a fireball in flight is not lit by the room either.
+    bin(m.sector, { spr: missileSprite(m), frame: m.frame, x: m.x, y: m.y, z: m.z, full: true });
+  }
+  /* The puffs and blood drops, binned into the SAME map as the missiles: both are run-time mobjs
+   * with one rotation, so they project, clip and light identically and a second pass here would be
+   * a second set of clipping bugs. The only per-item difference is the light, which is why `full`
+   * rides the record rather than being `addFlying`'s own constant. */
+  for (const s of view.splats || []) {
+    bin(s.sector,
+      { spr: s.info.spr, frame: s.frame, x: s.x, y: s.y, z: s.z, full: splatIsFull(s) });
   }
   r.coverage.fill(0);
   r.ceilClip.fill(-1);
@@ -845,8 +912,22 @@ export function renderFrame(r, view) {
     return q;
   };
 
+  /** The column a masked seg did not reach. NOT 0, which is a valid texture `u`. */
+  const NO_MASKED = -0x7FFFFFFF;
+
   // ---- a wall column, textured and lit -------------------------------------------------------
-  const drawColumn = (x, yTop, yBot, tex, texU, texVStart, texVStep, row) => {
+  /**
+   * One column of a texture.
+   *
+   * `wrap` is the difference between `R_DrawColumn` and `R_DrawMaskedColumn`, and it is not a
+   * convenience. A wall column repeats its texture down the whole opening; a MASKED column is a
+   * run of posts drawn once from `sprtopscreen`, and a row past the end of the texture simply has
+   * no post (`r_things.c:351-385`). Wrapping one tiles a grate down a tall window and shows the
+   * texture where the original shows the room behind -- the half of constraint 410 that the
+   * deferral did not fix, and one of the two things a reader was reporting as "see through when it
+   * shouldn't be".
+   */
+  const drawColumn = (x, yTop, yBot, tex, texU, texVStart, texVStep, row, wrap = true) => {
     if (!tex) return;
     let y0 = Math.max(yTop, 0);
     let y1 = Math.min(yBot, H - 1);
@@ -856,6 +937,7 @@ export function renderFrame(r, view) {
     const cmBase = row * PAL_COLORS;
     let v = texVStart + (y0 - yTop) * texVStep;
     for (let y = y0; y <= y1; y += 1) {
+      if (!wrap && (v < 0 || v >= tex.h)) { stats.maskedClipped += 1; v += texVStep; continue; }
       const sv = ((v | 0) % tex.h + tex.h) % tex.h;
       if (tex.opaque[colBase + sv]) {
         r.frame[y * W + x] = r.cmap.table[cmBase + tex.pixels[colBase + sv]];
@@ -864,6 +946,40 @@ export function renderFrame(r, view) {
       }
       v += texVStep;
     }
+  };
+
+  /**
+   * `R_RenderMaskedSegRange`: a two-sided line's middle texture, drawn from what the wall pass
+   * recorded rather than from the clips as they are now.
+   *
+   * Once per seg -- `mDone` -- because `R_DrawMasked` reaches a seg from two places: a sprite in
+   * front of it renders it first, and the tail loop renders whatever is left.
+   */
+  const renderMasked = (ds, late) => {
+    if (!ds.mTex || ds.mDone) return;
+    ds.mDone = true;
+    /* Counted by WHEN, because when is the whole of constraint 410 and the picture cannot be read
+     * for it: a grate drawn during the wall pass and a grate drawn after the sprites differ only
+     * where a sprite happens to overlap one. `maskedPixels` is the separate question of whether
+     * the deferral dropped the texture altogether, which is this change's own plausible failure. */
+    stats.maskedSegs += 1;
+    if (late) stats.maskedLate += 1; else stats.maskedEarly += 1;
+    const before = stats.wallPixels;
+    for (let x = ds.x1; x <= ds.x2; x += 1) {
+      const k = x - ds.x1;
+      if (ds.mu[k] === NO_MASKED) continue;
+      /* `sprtopscreen = centeryfrac - FixedMul(dc_texturemid, spryscale)`: the screen row the
+       * texture's own row 0 lands on, from the SECTOR heights and never from the clipped opening.
+       * The port passed `side.yOff` straight in as the starting `v`, which anchors row 0 at the
+       * top of whatever the clip left -- so the grate slid with the window rather than hanging
+       * where the line hangs it. `+ ds.mYOff` is `dc_texturemid += rowoffset`, in texels, which
+       * for a Doom texture is the same unit. */
+      const vStep = 1 / ds.mScale[k];
+      const topScreen = HALF_H - ds.mMid * ds.mScale[k];
+      drawColumn(x, ds.mTop[k], ds.mBot[k], ds.mTex, ds.mu[k],
+        (ds.mTop[k] - topScreen) * vStep + ds.mYOff, vStep, ds.mRow[k], false);
+    }
+    stats.maskedPixels += stats.wallPixels - before;
   };
 
   // ---- one seg, projected and drawn ----------------------------------------------------------
@@ -963,6 +1079,32 @@ export function renderFrame(r, view) {
         top: new Int16Array(b - a + 1), bottom: new Int16Array(b - a + 1),
       };
       r.drawsegs.push(ds);
+      /* **A MASKED MIDDLE TEXTURE IS NOT DRAWN HERE.** `R_StoreWallRange` saves
+       * `maskedtexturecol` and `R_DrawMasked` (`r_things.c:891-894`) draws it interleaved with the
+       * vissprites IN DEPTH ORDER. Drawn inline, during the wall pass, every sprite afterwards
+       * lands on top of it -- so a monster behind a grate is drawn over the grate, which is what a
+       * reader reports as "some objects are see through when it shouldn't be" (410).
+       *
+       * One array per column, because the texture `u`, the opening and the scale are all per
+       * column and the draw happens after the clips that produced them have moved on. `NO_MASKED`
+       * is the sentinel for a column the seg did not reach: 0 is a valid `u`. */
+      if (midTex && !solidWall) {
+        const n = b - a + 1;
+        ds.mTex = midTex;
+        ds.mYOff = side.yOff;
+        /* `R_RenderMaskedSegRange`'s `find positioning` (`r_segs.c:243-257`), per SEG and not per
+         * column. `ML_DONTPEGBOTTOM` stands the texture on the higher of the two floors; otherwise
+         * it hangs from the lower of the two ceilings. The port tested neither flag here, so every
+         * grate in the game was positioned by its opening. */
+        ds.mMid = ((line.flags & ML_DONTPEGBOTTOM)
+          ? Math.max(frontSec.floor, backSec.floor) + midTex.h
+          : Math.min(frontSec.ceil, backSec.ceil)) - view.z;
+        ds.mu = new Int32Array(n).fill(NO_MASKED);
+        ds.mTop = new Int16Array(n);
+        ds.mBot = new Int16Array(n);
+        ds.mScale = new Float32Array(n);
+        ds.mRow = new Uint8Array(n);
+      }
 
       for (let x = a; x <= b; x += 1) {
         // Perspective-correct interpolation along the wall: 1/z is linear in screen x, and so is
@@ -1033,8 +1175,14 @@ export function renderFrame(r, view) {
           } else if (bBotY <= yBot) {
             r.floorClip[x] = Math.min(r.floorClip[x], bBotY);
           }
-          if (midTex) drawColumn(x, Math.max(yTop, bTopY), Math.min(yBot, bBotY - 1), midTex,
-            Math.floor(u), side.yOff, 1 / scale, row);
+          if (ds.mTex) {
+            const k = x - a;
+            ds.mu[k] = Math.floor(u);
+            ds.mTop[k] = Math.max(yTop, bTopY);
+            ds.mBot[k] = Math.min(yBot, bBotY - 1);
+            ds.mScale[k] = scale;
+            ds.mRow[k] = row;
+          }
           stats.columns += 1;
         }
         // After the clips, so it is the opening this seg LEAVES and not the one it found.
@@ -1087,7 +1235,7 @@ export function renderFrame(r, view) {
     if (!list) return;
     const sec = level.sectors[secIndex];
     for (const m of list) {
-      const def = r.spriteDefs.get(missileSprite(m));
+      const def = r.spriteDefs.get(m.spr);
       if (!def) continue;
       const fr = def.frames[m.frame.charCodeAt(0) - 65];
       if (!fr) continue;
@@ -1110,20 +1258,111 @@ export function renderFrame(r, view) {
         x1, x2, z: tz, scale, patch, mirror: false,
         yTop: HALF_H - (gzt - view.z) * scale,
         light: sec.light,
-        // An explosion is its own light in Doom; a fireball in flight is not lit by the room.
-        full: true,
+        full: m.full,
+      });
+    }
+  };
+
+  /* A MOBJ is drawn where it IS, from a bin rebuilt every frame (398).
+   *
+   * `placeThings` bins THING objects by the sector their map entry names, and a thing's `x`/`y`
+   * never change -- that is what a thing is. A monster, once it walks, is somewhere else, so
+   * drawing it from its thing pinned the sprite to the spawn point for the whole level while the
+   * mobj chased and shot from wherever it had got to. The frame and the facing were already read
+   * from the mobj, so the picture was a monster animating and turning on the spot: an idle enemy
+   * that cannot be killed, because a shot tests the live position the sprite is not at.
+   *
+   * Per frame rather than a live map, for `addFlying`'s reason -- one bin costs a walk of the mobj
+   * list and keeps the renderer stateless about where anything is.
+   */
+  // The world's drops, binned by sector the way `placeThings` bins the level's things.
+  const dropped = new Map();
+  for (const th of view.drops || []) {
+    if (th.taken) continue;
+    const s = th.sector;
+    if (s === undefined || s < 0) continue;
+    let list = dropped.get(s);
+    if (!list) { list = []; dropped.set(s, list); }
+    list.push(th);
+  }
+
+  const walking = new Map();
+  for (const mo of view.mobjs || []) {
+    if (mo.phase === MOBJ.GONE) continue;
+    const s = mo.sector;
+    if (s === undefined || s < 0) continue;
+    let list = walking.get(s);
+    if (!list) { list = []; walking.set(s, list); }
+    list.push(mo);
+  }
+
+  const addWalking = (secIndex) => {
+    const list = walking.get(secIndex);
+    if (!list) return;
+    const sec = level.sectors[secIndex];
+    for (const mo of list) {
+      const info = THING_SPRITES[mo.type];
+      if (!info) continue;
+      const dx = mo.x - view.x, dy = mo.y - view.y;
+      const tz = dx * cosA + dy * sinA;
+      if (tz < 4) continue;
+      const tx = dx * sinA - dy * cosA;
+      if (Math.abs(tx) > 2 * tz) continue;
+
+      /* A death run may be drawn from a DIFFERENT sprite. A barrel is `BAR1` alive and `BEXP`
+       * exploding -- `info.c` changes `SPR_` mid-chain and no monster does, so `deathSpr` is null
+       * on every other row and this falls back to the thing's own (415). */
+      const dying = mo.phase === MOBJ.DEATH && mo.info && mo.info.deathSpr;
+      const d = r.spriteDefs.get(dying ? mo.info.deathSpr : info.s);
+      const letter = mo.frame || info.f;
+      const fr = d && d.frames[letter.charCodeAt(0) - 65];
+      if (!fr) continue;
+      const rot = fr.rotated ? spriteRotation(mo.angle, Math.atan2(dy, dx)) : 0;
+      const lump = fr.lump[rot];
+      if (lump < 0) continue;
+      const patch = r.patchOf(lump);
+      if (!patch) continue;
+
+      const scale = FOCAL / tz;
+      const cx = HALF_W + tx * scale;
+      const x1 = Math.round(cx - patch.leftOffset * scale);
+      const x2 = Math.round(x1 + patch.w * scale) - 1;
+      if (x2 < 0 || x1 > W - 1 || x2 < x1) continue;
+      // Its own z, which a lift or a ledge has already moved -- never the sector's floor.
+      const gzt = mo.z + patch.topOffset;
+      r.vissprites.push({
+        x1, x2, z: tz, scale, patch, mirror: fr.mirror[rot],
+        yTop: HALF_H - (gzt - view.z) * scale,
+        light: sec.light,
+        /* `FF_FULLBRIGHT`. Every `S_BEXP*` frame is `32768|n` in `info.c:944-948`, so an explosion
+         * is lit by itself and not by the room -- a barrel going up in a dark corner must light
+         * the corner. `deathFull` carries it per row rather than being inferred from "has a
+         * `deathSpr`", which would be two facts in one field. */
+        full: Boolean(dying && mo.info.deathFull),
       });
     }
   };
 
   const addSprites = (secIndex) => {
     addFlying(secIndex);
+    addWalking(secIndex);
+    /* The level's own things and the world's drops, in one pass. A drop is a thing object with an
+     * item's type, so every test below -- `taken`, `absent`, the sprite lookup -- reads it
+     * correctly, and a second loop would be a second definition of how a static sprite is drawn
+     * (430). */
     const list = r.thingsBySector.get(secIndex);
-    if (!list) return;
+    const fallen = dropped.get(secIndex);
+    if (!list && !fallen) return;
     const sec = level.sectors[secIndex];
-    for (const th of list) {
+    for (const th of (list && fallen ? [...list, ...fallen] : list || fallen)) {
       const info = THING_SPRITES[th.type];
       if (!info) continue;
+      /* A thing that HAS a mobj is drawn by `addWalking`, from where the mobj is. Drawing it here
+       * too is the ghost at the spawn point (398), and skipping it here is what retires that. */
+      if (th.mo) continue;
+      // A thing the skill or the deathmatch flag filtered out was never spawned, so it is not in
+      // the world to be drawn (407).
+      if (th.absent) continue;
       // A collected thing is gone from the world, and the thing object is where that is recorded:
       // `placeThings` binned these objects by sector at load, so marking the object is the one
       // place it can be said without a second table keyed by index.
@@ -1157,9 +1396,8 @@ export function renderFrame(r, view) {
       const x1 = Math.round(cx - patch.leftOffset * scale);
       const x2 = Math.round(x1 + patch.w * scale) - 1;
       if (x2 < 0 || x1 > W - 1 || x2 < x1) continue;
-      // A thing stands on its floor unless `MF_SPAWNCEILING` hangs it from the ceiling, and the
-      // patch's `topOffset` is where its own origin sits relative to the art.
-      const base = info.ceiling ? sec.ceil - info.h : sec.floor;
+      // The patch's `topOffset` is where its own origin sits relative to the art.
+      const base = spawnZ(sec, info);
       const gzt = base + patch.topOffset;
       const yTop = HALF_H - (gzt - view.z) * scale;
       r.vissprites.push({
@@ -1294,6 +1532,12 @@ export function renderFrame(r, view) {
     const clipBot = new Int16Array(b - a + 1).fill(H);
     for (const ds of r.drawsegs) {
       if (ds.x1 > b || ds.x2 < a) continue;
+      /* `R_DrawSprite`: a masked seg BEHIND this sprite is rendered before it and then skipped,
+       * so the sprite lands on top; one in front is left for the tail loop and draws over the
+       * sprite. The test is the seg's own end scales, which is Doom's `scale < spr->scale` --
+       * `Math.max(invA, invB)` is the largest 1/z, so `1 / that` is the NEAREST point of the seg.
+       * If even that is further than the sprite the whole seg is behind it. */
+      if (ds.mTex && !ds.mDone && 1 / Math.max(ds.invA, ds.invB) >= vis.z) renderMasked(ds, false);
       const lo = Math.max(ds.x1, a), hi = Math.min(ds.x2, b);
       for (let x = lo; x <= hi; x += 1) {
         const tt = ds.span === 0 ? 0 : (x - ds.sx1) / ds.span;
@@ -1331,6 +1575,11 @@ export function renderFrame(r, view) {
       }
     }
   }
+
+  /* `R_DrawMasked`'s tail: "render any remaining masked mid textures", backwards through the
+   * drawsegs as the original does. What is left here is every grate no sprite was behind, plus
+   * every grate that was in FRONT of one -- which is the half that must draw over a sprite. */
+  for (let i = r.drawsegs.length - 1; i >= 0; i -= 1) renderMasked(r.drawsegs[i], true);
 
   /* The gun, last and over everything. `view.player` is optional: the probes render a frame with
    * no player at all, and a renderer that required one could not be measured without staging a
@@ -1418,16 +1667,18 @@ export function spriteRotation(thingAngleRad, viewToThingRad) {
  */
 export const THING_SPRITES = Object.freeze({
   // Monsters. `radius`/`height` are the collision box the game logic will want.
-  3004: { s: "POSS", f: "A", r: 20, h: 56, hp: 20, mon: true },
-  9:    { s: "SPOS", f: "A", r: 20, h: 56, hp: 30, mon: true },
-  3001: { s: "TROO", f: "A", r: 20, h: 56, hp: 60, mon: true },
-  3002: { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true },
-  58:   { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, shadow: true },
-  3005: { s: "HEAD", f: "A", r: 31, h: 56, hp: 400, mon: true, float: true },
-  3003: { s: "BOSS", f: "A", r: 24, h: 64, hp: 1000, mon: true },
-  3006: { s: "SKUL", f: "A", r: 16, h: 56, hp: 100, mon: true, float: true },
-  7:    { s: "SPID", f: "A", r: 128, h: 100, hp: 3000, mon: true },
-  16:   { s: "CYBR", f: "A", r: 40, h: 110, hp: 4000, mon: true },
+  3004: { s: "POSS", f: "A", r: 20, h: 56, hp: 20, mon: true, solid: true },
+  9:    { s: "SPOS", f: "A", r: 20, h: 56, hp: 30, mon: true, solid: true },
+  3001: { s: "TROO", f: "A", r: 20, h: 56, hp: 60, mon: true, solid: true },
+  3002: { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, solid: true },
+  58:   { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, shadow: true, solid: true },
+  3005: { s: "HEAD", f: "A", r: 31, h: 56, hp: 400, mon: true, float: true, noGrav: true,
+    solid: true },
+  3003: { s: "BOSS", f: "A", r: 24, h: 64, hp: 1000, mon: true, solid: true },
+  3006: { s: "SKUL", f: "A", r: 16, h: 56, hp: 100, mon: true, float: true, noGrav: true,
+    solid: true },
+  7:    { s: "SPID", f: "A", r: 128, h: 100, hp: 3000, mon: true, solid: true },
+  16:   { s: "CYBR", f: "A", r: 40, h: 110, hp: 4000, mon: true, solid: true },
   // Keys.
   5:  { s: "BKEY", f: "A", r: 20, h: 16, pickup: true },
   6:  { s: "YKEY", f: "A", r: 20, h: 16, pickup: true },
@@ -1468,58 +1719,71 @@ export const THING_SPRITES = Object.freeze({
   // The barrel, which is the one decoration the game logic can destroy.
   2035: { s: "BAR1", f: "A", r: 10, h: 42, hp: 20, solid: true },
   // Lights and columns. `solid` is `MF_SOLID`: it blocks a walk.
-  2028: { s: "COLU", f: "A", r: 16, h: 48, solid: true },
-  30: { s: "COL1", f: "A", r: 16, h: 48, solid: true },
-  31: { s: "COL2", f: "A", r: 16, h: 48, solid: true },
-  32: { s: "COL3", f: "A", r: 16, h: 48, solid: true },
-  33: { s: "COL4", f: "A", r: 16, h: 48, solid: true },
-  36: { s: "COL5", f: "A", r: 16, h: 48, solid: true },
-  37: { s: "COL6", f: "A", r: 16, h: 48, solid: true },
+  2028: { s: "COLU", f: "A", r: 16, h: 16, solid: true },
+  30: { s: "COL1", f: "A", r: 16, h: 16, solid: true },
+  31: { s: "COL2", f: "A", r: 16, h: 16, solid: true },
+  32: { s: "COL3", f: "A", r: 16, h: 16, solid: true },
+  33: { s: "COL4", f: "A", r: 16, h: 16, solid: true },
+  36: { s: "COL5", f: "A", r: 16, h: 16, solid: true },
+  37: { s: "COL6", f: "A", r: 16, h: 16, solid: true },
   34: { s: "CAND", f: "A", r: 20, h: 16 },
-  35: { s: "CBRA", f: "A", r: 16, h: 48, solid: true },
-  41: { s: "CEYE", f: "A", r: 16, h: 48, solid: true },
-  42: { s: "FSKU", f: "A", r: 16, h: 48, solid: true },
-  43: { s: "TRE1", f: "A", r: 16, h: 48, solid: true },
-  44: { s: "TBLU", f: "A", r: 16, h: 48, solid: true },
-  45: { s: "TGRN", f: "A", r: 16, h: 48, solid: true },
-  46: { s: "TRED", f: "A", r: 16, h: 48, solid: true },
-  47: { s: "SMIT", f: "A", r: 16, h: 48, solid: true },
-  48: { s: "ELEC", f: "A", r: 16, h: 48, solid: true },
-  54: { s: "TRE2", f: "A", r: 32, h: 108, solid: true },
-  55: { s: "SMBT", f: "A", r: 16, h: 48, solid: true },
-  56: { s: "SMGT", f: "A", r: 16, h: 48, solid: true },
-  57: { s: "SMRT", f: "A", r: 16, h: 48, solid: true },
+  35: { s: "CBRA", f: "A", r: 16, h: 16, solid: true },
+  41: { s: "CEYE", f: "A", r: 16, h: 16, solid: true },
+  42: { s: "FSKU", f: "A", r: 16, h: 16, solid: true },
+  43: { s: "TRE1", f: "A", r: 16, h: 16, solid: true },
+  44: { s: "TBLU", f: "A", r: 16, h: 16, solid: true },
+  45: { s: "TGRN", f: "A", r: 16, h: 16, solid: true },
+  46: { s: "TRED", f: "A", r: 16, h: 16, solid: true },
+  47: { s: "SMIT", f: "A", r: 16, h: 16, solid: true },
+  48: { s: "ELEC", f: "A", r: 16, h: 16, solid: true },
+  54: { s: "TRE2", f: "A", r: 32, h: 16, solid: true },
+  55: { s: "SMBT", f: "A", r: 16, h: 16, solid: true },
+  56: { s: "SMGT", f: "A", r: 16, h: 16, solid: true },
+  57: { s: "SMRT", f: "A", r: 16, h: 16, solid: true },
   // Gore hanging from a ceiling. The blocking and non-blocking copies share art.
   49: { s: "GOR1", f: "A", r: 16, h: 68, solid: true, ceiling: true },
   50: { s: "GOR2", f: "A", r: 16, h: 84, solid: true, ceiling: true },
   51: { s: "GOR3", f: "A", r: 16, h: 84, solid: true, ceiling: true },
   52: { s: "GOR4", f: "A", r: 16, h: 68, solid: true, ceiling: true },
   53: { s: "GOR5", f: "A", r: 16, h: 52, solid: true, ceiling: true },
-  59: { s: "GOR2", f: "A", r: 16, h: 84, ceiling: true },
-  60: { s: "GOR4", f: "A", r: 16, h: 68, ceiling: true },
-  61: { s: "GOR3", f: "A", r: 16, h: 52, ceiling: true },
-  62: { s: "GOR5", f: "A", r: 16, h: 52, ceiling: true },
-  63: { s: "GOR1", f: "A", r: 16, h: 68, ceiling: true },
+  59: { s: "GOR2", f: "A", r: 20, h: 84, ceiling: true },
+  60: { s: "GOR4", f: "A", r: 20, h: 68, ceiling: true },
+  61: { s: "GOR3", f: "A", r: 20, h: 52, ceiling: true },
+  62: { s: "GOR5", f: "A", r: 20, h: 52, ceiling: true },
+  63: { s: "GOR1", f: "A", r: 20, h: 68, ceiling: true },
   // Corpses: the last frame of a death sequence, left on the floor.
-  15: { s: "PLAY", f: "N", r: 16, h: 16 },
-  18: { s: "POSS", f: "L", r: 16, h: 16 },
-  19: { s: "SPOS", f: "L", r: 16, h: 16 },
-  20: { s: "TROO", f: "M", r: 16, h: 16 },
-  21: { s: "SARG", f: "N", r: 16, h: 16 },
-  22: { s: "HEAD", f: "L", r: 16, h: 16 },
-  10: { s: "PLAY", f: "W", r: 16, h: 16 },
-  12: { s: "PLAY", f: "W", r: 16, h: 16 },
+  15: { s: "PLAY", f: "N", r: 20, h: 16 },
+  18: { s: "POSS", f: "L", r: 20, h: 16 },
+  19: { s: "SPOS", f: "L", r: 20, h: 16 },
+  20: { s: "TROO", f: "M", r: 20, h: 16 },
+  21: { s: "SARG", f: "N", r: 20, h: 16 },
+  22: { s: "HEAD", f: "L", r: 20, h: 16 },
+  10: { s: "PLAY", f: "W", r: 20, h: 16 },
+  12: { s: "PLAY", f: "W", r: 20, h: 16 },
   // Impaled and piled remains.
-  24: { s: "POL5", f: "A", r: 16, h: 16 },
-  25: { s: "POL1", f: "A", r: 16, h: 64, solid: true },
-  26: { s: "POL6", f: "A", r: 16, h: 64, solid: true },
-  27: { s: "POL4", f: "A", r: 16, h: 64, solid: true },
-  28: { s: "POL2", f: "A", r: 16, h: 64, solid: true },
-  29: { s: "POL3", f: "A", r: 16, h: 64, solid: true },
+  24: { s: "POL5", f: "A", r: 20, h: 16 },
+  25: { s: "POL1", f: "A", r: 16, h: 16, solid: true },
+  26: { s: "POL6", f: "A", r: 16, h: 16, solid: true },
+  27: { s: "POL4", f: "A", r: 16, h: 16, solid: true },
+  28: { s: "POL2", f: "A", r: 16, h: 16, solid: true },
+  29: { s: "POL3", f: "A", r: 16, h: 16, solid: true },
 });
 
 /** The doomednums that are not things in the world: starts and teleport destinations. */
 export const THING_MARKERS = Object.freeze(new Set([1, 2, 3, 4, 11, 14]));
+
+/**
+ * Where a map thing stands, as `P_SpawnMapThing` and `P_SpawnMobj` between them decide it.
+ *
+ * `P_SpawnMapThing` writes one of two sentinels -- `ONCEILINGZ` for an `MF_SPAWNCEILING` row and
+ * `ONFLOORZ` for every other (`p_mobj.c:1056-1062`) -- and `P_SpawnMobj` resolves them against the
+ * sector the thing is in, to `ceilingz - height` and `floorz` (`p_mobj.c:813-820`).
+ *
+ * One definition and two readers: the renderer puts a sprite's bottom here, and `makeWorld` puts
+ * the solid-furniture record's `z` here. The second was a literal 0 until a missile gained a height
+ * to compare it against (420).
+ */
+export const spawnZ = (sec, info) => (info.ceiling ? sec.ceil - info.h : sec.floor);
 
 /**
  * What collecting a thing does, from `p_inter.c`'s `P_TouchSpecialThing`, as data.
@@ -1534,8 +1798,26 @@ export const THING_MARKERS = Object.freeze(new Set([1, 2, 3, 4, 11, 14]));
  * not "50". A weapon hands over two clips in single player, which is `P_GiveWeapon`'s own
  * non-deathmatch branch.
  */
+/**
+ * `P_KillMobj`'s drop switch (`p_inter.c:736-757`): what a dead monster leaves on the floor.
+ *
+ * Four rows and no more -- every other monster drops nothing and the switch `return`s. Keyed and
+ * valued by doomednum, so `PICKUPS` and `THING_SPRITES` can both read the value without a second
+ * table. 3004 and 9 are in episode one; 65 and 84 are Doom II monsters and are here because the
+ * table is the original's.
+ */
+export const DROPS = Object.freeze({
+  3004: 2007,   // a zombieman leaves a clip
+  9: 2001,      // a sergeant leaves his shotgun
+  65: 2002,     // a chaingunner leaves his chaingun
+  84: 2007,     // an SS leaves a clip
+});
+
 export const CLIP_AMMO = Object.freeze({ bull: 10, shel: 4, cell: 20, rckt: 1 });
-const ammoRow = (kind, clips, say) => ({ give: "ammo", kind, n: CLIP_AMMO[kind] * clips, say });
+/* `clips` is kept on the row and not only multiplied away: `MF_DROPPED` halves a ONE-clip pickup
+ * and no other, so a reader of the row has to be able to tell a clip from a box of them (430). */
+const ammoRow = (kind, clips, say) =>
+  ({ give: "ammo", kind, clips, n: CLIP_AMMO[kind] * clips, say });
 const gunRow = (slot, kind, say) => ({ give: "weapon", n: slot, kind, say });
 
 export const PICKUPS = Object.freeze({
@@ -1574,17 +1856,93 @@ export const PICKUPS = Object.freeze({
   2006: gunRow(7, "cell", "You got the BFG9000!  Oh, yes."),
   // The powerups. Each is a timed effect this port does not run yet, so collecting one is
   // recorded and said, and `powerups` in the account is what says none of them does anything.
-  2022: { give: "power", kind: "invuln", say: "Invulnerability!" },
-  2023: { give: "power", kind: "berserk", say: "Berserk!" },
-  2024: { give: "power", kind: "invis", say: "Partial Invisibility" },
-  2025: { give: "power", kind: "suit", say: "Radiation Shielding Suit" },
-  2026: { give: "power", kind: "map", say: "Computer Area Map" },
-  2045: { give: "power", kind: "goggles", say: "Light Amplification Visor" },
+  /* `kind` is Doom's own `powertype_t` name, because `playerInSpecialSector` reads
+   * `powers.ironfeet` and the row said `suit`: nothing wrote the key the sector code asks for, so
+   * the radiation suit was collected, counted, and leaked on every nukage floor in the game (419).
+   * One name, in one spelling, on both sides. */
+  2022: { give: "power", kind: "invulnerability", say: "Invulnerability!" },
+  2023: { give: "power", kind: "strength", say: "Berserk!" },
+  2024: { give: "power", kind: "invisibility", say: "Partial Invisibility" },
+  2025: { give: "power", kind: "ironfeet", say: "Radiation Shielding Suit" },
+  2026: { give: "power", kind: "allmap", say: "Computer Area Map" },
+  2045: { give: "power", kind: "infrared", say: "Light Amplification Visor" },
 });
 
 /** A player's ceiling for one ammo kind, which a backpack doubles. `p_inter.c`'s `maxammo`. */
 export function ammoCeiling(player, kind) {
   return MAX_AMMO[kind] * (player.backpack ? 2 : 1);
+}
+
+/**
+ * `doomdef.h:231-238`: how long each TIMED power lasts, in tics, at `TICRATE` 35.
+ *
+ * Membership is the discriminator and not a flag: `P_GivePower` answers true for anything in this
+ * table however often it is taken, because it RESETS the timer. Everything not here is the
+ * `if (player->powers[power]) return false; // already got it` branch, which in Doom reaches the
+ * computer map alone.
+ */
+export const POWER_TICS = Object.freeze({
+  invulnerability: 30 * TICRATE,
+  invisibility: 60 * TICRATE,
+  infrared: 120 * TICRATE,
+  ironfeet: 60 * TICRATE,
+});
+
+/**
+ * Which powers are collected and do nothing yet. Drawn and counted, so a reader is not told a lie
+ * about what they picked up.
+ *
+ * `ironfeet` is NOT here: `playerInSpecialSector` reads it, so the radiation suit works. `strength`
+ * is not here either -- it heals and arms the fist. The other four need a renderer or a map, which
+ * is where they are owed.
+ */
+export const INERT_POWERS = Object.freeze(
+  new Set(["invulnerability", "invisibility", "allmap", "infrared"]));
+
+/**
+ * `MAXHEALTH` (`p_local.h:33`).
+ */
+export const MAXHEALTH = 100;
+
+/**
+ * `P_GivePower` (`p_inter.c:287-331`). Returns whether the power was taken.
+ *
+ * Three behaviours and the port had one. A TIMED power is always taken and its clock reset; a
+ * BERSERK pack is always taken and heals 100 through `P_GiveBody`; and everything else -- in Doom,
+ * the computer map alone -- is REFUSED when already held, which is what leaves a second one on the
+ * floor. The port granted nothing and refused nothing, so a reader could take the same sphere
+ * twice and a berserk pack healed them not at all (419).
+ */
+function givePower(player, kind) {
+  if (!player.powers) player.powers = {};
+  const tics = POWER_TICS[kind];
+  if (tics !== undefined) { player.powers[kind] = tics; return true; }
+  if (kind === "strength") {
+    // `P_GiveBody (player, 100)`, which refuses at `MAXHEALTH` and does not stop the pack working.
+    if (player.health < MAXHEALTH) player.health = Math.min(MAXHEALTH, player.health + 100);
+    player.powers[kind] = 1;
+    return true;
+  }
+  if (player.powers[kind]) return false;                               // "already got it"
+  player.powers[kind] = 1;
+  return true;
+}
+
+/**
+ * `P_PlayerThink`'s "Counters, time dependend power ups" block (`p_user.c:300-317`).
+ *
+ * **Strength counts UP and the other four count DOWN**, and that is not a sign error: the berserk
+ * pack's number is how long ago it was taken, which the status bar uses to fade the red tint.
+ * Treating it as a timer would expire a power that never expires. `allmap` has no counter at all --
+ * the map stays for the level.
+ */
+export function tickPowers(player) {
+  const pw = player.powers;
+  if (!pw) return;
+  if (pw.strength) pw.strength += 1;
+  for (const kind of ["invulnerability", "invisibility", "infrared", "ironfeet"]) {
+    if (pw[kind]) pw[kind] -= 1;
+  }
 }
 
 /**
@@ -1599,7 +1957,11 @@ export function ammoCeiling(player, kind) {
  * `P_GiveBody`, which refuses at 100; a soulsphere and a health bonus do not, and reach 200. So
  * `max` present on a row means "this one passes 100" and its absence means "this one stops there".
  */
-export function collect(player, row) {
+/**
+ * `P_TouchSpecialThing` (`p_inter.c:470-700`). `dropped` is `MF_DROPPED`, which an item a monster
+ * left behind carries and a mapper-placed one does not (430).
+ */
+export function collect(player, row, dropped = false) {
   const no = { took: false, say: "" };
   if (!row) return no;
   if (row.give === "health") {
@@ -1617,16 +1979,21 @@ export function collect(player, row) {
     return { took: true, say: row.say };
   }
   if (row.give === "ammo") {
+    /* `P_GiveAmmo`'s `if (num) num *= clipammo[ammo]; else num = clipammo[ammo]/2;` -- a DROPPED
+     * clip is given with `num = 0`, which means half a clip and not none (`p_inter.c:534-542`).
+     * Only the clip has that branch: every other ammo pickup passes a clip count. */
+    const want = dropped && row.clips === 1 ? Math.floor(CLIP_AMMO[row.kind] / 2) : row.n;
     if (player.ammo[row.kind] >= ammoCeiling(player, row.kind)) return no;
     player.ammo[row.kind] = Math.min(ammoCeiling(player, row.kind),
-      player.ammo[row.kind] + row.n);
+      player.ammo[row.kind] + want);
     return { took: true, say: row.say };
   }
   if (row.give === "weapon") {
     const had = player.weapons[row.n];
     let gave = false;
     if (row.kind) {
-      const want = CLIP_AMMO[row.kind] * 2;
+      // "give one clip with a dropped weapon, two clips with a found weapon" (`p_inter.c:220-226`).
+      const want = CLIP_AMMO[row.kind] * (dropped ? 1 : 2);
       if (player.ammo[row.kind] < ammoCeiling(player, row.kind)) {
         player.ammo[row.kind] = Math.min(ammoCeiling(player, row.kind),
           player.ammo[row.kind] + want);
@@ -1652,7 +2019,13 @@ export function collect(player, row) {
     }
     return { took: true, say: row.say };
   }
-  if (row.give === "power") return { took: true, say: row.say, inert: true };
+  if (row.give === "power") {
+    if (!givePower(player, row.kind)) return no;
+    /* `if (player->readyweapon != wp_fist) player->pendingweapon = wp_fist;` -- a berserk pack puts
+     * the fist in the player's hands, which is the whole point of taking one. */
+    if (row.kind === "strength" && player.weapon !== 1) player.weapon = 1;
+    return { took: true, say: row.say, inert: INERT_POWERS.has(row.kind) };
+  }
   return no;
 }
 
@@ -1663,20 +2036,72 @@ export function collect(player, row) {
  * the height test uses the thing's own `h`. It runs after a move rather than inside one, because a
  * pickup is `MF_SPECIAL` and not `MF_SOLID` -- it must never refuse the step that reaches it.
  */
-export function touchThings(level, player) {
+/** How far BELOW a toucher's feet an item may still be collected: `8*FRACUNIT` in
+ *  `P_TouchSpecialThing`. It is not the mirror of the reach above, which is the toucher's whole
+ *  height -- an item is collected by a body and not by a pair of feet. */
+export const PICKUP_REACH_BELOW = 8;
+
+/**
+ * Where a collectable thing's feet are. A drop carries its own `z` because `dropFrom` placed it;
+ * a thing from the map carries none, so it is resolved here from the sector under it.
+ *
+ * `spawnZ` rather than `sec.floor`, so a ceiling-hung row would answer its own height. Episode one
+ * has no hanging pickup -- 0 of 34 `pickup` rows carry `ceiling` -- so that branch is unexercised
+ * and said so rather than left out.
+ */
+export function thingZ(level, th, info) {
+  if (th.z !== undefined) return th.z;
+  const s = sectorAt(level, th.x, th.y);
+  return s >= 0 ? spawnZ(level.sectors[s], info) : 0;
+}
+
+/**
+ * `P_TouchSpecialThing`, over everything collectable the player is standing on.
+ *
+ * `drops` is the world's own list of items dead monsters left (430). They are NOT in
+ * `level.things`: the parsed level is shared between worlds and with the renderer, so pushing one
+ * there would leave a clip on the floor of every later world off the same map. A drop's `index` is
+ * `-1 - k`, so a caller can tell the two origins apart without a second field.
+ */
+export function touchThings(level, player, drops = []) {
   const got = [];
-  for (let i = 0; i < level.things.length; i += 1) {
-    const th = level.things[i];
+  /* "Dead thing touching. Can happen with a sliding player corpse." -- `p_inter.c`'s own comment
+   * and its own guard. A corpse keeps its momentum, so without this a dead reader's body slides
+   * across the floor hoovering up everything it passes, and the pickup messages go on printing. */
+  if (player.health <= 0) return got;
+  for (let i = -drops.length; i < level.things.length; i += 1) {
+    const th = i < 0 ? drops[-1 - i] : level.things[i];
     if (th.taken) continue;
+    // A filtered thing was never spawned, so there is nothing there to pick up (407).
+    if (th.absent) continue;
     const info = THING_SPRITES[th.type];
     if (!info || !info.pickup) continue;
     const reach = (info.r || 20) + player.radius;
     if (Math.abs(th.x - player.x) >= reach) continue;
     if (Math.abs(th.y - player.y) >= reach) continue;
-    const r = collect(player, PICKUPS[th.type]);
+    /* `P_TouchSpecialThing`'s FIRST test, before anything else happens:
+     *
+     *     delta = special->z - toucher->z;
+     *     if (delta > toucher->height || delta < -8*FRACUNIT) return;   // out of reach
+     *
+     * This port had no vertical test at all, so a reader standing on a ledge collected what lay in
+     * the pit below. Measured over three maps before this was written: E1M1's rocket launcher sits
+     * at z -160 where a player at the same x/y stands at -24, and the old code collected it across
+     * that 136-unit gap -- the reader never goes down for it. `bench/m37-doom/fight.mjs`'s
+     * `pickupAcrossALedge` is that case.
+     *
+     * **The bounds are ASYMMETRIC and neither edge is the other's mirror.** Up to the toucher's
+     * full height above (56 for a player) and only 8 below, because an item is collected by a body
+     * and not by a pair of feet. `Math.abs(delta) > height` is the plausible wrong form and it
+     * accepts an item 55 units down a hole. */
+    const z = thingZ(level, th, info);
+    const delta = z - player.z;
+    if (delta > (player.height || PLAYER_HEIGHT) || delta < -PICKUP_REACH_BELOW) continue;
+    const r = collect(player, PICKUPS[th.type], th.dropped === true);
     if (!r.took) { got.push({ index: i, type: th.type, refused: true }); continue; }
     th.taken = true;
-    got.push({ index: i, type: th.type, say: r.say, inert: r.inert === true });
+    got.push({ index: i, type: th.type, say: r.say, inert: r.inert === true,
+      dropped: th.dropped === true });
   }
   return got;
 }
@@ -1699,8 +2124,66 @@ export const STEP_HEIGHT = 24;
 export const PLAYER_RADIUS = 16;
 export const PLAYER_HEIGHT = 56;
 export const VIEW_HEIGHT = 41;
+/** `MAXBOB`, `0x100000` in `p_user.c:49`, which is 16 units. The CAP on the walk cycle's swing, and
+ *  the reason a running player's eye does not swing twice as far as a walking one. */
+export const MAXBOB = 16;
+
+/** `FINEANGLES` and `FINEMASK`, the fine angle table's size. The bob reads it, so its size is the
+ *  bob's period and not a detail. */
+export const BOB_FINEANGLES = 8192;
+
+/**
+ * The bob's advance per tic: `FINEANGLES/20`, which is INTEGER division and so 409, not 409.6.
+ *
+ * The expression is `angle = (FINEANGLES/20*leveltime) & FINEMASK`, and writing it as a period of
+ * exactly 20 tics -- `sin(2*PI*leveltime/20)` -- is the plausible simplification that is wrong.
+ * 409 * 20 is 8180 and not 8192, so the cycle is 20.03 tics and the phase slips 12/8192 of a turn
+ * every twenty. Over a minute of walking the two forms are a third of a cycle apart.
+ */
+export const BOB_PER_TIC = Math.floor(BOB_FINEANGLES / 20);
+
+/** `4*FRACUNIT`: how far below the ceiling the eye is held. Doom clamps the eye rather than the
+ *  body, so a player under a descending ceiling sees it arrive. */
+export const VIEW_CEILING_GAP = 4;
+
+/** `FRACUNIT/4`: what `deltaviewheight` gains each tic it is non-zero, which is what makes the
+ *  climb back to 41 an ease rather than a ramp. */
+export const DELTA_VIEW_STEP = 1 / 4;
+
+/** `>>3` in `p_mobj.c:256` and `:306`. Both divisions are EXACT rather than truncating here:
+ *  `momz` is always an integer multiple of `GRAVITY` and `VIEWHEIGHT - viewheight` is always a
+ *  multiple of `DELTA_VIEW_STEP`, so the fixed-point shift loses nothing either side. Stated
+ *  because a shift that truncates and a division that does not are the same line of code. */
+export const VIEW_SHIFT = 8;
+
+/**
+ * The gun's sway, and it is NOT the eye's (434).
+ *
+ * `A_WeaponReady` (`p_pspr.c:330-333`) steps the weapon's angle by 128 a tic where `P_CalcHeight`
+ * steps the eye's by `BOB_PER_TIC`'s 409. Both read the same `player->bob`, so a port sharing ONE
+ * constant between them would be wrong about both: at 409 the gun would sway more than three times
+ * too fast, and at 128 the stride would slow to 64 tics.
+ *
+ * The vertical is folded through `& (FINEANGLES/2 - 1)` before the sine is read, which is the whole
+ * of the figure-eight. Two consequences, both visible: the gun dips TWICE per horizontal sweep, and
+ * because the folded index only ever covers the table's first half -- sine over 0 to pi -- the
+ * offset is never negative, so the gun drops from rest and never rises above it.
+ */
+export const WEAPON_SWAY_PER_TIC = 128;
+
+/** `psp->sx`'s rest value is `FRACUNIT`, one unit right of centre, and not zero. */
+export const WEAPON_REST_SX = 1;
+
+/** `GRAVITY` (`p_local.h:53`), one unit of downward velocity per tic, per tic. */
+export const GRAVITY = 1;
+/** `FLOATSPEED` (`p_local.h:30`): what a floating monster climbs or sinks in one tic. */
+export const FLOATSPEED = 4;
 const ML_BLOCKING = 0x0001;
 const ML_BLOCKMONSTERS = 0x0002;
+/* `doomdata.h:126`. Read only by `fireLine`'s monster gate: `P_UseSpecialLine`
+ * (`p_switch.c:299-302`) refuses a non-player at a line carrying it, so a monster cannot walk a
+ * reader's secret door open from the other side (411). */
+const ML_SECRET = 0x0020;
 
 /** Which side of a line a point is on. Doom's `P_PointOnLineSide`, the 2D form of `pointOnSide`. */
 export function pointOnLineSide(level, line, x, y) {
@@ -1783,10 +2266,53 @@ export function lineOpening(level, line) {
 }
 
 /**
+ * `PIT_CheckThing`'s solid case: which thing, if any, stops a thing of this size standing here?
+ *
+ *     blockdist = thing->radius + tmthing->radius;
+ *     if ( abs(thing->x - tmx) >= blockdist || abs(thing->y - tmy) >= blockdist )
+ *         return true;                      // didn't hit it
+ *     if (thing == tmthing) return true;    // don't clip against self
+ *     ...
+ *     return !(thing->flags & MF_SOLID);
+ *
+ * A BOX of the two radii summed and not a circle, which is Doom's own test everywhere -- the same
+ * shape `touchThings` already uses for a pickup.
+ *
+ * **An item is not solid and must never refuse a step.** `MF_SPECIAL` without `MF_SOLID` returns
+ * `!solid`, so a clip on the floor is walked over. **A corpse is not solid either**: `P_KillMobj`
+ * clears `MF_SOLID` (`p_inter.c:694`), so a dead monster stops blocking the moment it dies and a
+ * player can walk over the bodies.
+ *
+ * The three sources are the blockmap's one list split by where this port keeps them: the monsters,
+ * the solid map decorations, and the player. The player is in Doom's blockmap like anything else,
+ * which is why a monster cannot walk through one.
+ */
+export function blockingThing(world, thing, x, y) {
+  const lists = [world.mobjs, world.solids];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const other of list) {
+      if (other === thing || !other) continue;
+      if (!other.solid) continue;
+      const blockdist = other.radius + thing.radius;
+      if (Math.abs(other.x - x) >= blockdist) continue;
+      if (Math.abs(other.y - y) >= blockdist) continue;
+      return other;
+    }
+  }
+  const p = world.player;
+  if (p && p !== thing && p.health > 0) {
+    const blockdist = p.radius + thing.radius;
+    if (Math.abs(p.x - x) < blockdist && Math.abs(p.y - y) < blockdist) return p;
+  }
+  return null;
+}
+
+/**
  * `P_CheckPosition`: may a thing of this size stand here, and what are the floor and ceiling it
  * would stand between? It answers the geometry, never the move -- `tryMove` holds the step rule.
  */
-export function checkPosition(level, thing, x, y) {
+export function checkPosition(level, thing, x, y, world = null) {
   const sec = sectorAt(level, x, y);
   if (sec < 0) return null;
   const res = {
@@ -1795,7 +2321,19 @@ export function checkPosition(level, thing, x, y) {
     dropoffZ: level.sectors[sec].floor,
     sector: sec,
     blockedBy: -1,
+    blockedByThing: null,
   };
+  /* `P_CheckPosition` walks the blockmap's THING lists before its line lists, and this port had no
+   * thing pass at all: a player walked through every monster, every barrel and every column, and a
+   * monster walked through another monster, so a corridor full of imps was empty floor (408).
+   *
+   * `world` is optional and `null` means no thing clipping, which is what a rig measuring pure
+   * line geometry wants. It is a separate argument rather than read off `thing` because the
+   * mover is one of the things in the list and must not clip against itself. */
+  if (world) {
+    const hit = blockingThing(world, thing, x, y);
+    if (hit) { res.blockedByThing = hit; return res; }
+  }
   const r = thing.radius;
   const seen = new Set();
   for (const li of linesNear(level, x - r, x + r, y - r, y + r, seen)) {
@@ -1825,6 +2363,12 @@ export function checkPosition(level, thing, x, y) {
     if (open.top < res.ceilZ) res.ceilZ = open.top;
     if (open.bottom > res.floorZ) res.floorZ = open.bottom;
     if (open.lowFloor < res.dropoffZ) res.dropoffZ = open.lowFloor;
+    /* `PIT_CheckLine`: "if contacted a special line, add it to the list". AFTER the blocking
+     * tests, so a one-sided line and an explicitly blocking one are never on it, and BEFORE the
+     * move is decided -- a shut door is a two-sided line whose opening is zero, so it goes on this
+     * list and is then refused for its height. That is exactly how `P_Move` gets a door to open
+     * (411). */
+    if (line.special) (res.spechit || (res.spechit = [])).push(li);
   }
   return res;
 }
@@ -1834,19 +2378,27 @@ export function checkPosition(level, thing, x, y) {
  * `why` names which one fired, so a probe can assert that a 25-unit ledge refuses for its HEIGHT
  * and not because a line happened to be marked impassable.
  */
-export function tryMove(level, thing, x, y) {
-  const pos = checkPosition(level, thing, x, y);
+export function tryMove(level, thing, x, y, world = null) {
+  const pos = checkPosition(level, thing, x, y, world);
   if (!pos) return { ok: false, why: "void" };
+  if (pos.blockedByThing) return { ok: false, why: "thing", thing: pos.blockedByThing };
   if (pos.blockedBy >= 0) return { ok: false, why: "line", line: pos.blockedBy };
-  if (pos.ceilZ - pos.floorZ < thing.height) return { ok: false, why: "too-low", pos };
-  if (pos.ceilZ - thing.z < thing.height) return { ok: false, why: "headroom", pos };
-  if (pos.floorZ - thing.z > STEP_HEIGHT) return { ok: false, why: "step", pos };
+  /* `spechit` RIDES EVERY REFUSAL, because `P_Move` reads it after `P_TryMove` returns false.
+   * Dropping it on the refusing paths is the same defect as never collecting it. */
+  const spechit = pos.spechit || null;
+  if (pos.ceilZ - pos.floorZ < thing.height) return { ok: false, why: "too-low", pos, spechit };
+  if (pos.ceilZ - thing.z < thing.height) return { ok: false, why: "headroom", pos, spechit };
+  if (pos.floorZ - thing.z > STEP_HEIGHT) return { ok: false, why: "step", pos, spechit };
   if (!thing.float && !thing.dropoff && pos.floorZ - pos.dropoffZ > STEP_HEIGHT) {
-    return { ok: false, why: "dropoff", pos };
+    return { ok: false, why: "dropoff", pos, spechit };
   }
   thing.x = x;
   thing.y = y;
-  thing.z = pos.floorZ;
+  /* **`P_TryMove` does not touch `thing->z`** (`p_map.c:450-517`): it writes the floor and the
+   * ceiling it found and leaves the height to `P_ZMovement`, which runs once a tic. Assigning the
+   * new floor here is what made every step a teleport -- a player walking off a ledge arrived at
+   * the bottom in the same tic, a monster over a pit stood on the air above it, and nothing in the
+   * game ever fell (431). */
   thing.floorZ = pos.floorZ;
   thing.ceilZ = pos.ceilZ;
   thing.sector = pos.sector;
@@ -1861,10 +2413,10 @@ export function tryMove(level, thing, x, y) {
  * Without it a wall taken at an angle stops a player dead, which is the single most noticeable
  * difference between a Doom that feels right and one that does not.
  */
-export function slideMove(level, thing, dx, dy) {
-  if (tryMove(level, thing, thing.x + dx, thing.y + dy).ok) return "full";
-  if (dx !== 0 && tryMove(level, thing, thing.x + dx, thing.y).ok) return "x";
-  if (dy !== 0 && tryMove(level, thing, thing.x, thing.y + dy).ok) return "y";
+export function slideMove(level, thing, dx, dy, world = null) {
+  if (tryMove(level, thing, thing.x + dx, thing.y + dy, world).ok) return "full";
+  if (dx !== 0 && tryMove(level, thing, thing.x + dx, thing.y, world).ok) return "x";
+  if (dy !== 0 && tryMove(level, thing, thing.x, thing.y + dy, world).ok) return "y";
   return "none";
 }
 
@@ -1883,6 +2435,9 @@ export function spawnPlayer(level) {
     sector: sec,
     monster: false,
     float: false,
+    // The vertical velocity `P_ZMovement` integrates. Zero and not absent: the thinker's gate is
+    // `z !== floorZ || momz`, and `undefined` is falsy there but arithmetic on it is NaN (431).
+    momz: 0,
     /**
      * `MF_DROPOFF`, which `MT_PLAYER` carries and a monster does not. The dropoff rule is what
      * stops a monster walking off a ledge; applying it to the player stops the player too, and the
@@ -1904,12 +2459,37 @@ export function spawnPlayer(level) {
      * weapon's frames are not a thing's frames and the flash is a different lump again. */
     gunFrame: "A",
     fireTics: 0,
+    /* `player->refire`: how many shots into the current burst. `A_ReFire` increments it and
+     * releasing the trigger zeroes it, and `P_GunShot` reads it as `accurate = !refire` (401). */
+    refire: 0,
     flashTics: 0,
     /* The velocity `P_Thrust` adds to and `P_XYMovement` spends. Zero is standing still; it is on
      * the player rather than in the world because a monster has its own and the two never
      * interact. */
     momx: 0,
     momy: 0,
+    /* `P_CalcHeight`'s three fields (`p_user.c:76-143`, 433). `viewheight` is where the eye sits
+     * above `z` and is NOT a constant: a step up lowers it and it climbs back. `deltaviewheight` is
+     * that climb, in units a tic, and it is the only field with a self-restarting guard. `bob` is
+     * the squared speed the walk cycle's amplitude comes off, which `P_CalcHeight` computes even in
+     * mid-air because the GUN swings from it. `viewz` is their sum and the renderer's one eye. */
+    viewheight: VIEW_HEIGHT,
+    deltaviewheight: 0,
+    bob: 0,
+    viewz: 0,
+    /* `pspdef_t`'s `sx`/`sy` (`p_pspr.h`), which `A_WeaponReady` writes and `R_DrawPSprite` reads
+     * (434). They are the WEAPON's offsets and not the eye's: the gun sways at its own rate off
+     * the same `bob`. `psy` is held as a DELTA from this port's own psprite origin rather than
+     * from vanilla's `WEAPONTOP`, which assumes a 168-row view. */
+    psx: WEAPON_REST_SX,
+    psy: 0,
+    /* `player->mo->reactiontime`, which on a PLAYER means only one thing: the 18 tics after a
+     * teleport during which `P_PlayerThink` skips `P_MovePlayer` entirely (`p_user.c:245-251`,
+     * 416). A monster's field of the same name is its wake delay, and the two never meet. */
+    reaction: 0,
+    /* `player->powers[]`, keyed by `powertype_t`'s own names. Written by `givePower` and counted
+     * by `tickPowers`; `playerInSpecialSector` is the one reader with an effect so far (419). */
+    powers: {},
     ammo: { bull: 50, shel: 0, rckt: 0, cell: 0 },
     keys: { blue: false, yellow: false, red: false },
     backpack: false,
@@ -1935,9 +2515,13 @@ export const MAX_AMMO = Object.freeze({ bull: 200, shel: 50, rckt: 50, cell: 300
  * original's: a door moves 2, a lift 4, a floor 1, and a turbo door 8.
  */
 
-export const TICRATE = 35;
 const VDOORSPEED = 2;
 const VDOORWAIT = 150;
+
+/** `35*30` (`p_doors.c:144`): `close30ThenOpen` waits thirty SECONDS shut, not `VDOORWAIT`'s four.
+ *  Written as the original's product rather than as 1050, because the two factors are the tic rate
+ *  and the seconds and a single figure hides which of them a change was about. */
+const CLOSE30_WAIT = 35 * 30;
 const PLATSPEED = 4;
 const PLATWAIT = 105;
 const FLOORSPEED = 1;
@@ -1970,12 +2554,42 @@ const plat = (kind, trig, target, once, extra = {}) =>
 const floor = (kind, trig, target, once, extra = {}) =>
   Object.freeze({ verb: "floor", kind, trig, target, once, speed: FLOORSPEED, ...extra });
 /* No `kind`: there is one stair thinker and the step height is the variable, so a `kind` parameter
- * would be a slot every caller fills with the same thing. */
+ * would be a slot every caller fills with the same thing.
+ *
+ * **`build8` and `turbo16` are a pair and the step does not imply the speed by accident**: the
+ * switch in `EV_BuildStairs` (`p_floor.c:490-500`) sets `FLOORSPEED/4` with an 8-unit riser and
+ * `FLOORSPEED*4` with 16, a factor of SIXTEEN between them. The default here was plain
+ * `FLOORSPEED`, so E1M3's staircase rose four times too fast as well as being one step high. */
+const STAIR_SPEED = Object.freeze({ 8: FLOORSPEED / 4, 16: FLOORSPEED * 4 });
+
+/** `8*FRACUNIT`, the lip `turboLower` leaves above the highest surrounding floor
+ *  (`p_floor.c:314`). Applied only when the destination differs from the sector's own floor. */
+export const TURBO_LOWER_LIP = 8;
 const stairs = (trig, target, once, extra = {}) =>
-  Object.freeze({ verb: "stairs", trig, target, once, speed: FLOORSPEED, ...extra });
+  Object.freeze({
+    verb: "stairs", trig, target, once,
+    speed: STAIR_SPEED[extra.step || 8], ...extra,
+  });
 /* `exitTo` and not `exit`, which is a global in some hosts and shadowing it reads as a bug. */
 const exitTo = (trig, target, once, extra = {}) =>
   Object.freeze({ verb: "exit", trig, target, once, ...extra });
+/* `target: "none"` because `EV_Teleport` acts on a THING and not on a sector: the tag names where
+ * the destination marker stands, which is a lookup and not a thinker. A row declaring `tag` here
+ * would be refused by `targetsOf` on a map whose destination sector has no other special. */
+/* `EV_StopPlat`. No `target`, because it acts on the THINKERS with a tag and not on sectors -- a
+ * row declaring `tag` would be refused by `targetsOf` wherever those sectors carry no other
+ * special, which is most of them. */
+const stop = (trig, once, extra = {}) =>
+  Object.freeze({ verb: "stop", trig, target: "none", once, ...extra });
+
+const teleport = (trig, once, extra = {}) =>
+  Object.freeze({ verb: "teleport", trig, target: "none", once, ...extra });
+
+/* `p_lights.c`'s three line functions, as rows. `bright` is `EV_LightTurnOn`'s second argument and
+ * 0 is its "search for the brightest neighbour" sentinel, so it is spelled rather than omitted --
+ * an absent key and a zero are the same thing to that function and must not be to a reader. */
+const light = (kind, trig, once, extra = {}) =>
+  Object.freeze({ verb: "light", kind, trig, target: "tag", once, ...extra });
 
 export const LINE_SPECIALS = Object.freeze({
   1:    door("openWaitClose", TRIG.USE, "self", false, { monster: true }),
@@ -2003,18 +2617,47 @@ export const LINE_SPECIALS = Object.freeze({
   86:   door("open", TRIG.WALK, "tag", false),
   90:   door("openWaitClose", TRIG.WALK, "tag", false),
   103:  door("open", TRIG.USE, "tag", true),
+  /* The blazing doors, four times `VDOORSPEED` (`p_doors.c:195-215`). **`blazeRaise` is
+   * `openWaitClose` and `blazeOpen` is `open`**, and the two were crossed over on 113 and 114: 113
+   * is `blazeClose` and was an `openWaitClose`, and 114 is `blazeRaise` and was an `open`. E1M5
+   * carries a 114, so a door the episode uses waited at the top for ever. 107, 110, 115 and 116
+   * were absent; 107 is used once, on E1M6. */
   105:  door("openWaitClose", TRIG.WALK, "tag", false, { speed: VDOORSPEED * 4 }),
   106:  door("open", TRIG.WALK, "tag", false, { speed: VDOORSPEED * 4 }),
+  107:  door("close", TRIG.WALK, "tag", false, { speed: VDOORSPEED * 4 }),
   108:  door("openWaitClose", TRIG.WALK, "tag", true, { speed: VDOORSPEED * 4 }),
   109:  door("open", TRIG.WALK, "tag", true, { speed: VDOORSPEED * 4 }),
+  110:  door("close", TRIG.WALK, "tag", true, { speed: VDOORSPEED * 4 }),
   111:  door("openWaitClose", TRIG.USE, "tag", true, { speed: VDOORSPEED * 4 }),
   112:  door("open", TRIG.USE, "tag", true, { speed: VDOORSPEED * 4 }),
-  113:  door("openWaitClose", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
-  114:  door("open", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+  113:  door("close", TRIG.USE, "tag", true, { speed: VDOORSPEED * 4 }),
+  114:  door("openWaitClose", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+  115:  door("open", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+  116:  door("close", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+
+  /* The locked SWITCH doors, `EV_DoLockedDoor` (`p_doors.c:300-350`). 133/135/137 are one-shot
+   * (`P_ChangeSwitchTexture(line, 0)`, `p_switch.c:497-507`) and 99/134/136 repeatable
+   * (`..., 1`, `:628-636`). All six are `blazeOpen`, so they open at four times the speed and do
+   * not come back. E1M6 carries a 133, which was a blue key switch that did nothing. */
+  99:   door("open", TRIG.USE, "tag", false, { key: "blue", speed: VDOORSPEED * 4 }),
+  133:  door("open", TRIG.USE, "tag", true,
+    { key: "blue", speed: VDOORSPEED * 4 }),
+  134:  door("open", TRIG.USE, "tag", false, { key: "red", speed: VDOORSPEED * 4 }),
+  135:  door("open", TRIG.USE, "tag", true, { key: "red", speed: VDOORSPEED * 4 }),
+  136:  door("open", TRIG.USE, "tag", false, { key: "yellow", speed: VDOORSPEED * 4 }),
+  137:  door("open", TRIG.USE, "tag", true, { key: "yellow", speed: VDOORSPEED * 4 }),
   // Lifts: down to the lowest surrounding floor, wait, come back.
   10:   plat("downWaitUp", TRIG.WALK, "tag", true, { monster: true }),
   21:   plat("downWaitUp", TRIG.USE, "tag", true),
   88:   plat("downWaitUp", TRIG.WALK, "tag", false, { monster: true }),
+
+  /* The perpetual lift and its stop (`p_spec.c:682-686`, `:709-712`, `:900-903`, `:918-921`). 53 is
+   * W1 and 87 WR; 54 is W1 and 89 WR. E1M7 carries one 53 and no stop, so the stop's half of the
+   * pair is exercised by planting it -- a table written from the original and not from this WAD. */
+  53:   plat("perpetualRaise", TRIG.WALK, "tag", true),
+  87:   plat("perpetualRaise", TRIG.WALK, "tag", false),
+  54:   stop(TRIG.WALK, true),
+  89:   stop(TRIG.WALK, false),
   62:   plat("downWaitUp", TRIG.USE, "tag", false),
   120:  plat("downWaitUp", TRIG.WALK, "tag", false, { speed: PLATSPEED * 2 }),
   121:  plat("downWaitUp", TRIG.WALK, "tag", true, { speed: PLATSPEED * 2 }),
@@ -2023,9 +2666,18 @@ export const LINE_SPECIALS = Object.freeze({
   // Floors. `raiseToNextHigher` is the stair-step lift every Doom player knows as "the floor rose".
   5:    floor("raiseToLowestCeiling", TRIG.WALK, "tag", true),
   19:   floor("lowerToHighestFloor", TRIG.WALK, "tag", true),
-  22:   floor("raiseToNextHigher", TRIG.WALK, "tag", true),
+  /* `raiseToNearestAndChange`, the four specials that use it (`p_switch.c:383-387`,
+   * `p_spec.c:615-617`, `p_spec.c:892-895`, `p_spec.c:994-996`). 22 was a `floor` row here --
+   * `raiseToNextHigher` at a floor's full speed, with no texture copy and no clearing of the
+   * sector's special -- so a damaging floor raised by it went on damaging. It is a PLAT in the
+   * original and half a lift's speed, and the verb matters beyond the number: a plat's arrival is
+   * `T_PlatRaise`'s and a floor's is `T_MoveFloor`'s. */
+  20:   plat("raiseToNearestAndChange", TRIG.USE, "tag", true, { speed: PLATSPEED / 2 }),
+  22:   plat("raiseToNearestAndChange", TRIG.WALK, "tag", true, { speed: PLATSPEED / 2 }),
+  47:   plat("raiseToNearestAndChange", TRIG.SHOOT, "tag", true, { speed: PLATSPEED / 2 }),
+  95:   plat("raiseToNearestAndChange", TRIG.WALK, "tag", false, { speed: PLATSPEED / 2 }),
   23:   floor("lowerToLowestFloor", TRIG.USE, "tag", true),
-  36:   floor("lowerToHighestFloor", TRIG.WALK, "tag", true, { speed: FLOORSPEED * 4 }),
+  36:   floor("turboLower", TRIG.WALK, "tag", true, { speed: FLOORSPEED * 4 }),
   37:   floor("lowerToLowestFloor", TRIG.WALK, "tag", true),
   38:   floor("lowerToLowestFloor", TRIG.WALK, "tag", true),
   45:   floor("lowerToHighestFloor", TRIG.USE, "tag", false),
@@ -2034,23 +2686,60 @@ export const LINE_SPECIALS = Object.freeze({
   60:   floor("lowerToLowestFloor", TRIG.USE, "tag", false),
   64:   floor("raiseToLowestCeiling", TRIG.USE, "tag", false),
   69:   floor("raiseToNextHigher", TRIG.USE, "tag", false),
-  70:   floor("lowerToHighestFloor", TRIG.USE, "tag", false, { speed: FLOORSPEED * 4 }),
-  71:   floor("lowerToHighestFloor", TRIG.USE, "tag", true, { speed: FLOORSPEED * 4 }),
+  70:   floor("turboLower", TRIG.USE, "tag", false, { speed: FLOORSPEED * 4 }),
+  71:   floor("turboLower", TRIG.USE, "tag", true, { speed: FLOORSPEED * 4 }),
   82:   floor("lowerToLowestFloor", TRIG.WALK, "tag", false),
   91:   floor("raiseToLowestCeiling", TRIG.WALK, "tag", false),
   92:   floor("raiseBy", TRIG.WALK, "tag", false, { by: 24 }),
-  98:   floor("lowerToHighestFloor", TRIG.WALK, "tag", false, { speed: FLOORSPEED * 4 }),
+  98:   floor("turboLower", TRIG.WALK, "tag", false, { speed: FLOORSPEED * 4 }),
   101:  floor("raiseToLowestCeiling", TRIG.USE, "tag", true),
   102:  floor("lowerToHighestFloor", TRIG.USE, "tag", true),
   119:  floor("raiseToNextHigher", TRIG.WALK, "tag", true),
   128:  floor("raiseToNextHigher", TRIG.WALK, "tag", false),
   // Stairs, and the level exit.
+  /* `P_ShootSpecialLine` (`p_spec.c:1264-1302`): the three specials a BULLET fires. Episode one
+   * uses 46 and uses it four times, all on E1M9, so for a milestone those four switches could not
+   * be thrown by any means and the map could not be finished. 24 is written from the table beside
+   * it; 47 is owed, because `raiseToNearestAndChange` does not exist here yet and a row pointing at
+   * a verb this engine lacks would be a special that reports success and does nothing. */
+  24:   floor("raiseToLowestCeiling", TRIG.SHOOT, "tag", true),
+  46:   door("open", TRIG.SHOOT, "tag", false),
   8:    stairs(TRIG.WALK, "tag", true, { step: 8 }),
   7:    stairs(TRIG.USE, "tag", true, { step: 8 }),
+  /* `turbo16`. Episode one uses neither, which is why they are written from `p_spec.c`'s table
+   * (`p_spec.c:1124-1130`, `p_spec.c:1247-1253`) and not from a map: a row absent because this WAD
+   * does not reach it is a hole the next WAD finds. */
+  100:  stairs(TRIG.WALK, "tag", true, { step: 16 }),
+  127:  stairs(TRIG.USE, "tag", true, { step: 16 }),
   11:   exitTo(TRIG.USE, "none", true),
   51:   exitTo(TRIG.USE, "none", true, { secret: true }),
   52:   exitTo(TRIG.WALK, "none", true),
   124:  exitTo(TRIG.WALK, "none", true, { secret: true }),
+  /* Teleporters (`p_spec.c:658-662`, `:766-772`, `:904-907`, `:934-938`). Four rows and two axes:
+   * once or repeatable, and whether a player may use it. `monsterOnly` is `if (!thing->player)`
+   * and is NOT the inverse of `monster` -- `monster` says a monster MAY fire a line a player also
+   * can, this says a player may not. Both appear on 125 and 126 for that reason. */
+  39:   teleport(TRIG.WALK, true, { monster: true }),
+  97:   teleport(TRIG.WALK, false, { monster: true }),
+  125:  teleport(TRIG.WALK, true, { monster: true, monsterOnly: true }),
+  126:  teleport(TRIG.WALK, false, { monster: true, monsterOnly: true }),
+
+  /* The light lines (426). `p_spec.c:585-605`, `:634-636`, `:718-720`, `:817-829` and
+   * `p_switch.c:638-647`. Eleven of the episode's uses are 48, which is a scroller and not a
+   * light; these five are what it has: 12 once, 13 once, 104 once and 138 once, plus 17's single
+   * use. `35`, `79`, `80`, `81` and `139` are unused in episode one and are here because the
+   * table is the original's and not this WAD's -- an unimplemented special is silent, and silence
+   * is what every clause in `bench/m37-doom/specials.mjs` exists to refuse. */
+  12:   light("on", TRIG.WALK, true, { bright: 0 }),
+  13:   light("on", TRIG.WALK, true, { bright: 255 }),
+  17:   light("strobe", TRIG.WALK, true),
+  35:   light("on", TRIG.WALK, true, { bright: 35 }),
+  79:   light("on", TRIG.WALK, false, { bright: 35 }),
+  80:   light("on", TRIG.WALK, false, { bright: 0 }),
+  81:   light("on", TRIG.WALK, false, { bright: 255 }),
+  104:  light("off", TRIG.WALK, true),
+  138:  light("on", TRIG.USE, false, { bright: 255 }),
+  139:  light("on", TRIG.USE, false, { bright: 35 }),
 });
 
 /** Which key a locked special wants, by its line special. Read from the same table, once. */
@@ -2094,32 +2783,74 @@ function otherSector(level, lineIndex, secIndex) {
  *
  * `lowestCeilingSurrounding` is what a door opens to, less 4, which is why a Doom door never quite
  * reaches the ceiling and leaves the lintel visible.
+ *
+ * **Each search is seeded differently, and the asymmetry is the original's own (435).** This port
+ * seeded all three with the sector's own height and fell back to it when no neighbour was found,
+ * which is a fourth behaviour belonging to none of them:
+ *
+ *   - `P_FindLowestFloorSurrounding` (`p_spec.c:270-289`) seeds `sec->floorheight`, so the
+ *     sector's own floor is IN the comparison. A sector lower than every neighbour answers itself,
+ *     where this port answered the lowest neighbour and so RAISED a floor Doom leaves alone. This
+ *     is the one that needs no degenerate geometry to bite.
+ *   - `P_FindHighestFloorSurrounding` (`:297-316`) seeds `-500*FRACUNIT`, so the sector's own
+ *     floor is NOT in the comparison and a sector with no two-sided line answers -500.
+ *   - `P_FindLowestCeilingSurrounding` (`:383-405`) seeds `MAXINT`, so the same sector answers
+ *     32767.99998 units rather than its own ceiling.
+ *
+ * The last two differ from the old behaviour only for a sector sharing no two-sided line, which a
+ * map can tag and a line special can reach. Transcribed rather than reasoned about, because
+ * "surely it falls back to its own height" is exactly what was written here before.
  */
+
+/** `MAXINT` as a `fixed_t` in map units: `0x7fffffff / FRACUNIT`. `P_FindLowestCeilingSurrounding`
+ *  seeds with it, so the figure is Doom's own and not a stand-in for infinity. */
+export const FIXED_MAXINT = 0x7fffffff / 65536;
+
+/** `-500*FRACUNIT`, `P_FindHighestFloorSurrounding`'s seed. Below any floor a map carries, but a
+ *  REAL height rather than a sentinel: a sector with no two-sided line is moved to it. */
+export const HIGHEST_FLOOR_SEED = -500;
 export function lowestCeilingSurrounding(level, secLines, secIndex) {
-  let v = Infinity;
+  let v = FIXED_MAXINT;
   for (const li of secLines.get(secIndex) || []) {
     const o = otherSector(level, li, secIndex);
     if (o >= 0 && level.sectors[o].ceil < v) v = level.sectors[o].ceil;
   }
-  return v === Infinity ? level.sectors[secIndex].ceil : v;
+  return v;
+}
+
+/**
+ * `P_FindMinSurroundingLight` (`p_spec.c:392-414`): the darkest neighbour, floored at `max`.
+ *
+ * Every light thinker's dark end is this, and `max` is the sector's OWN light -- so a sector
+ * surrounded by brighter rooms has no range at all and `P_SpawnStrobeFlash` is the one spawner that
+ * notices, substituting 0.
+ */
+export function minSurroundingLight(level, secLines, secIndex, max) {
+  let min = max;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].light < min) min = level.sectors[o].light;
+  }
+  return min;
 }
 
 export function highestFloorSurrounding(level, secLines, secIndex) {
-  let v = -Infinity;
+  let v = HIGHEST_FLOOR_SEED;
   for (const li of secLines.get(secIndex) || []) {
     const o = otherSector(level, li, secIndex);
     if (o >= 0 && level.sectors[o].floor > v) v = level.sectors[o].floor;
   }
-  return v === -Infinity ? level.sectors[secIndex].floor : v;
+  return v;
 }
 
 export function lowestFloorSurrounding(level, secLines, secIndex) {
-  let v = Infinity;
+  // Seeded with the sector's OWN floor, so a sector lower than all its neighbours answers itself.
+  let v = level.sectors[secIndex].floor;
   for (const li of secLines.get(secIndex) || []) {
     const o = otherSector(level, li, secIndex);
     if (o >= 0 && level.sectors[o].floor < v) v = level.sectors[o].floor;
   }
-  return v === Infinity ? level.sectors[secIndex].floor : v;
+  return v;
 }
 
 /** The next floor strictly above this one among the neighbours, or this one if there is none. */
@@ -2142,28 +2873,144 @@ export function nextHighestFloor(level, secLines, secIndex) {
  * second, which is what stops a door opened twice from moving at double speed.
  */
 
+/**
+ * `P_SpawnSpecials`' sector loop (`p_spec.c:1224-1300`), and the half of it that matters with no
+ * lights built: **every light spawner clears the sector's own special.**
+ *
+ *     case 2: P_SpawnStrobeFlash(sector, FASTDARK, 0); break;
+ *     case 4: P_SpawnStrobeFlash(sector, FASTDARK, 0); sector->special = 4; break;
+ *
+ * `P_SpawnLightFlash` (`p_lights.c:129`), `P_SpawnStrobeFlash` (`:203`), `P_SpawnGlowingLight`
+ * (`:355`) and `P_SpawnFireFlicker` (`:74`) each end with `sector->special = 0`, with the comment
+ * "nothing special about it during gameplay". Case 4 puts its own back, because a strobe-hurt floor
+ * is both a light and a damage sector.
+ *
+ * That clearing is why `P_PlayerInSpecialSector`'s `default: I_Error` is unreachable in the
+ * original: by the time a player walks anywhere, the only specials left on a sector are 4, 5, 7, 9,
+ * 11 and 16. Without this pass a reader standing in E1M1's three flickering-light sectors meets an
+ * unmapped special, which is a correct reading of the wrong state — the lights are not built here,
+ * but the STATE the game runs in is still the state after the spawn (413).
+ *
+ * The light specials are listed rather than inferred from "what this port does not implement",
+ * because the two are different lists and the second one grows when a light is built.
+ */
+export const LIGHT_SECTOR_SPECIALS = Object.freeze([1, 2, 3, 8, 12, 13, 17]);
+
+/**
+ * Special 4 is a strobe AND a damage floor, so it is the one kind that is not in the cleared list.
+ * The two sets are written separately because a reader of either one asks a different question:
+ * "which specials does a light spawner consume" and "which sectors get a light thinker".
+ */
+export const LIGHT_SPAWNING_SPECIALS = Object.freeze([...LIGHT_SECTOR_SPECIALS, 4]);
+
+/**
+ * `P_SpawnSpecials`' sector loop. Doom runs it ONCE per level load, against a `sector_t` it then
+ * owns; here the parsed level is read-only data several worlds are built from, and the renderer
+ * holds the same object -- so the clearing cannot be the only record that a light was spawned.
+ *
+ * `lightKind` and `baseLight` are that record: the special as the WAD spelled it, and the light the
+ * WAD gave the sector. Written once and re-read on every later call, so a second `makeWorld` over
+ * one level gets the same eighty light thinkers as the first and gets them at the same brightness.
+ * Without `baseLight` a second world inherits wherever the first world's flicker stopped, which is
+ * the floor-height drift this level object already has and the one place it would be measured as a
+ * light level rather than as a geometry.
+ */
+export function spawnSectorSpecials(level) {
+  let secrets = 0;
+  for (const sec of level.sectors) {
+    if (sec.lightKind === undefined && LIGHT_SPAWNING_SPECIALS.includes(sec.special)) {
+      sec.lightKind = sec.special;
+      sec.baseLight = sec.light;
+    }
+    if (!sec.special) continue;
+    if (sec.special === 9) { secrets += 1; continue; }
+    if (LIGHT_SECTOR_SPECIALS.includes(sec.special)) sec.special = 0;
+  }
+  return { totalSecrets: secrets };
+}
+
 /** The world's mutable half: what a level is DOING, kept beside the level and never inside it. */
 export function makeWorld(level, skill = SKILL_DEFAULT) {
-  return {
+  const world = {
     skill,
     level,
     secLines: sectorLines(level),
     thinkers: [],
+    // The animated lights, apart from the thinkers for the reason given where they are spawned.
+    lights: [],
+    // The scrolling walls. Neither thinkers nor triggerable -- see `scrollers` (428).
+    scrollers: [],
+    // What dead monsters left on the floor: the world's list and not the level's (`dropFrom`, 430).
+    drops: [],
     // One active thinker per sector, by sector index, so a second trigger is refused rather than
     // stacked. Doom's `P_SectorActive`.
     active: new Map(),
     spent: new Set(),                 // once-only lines that have fired
+    /* Sound, as `P_RecursiveSound` floods it (445). Three parallel arrays by sector index and a
+     * counter, because the level is read-only data shared between worlds and Doom's own fields
+     * (`soundtraversed`, `validcount`, `soundtarget`) live on a sector it may mutate. `validCount`
+     * is the generation stamp that makes a flood forget the previous one without clearing. */
+    soundTarget: new Array(level.sectors.length).fill(null),
+    soundTraversed: new Int32Array(level.sectors.length),
+    soundValid: new Int32Array(level.sectors.length).fill(-1),
+    validCount: 0,
     tics: 0,
-    keys: new Set(),
+    /* No `keys` here. The cards live on the player, where `P_GiveCard` puts them and
+     * `EV_VerticalDoor` reads them; a world-level set was a second copy and nothing wrote it
+     * (406). */
     exitRequested: null,
+    /* `player->secretcount`. On the world and not the player because `P_PlayerInSpecialSector`
+     * clears the sector's own special, so the count and the thing counted are one level's state
+     * (413). */
+    secrets: 0,
+    /* `totalsecret`, counted by the same pass that clears the light specials, so the denominator
+     * and the thing counted come from one walk of the sector table. */
+    totalSecrets: spawnSectorSpecials(level).totalSecrets,
     log: [],
     /* The level's monsters, spawned once. `spawnMobjs` hangs each mobj off its own thing, so this
      * is a walk order and not a second identity -- the renderer still reads `level.things`. */
     mobjs: spawnMobjs(level, skill),
+    /* The map's own solid furniture -- barrels, columns, trees, lamps, the gore posts -- which is
+     * the other half of the blockmap's thing list. These never move and are never spawned as
+     * mobjs, so they are collected once and read by `blockingThing` (408).
+     *
+     * **After `spawnMobjs` and not before it**: the filter writes `th.absent` in that pass, and a
+     * barrel that does not appear at this skill must not block. */
+    solids: level.things.filter((th) => !th.absent && !th.taken
+      && THING_SPRITES[th.type] && THING_SPRITES[th.type].solid === true
+      /* A thing `spawnMobjs` turns into a mobj is NOT furniture, and the test is membership in
+       * `MONSTERS` rather than a `mon` flag on the sprite row -- two tables saying the same thing
+       * is how a barrel ends up solid twice, once as scenery and once as a mobj (415). */
+      && !MONSTERS[th.type])
+      /* Each carries its OWN radius and height, because `blockingThing` reads those fields and a
+       * `level.things` row has neither. Without this `blockdist` is `NaN`, every `>=` against it
+       * is false, and the function falls through to "blocked" for every position on the map --
+       * found by asking what the probe would place the player next to, before the probe existed.
+       * `thing` is the back-reference, so a barrel that is shot still has one identity. */
+      /* The `z` is the thing's OWN, from `P_SpawnMapThing`'s two sentinels: `ONCEILINGZ` for an
+       * `MF_SPAWNCEILING` row and `ONFLOORZ` for every other, which `P_SpawnMobj` resolves to
+       * `ceilingz - height` and `floorz` (`p_mobj.c:1056-1062`, `p_mobj.c:813-820`). It was a
+       * literal 0, so a hanging corpse in a room whose floor is at 104 stood 104 units below its
+       * own sprite as far as any height test was concerned -- harmless while nothing tested a
+       * height, and wrong the moment a missile gained one (420). */
+      .map((th) => {
+        const spr = THING_SPRITES[th.type];
+        const si = sectorAt(level, th.x, th.y);
+        const sec = si >= 0 ? level.sectors[si] : { floor: 0, ceil: 0 };
+        return {
+          thing: th, type: th.type, x: th.x, y: th.y, solid: true,
+          radius: spr.r, height: spr.h,
+          z: spawnZ(sec, spr), floorZ: sec.floor, ceilZ: sec.ceil,
+        };
+      }),
     /* The missiles in flight. A separate list from `mobjs` because a missile is spawned at run
      * time and has no thing in `level.things` to hang off -- the renderer is handed it per frame
      * rather than finding it in `thingsBySector`. */
     missiles: [],
+    /* The puffs and blood drops a bullet leaves, for `missiles`' reason: spawned at run time with
+     * no row in `level.things`. A separate list from `missiles` because a splat has
+     * `MF_NOBLOCKMAP` and collides with nothing, so `runMissiles`' whole body is wrong for it. */
+    splats: [],
     /* `P_Random`'s index. Per world rather than per module: `bench/m37-doom/` renders several
      * levels in one process and a shared sequence would make each depend on the last. */
     rnd: makeRandom(),
@@ -2171,10 +3018,87 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
      * that woke and could not reach anyone are two readings, and a single "it did nothing" cannot
      * tell them apart. */
     stats: {
-      woke: 0, chased: 0, attacked: 0, flinched: 0, died: 0, hits: 0, damage: 0,
+      // `heard` is a subset of `woke`: the monsters that woke to a gunshot rather than a sighting.
+      woke: 0, heard: 0, chased: 0, attacked: 0, flinched: 0, died: 0, hits: 0, damage: 0,
       shots: 0, shotHits: 0, killed: 0, missed: 0, missiles: 0, missileHits: 0,
+      /* What a missile's own height did, counted apart because each is a separate clause of
+       * `PIT_CheckThing` and `P_ZMovement` and a single "it exploded" cannot tell them apart (420).
+       * `missilesOnKin` is a detonation that deals NO damage, so it is not a hit. */
+      missilesOnFloor: 0, missilesOnCeiling: 0, missilesOverhead: 0, missilesUnderneath: 0,
+      missilesOnKin: 0, missilesOnFurniture: 0,
+      /* The marks a bullet left, by kind. Three readings and not one, because `PTR_ShootTraverse`
+       * reaches `P_SpawnPuff` from two unrelated branches -- a wall, and a thing that does not
+       * bleed -- and a port that drew blood on a barrel would be right about the count. */
+      puffsOnWalls: 0, puffsOnThings: 0, bloodDrops: 0, splatsSpent: 0,
+      /* Monster infighting, counted in two: `infights` is a monster that turned on another from
+       * no target or from another monster, `infightsTurned` one that was intent on the PLAYER and
+       * has now switched away. The second is the figure a reader feels -- it is pressure coming
+       * off them -- and a single count cannot distinguish it from two monsters who never had
+       * anything to do with the reader quarrelling in a far room (437). */
+      infights: 0, infightsTurned: 0, grunted: 0,
+      /* `P_ChangeSwitchTexture`'s two halves, counted apart: a press and the swap back a
+       * repeatable switch makes `BUTTONTIME` later (423). */
+      switchesFlipped: 0, switchesReset: 0,
+      /* `raiseToNearestAndChange`'s two side effects, counted apart: the texture copy and the
+       * sector special it clears. One of the two can be dropped without the other showing (425). */
+      floorsRetextured: 0, floorsDisarmed: 0,
+      /* `P_ShootSpecialLine`'s two outcomes, counted apart: a monster's bullet may fire special 46
+       * and no other, and a refusal is correct rather than a miss (424). */
+      shootLinesFired: 0, shootLinesRefusedToMonsters: 0,
+      /* `P_Move`'s spechit loop firing: a monster that walked into a door and opened it. Counted
+       * rather than inferred from the door's own thinker, because a door a PLAYER opened is the
+       * same thinker and the two are not the same event (411). */
+      doorsOpenedByMonsters: 0,
+      floorDamage: 0,
+      unknownSectorSpecials: 0,
+      splashHits: 0,
+      splashDamage: 0,
+      barrelsExploded: 0,
+      /* `EV_Teleport` succeeding, and `PIT_StompThing` damaging something. Two figures: a teleport
+       * that stomped nothing and one that killed a monster standing on the pad are the same move
+       * and not the same event (416). */
+      teleports: 0,
+      teleportStomps: 0,
+      /* The two thinkers that give way to something standing in them. A door that reopened and a
+       * lift that retreated are both "the plane answered crushed", and both are a reader who is
+       * still alive -- counted apart because only one of them is reachable on a given map (417). */
+      doorsReopened: 0,
+      liftsRetreated: 0,
+      /* How many times a light thinker wrote a sector's light. Counted because the picture cannot
+       * be read for it: a static light and a flicker caught mid-bright are the same frame (426). */
+      lightChanges: 0,
+      /* How many light LINE specials fired. Apart from `lightChanges`, which a line special does
+       * not touch unless it started a strobe (426). */
+      lightLinesFired: 0,
+      /* How many scrollers were ticked. **Not a count of units moved** -- it counts iterations, so
+       * it reports the same figure over a tree whose walls do not move (428). */
+      scrollSteps: 0,
+      // `EV_StopPlat` and `P_ActivateInStasis`, counted apart: a stop that found nothing and a
+      // restart that woke nothing are two different silences (429).
+      platsStopped: 0,
+      platsRestarted: 0,
+      // `P_KillMobj`'s drop switch. Four monster types leave anything at all (430).
+      itemsDropped: 0,
+      // The vertical half: tics spent falling, and the steps a floating monster took (431).
+      fallTics: 0,
+      floatSteps: 0,
+      playerFallTics: 0,
+      playerLandings: 0,
+      thrustsRefusedInTheAir: 0,
     },
   };
+  /* `P_SpawnSpecials`' light half, which needs the world's own random number generator and its stat
+   * block -- so it runs here and not in `spawnSectorSpecials`, which has only the level.
+   *
+   * **`world.lights` and not `world.thinkers`, and the split is this port's and not Doom's.**
+   * Doom runs both in one thinker list and its loop returns nothing; `runTic` here returns how many
+   * thinkers are left, which is the one instrument that answers "has this special finished" -- and
+   * a light NEVER finishes. Eighty permanent entries in that list turn every `while (runTic(w))`
+   * into a loop that runs to its own cap, which is what three clauses in
+   * `bench/m37-doom/specials.mjs` measured as a door taking 3,000 tics to open. */
+  world.lights = lightThinkers(world);
+  world.scrollers = scrollers(world);
+  return world;
 }
 
 /** Move a height towards a target at a speed, and say whether it arrived. */
@@ -2184,6 +3108,153 @@ function approach(from, to, speed) {
   return { v: to, done: true };
 }
 
+/** `result_e` (`p_spec.h`): what one tic of a moving plane did. */
+export const PLANE = Object.freeze({ OK: 0, CRUSHED: 1, PASTDEST: 2 });
+
+/**
+ * The bounding box of a sector's own boundary lines, cached per world.
+ *
+ * Doom keeps `sector->blockbox`, built at load, and `P_ChangeSector` walks the blockmap cells
+ * inside it. There is no blockmap of things here, so the box is the selection: a thing whose own
+ * box overlaps it is re-clipped and nothing else is. The granularity differs from the original's
+ * -- a blockmap cell is 128 units, so Doom over-selects and this does not -- and the answer cannot:
+ * `P_ThingHeightClip` re-reads a thing's own position, so a thing the sector does not touch is
+ * clipped to the same heights it already had.
+ */
+function sectorBox(world, secIndex) {
+  if (!world.secBoxes) world.secBoxes = new Map();
+  const had = world.secBoxes.get(secIndex);
+  if (had) return had;
+  const { level } = world;
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  /* `.get` and not `[secIndex]`: `secLines` is a Map, and bracket-indexing one answers `undefined`
+   * for every key. The box was then four Infinities, which selects NOTHING -- `nofit` was false on
+   * every tic, the door closed through the reader, and the mechanism reported the same green as a
+   * working one. Measured before any clause was written, which is the only reason it was seen. */
+  for (const li of world.secLines.get(secIndex) || []) {
+    const L = level.lines[li];
+    for (const v of [L.v1, L.v2]) {
+      const x = level.vertX[v], y = level.vertY[v];
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < bottom) bottom = y;
+      if (y > top) top = y;
+    }
+  }
+  const box = { left, right, bottom, top };
+  world.secBoxes.set(secIndex, box);
+  return box;
+}
+
+/**
+ * `P_ThingHeightClip` (`p_map.c:530-556`): re-read a thing's floor and ceiling after a plane moved,
+ * and say whether it still fits.
+ *
+ * **`onfloor` is taken BEFORE the re-read**, and that is the whole function: a thing standing on
+ * the floor rides it up and down, and one in the air is only pushed when the ceiling comes for it.
+ * Deciding afterwards makes every thing a walker, so a floating monster is dragged to the floor by
+ * any door in the room.
+ */
+function thingHeightClip(world, thing) {
+  const onfloor = thing.z === thing.floorZ;
+  const pos = checkPosition(world.level, thing, thing.x, thing.y, world);
+  // Off the map there is nothing to clip against, and `P_CheckPosition` cannot fail there.
+  if (!pos) return true;
+  thing.floorZ = pos.floorZ;
+  thing.ceilZ = pos.ceilZ;
+  if (onfloor) thing.z = thing.floorZ;
+  else if (thing.z + thing.height > thing.ceilZ) thing.z = thing.ceilZ - thing.height;
+  return thing.ceilZ - thing.floorZ >= thing.height;
+}
+
+/**
+ * `P_ChangeSector` and `PIT_ChangeSector` (`p_map.c:1255-1337`): re-clip everything the sector
+ * touches, and report whether anything no longer fits.
+ *
+ * The return value is the one thing a plane needs: `nofit` is what `T_MovePlane` turns into
+ * `crushed`, which is what makes a door reopen on the player standing under it. Without it a
+ * closing door passes through a reader and seals them into the floor, and nothing is raised
+ * anywhere -- the sector's heights are perfectly consistent and the player's are not.
+ *
+ * **A corpse is flattened rather than counted.** `PIT_ChangeSector` puts it on `S_GIBS` and clears
+ * `MF_SOLID`, `height` and `radius`, so a body under a door stops being an obstruction instead of
+ * holding the door open for ever. There is no gib sprite in the shipped WAD, so the three field
+ * writes happen and the state does not.
+ *
+ * **`crushchange` is not a parameter here, and that is a measurement and not a shortcut.** The flag
+ * makes `PIT_ChangeSector` damage 10 every fourth tic, and `EV_DoFloor` passes it true for exactly
+ * one row -- `raiseFloorCrush` -- while the ceiling crushers that use it are `EV_DoCeiling`'s 6,
+ * 25, 73 and 77. Episode one uses NONE of those: the ten line specials its nine maps use and this
+ * engine lacks are 97, 48, 126, 125, 46, 20, 138, 107, 53 and 133. So a `crush` argument would be
+ * a parameter every caller fills with `false`. Restoring it is part of adding a crusher, and the
+ * figure to restore it with is 10 every fourth tic -- `!(leveltime&3)` -- not 10 a tic, which
+ * kills a 100-health player in 40 tics instead of 160.
+ */
+function changeSector(world, secIndex) {
+  const box = sectorBox(world, secIndex);
+  let nofit = false;
+  const things = world.player ? [world.player, ...world.mobjs] : world.mobjs;
+  for (const th of things) {
+    if (th.phase === MOBJ.GONE) continue;
+    const r = th.radius || 0;
+    if (th.x + r < box.left || th.x - r > box.right) continue;
+    if (th.y + r < box.bottom || th.y - r > box.top) continue;
+    if (thingHeightClip(world, th)) continue;
+    if (th.health <= 0) {
+      // "crunch bodies to giblets"
+      th.solid = false;
+      th.height = 0;
+      th.radius = 0;
+      continue;
+    }
+    /* `if (!(thing->flags & MF_SHOOTABLE)) return true;` -- "assume it is bloody gibs or
+     * something". Everything still here has health, which is this port's spelling of shootable,
+     * so the test is the branch above and not a second one. */
+    nofit = true;
+  }
+  return nofit;
+}
+
+/**
+ * `T_MovePlane` (`p_floor.c:46-199`): one tic of a floor or ceiling, with the crush test.
+ *
+ * The four arms are NOT the same function with a sign, which is why they are spelled out:
+ *
+ * - **The ceiling going up cannot be refused at all.** Its crush block is inside `#if 0`
+ *   (`p_floor.c:178-186`), so a door opening never answers `crushed` however little room there is.
+ * - **At the destination the plane reverts and still answers `pastdest`.** `//return crushed;` is
+ *   commented out in all four arms, so a thinker that has arrived is removed even though its plane
+ *   went back. This is how Doom leaves a closed door's sector at its OPEN height with no thinker on
+ *   it when something was standing in the way on the last tic.
+ * - **A blocked plane REVERTS and then says `crushed`.** The one arm that keeps its new height is
+ *   `if (crush == true) return crushed;` on the floor rising and the ceiling falling, and `crush`
+ *   is false for every thinker this table builds -- see `changeSector`, which carries the
+ *   measurement. So the revert is unconditional here, and restoring that arm is part of adding a
+ *   crusher.
+ *
+ * `dir` is derived from the heights rather than carried: the original's thinkers hold a direction
+ * and pass it, and the two can only disagree at the exact destination, where `approach` has already
+ * answered `done`.
+ */
+function movePlane(world, secIndex, speed, dest, ceiling) {
+  const sec = world.level.sectors[secIndex];
+  const key = ceiling ? "ceil" : "floor";
+  const lastpos = sec[key];
+  const dir = dest > lastpos ? 1 : -1;
+  const r = approach(lastpos, dest, speed);
+  sec[key] = r.v;
+  if (ceiling && dir > 0 && !r.done) {
+    changeSector(world, secIndex);
+    return PLANE.OK;
+  }
+  if (!changeSector(world, secIndex)) return r.done ? PLANE.PASTDEST : PLANE.OK;
+  sec[key] = lastpos;
+  changeSector(world, secIndex);
+  // `//return crushed;` is commented out at the destination, so an arrival reverts and still ends
+  // the thinker. Only a plane still on its way answers `crushed`.
+  return r.done ? PLANE.PASTDEST : PLANE.CRUSHED;
+}
+
 /**
  * A door. `state` is one of opening / waiting / closing, and `closeWaitOpen` starts on the other
  * foot. The 4-unit shortfall at the top is Doom's, not a rounding slip.
@@ -2191,9 +3262,16 @@ function approach(from, to, speed) {
 function doorThinker(world, secIndex, row) {
   const { level } = world;
   const sec = level.sectors[secIndex];
-  const top = lowestCeilingSurrounding(level, world.secLines, secIndex) - 4;
-  const bottom = sec.floor;
   const closing = row.kind === "close" || row.kind === "closeWaitOpen";
+  /* `close30ThenOpen` reopens to the sector's OWN ceiling and not to the neighbours' lowest less
+   * four: `door->topheight = sec->ceilingheight` (`p_doors.c:314`), read at spawn while the door
+   * is still up. Every other kind takes `P_FindLowestCeilingSurrounding(sec) - 4*FRACUNIT`. Giving
+   * this one the shared figure reopened it to a different height than it closed from, which on a
+   * sector whose neighbours are higher is a door that opens FURTHER than it ever was (435). */
+  const top = row.kind === "closeWaitOpen"
+    ? sec.ceil
+    : lowestCeilingSurrounding(level, world.secLines, secIndex) - 4;
+  const bottom = sec.floor;
   return {
     verb: "door", sector: secIndex, kind: row.kind, speed: row.speed,
     state: closing ? "closing" : "opening", wait: 0, top, bottom,
@@ -2204,14 +3282,29 @@ function doorThinker(world, secIndex, row) {
         return false;
       }
       const target = this.state === "opening" ? this.top : this.bottom;
-      const r = approach(sec.ceil, target, this.speed);
-      sec.ceil = r.v;
-      if (!r.done) return false;
+      const res = movePlane(world, secIndex, this.speed, target, true);
+      /* `T_VerticalDoor`'s `else if (res == crushed)` (`p_doors.c:151-165`): a door that came down
+       * on something GOES BACK UP, and only `close` and `blazeClose` refuse to -- those are the
+       * doors a map closes deliberately. `closeWaitOpen` is the original's `close30ThenOpen` and
+       * takes the default branch, so it reopens.
+       *
+       * Without this a closing door passes straight through the reader standing under it and seals
+       * them into the floor, with every height in the sector perfectly consistent and nothing
+       * raised anywhere (417). */
+      if (res === PLANE.CRUSHED) {
+        if (this.kind !== "close") {
+          this.state = "opening";
+          world.stats.doorsReopened += 1;
+        }
+        return false;
+      }
+      if (res !== PLANE.PASTDEST) return false;
       if (this.kind === "openWaitClose" && this.state === "opening") {
         this.state = "waiting"; this.wait = VDOORWAIT; return false;
       }
       if (this.kind === "closeWaitOpen" && this.state === "closing") {
-        this.state = "waiting"; this.wait = VDOORWAIT; return false;
+        // `door->topcountdown = 35*30` (`p_doors.c:144`) -- thirty SECONDS, not `VDOORWAIT`'s four.
+        this.state = "waiting"; this.wait = CLOSE30_WAIT; return false;
       }
       return true;
     },
@@ -2219,23 +3312,107 @@ function doorThinker(world, secIndex, row) {
 }
 
 /** A lift: down to the lowest surrounding floor, wait, back up to where it started. */
-function platThinker(world, secIndex, row) {
+function platThinker(world, secIndex, row, lineIndex = -1) {
   const { level } = world;
   const sec = level.sectors[secIndex];
-  const high = sec.floor;
-  const low = Math.min(high, lowestFloorSurrounding(level, world.secLines, secIndex));
+  let high = sec.floor;
+  let low = Math.min(high, lowestFloorSurrounding(level, world.secLines, secIndex));
+  let state = "down";
+  let once = false;
+  let perpetual = false;
+  if (row.kind === "perpetualRaise") {
+    /* `EV_DoPlat`'s `perpetualRaise` (`p_plats.c:233-249`). The only plat that is never removed:
+     * it runs between the lowest and highest surrounding floors for the rest of the level.
+     *
+     * **Both bounds are clamped by the sector's OWN floor** -- `low` down to it and `high` up to it
+     * -- so a lift that starts outside the range its neighbours describe still has a range to run
+     * in, rather than one bound on the wrong side of the other.
+     *
+     * **It starts in a random direction**, `P_Random() & 1`, which is `up` or `down` in `plat_e`'s
+     * order. A corridor of perpetual lifts started on one tic therefore does not move as one, which
+     * is the opposite of special 12's in-sync strobe (426) and is the whole visible difference. */
+    low = Math.min(sec.floor, lowestFloorSurrounding(level, world.secLines, secIndex));
+    high = Math.max(sec.floor, highestFloorSurrounding(level, world.secLines, secIndex));
+    state = (pRandom(world.rnd) & 1) ? "down" : "up";
+    perpetual = true;
+  }
+  if (row.kind === "raiseToNearestAndChange") {
+    /* `EV_DoPlat`'s `raiseToNearestAndChange` (`p_plats.c:185-195`). Four specials point at this
+     * and the port had none of them: 20 (S1), 22 (W1), 47 (G1) and 95 (WR). It is NOT a lift --
+     * it rises once, at half a lift's speed, and is removed.
+     *
+     * **The floor texture comes from the LINE's own front sector, not from the neighbour it rises
+     * to.** `sides[line->sidenum[0]].sector->floorpic` is the front sector of the activating line,
+     * which is how a mapper controls which texture the raised floor ends up wearing. Taking it
+     * from the destination neighbour is the plausible wrong reading and it is a different
+     * texture wherever the line is not drawn against the neighbour.
+     *
+     * **`sec->special = 0` is why this exists**: it is the one special that stops a damaging floor
+     * damaging, and the comment in the original says so -- `NO MORE DAMAGE, IF APPLICABLE`. Both
+     * writes happen at CREATION and not on arrival, so a plat that never finishes has still
+     * changed the texture and disarmed the floor.
+     *
+     * `plat->low` is left UNSET by the original for this type, so a `raiseToNearestAndChange`
+     * rising into a player retreats towards uninitialised memory. The sector's own starting floor
+     * is used instead and the departure is recorded here rather than reproduced. */
+    high = nextHighestFloor(level, world.secLines, secIndex);
+    low = sec.floor;
+    state = "up";
+    once = true;
+    if (lineIndex >= 0) {
+      const L = level.lines[lineIndex];
+      if (L && L.right >= 0) {
+        sec.floorPic = level.sectors[level.sides[L.right].sector].floorPic;
+        world.stats.floorsRetextured += 1;
+      }
+    }
+    if (sec.special) {
+      sec.special = 0;
+      world.stats.floorsDisarmed += 1;
+    }
+  }
   return {
-    verb: "plat", sector: secIndex, speed: row.speed, state: "down", wait: 0, high, low,
+    verb: "plat", sector: secIndex, speed: row.speed, state, wait: 0, high, low, once, perpetual,
+    // `in_stasis`, which `EV_StopPlat` sets and `P_ActivateInStasis` clears. A stopped plat keeps
+    // its sector's `world.active` slot: the original leaves it on `activeplats` too, which is how
+    // a later 53 on the same tag can find it and start it again.
+    stasis: false, oldState: null,
     tick() {
+      if (this.stasis) return false;
       if (this.state === "waiting") {
         this.wait -= 1;
-        if (this.wait <= 0) this.state = "up";
+        /* `if (plat->sector->floorheight == plat->low) up; else down;` (`p_plats.c:112-116`). A
+         * perpetual lift turns around at BOTH ends, so the test is where it is and not which way
+         * it came -- a plat that always resumed upward would ride to the top and stay. */
+        if (this.wait <= 0) this.state = sec.floor === this.low ? "up" : "down";
         return false;
       }
-      const r = approach(sec.floor, this.state === "down" ? this.low : this.high, this.speed);
-      sec.floor = r.v;
-      if (!r.done) return false;
-      if (this.state === "down") { this.state = "waiting"; this.wait = PLATWAIT; return false; }
+      const up = this.state === "up";
+      const res = movePlane(world, secIndex, this.speed, up ? this.high : this.low, false);
+      /* `T_PlatRaise`'s `if (res == crushed && (!plat->crush))` (`p_plats.c:73-79`): a lift rising
+       * into something RETREATS -- it waits and goes back down -- and only a `raiseFloorCrush` plat
+       * ignores that, which `downWaitUpStay` is not. The descent passes `crush = false` and the
+       * thinker tests only `pastdest`, so a lift going down is stopped by nothing: `T_MovePlane`
+       * reverts it and it tries again next tic. */
+      if (up && res === PLANE.CRUSHED) {
+        this.wait = PLATWAIT;
+        this.state = "down";
+        world.stats.liftsRetreated += 1;
+        return false;
+      }
+      if (res !== PLANE.PASTDEST) return false;
+      /* `T_PlatRaise`'s arrival switch (`p_plats.c:86-101`): `downWaitUpStay` waits at the bottom
+       * and comes back, and `raiseToNearestAndChange` is removed where it arrives. */
+      if (this.once) return true;
+      /* `T_PlatRaise`'s arrival switch names `downWaitUpStay`, `blazeDWUS`, `raiseAndChange` and
+       * `raiseToNearestAndChange` and falls through for everything else -- so a `perpetualRaise`
+       * reaching the TOP waits and goes back down, where a `downWaitUpStay` reaching the top is
+       * removed. */
+      if (this.state === "down" || this.perpetual) {
+        this.state = "waiting";
+        this.wait = PLATWAIT;
+        return false;
+      }
       return true;
     },
   };
@@ -2248,8 +3425,30 @@ function floorThinker(world, secIndex, row) {
   let target = sec.floor;
   switch (row.kind) {
     case "raiseToLowestCeiling":
-      target = lowestCeilingSurrounding(level, secLines, secIndex); break;
+      /* `EV_DoFloor`'s `raiseFloor` (`p_floor.c:371-381`) CLAMPS to the sector's own ceiling: a
+       * floor whose lowest surrounding ceiling is higher than its own stops at its own. Without the
+       * clamp such a sector rises through its ceiling and the room is a solid block with the player
+       * inside it -- and nothing refuses it, since `movePlane` is asked for a height and not for a
+       * sanity. `raiseFloorCrush`'s extra -8 is not written: this table has no row for it. */
+      target = Math.min(lowestCeilingSurrounding(level, secLines, secIndex),
+        level.sectors[secIndex].ceil);
+      break;
     case "lowerToHighestFloor": target = highestFloorSurrounding(level, secLines, secIndex); break;
+    case "turboLower":
+      /* `turboLower` (`p_floor.c:307-315`) is NOT `lowerFloor` at four times the speed, and the
+       * difference is the only place in `EV_DoFloor` where a destination is adjusted after it is
+       * found: `if (floordestheight != sec->floorheight) floordestheight += 8*FRACUNIT`. The floor
+       * stops eight units ABOVE the highest surrounding floor, so a turbo-lowered platform leaves a
+       * lip. A sector already at that height gets no lip at all -- the guard is what stops a
+       * special that should do nothing from raising the floor eight units (435).
+       *
+       * It is its own kind and not `lowerToHighestFloor` with a speed, because the four rows that
+       * carry it -- 36, 70, 71 and 98, which is exactly Doom's set -- were telling the two apart by
+       * their `speed` override, and a behaviour inferred from a speed is a behaviour nothing
+       * declares. */
+      target = highestFloorSurrounding(level, secLines, secIndex);
+      if (target !== sec.floor) target += TURBO_LOWER_LIP;
+      break;
     case "lowerToLowestFloor": target = lowestFloorSurrounding(level, secLines, secIndex); break;
     case "raiseToNextHigher": target = nextHighestFloor(level, secLines, secIndex); break;
     case "raiseBy": target = sec.floor + (row.by || 24); break;
@@ -2258,11 +3457,508 @@ function floorThinker(world, secIndex, row) {
   return {
     verb: "floor", sector: secIndex, speed: row.speed, target,
     tick() {
-      const r = approach(sec.floor, this.target, this.speed);
-      sec.floor = r.v;
-      return r.done;
+      /* `T_MoveFloor` reads only `pastdest` (`p_floor.c:216`), so a blocked floor is not a case:
+       * `T_MovePlane` has already put it back and it tries again next tic. `floor->crush` is false
+       * for every row `EV_DoFloor` builds except `raiseFloorCrush`, which this table has no row
+       * for, so there is no crush argument at all -- `changeSector` carries that measurement. */
+      return movePlane(world, secIndex, this.speed, this.target, false) === PLANE.PASTDEST;
     },
   };
+}
+
+/**
+ * `P_ShootSpecialLine` (`p_spec.c:1264-1302`): the specials a bullet fires.
+ *
+ * **It is called BEFORE the two-sided and opening tests, and that placement is the mechanism.**
+ * `PTR_ShootTraverse` runs `if (li->special) P_ShootSpecialLine(...)` as the first thing it does
+ * with a line (`p_map.c:915-921`), so a shot that PASSES THROUGH a window still fires that window's
+ * shoot special. Putting it on the stopping path instead would make a shootable switch on a
+ * two-sided frame unreachable, which is most of where mappers put them.
+ *
+ * **Only 46 may be fired by a monster** (`p_spec.c:1271-1283`). The switch there has one case and
+ * the default is a refusal, which is why this is a membership test and not a flag on the row: the
+ * question "may a non-player shoot this" has one answer per special and belongs beside them.
+ *
+ * Episode one uses 46 and uses it four times, all on E1M9. For a milestone those four switches
+ * could not be thrown by any means, so the map could not be finished.
+ */
+const MONSTER_SHOOTABLE = Object.freeze(new Set([46]));
+
+export function shootSpecialLine(world, lineIndex, actor) {
+  const L = world.level.lines[lineIndex];
+  if (!L || !L.special) return null;
+  const row = LINE_SPECIALS[L.special];
+  if (!row || row.trig !== TRIG.SHOOT) return null;
+  const isPlayer = actor === world.player || (actor && actor.monster === false);
+  if (!isPlayer && !MONSTER_SHOOTABLE.has(L.special)) {
+    world.stats.shootLinesRefusedToMonsters += 1;
+    return null;
+  }
+  const r = fireLine(world, lineIndex, TRIG.SHOOT, actor, 0);
+  if (r.fired) world.stats.shootLinesFired += 1;
+  return r;
+}
+
+/* `p_spec.h:176-179`. `STROBEBRIGHT` is how long a strobe's BRIGHT half lasts, and the two dark
+ * figures are the whole of the difference between a fast strobe and a slow one. */
+const GLOWSPEED = 8;
+const STROBEBRIGHT = 5;
+const FASTDARK = 15;
+const SLOWDARK = 35;
+
+/**
+ * `P_SpawnStrobeFlash(sector, fastOrSlow, inSync)` (`p_lights.c:174-206`).
+ *
+ * Its own function because `EV_StartLightStrobing` is the second caller: a line special starts one
+ * of these on a tagged sector, and a `P_SpawnStrobeFlash` written twice is two definitions of what
+ * a strobe is.
+ */
+function strobeThinker(world, secIndex, fast, inSync) {
+  const { level, secLines } = world;
+  const sec = level.sectors[secIndex];
+  const maxlight = sec.light;
+  let minlight = minSurroundingLight(level, secLines, secIndex, maxlight);
+  // `if (flash->minlight == flash->maxlight) flash->minlight = 0;` -- a sector with no darker
+  // neighbour would otherwise strobe between one value and itself, which is a static light.
+  if (minlight === maxlight) minlight = 0;
+  return {
+    verb: "light", sector: secIndex, maxlight, minlight,
+    darktime: fast ? FASTDARK : SLOWDARK, brighttime: STROBEBRIGHT,
+    count: inSync ? 1 : (pRandom(world.rnd) & 7) + 1,
+    tick() {
+      this.count -= 1;
+      if (this.count) return false;
+      if (sec.light === this.minlight) {
+        sec.light = this.maxlight;
+        this.count = this.brighttime;
+      } else {
+        sec.light = this.minlight;
+        this.count = this.darktime;
+      }
+      world.stats.lightChanges += 1;
+      return false;
+    },
+  };
+}
+
+/**
+ * `p_lights.c`: the four light thinkers, and `P_SpawnSpecials`' table of which sector gets which.
+ *
+ * Eighty sectors across episode one carry one of these specials -- 1 nineteen times, 2 three times,
+ * 3 twice, 8 thirty-eight times, 12 ten times and 17 eight times -- and every one of them was a
+ * static light for the whole milestone. Doom's rooms breathe; these made them stop.
+ *
+ * **`sector->special = 0` on every spawn** (`p_lights.c:74`, `:130`, `:201`, `:354`). The special
+ * is consumed by the spawner, which is why a light sector is not also a sector `P_PlayerInSpecial`
+ * has a case for -- and why 4, STROBE FAST + DEATH SLIME, writes its special BACK afterwards
+ * (`p_spec.c:1295`). That restore is the one exception and it is transcribed as one.
+ *
+ * **`if (--count) return;`** is the shape of three of the four: the counter is decremented first
+ * and the action runs on the tic it reaches zero. Written as a pre-decrement test rather than
+ * `count <= 0`, because the two differ by a tic on the first pass.
+ *
+ * **A light thinker does NOT take the sector's `world.active` slot.** Doom's lights do not use
+ * `specialdata`, so a door and a flicker in one sector both run -- and taking the slot would make
+ * every lit sector refuse the next special a player triggers on it.
+ */
+function lightThinkers(world) {
+  const { level, secLines } = world;
+  const out = [];
+  const minLight = (i, max) => minSurroundingLight(level, secLines, i, max);
+
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    const sec = level.sectors[i];
+    const { lightKind } = sec;
+    if (lightKind === undefined) continue;
+    const kind = lightKind;
+    // The light the WAD gave this sector, not wherever a previous world's flicker left it.
+    sec.light = sec.baseLight;
+    if (kind === 1) {
+      /* `P_SpawnLightFlash`: a broken light. `maxtime` 64 and `mintime` 7 are MASKS and not
+       * durations -- `(P_Random() & 64) + 1` is 1 or 65 and never anything between, so the bright
+       * half is a long hold or a single tic and the dark half is 1 to 8 tics. */
+      const maxlight = sec.light;
+      const th = {
+        verb: "light", sector: i, maxlight, minlight: minLight(i, maxlight),
+        maxtime: 64, mintime: 7, count: (pRandom(world.rnd) & 64) + 1,
+        tick() {
+          this.count -= 1;
+          if (this.count) return false;
+          if (level.sectors[i].light === this.maxlight) {
+            level.sectors[i].light = this.minlight;
+            this.count = (pRandom(world.rnd) & this.mintime) + 1;
+          } else {
+            level.sectors[i].light = this.maxlight;
+            this.count = (pRandom(world.rnd) & this.maxtime) + 1;
+          }
+          world.stats.lightChanges += 1;
+          return false;
+        },
+      };
+      out.push(th);
+    } else if (kind === 2 || kind === 3 || kind === 4 || kind === 12 || kind === 13) {
+      /* 2 and 13 are fast, 3 and 12 slow; 12 and 13 start IN SYNC. 4 is a fast strobe that keeps
+       * its special, being also death slime. */
+      out.push(strobeThinker(world, i, kind === 2 || kind === 4 || kind === 13,
+        kind === 12 || kind === 13));
+    } else if (kind === 8) {
+      /* `P_SpawnGlowingLight`: a slow ramp, `GLOWSPEED` a tic, starting DOWNWARD. The reversal
+       * un-does the step that crossed the bound and then turns, so the light never actually
+       * reaches `minlight` or `maxlight` unless the range is a multiple of 8. */
+      const maxlight = sec.light;
+      const th = {
+        verb: "light", sector: i, maxlight, minlight: minLight(i, maxlight), dir: -1,
+        tick() {
+          const sc = level.sectors[i];
+          if (this.dir === -1) {
+            sc.light -= GLOWSPEED;
+            if (sc.light <= this.minlight) { sc.light += GLOWSPEED; this.dir = 1; }
+          } else {
+            sc.light += GLOWSPEED;
+            if (sc.light >= this.maxlight) { sc.light -= GLOWSPEED; this.dir = -1; }
+          }
+          world.stats.lightChanges += 1;
+          return false;
+        },
+      };
+      out.push(th);
+    } else if (kind === 17) {
+      /* `P_SpawnFireFlicker`: firelight. The dark end is the darkest neighbour PLUS 16, and the
+       * test reads the CURRENT light while the assignment is off `maxlight` -- transcribed as
+       * written, because a flicker that tested `maxlight` on both sides would never hit its
+       * floor. */
+      const maxlight = sec.light;
+      const th = {
+        verb: "light", sector: i, maxlight, minlight: minLight(i, maxlight) + 16, count: 4,
+        tick() {
+          this.count -= 1;
+          if (this.count) return false;
+          const sc = level.sectors[i];
+          const amount = (pRandom(world.rnd) & 3) * 16;
+          sc.light = sc.light - amount < this.minlight ? this.minlight : this.maxlight - amount;
+          this.count = 4;
+          world.stats.lightChanges += 1;
+          return false;
+        },
+      };
+      out.push(th);
+    }
+  }
+  return out;
+}
+
+/**
+ * `alphSwitchList` (`p_switch.c:49-97`): every switch texture and the one it becomes.
+ *
+ * All three episodes' rows are transcribed, not only the nineteen the shareware episode uses.
+ * `P_InitSwitchList` filters by `gamemode` at startup, which this port has no equivalent of -- and
+ * a table trimmed to the WAD in hand is a hole the next WAD finds. A name absent from the WAD is
+ * simply never matched.
+ *
+ * Doom holds this as `switchlist[]`, a flat array of texture NUMBERS, and finds a switch's partner
+ * with `switchlist[i^1]` -- which works in both directions off one table. The pair is held here as
+ * a Map in each direction for the same reason: a switch that has been pressed must be able to
+ * become a switch that has not.
+ */
+const SWITCH_PAIRS = Object.freeze([
+  // Doom shareware episode 1
+  ["SW1BRCOM", "SW2BRCOM"], ["SW1BRN1", "SW2BRN1"], ["SW1BRN2", "SW2BRN2"],
+  ["SW1BRNGN", "SW2BRNGN"], ["SW1BROWN", "SW2BROWN"], ["SW1COMM", "SW2COMM"],
+  ["SW1COMP", "SW2COMP"], ["SW1DIRT", "SW2DIRT"], ["SW1EXIT", "SW2EXIT"],
+  ["SW1GRAY", "SW2GRAY"], ["SW1GRAY1", "SW2GRAY1"], ["SW1METAL", "SW2METAL"],
+  ["SW1PIPE", "SW2PIPE"], ["SW1SLAD", "SW2SLAD"], ["SW1STARG", "SW2STARG"],
+  ["SW1STON1", "SW2STON1"], ["SW1STON2", "SW2STON2"], ["SW1STONE", "SW2STONE"],
+  ["SW1STRTN", "SW2STRTN"],
+  // Doom registered episodes 2 and 3
+  ["SW1BLUE", "SW2BLUE"], ["SW1CMT", "SW2CMT"], ["SW1GARG", "SW2GARG"],
+  ["SW1GSTON", "SW2GSTON"], ["SW1HOT", "SW2HOT"], ["SW1LION", "SW2LION"],
+  ["SW1SATYR", "SW2SATYR"], ["SW1SKIN", "SW2SKIN"], ["SW1VINE", "SW2VINE"],
+  ["SW1WOOD", "SW2WOOD"],
+  // Doom II
+  ["SW1PANEL", "SW2PANEL"], ["SW1ROCK", "SW2ROCK"], ["SW1MET2", "SW2MET2"],
+  ["SW1WDMET", "SW2WDMET"], ["SW1BRIK", "SW2BRIK"], ["SW1MOD1", "SW2MOD1"],
+  ["SW1ZIM", "SW2ZIM"], ["SW1STON6", "SW2STON6"], ["SW1TEK", "SW2TEK"],
+  ["SW1MARB", "SW2MARB"], ["SW1SKULL", "SW2SKULL"],
+]);
+
+/** The partner of a switch texture, in either direction, or `null`. `switchlist[i^1]`. */
+export const SWITCH_OF = Object.freeze(new Map(
+  SWITCH_PAIRS.flatMap(([a, b]) => [[a, b], [b, a]])));
+
+/** `BUTTONTIME` (`p_spec.h:247`): how long a repeatable switch shows as pressed, in tics. */
+export const BUTTONTIME = 35;
+
+/** Which of a sidedef's three textures the switch was found on. `bwhere_e` (`p_spec.h:250`). */
+const SWITCH_SLOTS = Object.freeze(["upper", "middle", "lower"]);
+
+/**
+ * `P_ChangeSwitchTexture` (`p_switch.c:200-263`): a pressed switch looks pressed.
+ *
+ * Nothing in this port changed a texture, so every switch in the game stayed in its unpressed state
+ * for the whole milestone -- a player had no way to tell a switch they had thrown from one they had
+ * not, which on a map with several is the difference between progress and a search.
+ *
+ * **The front side only, and the FIRST of the three slots that matches.** `P_ChangeSwitchTexture`
+ * tests top, then middle, then bottom and returns on the first hit, so a sidedef carrying a switch
+ * in two slots changes one of them. Transcribed in that order.
+ *
+ * **`useAgain` is the whole of the difference between S1 and SR.** A one-shot switch is left
+ * pressed and its special cleared; a repeatable one is put on a button list and swaps back after
+ * `BUTTONTIME`. `world.spent` is this port's `line->special = 0`, so the clearing half is already
+ * done by `fireLine` and only the button is added here.
+ */
+export function changeSwitchTexture(world, lineIndex, useAgain) {
+  const { level } = world;
+  const L = level.lines[lineIndex];
+  if (!L || L.right < 0) return null;
+  const side = level.sides[L.right];
+  for (const slot of SWITCH_SLOTS) {
+    const was = side[slot];
+    const now = SWITCH_OF.get(was);
+    if (!now) continue;
+    side[slot] = now;
+    world.stats.switchesFlipped += 1;
+    if (useAgain) {
+      world.thinkers.push({
+        verb: "button", sector: -1, line: lineIndex, slot, texture: was, timer: BUTTONTIME,
+        tick() {
+          this.timer -= 1;
+          if (this.timer > 0) return false;
+          side[slot] = this.texture;
+          world.stats.switchesReset += 1;
+          return true;
+        },
+      });
+    }
+    return { slot, was, now };
+  }
+  return null;
+}
+
+/**
+ * `EV_BuildStairs` (`p_floor.c:452-554`): a staircase, and not one step.
+ *
+ * The port made a `stairs` row one `raiseBy` on each TAGGED sector, so the famous staircase was a
+ * single 8-unit lip and E1M3's progression was unreachable. Episode one has exactly one of these --
+ * special 7 on E1M3, once -- which is why nothing else in the game showed it.
+ *
+ * **The chain is linked by the floor TEXTURE and not by the tag.** Only the first step carries the
+ * tag; each next step is found by walking the current sector's own two-sided lines for one whose
+ * FRONT side is this sector, and taking the back sector if its `floorpic` matches the first step's.
+ * That is the whole reason a mapper can build a staircase of arbitrary length with one tagged
+ * sector, and the reason a staircase stops where the texture changes.
+ *
+ * **`height += stairsize` happens BEFORE the already-moving test**, so a step that is already in
+ * motion consumes a height anyway and the step after it is two risers higher. Transcribed as
+ * written: it is Doom's own behaviour and a mapper could have relied on it.
+ *
+ * `build8` is `FLOORSPEED/4` with an 8-unit riser and `turbo16` is `FLOORSPEED*4` with 16, and the
+ * speed rides the row rather than the verb for the reason `floor`'s does.
+ */
+function buildStairs(world, lineIndex, row, secs) {
+  const { level, secLines } = world;
+  const made = [];
+  for (const first of secs) {
+    if (world.active.has(first)) continue;
+    const step = row.step || 8;
+    const texture = level.sectors[first].floorPic;
+    let secIndex = first;
+    let height = level.sectors[first].floor + step;
+    made.push({ sector: secIndex, target: height });
+    for (;;) {
+      let next = -1;
+      for (const li of secLines.get(secIndex) || []) {
+        const L = level.lines[li];
+        if (L.right < 0 || L.left < 0) continue;              // ML_TWOSIDED
+        if (level.sides[L.right].sector !== secIndex) continue;  // front side must be this sector
+        const back = level.sides[L.left].sector;
+        if (level.sectors[back].floorPic !== texture) continue;
+        height += step;
+        if (world.active.has(back) || made.some((m) => m.sector === back)) continue;
+        next = back;
+        break;
+      }
+      if (next < 0) break;
+      secIndex = next;
+      made.push({ sector: secIndex, target: height });
+    }
+  }
+  const out = [];
+  for (const m of made) {
+    out.push({
+      verb: "floor", sector: m.sector, speed: row.speed, target: m.target,
+      tick() { return movePlane(world, m.sector, this.speed, m.target, false) === PLANE.PASTDEST; },
+    });
+  }
+  return out;
+}
+
+/**
+ * A fired line shows its switch as pressed, if it is a switch at all.
+ *
+ * **The test is `TRIG.USE` and a target that is not `self`, and that is not a proxy.** In
+ * `P_UseSpecialLine` the MANUAL doors -- 1, 26, 27, 28, 31, 32, 33, 34, 117, 118 -- are handed to
+ * `EV_VerticalDoor` and never reach `P_ChangeSwitchTexture` (`p_spec.c:1012-1030`); every other USE
+ * special calls it. Those manual rows are exactly this table's `target: "self"` rows, because a
+ * manual door acts on the line's own back sector and a switch acts on a tag.
+ *
+ * **Only on success.** `P_UseSpecialLine` writes `if (EV_DoDoor(...)) P_ChangeSwitchTexture(...)`,
+ * so a switch whose sectors are all already moving does not change, and this is called from the
+ * `fired: true` paths only.
+ *
+ * `useAgain` is `!row.once`: `P_ChangeSwitchTexture(line, 0)` for an S1 and `(line, 1)` for an SR.
+ */
+/**
+ * `EV_LightTurnOn` (`p_lights.c:41-78`): set every sector with this line's tag to `bright`.
+ *
+ * **`bright === 0` means "the brightest neighbour", and `bright` is declared OUTSIDE the sector
+ * loop.** So the first tagged sector computes the maximum of its own neighbours and writes it, and
+ * every later tagged sector is given THAT value without a search of its own -- `if (!bright)` is
+ * false by then. Transcribed, not repaired: a corridor of tagged sectors lit by this line all come
+ * up to one brightness in the original, and a per-sector search would light the far end of a
+ * corridor differently from the near end.
+ *
+ * The search floor is 0 and not the sector's own light, so a sector brighter than every neighbour
+ * is turned DOWN by a "light turn on".
+ */
+export function lightTurnOn(world, lineIndex, bright) {
+  const { level, secLines } = world;
+  const tag = level.lines[lineIndex].tag;
+  let value = bright;
+  let touched = 0;
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag !== tag) continue;
+    if (!value) {
+      for (const li of secLines.get(i) || []) {
+        const o = otherSector(level, li, i);
+        if (o >= 0 && level.sectors[o].light > value) value = level.sectors[o].light;
+      }
+    }
+    level.sectors[i].light = value;
+    touched += 1;
+  }
+  return touched;
+}
+
+/**
+ * `EV_TurnTagLightsOff` (`p_lights.c:85-118`): every tagged sector down to its darkest neighbour.
+ *
+ * Per-sector, unlike `EV_LightTurnOn` -- `min` is declared inside the loop there and `bright`
+ * outside it, which is the whole asymmetry between the two and is not a reading of either name.
+ * `min` starts at the sector's OWN light, so a sector darker than all its neighbours is left alone
+ * rather than raised.
+ */
+export function turnTagLightsOff(world, lineIndex) {
+  const { level, secLines } = world;
+  const tag = level.lines[lineIndex].tag;
+  let touched = 0;
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag !== tag) continue;
+    level.sectors[i].light = minSurroundingLight(level, secLines, i,
+      level.sectors[i].light);
+    touched += 1;
+  }
+  return touched;
+}
+
+/**
+ * `EV_StartLightStrobing` (`p_lights.c:239-256`): a slow strobe on every tagged sector.
+ *
+ * **It skips a sector with `specialdata`** -- a sector whose floor or ceiling is already moving
+ * gets no strobe, and the line still counts as fired. That is the one light function that consults
+ * `world.active`, and the reason is the original's: a light thinker and a plat thinker would both
+ * be hung off one `specialdata` field there.
+ *
+ * `SLOWDARK` and `inSync` 0, so the lamps it starts scatter.
+ */
+export function startLightStrobing(world, lineIndex) {
+  const { level } = world;
+  const tag = level.lines[lineIndex].tag;
+  let started = 0;
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag !== tag || world.active.has(i)) continue;
+    const th = strobeThinker(world, i, false, false);
+    world.lights.push(th);
+    started += 1;
+  }
+  return started;
+}
+
+/**
+ * The animated line specials (`p_spec.c:1113-1124`, registry at `:1335-1347`).
+ *
+ * One case in the original: **special 48 adds `FRACUNIT` to its FRONT side's `textureoffset`, every
+ * tic, for ever.** Not a thinker and not triggered -- `P_UpdateSpecials` walks a list built once at
+ * load, so a 48 cannot be fired, spent or stopped, and `LINE_SPECIALS` must not carry a row for it.
+ * Eleven lines in episode one are 48 and all eleven were still.
+ *
+ * **`scrollBase` is the side's own `xOff` as the WAD spelled it**, for `baseLight`'s reason (426):
+ * the parsed level is shared between worlds and with the renderer, so the offset has to be
+ * restorable or a second world starts wherever the first one's scroll reached.
+ */
+export function scrollers(world) {
+  const { level } = world;
+  const out = [];
+  for (let i = 0; i < level.lines.length; i += 1) {
+    if (level.lines[i].special !== 48) continue;
+    const sideIndex = level.lines[i].right;
+    if (sideIndex < 0) continue;
+    const side = level.sides[sideIndex];
+    if (side.scrollBase === undefined) side.scrollBase = side.xOff;
+    side.xOff = side.scrollBase;
+    out.push({ verb: "scroll", line: i, side: sideIndex });
+  }
+  return out;
+}
+
+/** One tic of every scroller: `+= FRACUNIT`, which is one texture unit. */
+export function runScrollers(world) {
+  for (const sc of world.scrollers) {
+    world.level.sides[sc.side].xOff += 1;
+    world.stats.scrollSteps += 1;
+  }
+}
+
+/**
+ * `EV_StopPlat` (`p_plats.c:294-307`) and `P_ActivateInStasis` (`:276-289`).
+ *
+ * A stop puts every active plat with the line's tag into `in_stasis`, remembering which way it was
+ * going; a later `perpetualRaise` on the same tag takes them out again. **A stopped plat keeps its
+ * sector's `world.active` slot**, as the original keeps it on `activeplats` -- that list is what
+ * `P_ActivateInStasis` searches, so a plat dropped from it could never be restarted.
+ *
+ * The stasis flag lives on the thinker and not in a second table, so `runTic` needs no knowledge of
+ * it: a stopped plat's own `tick` returns early.
+ */
+export function stopPlats(world, tag) {
+  let stopped = 0;
+  for (const th of world.thinkers) {
+    if (th.verb !== "plat" || th.stasis || world.level.sectors[th.sector].tag !== tag) continue;
+    th.oldState = th.state;
+    th.stasis = true;
+    stopped += 1;
+  }
+  return stopped;
+}
+
+/** The other half: a `perpetualRaise` on a tag restarts the plats a stop left there. */
+export function activateInStasis(world, tag) {
+  let woken = 0;
+  for (const th of world.thinkers) {
+    if (th.verb !== "plat" || !th.stasis || world.level.sectors[th.sector].tag !== tag) continue;
+    th.state = th.oldState;
+    th.stasis = false;
+    woken += 1;
+  }
+  return woken;
+}
+
+function pressSwitch(world, lineIndex, row) {
+  /* `TRIG.SHOOT` is here too, and for the same reason: `P_ShootSpecialLine` calls
+   * `P_ChangeSwitchTexture` for all three of its specials, with `useAgain` 0, 1, 0 -- which is
+   * `!row.once` over 24, 46 and 47 exactly as it is over the USE rows. */
+  if ((row.trig !== TRIG.USE && row.trig !== TRIG.SHOOT) || row.target === "self") return null;
+  return changeSwitchTexture(world, lineIndex, !row.once);
 }
 
 /** Which sectors a special acts on. `self` is the line's own back sector and takes no tag. */
@@ -2285,15 +3981,46 @@ function targetsOf(world, lineIndex, row) {
  * Fire a line's special. Returns what happened, so a caller can tell a locked door from a line with
  * no special at all -- three different outcomes a player needs three different responses to.
  */
-export function fireLine(world, lineIndex, trigger, actor) {
+export function fireLine(world, lineIndex, trigger, actor, side = 0) {
   const L = world.level.lines[lineIndex];
   if (!L || !L.special) return { fired: false, why: "no-special" };
   const row = LINE_SPECIALS[L.special];
   if (!row) return { fired: false, why: "unimplemented", special: L.special };
   if (row.trig !== trigger) return { fired: false, why: "wrong-trigger", want: row.trig };
   if (world.spent.has(lineIndex)) return { fired: false, why: "spent" };
-  if (actor && actor.monster && !row.monster) return { fired: false, why: "monsters-may-not" };
-  if (row.key && !world.keys.has(row.key)) return { fired: false, why: "locked", key: row.key };
+  /* `P_UseSpecialLine`'s own two tests on a non-player (`p_switch.c:299-316`), in its order: the
+   * secret flag first, then an allowlist of four manual doors. 32/33/34 are the manual KEY doors,
+   * which are in the original's allowlist and then refused by `EV_VerticalDoor`'s `if (!player)`;
+   * here `row.key` refuses them below, so only row 1 carries `monster`. The outcomes agree -- the
+   * door does not open either way -- and the two differ by one tic: the original's
+   * `P_UseSpecialLine` answers true for a monster at a locked manual door, so `P_Move` reports a
+   * successful step and `A_Chase` waits a tic before re-choosing. Not modelled, and said so here
+   * rather than left to be rediscovered. */
+  /* **`TRIG.SHOOT` is excluded, and not because a monster may shoot anything.**
+   * `P_ShootSpecialLine` carries its OWN allowlist -- one case, special 46 -- and neither of
+   * `P_UseSpecialLine`'s two tests: no `ML_SECRET` test and no consultation of the row
+   * (`p_spec.c:1271-1283`). `MONSTER_SHOOTABLE` is that allowlist, applied by `shootSpecialLine`
+   * before it gets here, so running this gate as well would refuse a monster's bullet at the one
+   * special the original lets it fire. */
+  if (actor && actor.monster && trigger !== TRIG.SHOOT) {
+    if (L.flags & ML_SECRET) return { fired: false, why: "secret" };
+    if (!row.monster) return { fired: false, why: "monsters-may-not" };
+  }
+  /* The card the player picked up IS the card the door tests. `EV_VerticalDoor`
+   * (`p_doors.c:369-410`) reads `player->cards[it_bluecard]`, and `P_GiveCard` (`p_inter.c:281`)
+   * writes that same array -- one fact, one place.
+   *
+   * This read `world.keys`, a Set nothing in the tree ever added to, while `collect` wrote
+   * `player.keys`. Two copies of one fact, and the unwritten one was the one the door asked: every
+   * locked door in the episode was locked for ever, including E1M1's blue door, which is not
+   * optional. A second copy is how the two drift; here it was born drifted (406).
+   *
+   * A monster gets no key door at all, as in the original -- `EV_VerticalDoor` returns early when
+   * `thing->player` is null, so `actor.keys` being undefined is the right refusal and not an
+   * accident of the lookup. */
+  if (row.key && !(actor && actor.keys && actor.keys[row.key])) {
+    return { fired: false, why: "locked", key: row.key };
+  }
 
   if (row.verb === "exit") {
     world.exitRequested = row.secret ? "secret" : "normal";
@@ -2301,8 +4028,81 @@ export function fireLine(world, lineIndex, trigger, actor) {
     return { fired: true, verb: "exit" };
   }
 
+  if (row.verb === "teleport") {
+    // `if (!thing->player)` guards 125 and 126, and `actor.monster` is this port's own spelling of
+    // it -- `world.player` carries no `monster` field, so an absent flag is the player.
+    if (row.monsterOnly && !(actor && actor.monster)) {
+      return { fired: false, why: "monsters-only" };
+    }
+    const r = teleportThing(world, lineIndex, actor, side);
+    /* **The line is spent whether or not the teleport happened.** `P_CrossSpecialLine` writes
+     * `line->special = 0` on the statement AFTER the `EV_Teleport` call for 39 and 125, outside
+     * any test of its return value (`p_spec.c:658-662`, `:766-772`). So a W1 teleporter whose
+     * destination marker is missing is spent on the first crossing and dead for the rest of the
+     * level. Transcribed rather than improved: a reader walking back over it gets the original's
+     * silence. */
+    if (row.once) world.spent.add(lineIndex);
+    return r.fired
+      ? { fired: true, verb: "teleport", ...r }
+      : { fired: false, why: r.why, verb: "teleport" };
+  }
+
+  /* The light verbs. **Before `targetsOf`, which every other verb runs first.** A light writes a
+   * sector's own `light` field and hangs no thinker, and the original's three light functions
+   * compare `sector->tag == line->tag` with NO tag-0 guard (`p_lights.c:41-118`;
+   * `P_FindSectorFromLineTag` has none either). So a tagless light line acts on every untagged
+   * sector -- 175 of E1M1's 182 -- where `targetsOf` answers an empty list for one. */
+  if (row.verb === "light") {
+    let touched = 0;
+    if (row.kind === "strobe") touched = startLightStrobing(world, lineIndex);
+    else if (row.kind === "off") touched = turnTagLightsOff(world, lineIndex);
+    else touched = lightTurnOn(world, lineIndex, row.bright);
+    /* **Fired even when it touched nothing**, which is the original's answer: `EV_LightTurnOn` and
+     * `EV_TurnTagLightsOff` return void, and `P_CrossSpecialLine` clears the special regardless.
+     * A switch is pressed on the same terms. */
+    if (row.once) world.spent.add(lineIndex);
+    pressSwitch(world, lineIndex, row);
+    world.stats.lightLinesFired += 1;
+    return { fired: true, verb: "light", kind: row.kind || "on", sectors: touched };
+  }
+
+  /* `EV_StopPlat`. **A verb of its own, and before `targetsOf` for the light verbs' reason**: it
+   * acts on the THINKERS carrying a tag, starts none, and names no target sector -- so
+   * `targetsOf`, whose answer for `target: "none"` is an empty list, refuses it outright. */
+  if (row.verb === "stop") {
+    const stopped = stopPlats(world, L.tag);
+    if (row.once) world.spent.add(lineIndex);
+    pressSwitch(world, lineIndex, row);
+    world.stats.platsStopped += stopped;
+    return { fired: true, verb: "stop", sectors: stopped };
+  }
+
   const secs = targetsOf(world, lineIndex, row);
   if (!secs.length) return { fired: false, why: "no-target" };
+
+  /* `EV_BuildStairs` walks a chain of its own and so cannot share the per-tagged-sector loop below:
+   * the sectors it moves are found from the first one's lines, and their targets are cumulative. */
+  if (row.verb === "stairs") {
+    const steps = buildStairs(world, lineIndex, row, secs);
+    for (const th of steps) {
+      world.active.set(th.sector, th);
+      world.thinkers.push(th);
+    }
+    if (!steps.length) return { fired: false, why: "already-moving" };
+    if (row.once) world.spent.add(lineIndex);
+    pressSwitch(world, lineIndex, row);
+    return { fired: true, verb: "stairs", sectors: secs.length, started: steps.length };
+  }
+
+  /* `EV_DoPlat`'s `case perpetualRaise: P_ActivateInStasis(line->tag);` (`p_plats.c:156-158`),
+   * BEFORE its own sector loop. A sector holding a stopped plat is skipped by that loop -- it still
+   * has `specialdata` -- so without this a stopped perpetual lift could never be restarted and the
+   * only visible effect of special 53 on that tag would be nothing at all. */
+  let woken = 0;
+  if (row.kind === "perpetualRaise") {
+    woken = activateInStasis(world, L.tag);
+    world.stats.platsRestarted += woken;
+  }
 
   let started = 0;
   for (const s of secs) {
@@ -2320,11 +4120,8 @@ export function fireLine(world, lineIndex, trigger, actor) {
     }
     let th = null;
     if (row.verb === "door") th = doorThinker(world, s, row);
-    else if (row.verb === "plat") th = platThinker(world, s, row);
+    else if (row.verb === "plat") th = platThinker(world, s, row, lineIndex);
     else if (row.verb === "floor") th = floorThinker(world, s, row);
-    else if (row.verb === "stairs") {
-      th = floorThinker(world, s, { ...row, kind: "raiseBy", by: row.step || 8 });
-    }
     if (!th) continue;
     world.active.set(s, th);
     world.thinkers.push(th);
@@ -2332,7 +4129,198 @@ export function fireLine(world, lineIndex, trigger, actor) {
   }
   if (!started) return { fired: false, why: "already-moving" };
   if (row.once) world.spent.add(lineIndex);
+  pressSwitch(world, lineIndex, row);
   return { fired: true, verb: row.verb, sectors: secs.length, started };
+}
+
+/** `MT_TELEPORTMAN`'s doomednum. It is in `THING_MARKERS`, so it is never drawn and never spawned
+ *  as a mobj -- a destination is a POSITION and an ANGLE, which is all `EV_Teleport` reads off it
+ *  (416). */
+const TELEPORTMAN = 14;
+
+/**
+ * `P_TeleportMove` (`p_map.c:112-176`): put a thing at a point, killing whatever is standing there.
+ *
+ * **It consults no lines at all.** The floor and ceiling come from the destination SUBSECTOR, so a
+ * teleport lands a thing in a sector it could not have walked into -- which is the whole point of
+ * one. Running the ordinary `checkPosition` here instead would refuse a destination inside a
+ * doorway or hard against a wall, and those are exactly where mappers put them.
+ *
+ * `PIT_StompThing` (`p_map.c:81-107`) is the other half: a PLAYER stomps anything shootable in the
+ * way for 10,000, and a MONSTER's teleport fails rather than stomping -- "monsters don't stomp
+ * things except on boss level", which is map 30 and not in episode one. So a monster teleporting
+ * into an occupied spot simply does not go.
+ */
+function teleportMove(world, thing, x, y) {
+  const { level } = world;
+  const blockdistOf = (other) => (other.radius || 0) + (thing.radius || 0);
+  const things = world.player ? [world.player, ...world.mobjs] : world.mobjs;
+  let stomped = 0;
+  const victims = [];
+  for (const other of things) {
+    if (other === thing) continue;                                      // "don't clip against self"
+    if (other.health <= 0 || other.phase === MOBJ.GONE) continue;       // !MF_SHOOTABLE
+    const bd = blockdistOf(other);
+    if (Math.abs(other.x - x) >= bd || Math.abs(other.y - y) >= bd) continue;
+    // `!tmthing->player && gamemap != 30` -- a monster's move is refused, and nothing is hurt.
+    if (thing !== world.player) return { ok: false, why: "occupied", stomped: 0 };
+    victims.push(other);
+  }
+  for (const other of victims) {
+    if (other === world.player) damagePlayer(world, other, 10000);
+    // `P_DamageMobj (thing, tmthing, tmthing, 10000)`: the stomper is both inflictor and source.
+    else damageMobj(world, other, 10000, thing);
+    stomped += 1;
+  }
+  const sec = sectorAt(level, x, y);
+  if (sec < 0) return { ok: false, why: "off-map", stomped };
+  thing.floorZ = level.sectors[sec].floor;
+  thing.ceilZ = level.sectors[sec].ceil;
+  thing.x = x;
+  thing.y = y;
+  thing.sector = sec;
+  return { ok: true, stomped };
+}
+
+/**
+ * `EV_Teleport` (`p_telept.c:45-126`).
+ *
+ * The destination is a THING and not a sector: the line's tag names a sector, and the engine looks
+ * for an `MT_TELEPORTMAN` standing in it. The scan order is the original's -- the outer loop is
+ * over sectors in table order and the inner over spawn order -- so a tag matching two sectors
+ * sends a thing to the lower-numbered one, which is a map's business and not this function's.
+ *
+ * `side === 1` is the refusal that lets a player walk back OUT of a teleporter's landing pad
+ * without being sent away again. It is the reason `fireLine` has a `side` parameter at all.
+ */
+function teleportThing(world, lineIndex, thing, side) {
+  const { level } = world;
+  const L = level.lines[lineIndex];
+  if (!thing) return { fired: false, why: "no-actor" };
+  if (thing.missile) return { fired: false, why: "missile" };
+  if (side === 1) return { fired: false, why: "back-side" };
+  const tag = L.tag;
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag !== tag) continue;
+    for (const th of level.things) {
+      if (th.type !== TELEPORTMAN) continue;
+      if (sectorAt(level, th.x, th.y) !== i) continue;
+      const moved = teleportMove(world, thing, th.x, th.y);
+      if (!moved.ok) return { fired: false, why: moved.why };
+      /* "thing->z = thing->floorz;" -- a thing arrives standing on the destination's floor,
+       * whatever height it left from. The comment beside it in the original is "fixme: not
+       * needed?"; it is needed here, since nothing else re-reads z until the next tic. */
+      thing.z = thing.floorZ;
+      thing.angle = (th.angle || 0) * Math.PI / 180;
+      thing.momx = 0;
+      thing.momy = 0;
+      if (thing.momz !== undefined) thing.momz = 0;
+      // `if (thing->player) thing->reactiontime = 18;` -- stillness on arrival, 18 tics of it.
+      if (thing === world.player) thing.reaction = 18;
+      world.stats.teleports += 1;
+      world.stats.teleportStomps += moved.stomped;
+      return { fired: true, to: { x: th.x, y: th.y }, sector: i, stomped: moved.stomped };
+    }
+  }
+  return { fired: false, why: "no-destination" };
+}
+
+/**
+ * `P_AproxDistance` (`p_maputl.c:48-58`): Doom's distance, which is not a hypotenuse.
+ *
+ * `dx + dy - (min(dx, dy) >> 1)` -- an octagonal approximation, cheaper than a square root on a
+ * 386 and up to about 12% wide of the true distance. It is cited here because `P_ZMovement`'s
+ * float branch compares a distance against `delta * 3` and the comparison is only Doom's if the
+ * distance is.
+ *
+ * **Every site Doom measures with this now uses it** (439): `P_CheckMeleeRange`
+ * (`p_enemy.c:183`), `P_CheckMissileRange` (`:216`), `P_LookForPlayers`' behind-the-back test
+ * (`:545`) and `P_SpawnMissile`'s travel time (`p_mobj.c:917`). The measurement that was owed was
+ * taken before the conversion, from outside the engine: 75 of 2,380 firing decisions over three
+ * maps flip, 3.2%, and 0 of 2,380 melee-reach tests do.
+ *
+ * **Two sites are deliberately still `Math.hypot` and neither has a counterpart here.**
+ * `sightBetween3D`'s `span` is a slope denominator, where `P_CheckSight` uses the intercept
+ * FRACTION and no distance at all; and the renderer's seg length answers `R_PointToDist`, which is
+ * a real distance in the original too. `P_SlideMove`'s `movelen` (`p_map.c:625`) is the one
+ * genuine omission left, and `P_SlideMove` proper is owed as a whole.
+ */
+export function aproxDistance(dx, dy) {
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  return ax + ay - (Math.min(ax, ay) / 2);
+}
+
+/**
+ * `P_ZMovement` (`p_mobj.c:246-349`): the whole of a thing's vertical life, once a tic.
+ *
+ * Before this existed, `tryMove` wrote `thing.z = pos.floorZ` and nothing fell. The symptoms were
+ * three and looked unrelated: a player walked off a ledge and ARRIVED at the bottom in the same
+ * tic with no fall, a monster whose step took it over a pit stood in the air over it, and the
+ * Cacodemon -- whose whole behaviour is to float up to the player's eye level -- sat on the floor.
+ *
+ * **The floor test is `<=` and the gravity branch is its `else`**, so a thing resting on the floor
+ * takes no gravity at all and `momz` stays 0. The first tic of a fall is therefore
+ * `momz = -GRAVITY * 2` and not `-GRAVITY`: a thing that has just left the floor has `momz === 0`,
+ * and the original special-cases exactly that.
+ *
+ * **Missiles are not run here.** `P_ZMovement` explodes an `MF_MISSILE` that reaches a plane, and
+ * this port runs missiles in `runMissiles` with their own integration and their own
+ * `P_ExplodeMissile` call. One subject, one place: a second explosion path here would be a second
+ * definition of what hitting a floor means.
+ *
+ * The player's smooth step-up and the squat on a hard landing are the VIEW's half and are reported
+ * rather than applied -- `stepUp` and `hardLanding` are what `P_CalcHeight` reads.
+ */
+export function zMovement(world, mo) {
+  const out = { stepUp: 0, hardLanding: 0, landed: 0, fell: 0, floated: 0, hitCeiling: 0 };
+  const isPlayer = mo === world.player;
+  /* "check for smooth step up": the floor came up under a player who has not risen to meet it yet.
+   * The eye is dropped by the step the body did not climb and given the ease back, HERE and not in
+   * the caller, because that is where `p_mobj.c:251-257` writes it -- and a caller applying it
+   * would be a second copy of the expression, reachable by no control that patches this one. */
+  if (isPlayer && mo.z < mo.floorZ) {
+    out.stepUp = mo.floorZ - mo.z;
+    mo.viewheight -= out.stepUp;
+    mo.deltaviewheight = (VIEW_HEIGHT - mo.viewheight) / VIEW_SHIFT;
+  }
+
+  mo.z += mo.momz || 0;
+
+  /* "float down towards target if too close". The target's EYE is `target->z + height/2`, and the
+   * `dist < delta * 3` test is why a Cacodemon rises steeply when it is near and barely at all
+   * across a room. `MF_INFLOAT` is set by `A_Chase` while a monster is deliberately changing
+   * height, and nothing in this port sets it, so the guard is written and its absence stated. */
+  if (mo.float && mo.target && !mo.inFloat) {
+    const dist = aproxDistance(mo.x - mo.target.x, mo.y - mo.target.y);
+    const delta = (mo.target.z + mo.height / 2) - mo.z;
+    if (delta < 0 && dist < -(delta * 3)) { mo.z -= FLOATSPEED; out.floated = -1; }
+    else if (delta > 0 && dist < delta * 3) { mo.z += FLOATSPEED; out.floated = 1; }
+  }
+
+  if (mo.z <= mo.floorZ) {
+    if ((mo.momz || 0) < 0) {
+      // "Squat down ... after hitting the ground (hard)" -- eight tics of gravity is the threshold.
+      if (isPlayer && mo.momz < -GRAVITY * 8) {
+        out.hardLanding = -mo.momz;
+        // `player->deltaviewheight = mo->momz>>3;` -- negative, so the eye goes down before it
+        // climbs. Written here for the step-up's reason (`p_mobj.c:306`).
+        mo.deltaviewheight = mo.momz / VIEW_SHIFT;
+      }
+      mo.momz = 0;
+    }
+    mo.z = mo.floorZ;
+    out.landed = 1;
+  } else if (!mo.noGravity) {
+    mo.momz = (mo.momz || 0) === 0 ? -GRAVITY * 2 : mo.momz - GRAVITY;
+    out.fell = 1;
+  }
+
+  if (mo.z + mo.height > mo.ceilZ) {
+    if ((mo.momz || 0) > 0) mo.momz = 0;
+    mo.z = mo.ceilZ - mo.height;
+    out.hitCeiling = 1;
+  }
+  return out;
 }
 
 /** One tic. Thinkers that report done are removed, and their sector freed for the next trigger. */
@@ -2344,16 +4332,30 @@ export function runTic(world) {
     else keep.push(th);
   }
   world.thinkers = keep;
+  // The lights, which retire for nothing and so are never in `keep`.
+  for (const li of world.lights) li.tick();
+  // The scrolling walls, which are not thinkers at all.
+  runScrollers(world);
   /* The monsters, after the sectors. Doom runs its mobj thinkers in the same list as its sector
    * thinkers; the order matters only where a lift carries a monster, which this port does not
    * do -- stated rather than implied, because a reader looking for it will not find it. */
   for (const mo of world.mobjs) {
     if (mo.phase === MOBJ.GONE) continue;
+    /* `P_MobjThinker`'s own gate: `if (mo->z != mo->floorz || mo->momz) P_ZMovement (mobj);`
+     * (`p_mobj.c:426-435`). A thing standing still on the floor is not integrated at all, which
+     * is why a level of idle monsters costs nothing here. */
+    if (mo.z !== mo.floorZ || mo.momz) {
+      const fell = zMovement(world, mo);
+      if (fell.fell) world.stats.fallTics += 1;
+      if (fell.floated) world.stats.floatSteps += 1;
+    }
     const act = runMobjTic(mo);
     if (act) doAction(world, mo, act);
   }
   // The missiles, after the things that fire them, so one spawned this tic moves on the next.
   runMissiles(world);
+  // The splats, after the missiles for the same reason: an explosion's puff is this tic's.
+  runSplats(world);
   return world.thinkers.length;
 }
 
@@ -2374,7 +4376,18 @@ export function useLines(world, actor) {
     Math.min(actor.x, x2) - pad, Math.max(actor.x, x2) + pad,
     Math.min(actor.y, y2) - pad, Math.max(actor.y, y2) + pad, seen);
 
-  let best = -1, bestT = Infinity;
+  /* `P_PathTraverse` visits the lines a ray crosses IN ORDER OF DISTANCE, and `PTR_UseTraverse` is
+   * run against each in turn. The order is the mechanism and not an optimisation: a line with no
+   * special does NOT end the search. `PTR_UseTraverse` asks `P_LineOpening` for it, stops with
+   * `sfx_noway` only when the gap is shut -- "can't use through a wall" -- and otherwise returns
+   * true, which carries the trace on to the line behind it.
+   *
+   * **Taking the nearest line alone is what shipped, and it shut most of E1M1 off.** A player
+   * standing at a door is usually also facing a non-special two-sided line a few units in front of
+   * it: the step the door sits on, or the edge of its alcove. Measured by pressing Use at all 20 of
+   * E1M1's manual doors (`bench/m37-doom/specials.mjs`), 15 opened and 5 answered `no-special` for
+   * a line the player cannot see. A reader meets that as a map with nowhere left to go (399). */
+  const hits = [];
   for (const li of cand) {
     const L = level.lines[li];
     const ax = level.vertX[L.v1], ay = level.vertY[L.v1];
@@ -2386,10 +4399,34 @@ export function useLines(world, actor) {
     const t = ((ax - actor.x) * sy - (ay - actor.y) * sx) / den;
     const u = ((ax - actor.x) * ry - (ay - actor.y) * rx) / den;
     if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-    if (t < bestT) { bestT = t; best = li; }
+    hits.push({ li, t });
   }
-  if (best < 0) return { fired: false, why: "nothing-in-reach" };
-  return { ...fireLine(world, best, TRIG.USE, actor), line: best, distance: bestT * USE_RANGE };
+  if (!hits.length) return { fired: false, why: "nothing-in-reach" };
+  hits.sort((a, b) => a.t - b.t);
+
+  let passed = 0;
+  for (const { li, t } of hits) {
+    const L = level.lines[li];
+    if (!L.special) {
+      const open = lineOpening(level, L);
+      // A one-sided line has no opening at all, which is the wall case.
+      if (!open || open.top - open.bottom <= 0) {
+        return { fired: false, why: "no-way", line: li, distance: t * USE_RANGE, passed };
+      }
+      passed += 1;
+      continue;
+    }
+    // ...and one special per press: `PTR_UseTraverse` returns false after firing.
+    /* `P_UseLines`: "side = 0; if (P_PointOnLineSide (usething->x, usething->y, in->d.line)) side =
+     * 1;" -- the side the user is standing on NOW, where a crossing passes the side it came FROM
+     * (`p_map.c:943-947`). The two are different questions and only one call site has a "from". */
+    const side = pointOnLineSide(level, L, actor.x, actor.y);
+    return {
+      ...fireLine(world, li, TRIG.USE, actor, side),
+      line: li, distance: t * USE_RANGE, passed,
+    };
+  }
+  return { fired: false, why: "nothing-usable", passed };
 }
 
 /** Every line a move crossed, for the walk-over triggers. Doom's `P_CrossSpecialLine`. */
@@ -2410,7 +4447,11 @@ export function crossLines(world, actor, fromX, fromY, toX, toY) {
     const s3 = Math.sign((bx - ax) * (fromY - ay) - (by - ay) * (fromX - ax));
     const s4 = Math.sign((bx - ax) * (toY - ay) - (by - ay) * (toX - ax));
     if (!(s1 * s2 < 0 && s3 * s4 < 0)) continue;
-    const r = fireLine(world, li, TRIG.WALK, actor);
+    /* `P_TryMove`: "oldside = P_PointOnLineSide (oldx, oldy, ld);" and the special fires with THAT
+     * side (`p_map.c:505-512`). The side the thing came FROM, not the side it is on now -- a
+     * teleporter's one-way refusal is read off it, so passing the arrival side would send a player
+     * stepping off the destination pad straight back (416). */
+    const r = fireLine(world, li, TRIG.WALK, actor, pointOnLineSide(level, L, fromX, fromY));
     if (r.fired) fired.push({ line: li, ...r });
   }
   return fired;
@@ -2528,6 +4569,7 @@ export const ACTIONS = Object.freeze([
   "pain",     // A_Pain: the flinch sound, which is all it is
   "scream",   // A_Scream: the death cry
   "fall",     // A_Fall: stop blocking, so a corpse can be walked over
+  "explode",  // A_Explode: P_RadiusAttack at 128, which is a barrel's fourth death frame
 ]);
 
 /**
@@ -2548,10 +4590,40 @@ const monster = (spr, opts) => Object.freeze({
   walk: opts.walk || "AABBCCDD",
   walkTics: opts.walkTics || 4,
   atk: Object.freeze((opts.atk || []).map(Object.freeze)),
+  /* The pain run, one letter per STATE, which is why every row spells both fields out.
+   *
+   * `info.c` gives almost every monster TWO pain states and this port had one, so a flinch lasted
+   * half as long as Doom's everywhere -- `S_POSS_PAIN`/`S_POSS_PAIN2` are 3 tics each
+   * (`info.c:323-324`), and the second is the one carrying `A_Pain`. The imp had no `pain` at all
+   * and took the default `"G"`, where `S_TROO_PAIN` is frame H: the wrong FRAME as well as half the
+   * length (418).
+   *
+   * The Cacodemon is `E(3), E(3), F(6)` (`info.c:643-645`) and is written `"EEFF"` at 3, for
+   * `walk`'s own reason: two consecutive states showing one frame are indistinguishable from one
+   * state of twice the length, and the alternative is a third list of `[frame, tics]` triples for
+   * a single row. The Cyberdemon is the one monster with a SINGLE pain state, at 10 tics
+   * (`info.c:826`). */
   pain: opts.pain || "G",
   painTics: opts.painTics || 3,
   death: opts.death || "HIJKL",
   deathTics: opts.deathTics || 5,
+  /* An optional death chain written as `info.c`'s own rows -- `[letter, tics, action]`, the shape
+   * `atk` already uses. A monster's death is five frames of one length with its scream and its
+   * `A_Fall` at fixed steps, which `death`/`deathTics` says in two fields; a barrel's is
+   * `5,5,5,10,10` with `A_Explode` on the FOURTH, and that delay is what makes a row of them
+   * detonate in sequence rather than together (415). Not a new mechanism: `setPhase` and
+   * `runMobjTic` already walk a triple list for `atk`. */
+  deathChain: opts.deathChain ? Object.freeze(opts.deathChain.map(Object.freeze)) : null,
+  /* Whether this thing has an AI at all. A barrel is `MF_SHOOTABLE` with `S_NULL` for its see,
+   * pain, melee and missile states and a speed of 0, so it is a mobj that never looks, chases or
+   * attacks -- and `look`/`chase` returned for one would run `P_LookForPlayers` on a barrel. */
+  mon: opts.mon !== false,
+  /* The sprite its DEATH run is drawn from, where that differs from its life. A barrel is BAR1
+   * alive and BEXP exploding; no monster changes sprite name, so this is null for every other row
+   * and the renderer falls back to `spr`. */
+  deathSpr: opts.deathSpr || null,
+  /** `FF_FULLBRIGHT` on the death run's frames: an explosion lights itself. */
+  deathFull: opts.deathFull === true,
   xdeath: opts.xdeath || "",
   xdeathTics: opts.xdeathTics || 5,
   speed: opts.speed || 8,
@@ -2560,6 +4632,9 @@ const monster = (spr, opts) => Object.freeze({
   melee: opts.melee || 0,
   missile: opts.missile || 0,
   mass: opts.mass || 100,
+  /** `MF_NOBLOOD`: a bullet leaves a puff here and not blood. The barrel is the only row in
+   *  episode one that carries it (`info.c:1910`), and `markHit` is the only reader. */
+  noBlood: opts.noBlood === true,
 });
 
 /**
@@ -2573,71 +4648,113 @@ export const MONSTERS = Object.freeze({
   // Zombieman. Fires a single bullet; the shape every other humanoid is a variation on.
   3004: monster("POSS", {
     atk: [["E", 10, "face"], ["F", 8, "attack"], ["E", 8, null]],
+    pain: "GG", painTics: 3,
     xdeath: "MNOPQRSTU", speed: 8, painChance: 200, missile: 1, mass: 100,
   }),
   // Shotgun guy. Same shape, a three-pellet spread, and a longer recovery.
   9: monster("SPOS", {
     atk: [["E", 10, "face"], ["F", 10, "attack"], ["E", 10, null]],
+    pain: "GG", painTics: 3,
     xdeath: "MNOPQRST", speed: 8, painChance: 170, missile: 3, mass: 100,
   }),
   // Imp. Throws a fireball at range and claws up close, which is why it has both.
   3001: monster("TROO", {
     atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 6, "attack"]],
+    pain: "HH", painTics: 2,
     xdeath: "MNOPQRST", speed: 8, painChance: 200, melee: 3, missile: 1, mass: 100,
   }),
   // Demon. Melee only, and fast -- `speed` 10 against the humanoids' 8.
   3002: monster("SARG", {
     stand: "AB", walk: "AABBCCDD", walkTics: 2,
     atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 8, "attack"]],
-    pain: "H", death: "IJKLMN", xdeath: "",
+    pain: "HH", painTics: 2, death: "IJKLMN", xdeath: "",
     speed: 10, painChance: 180, melee: 4, mass: 400,
   }),
   // Spectre: a demon drawn with the fuzz effect. Identical numbers, which is the whole of it.
   58: monster("SARG", {
     stand: "AB", walk: "AABBCCDD", walkTics: 2,
     atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 8, "attack"]],
-    pain: "H", death: "IJKLMN", xdeath: "",
+    pain: "HH", painTics: 2, death: "IJKLMN", xdeath: "",
     speed: 10, painChance: 180, melee: 4, mass: 400,
   }),
   // Cacodemon. Floats, so its walk is a single frame held -- it has no legs to cycle.
   3005: monster("HEAD", {
     stand: "A", standTics: 10, walk: "A", walkTics: 3,
     atk: [["B", 5, "face"], ["C", 5, "face"], ["D", 5, "attack"]],
-    pain: "E", painTics: 3, death: "FGHIJK", xdeath: "",
+    pain: "EEFF", painTics: 3, death: "FGHIJK", xdeath: "",
     speed: 8, painChance: 128, missile: 1, mass: 400,
   }),
   // Lost Soul. Charges rather than walks, which this port does not build -- see the note above.
   3006: monster("SKUL", {
     stand: "AB", walk: "AB", walkTics: 10,
     atk: [["C", 10, "face"], ["D", 4, "attack"]],
-    pain: "E", death: "FGHIJK", xdeath: "",
+    pain: "EE", painTics: 3, death: "FGHIJK", xdeath: "",
     speed: 8, painChance: 256, melee: 3, mass: 50,
   }),
   // Baron of Hell. The episode-one boss, and the Hell Knight's own shape in Doom 2.
   3003: monster("BOSS", {
     atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 8, "attack"]],
-    pain: "H", death: "IJKLMNO", xdeath: "",
+    pain: "HH", painTics: 2, death: "IJKLMNO", xdeath: "",
     speed: 8, painChance: 50, melee: 10, missile: 1, mass: 1000,
   }),
   // Spiderdemon and Cyberdemon, present in the WAD and not in episode one's maps.
   7: monster("SPID", {
     stand: "A", walk: "ABABCCDD", walkTics: 3,
     atk: [["A", 20, "face"], ["G", 4, "attack"], ["H", 4, "attack"]],
-    pain: "I", death: "JKLMNOPQR", xdeath: "",
+    pain: "II", painTics: 3, death: "JKLMNOPQR", xdeath: "",
     speed: 12, painChance: 40, missile: 3, mass: 1000,
   }),
   16: monster("CYBR", {
     stand: "A", walk: "ABCD", walkTics: 3,
     atk: [["E", 6, "face"], ["F", 12, "attack"], ["E", 12, "face"]],
-    pain: "G", death: "HIJKLMNOP", xdeath: "",
+    pain: "G", painTics: 10, death: "HIJKLMNOP", xdeath: "",
     speed: 16, painChance: 20, missile: 1, mass: 1000,
+  }),
+  /**
+   * The exploding barrel (`info.c:1888-1912`), which is a mobj and not furniture.
+   *
+   * It stood in `world.solids` -- the map's immovable scenery -- so it could not be shot, could not
+   * be killed, and the 96 of them across episode one were obstacles rather than weapons. A reader
+   * who shoots a barrel expects the room to go up (415).
+   *
+   *     2035, S_BAR1, 20 spawnhealth, S_NULL seestate, ... S_BEXP deathstate,
+   *     0 speed, 10 radius, 42 height, 100 mass, 0 damage,
+   *     MF_SOLID|MF_SHOOTABLE|MF_NOBLOOD
+   *
+   * Every `S_NULL` is why `mon: false`: no see state, no pain state, no melee, no missile, speed 0.
+   * It is shootable and solid and does nothing until it dies.
+   *
+   * The death chain is `info.c:944-948`, verbatim, with `A_Explode` on the FOURTH frame:
+   *
+   *     {SPR_BEXP,32768, 5,{NULL},     S_BEXP2}
+   *     {SPR_BEXP,32769, 5,{A_Scream}, S_BEXP3}
+   *     {SPR_BEXP,32770, 5,{NULL},     S_BEXP4}
+   *     {SPR_BEXP,32771,10,{A_Explode},S_BEXP5}
+   *     {SPR_BEXP,32772,10,{NULL},     S_NULL}
+   *
+   * 15 tics pass between a barrel dying and its blast, which is what makes a row of them go up one
+   * after another instead of all at once. `A_Fall` is absent from the chain and the barrel still
+   * stops blocking, because `P_KillMobj` clears `MF_SOLID` for anything it kills (`p_inter.c:694`).
+   *
+   * `stand: "AB"` is `S_BAR1`/`S_BAR2`, the idle flicker, and the sprite is BAR1 while the
+   * explosion is BEXP -- a death run that changes sprite name, which no monster does.
+   */
+  2035: monster("BAR1", {
+    stand: "AB", standTics: 6, walk: "A", mon: false,
+    atk: [], pain: "", painChance: 0, speed: 0, mass: 100, reaction: 0,
+    deathSpr: "BEXP", deathFull: true, noBlood: true,
+    deathChain: [["A", 5, null], ["B", 5, "scream"], ["C", 5, null],
+      ["D", 10, "explode"], ["E", 10, null]],
+    xdeath: "",
   }),
 });
 
 /** Every action a row names must be one this file implements, asserted at module load: a state
  *  naming an action that does not exist idles forever and looks like a monster that never woke. */
 for (const [num, row] of Object.entries(MONSTERS)) {
-  for (const [, , act] of row.atk) {
+  // `deathChain` beside `atk`: a death chain names actions too, and a row whose fourth frame
+  // names a misspelled `A_Explode` would hold its corpse frame for ever and detonate nothing (415).
+  for (const [, , act] of [...row.atk, ...(row.deathChain || [])]) {
     if (act !== null && !ACTIONS.includes(act)) {
       throw new Error(`monster ${num} names action ${JSON.stringify(act)}, `
         + "which is not in ACTIONS");
@@ -2722,9 +4839,21 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
   const out = [];
   for (let i = 0; i < level.things.length; i += 1) {
     const th = level.things[i];
+    /* **The filter is applied to EVERY thing, before the type is looked up at all.**
+     * `P_SpawnMapThing` (`p_mobj.c:1014-1053`) drops a multiplayer thing and an out-of-skill thing
+     * before it reaches `mobjinfo`, so an item is filtered by exactly the same two tests a monster
+     * is. This port ran the filter inside the monster branch, below the `if (!info) continue;`, so
+     * it reached no item at all: all 52 of E1M1's filtered things stood in the level and all were
+     * collectable, among them 2 shotguns, 2 chainguns, 2 rocket launchers and a plasma gun, and a
+     * player finished the first level with the deathmatch arsenal and 200 armour (407).
+     *
+     * `absent` is written on the thing because that is where `taken` already lives -- a collected
+     * thing is marked on the thing object, since `placeThings` bins those objects by sector and a
+     * second table keyed by index would be a second identity. */
+    th.absent = !thingAppears(th, skill);
     const info = MONSTERS[th.type];
     if (!info) continue;
-    if (!thingAppears(th, skill)) continue;
+    if (th.absent) continue;
     const sprite = THING_SPRITES[th.type];
     const sec = sectorAt(level, th.x, th.y);
     const mo = {
@@ -2733,6 +4862,9 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
       angle: (th.angle || 0) * Math.PI / 180,
       radius: sprite ? sprite.r : 20,
       height: sprite ? sprite.h : 56,
+      /* `MF_SOLID`, from the row `info.c` fills in. `P_KillMobj` clears it, so this is written
+       * rather than derived from the type (408). */
+      solid: sprite ? sprite.solid === true : true,
       health: sprite && sprite.hp ? sprite.hp : 100,
       /* The floor it stands on, read from the map rather than defaulted. Without these a
        * monster's own step test compares `undefined` and every opening looks passable, so it
@@ -2747,11 +4879,26 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
       tics: info.standTics,
       frame: info.stand[0],
       target: null,
+      /* `MF_AMBUSH`, set from the thing's own `MTF_AMBUSH` bit by `P_SpawnMapThing`. A deaf
+       * monster ignores a gunshot it would otherwise hear and must see the player itself (445).
+       * The mapper's flag, so it is read per thing and never per type. */
+      deaf: (th.flags & MTF_AMBUSH) !== 0,
       reaction: info.reaction,
       moveDir: -1,
       moveCount: 0,
-      monster: true,
+      /* `threshold`: tics still owed to whatever last hurt this one. Zero on spawn, which is
+       * `A_Look`'s own "any shot will wake up" (`p_enemy.c:608`). */
+      threshold: 0,
+      justHit: false,
+      justAttacked: false,
+      // `mon` is the row's own: a barrel is a mobj with no AI (415).
+      monster: info.mon !== false,
       float: Boolean(sprite && sprite.float),
+      /* `MF_NOGRAVITY`, from `info.c`: the Cacodemon and the Lost Soul have it and nothing else in
+       * episode one does. Separate from `float` because the two do separate work -- gravity is
+       * what the else-branch skips, floating is what the target-seeking branch does. */
+      noGravity: Boolean(sprite && sprite.noGrav),
+      momz: 0,
       dropoff: false,
     };
     th.mo = mo;
@@ -2780,10 +4927,21 @@ export function setPhase(mo, phase) {
     mo.tics = tics;
     return act;
   }
+  /* A death chain written as `info.c`'s own rows, where a row has one. Walked exactly like `atk`
+   * (415), because a barrel's five frames carry two lengths and an action on the fourth. */
+  if (phase === MOBJ.DEATH && info.deathChain) {
+    const [frame, tics, act] = info.deathChain[0];
+    mo.frame = frame;
+    mo.tics = tics;
+    return act;
+  }
   const run = phaseRun(info, phase);
   if (!run.frames.length) return setPhase(mo, MOBJ.WALK);
   mo.frame = run.frames[0];
   mo.tics = run.tics;
+  // A thing with no AI never looks and never chases: a barrel is `MF_SHOOTABLE` with `S_NULL` for
+  // every behavioural state, so handing `P_LookForPlayers` one is asking a barrel to hunt (415).
+  if (!info.mon) return null;
   return phase === MOBJ.STAND ? "look" : (phase === MOBJ.WALK ? "chase" : null);
 }
 
@@ -2808,6 +4966,14 @@ export function runMobjTic(mo) {
     return act;
   }
 
+  if (mo.phase === MOBJ.DEATH && info.deathChain) {
+    if (mo.step >= info.deathChain.length) { mo.tics = -1; mo.step -= 1; return null; }
+    const [frame, tics, act] = info.deathChain[mo.step];
+    mo.frame = frame;
+    mo.tics = tics;
+    return act;
+  }
+
   const run = phaseRun(info, mo.phase);
   if (mo.step >= run.frames.length) {
     // A death run ends on its last frame and stays there; everything else loops or walks on.
@@ -2817,6 +4983,7 @@ export function runMobjTic(mo) {
   }
   mo.frame = run.frames[mo.step];
   mo.tics = run.tics;
+  if (!info.mon) return null;
   if (mo.phase === MOBJ.STAND) return "look";
   if (mo.phase === MOBJ.WALK) return "chase";
   // The death run's second frame screams and its third stops blocking, which is `info.c`'s
@@ -2840,7 +5007,33 @@ export const DIRS = Object.freeze([
   0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4,
   Math.PI, 5 * Math.PI / 4, 3 * Math.PI / 2, 7 * Math.PI / 4,
 ]);
+const TAU = 2 * Math.PI;
+/** `ANG45` and `ANG90/2`: the grid a direction sits on, and the step `A_Chase` turns by (441). */
+const ANG45 = Math.PI / 4;
+const ANG_TURN = Math.PI / 8;
 const DI_NODIR = -1;
+/* `dirtype_t`'s named members, so the transcription of `P_NewChaseDir` reads as the original does
+ * and the sweep's bounds are the original's `DI_EAST` to `DI_SOUTHEAST` rather than 0 to 7. */
+const DI_EAST = 0, DI_NORTH = 2, DI_WEST = 4, DI_SOUTH = 6, DI_SOUTHEAST = 7;
+
+/** `opposite[]` (`p_enemy.c:71-75`). It is `(d + 4) % 8`, written as the table because that is
+ *  what the original consults and an arithmetic form invites someone to "simplify" the NODIR row
+ *  away -- `opposite[DI_NODIR]` is `DI_NODIR` and every caller relies on it. */
+const OPPOSITE_DIR = Object.freeze([
+  DI_WEST, 5, DI_SOUTH, 7, DI_EAST, 1, DI_NORTH, 3,
+]);
+
+/** `diags[]` (`p_enemy.c:77-80`), indexed `((deltay<0)<<1) + (deltax>0)`. */
+const DIAG_DIR = Object.freeze([3, 1, 5, DI_SOUTHEAST]);
+
+/** `10*FRACUNIT`: how far off an axis the target must be before that axis contributes a candidate
+ *  direction at all. Below it the axis answers `DI_NODIR`, which is why a monster nearly lined up
+ *  with its target walks straight rather than wobbling between two diagonals. */
+const CHASE_DEAD_ZONE = 10;
+
+/** `if (P_Random() > 200 ...)`: the roll that swaps which axis is tried first. 200 of 255, so the
+ *  swap is taken about one time in five on the roll alone, and always when the y gap is larger. */
+const CHASE_SWAP_ROLL = 200;
 
 /**
  * The smallest angle between two headings, in radians, always in `[0, PI]`.
@@ -2886,7 +5079,28 @@ export const MISSILE_RANGE = 2048;
  */
 export const SIGHT_EYE_FRACTION = 0.75;
 
+/**
+ * `P_CheckSight`'s own first test: the map's REJECT table (444).
+ *
+ * A set bit means the two sectors cannot possibly be connected, and Doom returns false without
+ * looking at a single line. The index is `looker * numsectors + target`, and the order is the
+ * looker's first -- the table is not required to be symmetric.
+ *
+ * A sector index outside the table, or no table at all, permits the pair. Refusing on an unknown
+ * sector would make a thing with no sector blind rather than merely unplaced.
+ */
+export function rejectsSight(level, fromSector, toSector) {
+  const rj = level.reject;
+  if (!rj) return false;
+  const n = level.sectors.length;
+  if (!(fromSector >= 0 && fromSector < n && toSector >= 0 && toSector < n)) return false;
+  const pnum = fromSector * n + toSector;
+  return ((rj[pnum >> 3] >> (pnum & 7)) & 1) !== 0;
+}
+
 export function sightBetween3D(level, from, to) {
+  // The map's own verdict comes first, as it does in `P_CheckSight`.
+  if (rejectsSight(level, from.sector, to.sector)) return false;
   if (!sightBetween(level, from.x, from.y, to.x, to.y)) return false;
   const zStart = from.z + from.height * SIGHT_EYE_FRACTION;
   let topSlope = (to.z + to.height) - zStart;
@@ -2991,7 +5205,63 @@ export function stepDir(world, mo, dir) {
    * animating
    * and not advancing. It is also what makes Doom's monsters stick in doorways, so removing it
    * would be smoothing the game rather than porting it. */
-  return tryMove(world.level, mo, mo.x + dx, mo.y + dy).ok === true;
+  const ox = mo.x, oy = mo.y;
+  const went = tryMove(world.level, mo, mo.x + dx, mo.y + dy, world);
+  if (went.ok) {
+    /* **A monster crosses walk-over specials too**, and the allowlist is `P_CrossSpecialLine`'s
+     * own: 39, 97, 125 and 126 (the teleporters), 4 (raise door), 10 and 88 (the lifts). Those are
+     * exactly the seven WALK rows carrying `monster: true`, so the gate is already in the table and
+     * this call needs no second test (`p_spec.c:166-208`).
+     *
+     * **In `stepDir` and not in `tryMove`**, where `P_TryMove` has it: the player reaches `tryMove`
+     * through `slideMove`, which calls it up to three times for one move, and crossing from there
+     * would fire a line once per attempt. The player's own cross is `moveWithMomentum`'s, over the
+     * whole move. Two call sites because there are two movers, stated rather than left to look
+     * like an omission (416). */
+    crossLines(world, mo, ox, oy, mo.x, mo.y);
+    return true;
+  }
+
+  /**
+   * `P_Move`'s tail: **a refused step opens any special it walked into.**
+   *
+   *     if (!numspechit) return false;
+   *     actor->movedir = DI_NODIR;
+   *     good = false;
+   *     while (numspechit--) {
+   *         ld = spechit[numspechit];
+   *         if (P_UseSpecialLine (actor, ld, 0)) good = true;
+   *     }
+   *     return good;
+   *
+   * This is the whole of how a monster gets through a door, and the port had none of it: a monster
+   * behind a shut door ran on the spot for ever, which a reader meets as a level with monsters
+   * that never arrive (411).
+   *
+   * **`moveDir` is cleared whether or not a door opened**, which is in the original and is not an
+   * oversight: the step did not happen, so the direction must be re-chosen rather than retried
+   * against a door that is still shut. Returning `true` here means "something happened", not "the
+   * monster moved".
+   *
+   * **Backwards through the list**, as the `while (numspechit--)` does. The order matters where
+   * two special lines are within eight units of each other, which the original's own comment in
+   * `PIT_CheckLine` calls out.
+   *
+   * The row's `monster` flag is what refuses a switch: `fireLine` answers `monsters-may-not` for
+   * every row that is not a DR door, which is `P_UseSpecialLine`'s own `thing->player` tests.
+   */
+  if (!went.spechit || !went.spechit.length) return false;
+  mo.moveDir = DI_NODIR;
+  let good = false;
+  for (let i = went.spechit.length - 1; i >= 0; i -= 1) {
+    // `P_UseSpecialLine (actor, ld, 0)` -- a LITERAL zero in the original, not the side it came
+    // from, so a monster never gets the back-side refusal a crossing can (`p_enemy.c:321`).
+    if (fireLine(world, went.spechit[i], TRIG.USE, mo, 0).fired) {
+      good = true;
+      world.stats.doorsOpenedByMonsters += 1;
+    }
+  }
+  return good;
 }
 
 /**
@@ -3004,21 +5274,100 @@ export function stepDir(world, mo, dir) {
 export function newChaseDir(world, mo) {
   const t = mo.target;
   if (!t) { mo.moveDir = DI_NODIR; return; }
-  const dx = t.x - mo.x, dy = t.y - mo.y;
-  const want = Math.atan2(dy, dx);
-  const first = ((Math.round(want / (Math.PI / 4)) % 8) + 8) % 8;
-  // The wanted direction, then its neighbours, then the rest: the first that moves wins.
-  const order = [first, (first + 1) % 8, (first + 7) % 8, (first + 2) % 8, (first + 6) % 8,
-    (first + 3) % 8, (first + 5) % 8, (first + 4) % 8];
-  for (const d of order) {
-    if (stepDir(world, mo, d)) {
-      mo.moveDir = d;
-      mo.moveCount = pRandom(world.rnd) & 15;   // `P_NewChaseDir`, verbatim
-      mo.angle = DIRS[d];
-      return;
+  const olddir = mo.moveDir;
+  const turnaround = olddir === DI_NODIR ? DI_NODIR : OPPOSITE_DIR[olddir];
+  const deltax = t.x - mo.x, deltay = t.y - mo.y;
+
+  /** `P_TryWalk` (`p_enemy.c:350-358`): a step, and the move counter rolled ONLY on success.
+   *
+   *  `P_Move`'s special branch clears `movedir` and returns true -- "something happened", not "the
+   *  monster moved" -- so the angle is only taken when a direction survived. */
+  const tryWalk = (d) => {
+    mo.moveDir = d;
+    if (!stepDir(world, mo, d)) return false;
+    mo.moveCount = pRandom(world.rnd) & 15;
+    /* **No angle is set here, and that is the original.** `P_Move` and `P_TryWalk` touch
+     * `actor->angle` nowhere; the only thing that turns a chasing monster is `A_Chase`'s own
+     * "turn towards movement direction if not there yet" block, 22.5 degrees a tic. Snapping the
+     * angle to the new direction here instead is what made a monster pivot instantly (441). */
+    return true;
+  };
+
+  /* `d[1]` off deltax and `d[2]` off deltay, each with a ten-unit dead zone, so a monster nearly
+   * aligned on an axis gets ONE candidate rather than a diagonal. */
+  const d = [DI_NODIR, DI_NODIR, DI_NODIR];
+  if (deltax > CHASE_DEAD_ZONE) d[1] = DI_EAST;
+  else if (deltax < -CHASE_DEAD_ZONE) d[1] = DI_WEST;
+  if (deltay < -CHASE_DEAD_ZONE) d[2] = DI_SOUTH;
+  else if (deltay > CHASE_DEAD_ZONE) d[2] = DI_NORTH;
+
+  // "try direct route" -- the diagonal, by the original's own LUT and index expression.
+  if (d[1] !== DI_NODIR && d[2] !== DI_NODIR) {
+    const diag = DIAG_DIR[((deltay < 0) ? 2 : 0) + ((deltax > 0) ? 1 : 0)];
+    if (diag !== turnaround && tryWalk(diag)) return;
+  }
+
+  /* "try other directions": the two axes are swapped on a roll OR when the y gap is the larger.
+   * The roll is read whatever the comparison says, because `||` short-circuits in C too and the
+   * original puts `P_Random()` FIRST -- so the read happens unless... it does not. Transcribed with
+   * the same operand order for that reason: moving the comparison first would skip the read on a
+   * tall approach and desynchronise every later roll in the game. */
+  if (pRandom(world.rnd) > CHASE_SWAP_ROLL || Math.abs(deltay) > Math.abs(deltax)) {
+    const tdir = d[1]; d[1] = d[2]; d[2] = tdir;
+  }
+  if (d[1] === turnaround) d[1] = DI_NODIR;
+  if (d[2] === turnaround) d[2] = DI_NODIR;
+  if (d[1] !== DI_NODIR && tryWalk(d[1])) return;
+  if (d[2] !== DI_NODIR && tryWalk(d[2])) return;
+
+  // "there is no direct path to the player, so pick another direction." The one it was already on.
+  if (olddir !== DI_NODIR && tryWalk(olddir)) return;
+
+  // "randomly determine direction of search": the full sweep, ascending or descending on a roll.
+  if (pRandom(world.rnd) & 1) {
+    for (let tdir = DI_EAST; tdir <= DI_SOUTHEAST; tdir += 1) {
+      if (tdir !== turnaround && tryWalk(tdir)) return;
+    }
+  } else {
+    for (let tdir = DI_SOUTHEAST; tdir >= DI_EAST; tdir -= 1) {
+      if (tdir !== turnaround && tryWalk(tdir)) return;
     }
   }
-  mo.moveDir = DI_NODIR;
+
+  // The turnaround, last of all and only here.
+  if (turnaround !== DI_NODIR && tryWalk(turnaround)) return;
+  mo.moveDir = DI_NODIR;   // "can not move"
+}
+
+/**
+ * `P_LookForPlayers` (`p_enemy.c:496-560`), with the `allaround` parameter the original carries.
+ *
+ * **The four-slot `lastlook` rotation collapses here because there is one player.** The original
+ * walks `playeringame[]` from `actor->lastlook`, giving up after two live slots or a full circle;
+ * with a single player every pass checks that one player and returns, so the rotation is a
+ * multiplayer concern and not a behaviour this drops.
+ *
+ * **`allaround` is a PARAMETER and was a proxy.** `A_Look` passes false and `A_Chase` passes true,
+ * which is how a monster whose target died comes round to the player standing behind it. This port
+ * had no parameter and stood in for it with `mo.health === hp` -- "not yet hurt" -- which is a
+ * different question: it made a monster that had been hurt and healed blind to its own back, and a
+ * monster re-looking after a kill see only the 180 degrees in front (441).
+ */
+export function lookForPlayers(world, mo, allaround) {
+  const player = world.player;
+  if (!player || player.health <= 0) return false;
+  if (!sightBetween3D(world.level, mo, player)) return false;
+  if (!allaround) {
+    /* The arc is only consulted beyond `MELEERANGE`: "if real close, react anyway". Without the
+     * inner test a player touching a monster from behind is never noticed (400). */
+    const dx = player.x - mo.x, dy = player.y - mo.y;
+    const dist = aproxDistance(dx, dy);   // `p_enemy.c:545`, against `MELEERANGE`
+    if (dist > MELEE_RANGE && angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) {
+      return false;                       // behind back
+    }
+  }
+  mo.target = player;
+  return true;
 }
 
 /**
@@ -3033,16 +5382,53 @@ export function doAction(world, mo, action) {
   if (!player) return;
 
   if (action === "look") {
-    // `P_LookForPlayers`: a 180-degree field in front, and a clear line. A monster already hurt
-    // sees all round, which is what stops a player shooting one in the back repeatedly.
-    const dx = player.x - mo.x, dy = player.y - mo.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist > SIGHT_RANGE) return;
-    if (mo.health === (THING_SPRITES[mo.type] || {}).hp) {
-      if (angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) return;
+    /* `A_Look` asks what it HEARD before it looks (445).
+     *
+     * The order is the original's and it matters: a monster whose sector the last gunshot reached
+     * takes that target without any sight test at all. A DEAF monster -- `MTF_AMBUSH`, which a
+     * mapper sets per thing -- is the exception and must still see the player, and it falls
+     * through to the look below when it cannot.
+     *
+     * `actor->target = targ` is assigned BEFORE the ambush test in the original, so a deaf monster
+     * that cannot see is left holding a target it will not act on until `P_LookForPlayers` either
+     * confirms it or the monster is hurt. Transcribed rather than tidied.
+     */
+    // `A_Look`'s first line: `actor->threshold = 0; // any shot will wake up` (`p_enemy.c:608`).
+    mo.threshold = 0;
+    const heard = world.soundTarget[mo.sector];
+    if (heard && heard.health > 0) {
+      mo.target = heard;
+      if (!mo.deaf || sightBetween3D(world.level, mo, heard)) {
+        world.stats.woke += 1;
+        world.stats.heard += 1;
+        setPhase(mo, MOBJ.WALK);
+        return;
+      }
     }
-    if (!sightBetween3D(world.level, mo, player)) return;
-    mo.target = player;
+
+    /* `P_LookForPlayers`: a 180-degree field in front, and a clear line. A monster already hurt
+     * sees all round, which is what stops a player shooting one in the back repeatedly.
+     *
+     * **The behind-back test has an exception and dropping it leaves a monster asleep with the
+     * player touching it.** The original reads:
+     *
+     *     if (an > ANG90 && an < ANG270) {
+     *         dist = P_AproxDistance (...);
+     *         // if real close, react anyway
+     *         if (dist > MELEERANGE)
+     *             continue;        // behind back
+     *     }
+     *
+     * so the arc is only consulted beyond `MELEERANGE`. Without the inner test a player who walks
+     * up to a monster from its side or its back is standing against something that will never
+     * notice them, which is what a reader reports as an enemy standing there doing nothing (400).
+     */
+    /* **No distance cap.** `P_CheckSight` has no range term at all and `P_LookForPlayers` uses
+     * `dist` for exactly one thing -- the `MELEERANGE` exception inside the behind-the-back branch.
+     * `SIGHT_RANGE` was `MISSILERANGE`, which belongs to `P_LineAttack`, and capping sight with it
+     * meant a monster in plain view across any space wider than 2,048 units never woke: a player
+     * could walk to an invisible ring before anything noticed them (402). */
+    if (!lookForPlayers(world, mo, false)) return;   // `A_Look` passes false
     world.stats.woke += 1;
     setPhase(mo, MOBJ.WALK);
     return;
@@ -3054,11 +5440,81 @@ export function doAction(world, mo, action) {
   }
 
   if (action === "chase") {
-    if (!mo.target) { setPhase(mo, MOBJ.STAND); return; }
+    /* `A_Chase`'s head, in the original's own order (`p_enemy.c:671-713`): the reaction time, then
+     * the threshold, then the turn, then the shootable-target test. The order is not cosmetic --
+     * `mo.reaction <= 0` gates the missile test below, so decrementing it after that test instead
+     * of before delays every monster's first shot by one tic, and the threshold must be counted
+     * down before an early return can skip it (441). */
+    if (mo.reaction > 0) mo.reaction -= 1;
+
+    /* `A_Chase`'s FIRST test is not "is there a target" but "is there a SHOOTABLE one"
+     * (`p_enemy.c:704-713`), and the difference is a monster milling round a corpse for ever.
+     *
+     *     if (!actor->target || !(actor->target->flags&MF_SHOOTABLE)) {
+     *         if (P_LookForPlayers(actor,true)) return;   // got a new target
+     *         P_SetMobjState (actor, actor->info->spawnstate);
+     *         return;
+     *     }
+     *
+     * The all-round look is what brings it back to the player, and the fall-back to the spawn
+     * state is a monster giving up and standing still -- correct, and NOT what this port did: with
+     * only a null test, the survivor of a quarrel went on chasing the thing it had killed and never
+     * noticed the player at all. Measured over three maps with half of each level's monsters left
+     * holding a dead target: 13 of 15, 45 of 47 and 48 of 49 survivors still chasing a corpse after
+     * 300 tics, 1 of each on the player (441). */
+    /* `A_Chase`'s "modify target threshold" (`p_enemy.c:680-690`), verbatim. The threshold is how
+     * long a monster stays intent on whatever last hurt it: `P_DamageMobj` sets it to
+     * `BASETHRESHOLD` and this counts it down one per chase tic. A dead target clears it at once
+     * rather than counting down, so a monster whose quarrel is settled is free to switch
+     * immediately. Without this the target flips on every single hit, and a crowd under fire all
+     * turn on the player together -- which is the opposite of what the mechanism is for. */
+    if (mo.threshold) {
+      if (!mo.target || mo.target.health <= 0) mo.threshold = 0;
+      else mo.threshold -= 1;
+    }
+
+    /* "turn towards movement direction if not there yet" (`p_enemy.c:692-701`):
+     *
+     *     if (actor->movedir < 8) {
+     *         actor->angle &= (7<<29);
+     *         delta = actor->angle - (actor->movedir << 29);
+     *         if (delta > 0)      actor->angle -= ANG90/2;
+     *         else if (delta < 0) actor->angle += ANG90/2;
+     *     }
+     *
+     * `angle &= (7<<29)` keeps the top three bits, which SNAPS the angle down to a multiple of 45
+     * degrees; the adjustment is then 22.5, so a turning monster sits on a 22.5-degree grid and
+     * takes two tics to come round one step. `delta` is a signed `int` (`p_enemy.c:674`) over
+     * `angle_t`'s wraparound, so the test is the shortest way round and not the numeric one.
+     *
+     * **`movedir < 8` is "a real direction": `DI_NODIR` IS 8 in `dirtype_t`**, where this port
+     * spells it -1. */
+    if (mo.moveDir !== DI_NODIR) {
+      const snapped = Math.floor(((mo.angle % TAU) + TAU) % TAU / ANG45) * ANG45;
+      let delta = snapped - DIRS[mo.moveDir];
+      if (delta > Math.PI) delta -= TAU;
+      else if (delta < -Math.PI) delta += TAU;
+      mo.angle = snapped + (delta > 0 ? -ANG_TURN : delta < 0 ? ANG_TURN : 0);
+    }
+
+    if (!mo.target || mo.target.health <= 0) {
+      if (lookForPlayers(world, mo, true)) { world.stats.woke += 1; return; }
+      setPhase(mo, MOBJ.STAND);
+      return;
+    }
     const dx = mo.target.x - mo.x, dy = mo.target.y - mo.y;
-    const dist = Math.hypot(dx, dy);
+    /* `P_AproxDistance` and not `Math.hypot`, because `P_CheckMeleeRange` (`p_enemy.c:183`) and
+     * `P_CheckMissileRange` (`:216`) both measure with it and both compare the answer against a
+     * threshold. The approximation OVERSTATES, by up to 11.80% -- exactly sqrt(1.25), its maximum,
+     * at dy = dx/2 -- so a monster reads as further away than it is and fires less often (439). */
+    const dist = aproxDistance(dx, dy);
     // Melee first, then missile: a monster with both prefers the claw when it can reach.
-    const reach = MELEE_RANGE + mo.radius + mo.target.radius;
+    /* `P_CheckMeleeRange`: `dist >= MELEERANGE - 20*FRACUNIT + pl->info->radius`. The TARGET's
+     * radius only -- the attacker's does not appear -- so against a 16-radius player the threshold
+     * is a flat 60 for every monster. Adding the attacker's made a demon bite from 90 units, half
+     * a sprite-width of clear floor, and made the reach vary by species where Doom's is constant
+     * (405). */
+    const reach = MELEE_RANGE - MELEE_CHECK_SLACK + mo.target.radius;
     const canSee = sightBetween3D(world.level, mo, mo.target);
     if (mo.info.melee && dist < reach && canSee) {
       mo.angle = Math.atan2(dy, dx);
@@ -3073,18 +5529,48 @@ export function doAction(world, mo, action) {
      * so a zombieman across a hall fires rarely and one across the level almost never. Firing on
      * sight at the full 2,048 units is why a reader reported being shot by enemies they could not
      * see: at that range the thing shooting them is a few pixels tall. */
-    if (mo.info.missile && canSee && mo.reaction <= 0
+    /* `A_Chase`'s TWO brakes on shooting, both of which were missing (404).
+     *
+     *     if (actor->flags & MF_JUSTATTACKED) {
+     *         actor->flags &= ~MF_JUSTATTACKED;
+     *         if (gameskill != sk_nightmare && !fastparm) P_NewChaseDir (actor);
+     *         return;
+     *     }
+     *     ...
+     *     if (gameskill < sk_nightmare && !fastparm && actor->movecount) goto nomissile;
+     *
+     * `movecount` is zero for one chase tic in roughly nine, so a monster is eligible even to ROLL
+     * for a shot that rarely; and `MF_JUSTATTACKED` forces a repositioning step between any two
+     * shots. Without them a zombieman at 200 units fired about every 8 tics -- four shots a second,
+     * from a turret that never moved -- which is most of why a reader reported losing health to
+     * things they could not see. */
+    if (mo.justAttacked) {
+      mo.justAttacked = false;
+      newChaseDir(world, mo);
+      return;
+    }
+    if (mo.info.missile && canSee && mo.reaction <= 0 && mo.moveCount === 0
       && checkMissileRange(world, mo, dist)) {
       mo.angle = Math.atan2(dy, dx);
       world.stats.attacked += 1;
+      mo.justAttacked = true;
       const act = setPhase(mo, MOBJ.ATTACK);
       if (act) doAction(world, mo, act);
       return;
     }
-    if (mo.reaction > 0) mo.reaction -= 1;
     mo.moveCount -= 1;
     if (mo.moveCount < 0 || !stepDir(world, mo, mo.moveDir)) newChaseDir(world, mo);
     else world.stats.chased += 1;
+
+    /* `A_Chase`'s last act: `if (actor->info->activesound && P_Random () < 3) S_StartSound(...)`.
+     *
+     * **There is no sound output here and the ROLL is still taken**, because `P_Random` is one
+     * shared table with one cursor: a read nobody hears still advances it, and dropping it moves
+     * every later roll in the game -- which pain chance fires, which direction a sweep searches,
+     * how much a shotgun does. Every monster in `THING_SPRITES` has an `activesound` in `info.c`,
+     * so the roll is unconditional here; a species without one would need the test. `grunted`
+     * counts what would have been heard, so the read is visible rather than silent (441). */
+    if (pRandom(world.rnd) < 3) world.stats.grunted += 1;
     return;
   }
 
@@ -3103,6 +5589,15 @@ export function doAction(world, mo, action) {
     // `A_Fall` clears `MF_SOLID`: a corpse must not go on blocking the corridor it died in.
     mo.solid = false;
     world.stats.died += 1;
+    return;
+  }
+  if (action === "explode") {
+    /* `A_Explode`: `P_RadiusAttack(thingy, thingy->target, 128)` (`p_enemy.c`). A barrel reaches
+     * it on the fourth frame of its death run, 15 tics after it was killed, which is what makes a
+     * row of them go up one after another -- the blast kills the next barrel, whose own chain then
+     * runs the same 15 tics (415). */
+    radiusAttack(world, mo, mo.target || null, 128);
+    world.stats.barrelsExploded += 1;
     return;
   }
 }
@@ -3136,20 +5631,166 @@ export function damagePlayer(world, player, damage) {
 }
 
 /**
+ * `P_PlayerInSpecialSector` (`p_spec.c:1009-1071`): the floor itself hurts, and it counts secrets.
+ *
+ * A sector's `special` is a property of the FLOOR a player is standing on, and this port read it
+ * nowhere -- so E1M1's nukage was decoration, its secret was never counted, and E1M8's finale floor
+ * could not end the level. A reader wades through green slime and takes nothing (413).
+ *
+ * Three details that are the mechanism:
+ *
+ * 1. **`if (player->mo->z != sector->floorheight) return;`** -- the test is standing ON the floor,
+ *    not being over the sector. A player on a lift above the slime takes nothing.
+ * 2. **`if (!(leveltime & 0x1f))`** -- damage lands on one tic in 32 and not every tic. Reading it
+ *    as per-tic is 32x the damage, which is instant death in any pool; reading it as a timer the
+ *    player carries would give each pool its own phase. The phase is the LEVEL's.
+ * 3. **A secret clears its own special** (`sector->special = 0`), which is what stops one counting
+ *    twice. The sector is edited, so a second visit finds an ordinary floor.
+ *
+ * The original's `default:` is `I_Error`. Here an unknown special is reported and ignored: this
+ * engine reads a third party's bytes, so an unmapped sector special must not take the session down.
+ *
+ * `pw_ironfeet` is the radiation suit, which `collect` grants nothing for -- a powerup is collected
+ * and inert (`PICKUPS`). The branch is transcribed rather than dropped so that wiring the suit up
+ * is one assignment and not a rediscovery of this function.
+ */
+export const SECTOR_DAMAGE_MASK = 0x1f;
+
+export function playerInSpecialSector(world, player) {
+  const sec = world.level.sectors[player.sector];
+  if (!sec || !sec.special) return { why: "no special" };
+  if (player.z !== sec.floor) return { why: "not on the floor" };
+  const suited = Boolean(player.powers && player.powers.ironfeet);
+  const due = (world.tics & SECTOR_DAMAGE_MASK) === 0;
+  const hurt = (amount) => {
+    if (!due) return { why: "not this tic", special: sec.special };
+    const r = damagePlayer(world, player, amount);
+    world.stats.floorDamage += r.took;
+    return { hurt: r.took, dead: r.dead, special: sec.special };
+  };
+  switch (sec.special) {
+    case 5: return suited ? { why: "suited", special: 5 } : hurt(10);   // HELLSLIME
+    case 7: return suited ? { why: "suited", special: 7 } : hurt(5);    // NUKAGE
+    case 16:                                                            // SUPER HELLSLIME
+    case 4:                                                             // STROBE HURT
+      // `!suited || P_Random() < 5`: the suit leaks here, 5 times in 256.
+      if (suited && pRandom(world.rnd) >= 5) return { why: "suited", special: sec.special };
+      return hurt(20);
+    case 9:
+      // The special is cleared on the sector, so a secret counts once however often it is
+      // re-entered.
+      sec.special = 0;
+      world.secrets += 1;
+      return { secret: true, secrets: world.secrets };
+    case 11: {
+      // E1M8's finale: god mode off, 20 a tic-and-a-bit, and the level ends at 10 health or less.
+      const r = hurt(20);
+      if (player.health <= 10) world.exitRequested = "normal";
+      return { ...r, finale: true };
+    }
+    default:
+      world.stats.unknownSectorSpecials += 1;
+      return { why: "unknown", special: sec.special };
+  }
+}
+
+/* ---- §17 a gunshot carries -------------------------------------------------------------------
+ *
+ * `P_NoiseAlert` and `P_RecursiveSound`, from `p_enemy.c`.
+ *
+ * A monster does not only wake by SEEING a player: firing a weapon floods sound out of the
+ * player's sector through every open two-sided line, and a monster standing in a sector the sound
+ * reached wakes without ever having seen anyone. That is why a firefight in one room pulls the
+ * next room in Doom, and why this port's monsters stood where they were placed however loud the
+ * fight beside them was.
+ *
+ * Three details that are the mechanism rather than decoration:
+ *
+ * 1. **An opening, not a line.** Sound passes a two-sided line only while `openrange > 0`, so a
+ *    shut door stops it and the same door open does not. The test is `P_LineOpening`'s, the one
+ *    `sightBetween` already uses.
+ * 2. **`ML_SOUNDBLOCK` costs one hop, and two stop it.** A sound-blocking line raises `soundblocks`
+ *    to 1 and a second one is not traversed at all, which is how a mapper seals a vault without
+ *    sealing it visually.
+ * 3. **The generation stamp is what makes it terminate.** `validcount` increments per alert and a
+ *    sector is re-entered only when this flood reached it by a QUIETER route
+ *    (`soundtraversed <= soundblocks + 1`), so the recursion settles instead of looping between
+ *    two sectors that share two lines.
+ */
+const ML_SOUNDBLOCK = 0x0040;
+
+/** `P_RecursiveSound`: flood this sector, then its open neighbours. */
+export function recursiveSound(world, secIndex, soundblocks) {
+  const level = world.level;
+  if (secIndex < 0 || secIndex >= level.sectors.length) return;
+  if (world.soundValid[secIndex] === world.validCount
+    && world.soundTraversed[secIndex] <= soundblocks + 1) {
+    return;                                   // already flooded, by this route or a quieter one
+  }
+  world.soundValid[secIndex] = world.validCount;
+  world.soundTraversed[secIndex] = soundblocks + 1;
+  world.soundTarget[secIndex] = world.pendingSoundTarget;
+
+  for (const li of world.secLines.get(secIndex) || []) {
+    const L = level.lines[li];
+    if ((L.flags & ML_TWOSIDED) === 0) continue;
+    if (L.right < 0 || L.left < 0) continue;
+    const front = level.sides[L.right].sector;
+    const back = level.sides[L.left].sector;
+    const fs = level.sectors[front];
+    const bs = level.sectors[back];
+    if (!fs || !bs) continue;
+    // `P_LineOpening`: sound crosses an opening and not a line.
+    if (Math.min(fs.ceil, bs.ceil) - Math.max(fs.floor, bs.floor) <= 0) continue;
+    const other = front === secIndex ? back : front;
+    if (L.flags & ML_SOUNDBLOCK) {
+      if (!soundblocks) recursiveSound(world, other, 1);
+    } else {
+      recursiveSound(world, other, soundblocks);
+    }
+  }
+}
+
+/** `P_NoiseAlert`: the player fired, so everything that can hear it learns who to come for. */
+export function noiseAlert(world, target, emitter) {
+  if (!emitter || emitter.sector === undefined) return;
+  world.pendingSoundTarget = target;
+  world.validCount += 1;
+  recursiveSound(world, emitter.sector, 0);
+}
+
+/**
  * `P_CheckMissileRange`, transcribed.
  *
- * The original is a distance in map units shifted right by 6 -- so one unit of `dist` is 64 map
- * units, Doom's floor tile -- clamped to 160, halved for a monster with a melee attack, and then
- * rolled against with `P_Random`. A roll of 0..255 against a dist of 0..160 means close is
- * near-certain and far is rare, which is the behaviour, and it falls out rather than being shaped.
+ * Doom subtracts 64 from the distance, subtracts another 128 when the monster has NO melee state
+ * (its comment: "no melee attack, so fire more"), clamps to 200 and rolls `P_Random() < dist` as
+ * the REFUSAL. So the chance of firing is `(256 - dist) / 256`: point blank is certain, 200 units
+ * and beyond is about one opportunity in five.
  *
- * This replaced a curve written by hand. `P_CheckMissileRange` was always there to be read, and
- * `docs/PRACTICES.md` P21 is the rule that came out of not reading it.
+ * The shift is the correction (443). `dist >>= FRACBITS` in the original converts fixed point to
+ * map units, and this port already holds map units -- so transcribing the shift as `>> 6` divided
+ * every distance by 64 and turned a monster 1,200 units away from a 22% chance into a 94% one.
+ * Measured on E1M1: three monsters across the courtyard, with a real open sightline and no wall
+ * between, took the player for 30 of their health before the player had moved. A reader reports
+ * that as being shot by something they cannot see, because at 1,200 units it is a few pixels tall.
+ *
+ * The halving was invented too: Doom halves for the Lost Soul, the Spiderdemon and the Cyberdemon
+ * by TYPE, and never for a monster that merely has a melee attack.
  */
 export function checkMissileRange(world, mo, dist) {
-  let d = Math.floor(dist) >> 6;
-  if (mo.info.melee) d = Math.floor(d / 2);
-  if (d > 160) d = 160;
+  /* `P_CheckMissileRange`'s first clause: a monster that was just hit shoots back at once.
+   *
+   *     if (actor->flags & MF_JUSTHIT) { actor->flags &= ~MF_JUSTHIT; return true; }
+   */
+  if (mo.justHit) { mo.justHit = false; return true; }
+  let d = Math.floor(dist) - 64;
+  if (!mo.info.melee) d -= 128;
+  // `MT_SKULL`, `MT_SPIDER` and `MT_CYBORG` fire twice as readily. The two Doom 2 rows beside
+  // them -- the Arch-vile's ceiling and the Revenant's floor -- place no thing in episode one.
+  if (mo.type === 3006 || mo.type === 7 || mo.type === 16) d >>= 1;
+  if (mo.type === 16 && d > 160) d = 160;
+  if (d > 200) d = 200;
+  // A negative `d` refuses nothing, exactly as the original's signed compare does.
   return pRandom(world.rnd) >= d;
 }
 
@@ -3212,14 +5853,19 @@ export function attackPlayer(world, mo) {
   const row = ATTACK_DAMAGE[mo.type];
   if (!row) return { hit: false, why: "no attack" };
   const dx = player.x - mo.x, dy = player.y - mo.y;
-  const dist = Math.hypot(dx, dy);
-  const reach = MELEE_RANGE + mo.radius + player.radius;
-  /* `P_CheckMeleeRange` ends with `P_CheckSight`, and this did not check it at all -- so a
-   * monster on the far side of a thin wall clawed the player through it. That is the "shot through
-   * walls" a reader kept reporting after the missile path was fixed: the missile path checked
-   * sight and the claw never did. Doom also subtracts 20 from `MELEERANGE` for the check, which is
-   * why a demon has to be properly on top of you. */
-  if (row.melee && dist < reach - MELEE_CHECK_SLACK
+  const dist = aproxDistance(dx, dy);   // `P_CheckMeleeRange`, `p_enemy.c:183`
+  /* `P_CheckMeleeRange`: `MELEERANGE - 20 + pl->info->radius`, the TARGET's radius only, so a flat
+   * 60 against a 16-radius player for every monster (405). This read
+   * `MELEE_RANGE + mo.radius + player.radius` and then subtracted the slack from THAT, which both
+   * added the attacker's radius and applied the 20 to an already-inflated base: 90 units for a
+   * demon where Doom allows 60.
+   *
+   * It ends with `P_CheckSight`, and this did not check it at all -- so a monster on the far side
+   * of a thin wall clawed the player through it. That is the "shot through walls" a reader kept
+   * reporting after the missile path was fixed: the missile path checked sight and the claw never
+   * did. */
+  const reach = MELEE_RANGE - MELEE_CHECK_SLACK + player.radius;
+  if (row.melee && dist < reach
     && sightBetween3D(world.level, mo, player)) {
     const r = damagePlayer(world, player, rollDamage(world.rnd, row.melee));
     world.stats.hits += 1;
@@ -3228,7 +5874,7 @@ export function attackPlayer(world, mo) {
   }
   /* A monster that throws a PROJECTILE throws one, and does not trace. `A_TroopAttack`,
    * `A_HeadAttack` and `A_BruisAttack` all call `P_SpawnMissile`; tracing them made a fireball
-   * undodgeable, which is the difference between Doom and a shooting gallery (395). */
+   * undodgeable, which is the difference between Doom and a shooting gallery (443). */
   const kind = MONSTER_MISSILE[mo.type];
   if (kind) {
     if (!sightBetween3D(world.level, mo, player)) return { hit: false, why: "no line" };
@@ -3236,28 +5882,53 @@ export function attackPlayer(world, mo) {
     return { hit: false, why: "missile away", missile: kind };
   }
   if (!row.missile) return { hit: false, why: "out of reach" };
-  if (!sightBetween3D(world.level, mo, player)) {
-    return { hit: false, why: "no line" };
-  }
-  /* `P_GunShot`: the shot is AIMED, with an angle error, and misses by geometry rather than by a
-   * probability. Doom's is `angle += (P_Random()-P_Random())<<20`, which over a full circle is
-   * about +/- 2.8 degrees; the miss then falls out of whether that ray still passes within the
-   * target's radius at this range -- so accuracy degrades with distance for a reason instead of
-   * by a curve. An invented `hitChance` stood here and is what P21 is about.
+  /**
+   * `A_PosAttack` (`p_enemy.c:1084-1101`), which is `P_AimLineAttack` and then `P_LineAttack`:
    *
-   * `MONSTER_SPREAD` is `1 << 20` of Doom's 32-bit `angle_t` expressed in radians, which is the
-   * same quantity in this port's units and not a figure chosen to feel right. */
-  const err = pRandomSpread(world.rnd) * MONSTER_SPREAD;
-  const aim = Math.atan2(dy, dx) + err;
-  const miss = Math.abs(Math.sin(aim - Math.atan2(dy, dx))) * dist;
-  if (miss > player.radius) {
-    world.stats.missed += 1;
-    return { hit: false, why: "missed", by: Math.round(miss) };
+   *     A_FaceTarget (actor);
+   *     angle = actor->angle;
+   *     slope = P_AimLineAttack (actor, angle, MISSILERANGE);
+   *     angle += (P_Random()-P_Random())<<20;
+   *     damage = ((P_Random()%5)+1)*3;
+   *     P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
+   *
+   * The slope is taken at the UNSPREAD angle and the spread angle is then fired with it, which is
+   * why a shotgun guy's three pellets all arrive at the same height.
+   *
+   * This stood as `sightBetween3D` plus a hand-rolled "does the ray pass within the player's
+   * radius" test. The horizontal half of that was right and the vertical half did not exist, so a
+   * monster on a ledge, in a pit, or behind a step shot the player as though they were level with
+   * it -- and nothing in the way could stop the bullet, not even another monster (412). That is
+   * the remaining half of "I am being shot by enemies I cannot see": a sight line between two eye
+   * points says nothing about whether a bullet at a given slope clears the geometry between them.
+   *
+   * It also means a monster's bullet can now hit ANOTHER MONSTER, as the original's does. What is
+   * still owed is `P_DamageMobj`'s target switching, so the one that got hit does not turn on the
+   * one that shot it.
+   */
+  const faced = Math.atan2(dy, dx);
+  const aimed = aimLineAttack(world, mo, faced, MISSILE_RANGE);
+  /* `A_SPosAttack`'s loop: THREE traces, each with its own spread and its own roll, and all three
+   * at the one slope. `rollDamage` sums a row's `shots` into one figure, which is right for a
+   * claw and wrong for a shotgun guy -- three bullets that can hit three different things cannot
+   * be one trace carrying their total. The per-trace roll is `shots: 1` of the same row. */
+  const one = { shots: 1, sides: row.missile.sides, mul: row.missile.mul };
+  let took = 0, landed = false, elsewhere = 0, dead = false;
+  for (let i = 0; i < row.missile.shots; i += 1) {
+    const err = pRandomSpread(world.rnd) * MONSTER_SPREAD;
+    const shot = lineAttack(world, mo, faced + err, MISSILE_RANGE, aimed.slope,
+      rollDamage(world.rnd, one));
+    if (shot.hit && shot.player) {
+      landed = true; took += shot.took; dead = dead || Boolean(shot.dead);
+    } else if (shot.hit) elsewhere += 1;
   }
-  const r = damagePlayer(world, player, rollDamage(world.rnd, row.missile));
+  if (!landed) {
+    world.stats.missed += 1;
+    return { hit: false, why: elsewhere ? "hit another thing" : "missed", elsewhere };
+  }
   world.stats.hits += 1;
-  world.stats.damage += r.took;
-  return { hit: true, melee: false, took: r.took, dead: r.dead };
+  world.stats.damage += took;
+  return { hit: true, melee: false, took, dead, elsewhere };
 }
 
 
@@ -3290,15 +5961,15 @@ export const GUNSHOT_SPREAD = (2 * Math.PI * (1 << 18)) / 2 ** 32;
 export const WEAPONS = Object.freeze({
   1: Object.freeze({ name: "fist", ammo: null, shots: 1, spread: 0, melee: true,
     damage: { shots: 1, sides: 10, mul: 2 } }),
-  2: Object.freeze({ name: "pistol", ammo: "bull", shots: 1, spread: 0,
-    damage: { shots: 1, sides: 3, mul: 5 } }),
+  2: Object.freeze({ name: "pistol", ammo: "bull", shots: 1, spread: GUNSHOT_SPREAD,
+    firstShotAccurate: true, damage: { shots: 1, sides: 3, mul: 5 } }),
   /* `spread` is Doom's own `angle_t` shift in radians: `<<18` for a shotgun pellet and a chaingun
    * shot, which is `P_GunShot`'s figure for both. The pistol's first shot has none, which is why
    * its row is 0 rather than a small number. */
   3: Object.freeze({ name: "shotgun", ammo: "shel", shots: 7, spread: GUNSHOT_SPREAD,
     damage: { shots: 1, sides: 3, mul: 5 } }),
   4: Object.freeze({ name: "chaingun", ammo: "bull", shots: 1, spread: GUNSHOT_SPREAD,
-    damage: { shots: 1, sides: 3, mul: 5 } }),
+    firstShotAccurate: true, damage: { shots: 1, sides: 3, mul: 5 } }),
   5: Object.freeze({ name: "rocket launcher", ammo: "rckt", shots: 1, spread: 0,
     damage: { shots: 1, sides: 8, mul: 20 } }),
   6: Object.freeze({ name: "plasma gun", ammo: "cell", shots: 1, spread: 0,
@@ -3306,6 +5977,49 @@ export const WEAPONS = Object.freeze({
   7: Object.freeze({ name: "BFG9000", ammo: "cell", shots: 40, spread: GUNSHOT_SPREAD,
     perShot: 40, damage: { shots: 1, sides: 15, mul: 7 } }),
 });
+
+/**
+ * `P_CheckAmmo`'s fallback order, transcribed from `p_pspr.c` rather than ranked by preference.
+ *
+ * Each row is the slot and the ammunition it needs to be worth switching to. The super shotgun is
+ * Doom 2's and has no slot here; the chainsaw's row needs no ammunition and is why the list cannot
+ * simply end at the fist. The last row is the fist, which is always available -- the original's
+ * `do { } while (pendingweapon == wp_nochange)` cannot terminate without it.
+ */
+export const AMMO_FALLBACK = Object.freeze([
+  Object.freeze({ slot: 6, ammo: "cell", need: 1 }),
+  Object.freeze({ slot: 4, ammo: "bull", need: 1 }),
+  Object.freeze({ slot: 3, ammo: "shel", need: 1 }),
+  Object.freeze({ slot: 2, ammo: "bull", need: 1 }),
+  Object.freeze({ slot: 5, ammo: "rckt", need: 1 }),
+  Object.freeze({ slot: 7, ammo: "cell", need: 41 }),
+  Object.freeze({ slot: 1, ammo: null, need: 0 }),
+]);
+
+/**
+ * `P_CheckAmmo`: a weapon with nothing left is PUT AWAY, and something that works comes up.
+ *
+ * Without it a player who empties the chaingun with a monster closing keeps holding it, every press
+ * answering "out of ammo", and has to work out for themselves to press `1`. The original never
+ * leaves a player holding a dead weapon.
+ *
+ * `>40` for the BFG is the original's own figure and not a typo for 40: `P_CheckAmmo` will not
+ * switch to a BFG that cannot pay for a shot.
+ */
+export function checkAmmo(player) {
+  const w = WEAPONS[player.weapon];
+  if (!w) return 0;
+  const cost = w.perShot || (w.ammo ? 1 : 0);
+  if (!w.ammo || player.ammo[w.ammo] >= cost) return 0;
+  for (const row of AMMO_FALLBACK) {
+    if (!player.weapons[row.slot]) continue;
+    if (row.ammo && player.ammo[row.ammo] < row.need) continue;
+    if (row.slot === player.weapon) continue;
+    player.weapon = row.slot;
+    return row.slot;
+  }
+  return 0;
+}
 
 /** How far a trace reaches. `MISSILERANGE` is `32*64` in `p_local.h`. */
 export const ATTACK_RANGE = 32 * 64;
@@ -3320,76 +6034,423 @@ export const FIST_RANGE = 64;
  * makes the corpse: `A_Fall` fires two states in and clears the blocking, so the sequence matters
  * and cannot be shortcut to "remove the monster".
  */
-export function damageMobj(world, mo, damage) {
+/**
+ * `P_KillMobj`'s drop (`p_inter.c:736-757`): the item a dead monster leaves, marked `MF_DROPPED`.
+ *
+ * **On the world's own list and not on `level.things`.** The parsed level is shared between worlds
+ * and with the renderer (426, 428), so pushing a clip there would leave one on the floor of every
+ * later world built off the same map -- and `placeThings` has already binned that array, so the
+ * item would be drawn without ever having been dropped.
+ *
+ * `ONFLOORZ`: the item sits on the floor of the sector the corpse is in, not at the corpse's own z.
+ */
+export function dropFrom(world, mo) {
+  const type = DROPS[mo.type];
+  if (type === undefined) return null;
+  const sec = mo.sector !== undefined && mo.sector >= 0
+    ? mo.sector : sectorAt(world.level, mo.x, mo.y);
+  if (sec < 0) return null;
+  const item = {
+    x: mo.x, y: mo.y, type, sector: sec, dropped: true, taken: false,
+    z: world.level.sectors[sec].floor,
+  };
+  world.drops.push(item);
+  world.stats.itemsDropped += 1;
+  return item;
+}
+
+/**
+ * `BASETHRESHOLD` (`p_local.h:61`): how many chase tics a monster stays intent on what last hurt
+ * it. 100 tics is about three seconds at Doom's rate, which is long enough for a quarrel between
+ * two monsters to run its course rather than being interrupted by the next stray bullet.
+ */
+export const BASE_THRESHOLD = 100;
+
+/** `MT_VILE`'s doomednum. The Archvile is the one type that both ignores its own threshold and may
+ *  never be turned on by another monster's fire (`p_inter.c:908-910`), because it resurrects the
+ *  dead and a resurrected monster would otherwise make it a target. Episode one contains none --
+ *  `bench/m37-doom/fight.mjs` counts the census -- so the two clauses are transcribed and their
+ *  unreachability is stated rather than left as an unexplained absence. */
+export const VILE = 64;
+
+export function damageMobj(world, mo, damage, source = null) {
   if (!mo || mo.phase === MOBJ.GONE || mo.health <= 0) return { hit: false };
   mo.health -= damage | 0;
-  // Being hurt wakes a monster that had not seen the player, which is how a shot from behind
-  // starts a fight. `P_LookForPlayers`' all-round branch depends on this having happened.
-  if (!mo.target) { mo.target = world.player; world.stats.woke += 1; }
+  /* `P_DamageMobj`, in order: the pain roll, then `target->reactiontime = 0; // we're awake now`,
+   * then the target/threshold block, which promotes a monster still on its SPAWN state into its
+   * seestate. The promotion is NOT inside the pain branch, and that is the whole of 403: a monster
+   * whose pain roll failed -- 80% of the time for a baron -- was left holding a target it never
+   * acted on, standing on its idle frames with its health visibly down. The sound alert masked it
+   * for an ordinary monster and could not for a deaf one or one behind a shut door.
+   *
+   * `MF_JUSTHIT` is the other half: `P_CheckMissileRange` returns true at once for a monster that
+   * was just hit, bypassing both the reaction time and the distance roll, so a monster shot from
+   * across a room fires back rather than walking first. **It is set INSIDE the pain branch and not
+   * beside it** (`p_inter.c:920-926`), so a monster whose pain roll failed does not get the
+   * bypass -- which for a baron is four hits in five. Set unconditionally it makes every monster
+   * fire back the instant it is touched, which is a different game. */
+  mo.reaction = 0;
   if (mo.health <= 0) {
     world.stats.killed += 1;
+    /* `P_KillMobj`: "target->flags &= ~(MF_SHOOTABLE|MF_FLOAT|MF_SKULLFLY);" and then
+     * "target->flags &= ~MF_SOLID;" (`p_inter.c:686-694`). A corpse is walked over, not walked
+     * into, so clearing this is what stops a dead imp holding a doorway shut (408). */
+    mo.solid = false;
+    mo.float = false;
+    dropFrom(world, mo);
     const act = setPhase(mo, MOBJ.DEATH);
     if (act) doAction(world, mo, act);
     return { hit: true, killed: true };
   }
   // `P_DamageMobj`: `P_Random() < info->painchance`, a byte against a byte and not a float.
   if (mo.info.painChance > 0 && pRandom(world.rnd) < mo.info.painChance) {
+    mo.justHit = true;              // "fight back!" -- the original's own comment
     const act = setPhase(mo, MOBJ.PAIN);
     world.stats.flinched += 1;
     if (act) doAction(world, mo, act);
   }
+
+  /* The target block (`p_inter.c:906-915`), which is where monster INFIGHTING comes from and which
+   * this port did not have: it took `world.player` as the new target whatever had fired, so a
+   * monster caught in another's crossfire turned on the reader instead of on its neighbour. Doom's
+   * most recognisable emergent behaviour was absent, and nothing anywhere said so -- the monster
+   * still woke, still chased, still shot, so every clause about waking and attacking held.
+   *
+   *     if ((!target->threshold || target->type == MT_VILE)
+   *          && source && source != target && source->type != MT_VILE) {
+   *         target->target = source;
+   *         target->threshold = BASETHRESHOLD;
+   *         if (target->state == &states[target->info->spawnstate]
+   *             && target->info->seestate != S_NULL)
+   *             P_SetMobjState (target, target->info->seestate);
+   *     }
+   *
+   * Four gates and each one changes the answer. `!threshold` is what makes the switch STICKY --
+   * a monster already intent on something keeps it for 100 chase tics, so a crowd under fire does
+   * not all converge on the reader. `source !== target` stops a splash turning a monster on
+   * itself. The two `MT_VILE` clauses are transcribed and unreachable in episode one.
+   *
+   * The promotion out of the spawn state is NOT inside the pain branch, which is 403: a monster
+   * whose pain roll failed was left holding a target it never acted on, standing on its idle
+   * frames with its health visibly down. */
+  const switchable = (!mo.threshold || mo.type === VILE)
+    && source && source !== mo && source.type !== VILE;
+  if (switchable) {
+    const wasPlayer = mo.target === world.player;
+    mo.target = source;
+    mo.threshold = BASE_THRESHOLD;
+    if (source !== world.player && !wasPlayer) world.stats.infights += 1;
+    else if (source !== world.player) world.stats.infightsTurned += 1;
+  } else if (!mo.target) {
+    /* No source to switch to -- a floor crush, or a shot whose firer this port cannot name yet.
+     * The player is the only other thing a monster can be intent on here, and leaving the target
+     * null would send the chase straight back to STAND. */
+    mo.target = world.player;
+    world.stats.woke += 1;
+  }
+  if (mo.phase === MOBJ.STAND) { setPhase(mo, MOBJ.WALK); world.stats.woke += 1; }
   return { hit: true, killed: false };
 }
 
 /**
- * `P_LineAttack`: the nearest live thing along a ray, within range and behind no wall.
+ * `shootz`: `t1->z + (t1->height>>1) + 8*FRACUNIT` (`p_map.c:1027` and `:1072`, written twice in
+ * the original and once here).
  *
- * Walls are tested FIRST and the trace is shortened to the wall, rather than the thing being found
- * and then checked: a monster behind a closed door is nearer along the ray than the door is far,
- * so testing the thing first and the wall after hits through walls whenever the monster is closer
- * than the wall is distant. The distinction is invisible in open rooms, which is where it would be
- * tried.
+ * **Not `VIEW_HEIGHT`.** The eye the renderer draws from is 41 units up; the eye a bullet leaves
+ * from is half the height plus 8, which is 36 for a 56-tall player. Using the view height would be
+ * a plausible 5 units of error on every shot, invisible at any distance a reader fires at.
  */
-export function lineAttack(world, from, angle, range, damage) {
+export function shootZ(mo) {
+  return mo.z + Math.floor((mo.height || PLAYER_HEIGHT) / 2) + 8;
+}
+
+/**
+ * `topslope`/`bottomslope`'s initial values in `P_AimLineAttack`: `+/- 100*FRACUNIT/160`
+ * (`p_map.c:1031-1033`). The comment beside them is "can't shoot outside view angles", and the
+ * figures are the 200-unit-high view at a 320-unit width -- so this is the ORIGINAL's field of
+ * aim and not a tuning constant.
+ */
+export const AIM_SLOPE = 100 / 160;
+
+/** `P_LineOpening` (`p_maputl.c`): the gap a two-sided line leaves, as `[top, bottom]`. */
+function openingOf(level, L) {
+  if (L.left < 0 || L.right < 0) return [0, 0];
+  const fs = level.sectors[level.sides[L.right].sector];
+  const bs = level.sectors[level.sides[L.left].sector];
+  if (!fs || !bs) return [0, 0];
+  return [Math.min(fs.ceil, bs.ceil), Math.max(fs.floor, bs.floor)];
+}
+
+/**
+ * `P_PathTraverse` with `PT_ADDLINES|PT_ADDTHINGS`: everything the ray crosses, **in distance
+ * order**.
+ *
+ * The order is the whole reason this exists. A two-sided line only stops a bullet when the shot's
+ * slope is outside the line's opening *at that line's distance*, so lines and things have to be
+ * interleaved -- resolving every wall first and then looking for a thing cannot express "the shot
+ * passed over the step and hit the imp behind it".
+ *
+ * `frac` is the fraction along the trace, which is what both passes divide by to get a slope.
+ *
+ * **The thing test is a radius about the ray and not Doom's own.** `PIT_AddThingIntercepts`
+ * crosses one diagonal of the thing's bounding box, chosen by the sign of `trace.dx ^ trace.dy`,
+ * which is wider than a radius on the diagonals and narrower on the axes. That is a separate
+ * change with its own measurement and is recorded as owed rather than folded in here.
+ */
+function pathIntercepts(world, from, angle, range, shooter) {
   const level = world.level;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const ex = from.x + cos * range, ey = from.y + sin * range;
+  const out = [];
 
-  // Shorten the ray at the first solid line it crosses.
-  let reach = range;
   const cand = linesNear(level, Math.min(from.x, ex), Math.max(from.x, ex),
     Math.min(from.y, ey), Math.max(from.y, ey), new Set());
   for (const li of cand) {
     const L = level.lines[li];
-    // A doorway is not a wall while it is open; a shut door is. `sightBetween` carries why.
-    if (L.right >= 0 && L.left >= 0) {
-      const fs = level.sectors[level.sides[L.right].sector];
-      const bs = level.sectors[level.sides[L.left].sector];
-      if (fs && bs && Math.min(fs.ceil, bs.ceil) - Math.max(fs.floor, bs.floor) > 0) continue;
-    }
     const x1 = level.vertX[L.v1], y1 = level.vertY[L.v1];
     const x2 = level.vertX[L.v2], y2 = level.vertY[L.v2];
     if (!segmentsCross(from.x, from.y, ex, ey, x1, y1, x2, y2)) continue;
-    // Where along the ray it crossed, so a nearer wall wins over a farther one.
     const d = ((x1 - from.x) * (y2 - y1) - (y1 - from.y) * (x2 - x1))
       / (cos * (y2 - y1) - sin * (x2 - x1));
-    if (d > 0 && d < reach) reach = d;
+    if (d > 0) out.push({ frac: d / range, line: li, thing: null });
   }
 
-  let best = null, bestAt = reach;
-  for (const mo of world.mobjs) {
-    if (mo.phase === MOBJ.GONE || mo.health <= 0) continue;
+  /* The PLAYER is an intercept too, and that is not symmetry for its own sake: a monster's bullet
+   * is `P_LineAttack` in the original, so the only way it reaches the player is by being the
+   * nearest shootable thing on the ray. Leaving the player out of the list makes every monster's
+   * bullet a miss. */
+  const things = world.player ? [world.player, ...world.mobjs] : world.mobjs;
+  for (const mo of things) {
+    if (mo === shooter) continue;
     const rx = mo.x - from.x, ry = mo.y - from.y;
     const along = rx * cos + ry * sin;
-    if (along <= 0 || along > bestAt) continue;
-    const off = Math.abs(rx * sin - ry * cos);
-    if (off > mo.radius) continue;
-    best = mo;
-    bestAt = along;
+    if (along <= 0 || along > range) continue;
+    if (Math.abs(rx * sin - ry * cos) > mo.radius) continue;
+    out.push({ frac: along / range, line: -1, thing: mo });
   }
-  if (!best) return { hit: false, reach };
-  const r = damageMobj(world, best, damage);
-  return { hit: true, at: bestAt, target: best, killed: Boolean(r.killed) };
+
+  out.sort((a, b) => a.frac - b.frac);
+  return out;
+}
+
+/**
+ * `P_AimLineAttack`: what slope a shot down this angle should take, and whether anything is there.
+ *
+ * This is Doom's auto-aim, and its absence is why a hitscan in this port had no `z` at all: every
+ * shot was level, every monster was at the shooter's own height, and a thing's floor made no
+ * difference to whether a bullet reached it. A player firing at an imp on a ledge above them hit
+ * it; so did one firing at the wall below it.
+ *
+ * The slope window starts at `+/- AIM_SLOPE` and each two-sided line narrows it to its own
+ * opening. When the window closes the aim stops -- that is a wall, whatever its lower texture
+ * looks like. A thing inside the window sets the slope to the MIDPOINT of its clipped extent, so
+ * the shot is aimed at the visible part of it and not at its centre.
+ *
+ * Returns `{ slope, target }` where `target` is `linetarget`. A caller MUST pass the slope to
+ * `lineAttack` rather than re-deriving it: the original runs the aim once and then fires each
+ * pellet at a spread angle with that one slope (`A_PosAttack`, `A_FireShotgun`), so re-aiming per
+ * pellet would make every pellet home.
+ */
+export function aimLineAttack(world, from, angle, range) {
+  const level = world.level;
+  const sz = shootZ(from);
+  let top = AIM_SLOPE, bottom = -AIM_SLOPE;
+  for (const it of pathIntercepts(world, from, angle, range, from)) {
+    const dist = range * it.frac;
+    if (!it.thing) {
+      const L = level.lines[it.line];
+      if ((L.flags & ML_TWOSIDED) === 0) return { slope: 0, target: null };
+      const [openTop, openBottom] = openingOf(level, L);
+      if (openBottom >= openTop) return { slope: 0, target: null };
+      const fs = level.sectors[level.sides[L.right].sector];
+      const bs = level.sectors[level.sides[L.left].sector];
+      /* The `!=` guards are the original's (`p_map.c:838-853`) and are not an optimisation to
+       * drop: a line whose two floors are level narrows nothing, so a shot across a flat room
+       * crossing twenty two-sided lines keeps the full window. */
+      if (fs.floor !== bs.floor) {
+        const s = (openBottom - sz) / dist;
+        if (s > bottom) bottom = s;
+      }
+      if (fs.ceil !== bs.ceil) {
+        const s = (openTop - sz) / dist;
+        if (s < top) top = s;
+      }
+      if (top <= bottom) return { slope: 0, target: null };
+      continue;
+    }
+    const th = it.thing;
+    // `!(th->flags & MF_SHOOTABLE)`: "corpse or something". It returns TRUE -- the aim carries on
+    // past a corpse rather than stopping at it.
+    if (th.health <= 0 || th.phase === MOBJ.GONE) continue;
+    let tTop = (th.z + th.height - sz) / dist;
+    if (tTop < bottom) continue;
+    let tBottom = (th.z - sz) / dist;
+    if (tBottom > top) continue;
+    if (tTop > top) tTop = top;
+    if (tBottom < bottom) tBottom = bottom;
+    return { slope: (tTop + tBottom) / 2, target: th };
+  }
+  return { slope: 0, target: null };
+}
+
+/**
+ * `P_BulletSlope` (`p_pspr.c:601-619`): the player's auto-aim, which tries the angle they are
+ * facing and then two more.
+ *
+ * `1 << 26` of Doom's 32-bit `angle_t` is 360/64 degrees, so the sweep is the aim angle and then
+ * +5.625 and -5.625. The range is `16*64` and NOT `MISSILERANGE` -- auto-aim reaches 1024 units
+ * where a bullet reaches 2048, so a target further than 1024 away is shot at level.
+ */
+export const AUTOAIM_RANGE = 16 * 64;
+/** `1 << 26` of a 32-bit turn, in radians. Derived from the shift, never written as 5.625. */
+export const AUTOAIM_STEP = (2 * Math.PI * (1 << 26)) / 2 ** 32;
+
+export function bulletSlope(world, mo) {
+  let r = aimLineAttack(world, mo, mo.angle, AUTOAIM_RANGE);
+  if (!r.target) r = aimLineAttack(world, mo, mo.angle + AUTOAIM_STEP, AUTOAIM_RANGE);
+  if (!r.target) r = aimLineAttack(world, mo, mo.angle - AUTOAIM_STEP, AUTOAIM_RANGE);
+  return r;
+}
+
+/**
+ * `P_LineAttack` + `PTR_ShootTraverse`: fire down a ray at a fixed slope and hurt the first thing
+ * the slope actually reaches.
+ *
+ * The slope is the caller's -- `P_LineAttack`'s fourth argument -- because the aim pass runs once
+ * per trigger pull and the shoot pass runs once per pellet.
+ *
+ * A two-sided line is a wall for THIS shot when the slope misses its opening at that distance. So
+ * the same line stops a shot aimed low and passes one aimed level, which is how a bullet clears a
+ * step and how one fired at a reader's feet does not go through the floor. A one-sided line is
+ * always a wall.
+ *
+ * `damage` of 0 is the original's own test trace: it traces and reports and hurts nothing.
+ *
+ * **The impact point is pulled back along the ray**, by 4 units at a wall and 10 at a thing
+ * (`p_map.c:951`, `:997`). Doom writes it as a correction to the FRACTION -- `in->frac -
+ * FixedDiv(4*FRACUNIT, attackrange)` -- so the pull-back is in map units and the same at every
+ * range. Spawning the mark at `frac` itself buries it in the surface, where half the sprite's
+ * columns are behind the wall.
+ *
+ * **Still owed on this path:** `P_ShootSpecialLine`, so a shootable switch cannot be shot; and
+ * `P_DamageMobj`'s target switching, so a monster hit by another monster's bullet does not turn
+ * on it.
+ */
+/** `PTR_ShootTraverse`'s two pull-backs, in map units (`p_map.c:951`, `:997`). */
+export const PUFF_WALL_BACKOFF = 4;
+export const PUFF_THING_BACKOFF = 10;
+
+export function lineAttack(world, from, angle, range, slope, damage) {
+  const level = world.level;
+  const sz = shootZ(from);
+  const cosT = Math.cos(angle), sinT = Math.sin(angle);
+  /** Where the mark goes: the ray's own point at a fraction pulled back by `back` map units. */
+  const impact = (frac, back) => {
+    const f = frac - back / range;
+    const along = range * f;
+    return { x: from.x + cosT * along, y: from.y + sinT * along, z: sz + slope * along };
+  };
+  let reach = range;
+  for (const it of pathIntercepts(world, from, angle, range, from)) {
+    const dist = range * it.frac;
+    if (!it.thing) {
+      const L = level.lines[it.line];
+      shootSpecialLine(world, it.line, from);
+      let wall = (L.flags & ML_TWOSIDED) === 0;
+      const [openTop, openBottom] = wall ? [0, 0] : openingOf(level, L);
+      /* A line FLAGGED two-sided with no back side. `P_LineOpening` guards it explicitly
+       * (`openrange = 0` and return) and `PTR_ShootTraverse` cannot reach it, because a
+       * well-formed WAD never sets the flag without the side -- Freedoom's episode one has 0 of
+       * them. It is guarded here rather than left to dereference `sides[-1]`, which is a crash and
+       * not a wrong picture: the engine reads a third party's bytes, so a malformed map must be a
+       * refusal and never an exception. Found by `--control every-line-passes`, which reaches it
+       * by making the one-sided test answer false. */
+      if (!wall && openBottom >= openTop) wall = true;
+      if (!wall) {
+        const fs = level.sectors[level.sides[L.right].sector];
+        const bs = level.sectors[level.sides[L.left].sector];
+        if (fs.floor !== bs.floor && (openBottom - sz) / dist > slope) wall = true;
+        if (!wall && fs.ceil !== bs.ceil && (openTop - sz) / dist < slope) wall = true;
+      }
+      if (!wall) continue;
+      const spot = impact(it.frac, PUFF_WALL_BACKOFF);
+      /* "don't shoot the sky!" (`p_map.c:955-964`). Two separate refusals: a shot that landed ABOVE
+       * a sky ceiling leaves no mark, and so does one on a line whose far side is also sky -- the
+       * "sky hack wall" that fakes an outdoor horizon. Either way the shot stops, which is why this
+       * sits between the wall verdict and the puff and not inside it. */
+      const front = level.sectors[level.sides[L.right].sector];
+      const backIdx = L.left >= 0 ? level.sides[L.left].sector : -1;
+      const back = backIdx >= 0 ? level.sectors[backIdx] : null;
+      const intoSky = front.ceilPic === SKY_FLAT
+        && (spot.z > front.ceil || (back && back.ceilPic === SKY_FLAT));
+      if (!intoSky) {
+        /* The punch's own case: `if (attackrange == MELEERANGE) P_SetMobjState(th, S_PUFF3)`, so a
+         * fist shows the chain's last two frames and does not spark. The range IS the test in the
+         * original -- there is no melee flag on the call. */
+        const at = range === MELEE_RANGE ? 2 : 0;
+        if (spawnSplat(world, "puff", spot.x, spot.y, spot.z, at)) world.stats.puffsOnWalls += 1;
+      }
+      return { hit: false, reach: dist, wall: it.line, sky: intoSky };
+    }
+    const th = it.thing;
+    if (th.health <= 0 || th.phase === MOBJ.GONE) continue;
+    if ((th.z + th.height - sz) / dist < slope) continue;  // shot over the thing
+    if ((th.z - sz) / dist > slope) continue;              // shot under the thing
+    const spot = impact(it.frac, PUFF_THING_BACKOFF);
+    markHit(world, th, spot, damage);
+    if (th === world.player) {
+      const r = damagePlayer(world, th, damage);
+      return { hit: true, at: dist, target: th, player: true, took: r.took, dead: r.dead };
+    }
+    const r = damageMobj(world, th, damage, from);
+    return { hit: true, at: dist, target: th, killed: Boolean(r.killed) };
+  }
+  return { hit: false, reach };
+}
+
+/**
+ * `P_RadiusAttack` and `PIT_RadiusAttack` (`p_map.c:1164-1216`): a splash.
+ *
+ * `splash: 128` sat on the rocket's row and nothing read it, so a rocket was a bullet that took a
+ * while to arrive: a direct hit hurt and a shot into a crowd's feet did nothing (414).
+ *
+ * Three details are the mechanism and all three change the answer:
+ *
+ * 1. **The distance is CHEBYSHEV and not Euclidean.** `dist = dx>dy ? dx : dy` over the absolute
+ *    deltas, so the blast is a SQUARE. A thing 128 units diagonally from a rocket is 128 away by
+ *    this measure and 181 by Euclid -- the difference between taking 0 and taking 53.
+ * 2. **The thing's own radius comes off the distance**, so a wide thing is hit harder than a narrow
+ *    one at the same centre distance.
+ * 3. **The radius IS the damage.** `if (dist >= bombdamage) return true;` -- there is no separate
+ *    range figure, which is why a 128-damage explosion reaches exactly 128 units and why the
+ *    falloff is linear with no constant anywhere.
+ *
+ * The sight test is `P_CheckSight(thing, bombspot)` with the comment "must be in direct path", so a
+ * blast does not go round a corner. The Cyberdemon and the Spider Mastermind take none of it.
+ */
+export function radiusAttack(world, spot, source, damage) {
+  const out = { hit: 0, damage: 0, immune: 0, blind: 0 };
+  const things = world.player ? [world.player, ...world.mobjs] : world.mobjs;
+  for (const th of things) {
+    if (th === spot) continue;
+    if (th.health <= 0 || th.phase === MOBJ.GONE) continue;   // !MF_SHOOTABLE
+    // "Boss spider and cyborg take no damage from concussion." 16 and 7 are their doomednums.
+    if (th.type === 16 || th.type === 7) { out.immune += 1; continue; }
+    const dx = Math.abs(th.x - spot.x), dy = Math.abs(th.y - spot.y);
+    let dist = (dx > dy ? dx : dy) - th.radius;
+    if (dist < 0) dist = 0;
+    if (dist >= damage) continue;
+    if (!sightBetween3D(world.level, th, spot)) { out.blind += 1; continue; }
+    const amount = damage - dist;
+    const r = th === world.player
+      ? damagePlayer(world, th, amount)
+      : damageMobj(world, th, amount, source);
+    out.hit += 1;
+    out.damage += r.took !== undefined ? r.took : amount;
+  }
+  world.stats.splashHits += out.hit;
+  world.stats.splashDamage += out.damage;
+  return out;
 }
 
 /**
@@ -3399,14 +6460,33 @@ export function lineAttack(world, from, angle, range, damage) {
  * still fires is the shape a player cannot see and a counter can. The three figures that matter
  * are counted apart: shots fired, things hit, and things killed.
  */
-export function fireWeapon(world, player) {
+export function fireWeapon(world, player, inChain = false) {
   if (player.health <= 0) return { fired: false, why: "dead" };
+  /* `A_WeaponReady` accepts a press only when the psprite is back in its READY state, and
+   * `A_ReFire` re-enters the chain only from there, so the STATE CHAIN's own tic counts are the
+   * rate of fire -- the pistol's 4+6+4 and the shotgun's 3+7+5+3+3+7+... are the cooldown.
+   *
+   * **This is the one gate and it is deliberately not duplicated in the loop.** A second test
+   * beside the caller would make this one unreachable, and a gate nothing can reach is a gate that
+   * reports the same green whether or not it works (401). */
+  if (player.fireTics > 0 && !inChain) return { fired: false, why: "refire" };
   const w = WEAPONS[player.weapon];
   if (!w) return { fired: false, why: "no such weapon" };
   if (!player.weapons[player.weapon]) return { fired: false, why: "not held" };
   const cost = w.perShot || (w.ammo ? 1 : 0);
-  if (w.ammo && player.ammo[w.ammo] < cost) return { fired: false, why: "out of ammo" };
+  if (w.ammo && player.ammo[w.ammo] < cost) {
+    // `P_FireWeapon` calls `P_CheckAmmo` before it does anything else, so running dry PUTS THE
+    // WEAPON AWAY rather than answering a message for ever.
+    const to = checkAmmo(player);
+    return { fired: false, why: "out of ammo", switchedTo: to };
+  }
   if (w.ammo) player.ammo[w.ammo] -= cost;
+
+  /* `P_FireWeapon` ends with `P_NoiseAlert (player->mo, player->mo)` (445), so the alert is per
+   * SHOT and per weapon -- including the fist, which is in `P_FireWeapon` like everything else.
+   * It is here, after the ammunition is spent and before the shot resolves, because a refused
+   * shot makes no noise: a player out of ammunition does not give their position away. */
+  noiseAlert(world, player, player);
 
   /* The player's own projectiles. `P_FireMissile`, `P_FirePlasma` and `A_FireBFG` all spawn a
    * travelling mobj; tracing them made the rocket launcher a very loud pistol. Aimed at a point
@@ -3420,7 +6500,7 @@ export function fireWeapon(world, player) {
     };
     spawnMissile(world, player, ahead, kind);
     world.stats.shots += 1;
-    player.fireTics = fireTicsOf(player.weapon);
+    if (!inChain) player.fireTics = fireTicsOf(player.weapon);
     player.flashTics = WEAPON_SPRITES[player.weapon]
       ? WEAPON_SPRITES[player.weapon].flashTics : 0;
     return { fired: true, weapon: w.name, pellets: 1, hits: 0, killed: 0, missile: kind };
@@ -3429,14 +6509,26 @@ export function fireWeapon(world, player) {
   const range = w.melee ? FIST_RANGE : ATTACK_RANGE;
   let hits = 0, killed = 0;
   const pellets = w.melee ? 1 : w.shots;
+  /* `P_BulletSlope` is called ONCE per trigger pull, before the pellet loop: `A_FireShotgun` runs
+   * it and then loops seven `P_GunShot`s at the one slope. Running it per pellet would re-aim each
+   * one and turn a spread into seven homing bullets (412). */
+  const aim = bulletSlope(world, player);
   for (let i = 0; i < pellets; i += 1) {
     // The spread is symmetric about the aim, so a single-pellet weapon with a spread still points
     // where the player is looking on average rather than consistently to one side.
     /* `P_GunShot` again, from the player's side: `(P_Random()-P_Random())<<18` for a shotgun
      * pellet and no spread at all for the first shot of an unrefired pistol. `w.spread` is the
      * shift this port keeps per weapon rather than a feel figure. */
-    const off = w.spread ? pRandomSpread(world.rnd) * w.spread : 0;
-    const r = lineAttack(world, player, player.angle + off, range,
+    /* `P_GunShot`: `if (!accurate) angle += (P_Random()-P_Random())<<18;`, where `accurate` is
+     * `!player->refire`. So the FIRST shot of a burst is dead-centre and the rest spray, which is
+     * why a tapped chaingun is a sniper rifle and a held one is not. `A_ReFire` increments the
+     * counter and releasing the trigger resets it.
+     *
+     * The pistol and the chaingun are the two weapons that pass `!player->refire`; the shotgun's
+     * pellets spread on every shot, so its row must not be gated on the counter. */
+    const accurate = w.firstShotAccurate && !player.refire;
+    const off = w.spread && !accurate ? pRandomSpread(world.rnd) * w.spread : 0;
+    const r = lineAttack(world, player, player.angle + off, range, aim.slope,
       rollDamage(world.rnd, w.damage));
     if (r.hit) hits += 1;
     if (r.killed) killed += 1;
@@ -3445,7 +6537,9 @@ export function fireWeapon(world, player) {
   world.stats.shotHits += hits;
   // The gun's animation and its flash. Set here rather than in the key handler so that every
   // route to a shot shows one -- a shot with no flash is the "nothing happened" a player reports.
-  player.fireTics = fireTicsOf(player.weapon);
+  // Re-arming on an in-chain shot would restart the cycle the shot came from, so the chaingun
+  // would never leave its first state.
+  if (!inChain) player.fireTics = fireTicsOf(player.weapon);
   player.flashTics = WEAPON_SPRITES[player.weapon]
     ? WEAPON_SPRITES[player.weapon].flashTics : 0;
   return { fired: true, weapon: w.name, pellets, hits, killed };
@@ -3477,38 +6571,44 @@ export function fireWeapon(world, player) {
  * pistol's rather than every weapon flashing for the same 3 tics.
  */
 export const WEAPON_SPRITES = Object.freeze({
-  // S_PUNCH1..5: the fist, which has no flash.
+  /* S_PUNCH1..5. The frames are `info.c`'s own column: the chain runs 1,2,3,2,1 and frame 0 is
+   * `S_PUNCHUP`/`S_PUNCHDOWN`, so a leading `A` is a state the firing chain never visits. */
   1: Object.freeze({
     gun: "PUNG", flash: null, flashTics: 0,
-    states: Object.freeze([["A", 4], ["B", 4], ["C", 5], ["D", 4], ["C", 5], ["B", 5]]),
+    states: Object.freeze([["B", 4], ["C", 4, 1], ["D", 5], ["C", 4], ["B", 5]]),
   }),
-  // S_PISTOL1..4, and S_PISTOLFLASH at 7 tics.
+  // S_PISTOL1..4, and S_PISTOLFLASH at 7 tics. `A_FirePistol` is on S_PISTOL2.
   2: Object.freeze({
     gun: "PISG", flash: "PISF", flashTics: 7,
-    states: Object.freeze([["A", 4], ["B", 6], ["C", 4], ["B", 5]]),
+    states: Object.freeze([["A", 4], ["B", 6, 1], ["C", 4], ["B", 5]]),
   }),
-  // S_SGUN1..9: the long pump, which is why a shotgun feels slow.
+  // S_SGUN1..9: the long pump, which is why a shotgun feels slow. `A_FireShotgun` is on S_SGUN2.
   3: Object.freeze({
     gun: "SHTG", flash: "SHTF", flashTics: 7,
-    states: Object.freeze([["A", 3], ["A", 7], ["B", 5], ["C", 5], ["D", 4], ["C", 5],
+    states: Object.freeze([["A", 3], ["A", 7, 1], ["B", 5], ["C", 5], ["D", 4], ["C", 5],
       ["B", 5], ["A", 3], ["A", 7]]),
   }),
-  // S_CHAIN1..3: two frames of 4, which is the fastest chain in the game.
+  /* S_CHAIN1..3. **`A_FireCGun` is on BOTH S_CHAIN1 and S_CHAIN2**, so the chaingun puts out two
+   * shots per 8-tic cycle and not one. A chain that fires once per cycle is exactly half the
+   * original's rate, which is the difference between the chaingun and a fast pistol (401). */
   4: Object.freeze({
     gun: "CHGG", flash: "CHGF", flashTics: 5,
-    states: Object.freeze([["A", 4], ["B", 4]]),
+    states: Object.freeze([["A", 4, 1], ["B", 4, 1]]),
   }),
+  // S_MISSILE1..3: `A_FireMissile` is on S_MISSILE2, after `A_GunFlash`'s 8 tics.
   5: Object.freeze({
     gun: "MISG", flash: "MISF", flashTics: 8,
-    states: Object.freeze([["B", 8], ["B", 12], ["B", 0]]),
+    states: Object.freeze([["B", 8], ["B", 12, 1], ["B", 0]]),
   }),
+  // S_PLASMA1..2: `A_FirePlasma` is on the FIRST state, and the 20-tic second is the cooldown.
   6: Object.freeze({
     gun: "PLSG", flash: "PLSF", flashTics: 4,
-    states: Object.freeze([["A", 3], ["B", 20]]),
+    states: Object.freeze([["A", 3, 1], ["B", 20]]),
   }),
+  // S_BFG1..4: `A_FireBFG` is on S_BFG3, after the sound and the flash.
   7: Object.freeze({
     gun: "BFGG", flash: "BFGF", flashTics: 11,
-    states: Object.freeze([["A", 20], ["B", 10], ["B", 10], ["B", 20]]),
+    states: Object.freeze([["A", 20], ["B", 10], ["B", 10, 1], ["B", 20]]),
   }),
 });
 
@@ -3563,19 +6663,59 @@ export function pspriteOrigin(r, player) {
   return (ST_Y - PSPRITE_VISIBLE) + patch.topOffset;
 }
 
-/** Advance the gun's own little state machine by one tic. */
-export function runPsprite(player) {
+/**
+ * The chain's FIRST firing state. `fireWeapon` resolves that one itself -- it is the shot the press
+ * asked for -- so only a LATER firing state is a second shot.
+ *
+ * Without this the pistol fired twice per cycle: `fireWeapon` resolved the press and the chain then
+ * reached `S_PISTOL2` and resolved it again, for 7 shots in 60 tics where the original allows 3.
+ * The chaingun needs the opposite, its first firing state being `S_CHAIN1` at index 0, so the test
+ * cannot be "index 0" either way and has to be the chain's own first.
+ */
+export function firstFiringState(slot) {
+  const w = WEAPON_SPRITES[slot];
+  if (!w) return -1;
+  return w.states.findIndex(([, , fires]) => fires === 1);
+}
+
+/** Which state of its chain the gun is in, and the frame that state draws. `info.c`'s own row. */
+export function gunStateAt(slot, fireTics) {
+  const w = WEAPON_SPRITES[slot];
+  if (!w) return { index: -1, frame: "A", fires: false };
+  let left = fireTicsOf(slot) - fireTics;
+  for (let i = 0; i < w.states.length; i += 1) {
+    const [frame, tics, fires] = w.states[i];
+    if (left < tics || tics === 0) return { index: i, frame, fires: fires === 1 };
+    left -= tics;
+  }
+  return { index: -1, frame: "A", fires: false };
+}
+
+/**
+ * Advance the gun's own state machine by one tic, and fire where the chain says it fires.
+ *
+ * A state's action column is the whole mechanism: `A_FireCGun` sits on both `S_CHAIN1` and
+ * `S_CHAIN2`, so entering the second is a second shot. Without it a cycle produces one shot
+ * however many firing states it has, and the chaingun runs at half its rate (401).
+ *
+ * The FIRST firing state of a cycle is `fireWeapon`'s own shot -- it is what started the chain --
+ * so only a later one fires again, and it does so `inChain`, which spends ammunition and resolves
+ * the shot without re-arming the cycle.
+ */
+export function runPsprite(world, player) {
   if (player.flashTics > 0) player.flashTics -= 1;
   if (player.fireTics <= 0) return;
+  const was = gunStateAt(player.weapon, player.fireTics);
   player.fireTics -= 1;
   const w = WEAPON_SPRITES[player.weapon];
   if (!w) return;
   /* Walk the chain by its own durations rather than by a share of a fixed total: a state with 7
    * tics holds for 7, which is what makes the shotgun's pump read as a pump. */
-  let left = fireTicsOf(player.weapon) - player.fireTics;
-  for (const [frame, tics] of w.states) {
-    if (left < tics || tics === 0) { player.gunFrame = frame; break; }
-    left -= tics;
+  const now = gunStateAt(player.weapon, player.fireTics);
+  player.gunFrame = now.index >= 0 ? now.frame : "A";
+  if (now.fires && now.index > was.index && now.index > firstFiringState(player.weapon)
+    && world) {
+    fireWeapon(world, player, true);
   }
   if (player.fireTics === 0) player.gunFrame = "A";
 }
@@ -3591,6 +6731,9 @@ export function runPsprite(player) {
 export function drawPlayerSprite(r, player, stats) {
   const w = WEAPON_SPRITES[player.weapon];
   if (!w || !player.weapons[player.weapon]) return 0;
+  // `P_DropWeapon` puts the weapon down on death and `A_Lower` ends at `S_NULL`, so a corpse holds
+  // nothing. Drawing it left the gun hanging in the air while the eye sank to the floor.
+  if (player.health <= 0) return 0;
   let drawn = 0;
   const PSPRITE_ORIGIN = pspriteOrigin(r, player);
   const layers = [[w.gun, player.gunFrame || "A", false]];
@@ -3630,8 +6773,10 @@ export function drawPlayerSprite(r, player, stats) {
      *
      * `PSPRITE_ORIGIN` is that `sy`, derived from the frame so the gun's foot still rests on the
      * bar rather than taken from `WEAPONTOP`, which assumes vanilla's 168-row view. */
-    const x0 = Math.round(-patch.leftOffset);
-    const y0 = Math.round(PSPRITE_ORIGIN - patch.topOffset);
+    /* `psp->sx` and `psp->sy`, written once a tic by `weaponSway` and only read here -- the
+     * renderer decides nothing about the gait, as `R_DrawPSprite` decides nothing (434). */
+    const x0 = Math.round(player.psx - patch.leftOffset);
+    const y0 = Math.round(PSPRITE_ORIGIN + player.psy - patch.topOffset);
     // Full brightness for a flash; the room's own light for the gun, read at the player's sector.
     const sec = player.sector >= 0 ? r.level.sectors[player.sector] : null;
     const row = bright ? 0 : wallLightRow(sec ? sec.light : 255, 64);
@@ -3883,11 +7028,30 @@ export const HELD_ACTIONS = Object.freeze([
   "forward", "back", "strafeLeft", "strafeRight", "turnLeft", "turnRight",
 ]);
 
+/**
+ * The buttons, which are held the same way a direction is and do something else entirely with it.
+ *
+ * `BT_ATTACK` is a BIT IN `cmd->buttons`, sampled once a tic by `P_PlayerThink`. It is not an
+ * event, and the difference is the whole of constraint 401: a port that fires on the key event
+ * inherits the keyboard's auto-repeat, and a keyboard repeats only its NEWEST key -- so pressing a
+ * direction stops the chaingun dead, which is what a reader reported. `P_MovePlayer` and
+ * `P_MovePsprites` are separate calls on one tic, so in the original walking cannot interrupt
+ * firing at all.
+ *
+ * Separate from `HELD_ACTIONS` because `thrustHeld` walks that list and hands each row to
+ * `applyAction`, which would try to move the player with the fire key. One list for "is down" and
+ * one for "is a direction" is the distinction; merging them needs a parameter telling the two
+ * cases apart.
+ */
+export const BUTTON_ACTIONS = Object.freeze(["fire"]);
+
 /** Fresh hold state. One entry per holdable action, each with when it was last seen and the
  *  interval observed between repeats. */
 export function makeHolds() {
   const out = { tics: 0, interval: 0, seen: 0 };
-  for (const a of HELD_ACTIONS) out[a] = { at: -1, run: false, down: false };
+  for (const a of [...HELD_ACTIONS, ...BUTTON_ACTIONS]) {
+    out[a] = { at: -1, run: false, down: false };
+  }
   return out;
 }
 
@@ -3949,10 +7113,10 @@ export function holdWindow(holds) {
 export const HOLD_MAX_TICS = 8;
 
 /** Which directions are still held at this tic, with whether each is running. */
-export function heldNow(holds, tic) {
+export function heldNow(holds, tic, actions = HELD_ACTIONS) {
   const window = Math.min(HOLD_MAX_TICS, holdWindow(holds));
   const out = [];
-  for (const a of HELD_ACTIONS) {
+  for (const a of actions) {
     const h = holds[a];
     if (h.at < 0) continue;
     /* A key known to be DOWN is held, full stop. The timed window is the fallback for a window
@@ -3971,12 +7135,48 @@ export function heldNow(holds, tic) {
  * ramping over the half-second a keyboard waits before repeating.
  */
 export function thrustHeld(world, player, holds, tic) {
+  /* `P_PlayerThink`: "if (player->mo->reactiontime) player->mo->reactiontime--; else
+   * P_MovePlayer (player);" (`p_user.c:245-251`). The gate is on `P_MovePlayer` ALONE -- use and
+   * fire are sampled below it and are not refused -- so it belongs here, where this port samples
+   * the directions, and nowhere else. Without it a player arrives from a teleporter already
+   * walking, which is how the original's 18 tics of enforced stillness read as a choice (416). */
+  if (player.reaction > 0) { player.reaction -= 1; return 0; }
   let n = 0;
   for (const [action, run] of heldNow(holds, tic)) {
     applyAction(world, player, action, run);
     n += 1;
   }
   return n;
+}
+
+
+/**
+ * Fire while the button is down, once a tic. `P_PlayerThink`'s `cmd->buttons & BT_ATTACK`.
+ *
+ * The rate is NOT decided here -- `fireWeapon` refuses a shot while the state chain is still
+ * running, and this calls it on every tic the button is held. One gate, in one place, so a control
+ * that breaks it can be seen to bite.
+ *
+ * A `refire` refusal is the normal case and not a dry fire: it is what the other 13 tics of a
+ * pistol cycle answer. Counting it would report a player holding the trigger as having made 60
+ * failed shots in a second, and saying it would put "refire" on the status line for ever.
+ */
+export function fireHeld(world, player, holds, tic) {
+  const held = heldNow(holds, tic, BUTTON_ACTIONS);
+  const down = held.some(([a]) => a === "fire") || Boolean(player.mouseFire);
+  if (!down) {
+    // `A_ReFire`: "player->refire = 0;" the moment the button is not held. Releasing the trigger is
+    // what makes the NEXT first shot accurate again.
+    player.refire = 0;
+    return {};
+  }
+  const shot = fireWeapon(world, player);
+  if (shot.fired) {
+    player.refire += 1;
+    return { fired: 1 };
+  }
+  if (shot.why === "refire") return {};
+  return { dry: 1, said: shot.why };
 }
 
 
@@ -4003,7 +7203,7 @@ export function handleKey(world, player, holds, ev, account) {
 
   /* The held directions come FIRST, because they are the only thing a release means anything to,
    * and the guard that drops a release sits after them. */
-  if (HELD_ACTIONS.includes(action)) {
+  if (HELD_ACTIONS.includes(action) || BUTTON_ACTIONS.includes(action)) {
     if (want.release) {
       if (releaseHold(holds, action)) account.releases += 1;
     } else {
@@ -4018,15 +7218,18 @@ export function handleKey(world, player, holds, ev, account) {
    * would fire each of them twice -- quit, use, fire and a weapon switch. */
   if (want.release) return {};
   if (action === "quit") return { quit: true };
-  if (action === "fire") {
-    account.fires += 1;
-    const shot = fireWeapon(world, player);
-    if (!shot.fired) { account.dryFires += 1; return { said: shot.why }; }
-    return {};
-  }
   if (action === "weapon") {
+    /* `P_PlayerThink`: `if (player->weaponowned[newweapon] && newweapon != player->readyweapon)`.
+     * An unowned slot sets NOTHING. Taking it anyway removed the gun from the screen entirely --
+     * `drawPlayerSprite` refuses a weapon the player does not hold -- and left the status bar
+     * reporting ammunition for a weapon that was never collected. A dead player cannot switch
+     * either: `P_PlayerThink` returns into `P_DeathThink` before it reaches the weapon block. */
+    if (player.health <= 0) return {};
     const slot = weaponSlotFor(ev);
-    if (slot) { player.weapon = slot; account.weaponSwitches += 1; }
+    if (slot && player.weapons[slot] && slot !== player.weapon) {
+      player.weapon = slot;
+      account.weaponSwitches += 1;
+    }
     return {};
   }
   const did = applyAction(world, player, action, want.run);
@@ -4113,6 +7316,23 @@ export const WEAPON_MISSILE = Object.freeze({
 export const MISSILE_Z_OFFSET = 32;
 
 /**
+ * `PIT_CheckThing`'s same-species test, verbatim as three clauses (`p_map.c:303-306`): the same
+ * type, or the Hell Knight and the Baron, which are one species in both directions.
+ *
+ * The pair is transcribed although episode one contains no Hell Knight, because the row costs
+ * nothing and leaving it out would make this a test of what this WAD happens to hold rather than
+ * of what Doom does. 69 is `MT_KNIGHT`'s doomednum and 3003 `MT_BRUISER`'s.
+ */
+export const KNIGHT = 69;
+export const BRUISER = 3003;
+export function sameSpecies(a, b) {
+  if (a === b) return true;
+  if (a === KNIGHT && b === BRUISER) return true;
+  if (a === BRUISER && b === KNIGHT) return true;
+  return false;
+}
+
+/**
  * `P_SpawnMissile`: a mobj aimed from one thing at another.
  *
  * The vertical momentum is the height difference over the TRAVEL TIME rather than an angle, which
@@ -4125,7 +7345,8 @@ export function spawnMissile(world, source, target, kind) {
   const dx = target.x - source.x;
   const dy = target.y - source.y;
   const angle = Math.atan2(dy, dx);
-  const dist = Math.max(1, Math.hypot(dx, dy));
+  // `P_SpawnMissile`: `dist = P_AproxDistance (dest->x - source->x, ...)` (`p_mobj.c:917`).
+  const dist = Math.max(1, aproxDistance(dx, dy));
   const z = source.z + MISSILE_Z_OFFSET;
   const missile = {
     kind, info, owner: source,
@@ -4143,6 +7364,8 @@ export function spawnMissile(world, source, target, kind) {
     exploding: false,
     sector: sectorAt(world.level, source.x, source.y),
     monster: false,
+    // `MF_MISSILE`. Read by `teleportThing`, whose first test is "don't teleport missiles" (416).
+    missile: true,
     float: false,
     dropoff: false,
     floorZ: 0,
@@ -4164,6 +7387,14 @@ export function explodeMissile(world, m) {
   m.frame = m.info.death[0];
   m.tics = m.info.deathTics;
   world.stats.missileHits += 1;
+  /* `A_Explode` on the first frame of the explosion chain -- `S_EXPLODE1` in `info.c:263` -- and
+   * not on impact. The splash therefore lands when the explosion is DRAWN, which is the tic a
+   * player sees it, and a missile whose death chain is skipped does no splash at all (414).
+   *
+   * `A_Explode` passes a flat 128 and never the missile's own field: `P_RadiusAttack(thingy,
+   * thingy->target, 128)`. The row's `splash` is the port's record of WHICH missiles explode, so it
+   * is read as a flag and the figure beside it is the original's constant. */
+  if (m.info.splash) radiusAttack(world, m, m.owner || null, m.info.splash);
 }
 
 /** Which sprite a missile is drawn from this tic: the flight chain, or the explosion's own. */
@@ -4209,21 +7440,84 @@ export function runMissiles(world) {
         m.z += m.momz;
         m.sector = sectorAt(world.level, m.x, m.y);
 
+        /* `P_ZMovement`'s two missile branches (`p_mobj.c:283-290` and `p_mobj.c:330-347`): a
+         * missile that reaches the floor or the ceiling explodes THERE, at the plane, and
+         * `P_ZMovement` then returns without looking at anything else.
+         *
+         * `momz` was integrated and never read against a plane, so the whole vertical half of a
+         * missile's flight had no consequence: a rocket fired down a stairwell went on through the
+         * floor to the edge of the map, and the `momz` a fireball carries to reach a target on a
+         * lower floor kept it descending past the target for the rest of its life. */
+        if (m.sector >= 0) {
+          const sec = world.level.sectors[m.sector];
+          m.floorZ = sec.floor;
+          m.ceilZ = sec.ceil;
+          if (m.z <= m.floorZ) {
+            m.z = m.floorZ;
+            world.stats.missilesOnFloor += 1;
+            explodeMissile(world, m);
+          } else if (m.z + m.height > m.ceilZ) {
+            m.z = m.ceilZ - m.height;
+            world.stats.missilesOnCeiling += 1;
+            explodeMissile(world, m);
+          }
+        }
+
         /* A thing. `PIT_CheckThing` refuses the owner and every other missile, which is why a
-         * baron's fireball does not detonate on the baron's own face as it leaves. */
+         * baron's fireball does not detonate on the baron's own face as it leaves.
+         *
+         * `stopped` is the outcome the port had no room for: `PIT_CheckThing` returns false for a
+         * thing it does no damage to, and the caller explodes the missile on it anyway. Two of its
+         * clauses end that way, and folding either into `struck` would make a harmless detonation
+         * deal a rocket's damage. */
         let struck = null;
-        for (const mo of world.mobjs) {
-          if (mo === m.owner || mo.health <= 0 || mo.phase === MOBJ.GONE) continue;
-          const reach = mo.radius + m.radius;
-          if (Math.abs(mo.x - m.x) >= reach || Math.abs(mo.y - m.y) >= reach) continue;
-          struck = mo;
-          break;
+        let stopped = null;
+        if (!m.exploding) {
+          for (const mo of world.mobjs) {
+            if (mo === m.owner || mo.health <= 0 || mo.phase === MOBJ.GONE) continue;
+            const reach = mo.radius + m.radius;
+            if (Math.abs(mo.x - m.x) >= reach || Math.abs(mo.y - m.y) >= reach) continue;
+            /* `see if it went over / under` (`p_map.c:291-297`). This is the clause that makes a
+             * missile's `z` mean anything to a thing, and without it a fireball aimed along a
+             * corridor detonated on a monster standing in a pit 200 units below it. */
+            if (m.z > mo.z + mo.height) { world.stats.missilesOverhead += 1; continue; }
+            if (m.z + m.height < mo.z) { world.stats.missilesUnderneath += 1; continue; }
+            /* The same-species clause (`p_map.c:299-315`). A monster's missile explodes on another
+             * of its own kind and does NO damage, which is most of why a crowd of imps does not
+             * wipe itself out in a crossfire. The shooter itself is passed through, and that half
+             * is the `mo === m.owner` test above. A player is excepted by name: "Let players
+             * missile other players." */
+            if (m.owner && mo !== world.player && sameSpecies(m.owner.type, mo.type)) {
+              stopped = mo;
+              world.stats.missilesOnKin += 1;
+              break;
+            }
+            struck = mo;
+            break;
+          }
         }
         const p = world.player;
-        if (!struck && p && p !== m.owner && p.health > 0) {
+        if (!struck && !stopped && !m.exploding && p && p !== m.owner && p.health > 0) {
           const reach = p.radius + m.radius;
-          if (Math.abs(p.x - m.x) < reach && Math.abs(p.y - m.y) < reach) struck = p;
+          if (Math.abs(p.x - m.x) < reach && Math.abs(p.y - m.y) < reach
+            && m.z <= p.z + p.height && m.z + m.height >= p.z) struck = p;
         }
+        /* `return !(thing->flags & MF_SOLID)` for a thing that is not shootable
+         * (`p_map.c:317-321`).
+         * Every mobj in `world.mobjs` has a `MONSTERS` row and so is shootable; the unshootable
+         * solid things are the map's own furniture, which lives in `world.solids`. A rocket passed
+         * through every column, tree and lamp in the game. */
+        if (!struck && !stopped && !m.exploding) {
+          for (const f of world.solids) {
+            const reach = f.radius + m.radius;
+            if (Math.abs(f.x - m.x) >= reach || Math.abs(f.y - m.y) >= reach) continue;
+            if (m.z > f.z + f.height || m.z + m.height < f.z) continue;
+            stopped = f;
+            world.stats.missilesOnFurniture += 1;
+            break;
+          }
+        }
+        if (stopped) explodeMissile(world, m);
         if (struck) {
           // `(P_Random()%8+1)*damage`, which is `PIT_CheckThing`'s own roll.
           const dmg = ((pRandom(world.rnd) % 8) + 1) * m.info.damage;
@@ -4235,7 +7529,10 @@ export function runMissiles(world) {
             world.stats.hits += 1;
             world.stats.damage += r.took;
           } else {
-            damageMobj(world, struck, dmg);
+            /* `P_DamageMobj (thing, tmthing, tmthing->target, ...)`: the source is the missile's
+             * OWNER and not the missile, so a fireball turns its target on the monster that threw
+             * it rather than on a projectile that no longer exists. */
+            damageMobj(world, struck, dmg, m.owner);
           }
           explodeMissile(world, m);
         }
@@ -4257,6 +7554,157 @@ export function runMissiles(world) {
   }
   world.missiles = keep;
   return world.missiles.length;
+}
+
+/**
+ * `MT_PUFF` and `MT_BLOOD` (`info.c:2070-2119`), and the four states of each
+ * (`info.c:226-232`): the mark a bullet leaves where it landed.
+ *
+ * Until this existed a shot was invisible -- the damage landed, the monster flinched, and nothing
+ * at all appeared at the impact. A reader firing at a wall got no feedback whatever, which was a
+ * direct report.
+ *
+ * `run` is the state chain's FRAME LETTERS in state order, which is not sprite order for blood:
+ * `S_BLOOD1` is frame 2 and `S_BLOOD3` is frame 0, so the drop shrinks. Writing the sprite's own
+ * order here would run it backwards, growing, which still draws.
+ *
+ * `fullAt` is the ONE state with `FF_FULLBRIGHT`: `S_PUFF1`'s frame is written `32768` in
+ * `info.c`, the high bit, and no other puff or blood state has it. So a puff's first frame is its
+ * own light and its other three are lit by the room -- which is why this is a step index and not a
+ * per-kind flag. `-1` is "no state in this chain is fullbright".
+ *
+ * `gravity` is the absence of `MF_NOGRAVITY`: a puff rises forever at one unit a tic and expires in
+ * the air, a blood drop is thrown up at two and falls. Both carry `MF_NOBLOCKMAP`, so neither is in
+ * the blockmap and neither collides with anything -- `runSplats` has no collision pass at all.
+ */
+export const SPLATS = Object.freeze({
+  // S_PUFF1..S_PUFF4, four tics each, momz = FRACUNIT, MF_NOBLOCKMAP|MF_NOGRAVITY.
+  puff: Object.freeze({
+    spr: "PUFF", run: "ABCD", tics: 4, momz: 1, gravity: false, fullAt: 0,
+    radius: 20, height: 16,
+  }),
+  // S_BLOOD1..S_BLOOD3, eight tics each, momz = FRACUNIT*2, MF_NOBLOCKMAP (so it falls).
+  blood: Object.freeze({
+    spr: "BLUD", run: "CBA", tics: 8, momz: 2, gravity: true, fullAt: -1,
+    radius: 20, height: 16,
+  }),
+});
+
+/** The vertical jitter both spawners open with: `z += ((P_Random()-P_Random())<<10)`. A shift of
+ *  ten on a fixed-point z is a sixty-fourth of a unit per count, so the spread is +/-3.98 units.
+ *  Derived from the shift rather than written as 64, which is what makes it the original's. */
+export const SPLAT_Z_SHIFT = 1 << 10;
+export function splatJitter(rnd) {
+  return (pRandomSpread(rnd) * SPLAT_Z_SHIFT) / 65536;
+}
+
+/**
+ * `P_SpawnPuff` (`p_mobj.c:811-831`) and `P_SpawnBlood` (`p_mobj.c:838-858`), which are one
+ * function with three differences: the kind, the upward momentum, and where in the chain it starts.
+ *
+ * **The start is the whole of the damage and melee behaviour.** A punch enters at `S_PUFF3`, so it
+ * shows two frames and not four -- "don't make punches spark on the wall", the original's own
+ * comment. Blood enters at `S_BLOOD2` for 9 to 12 damage and `S_BLOOD3` under 9, so a pellet leaves
+ * a smaller mark than a rocket. Starting every one at the head is the obvious shape and it loses
+ * both, with a picture that looks correct in each individual case.
+ *
+ * `tics -= P_Random()&3` with a floor of 1 is the spawner's third read, after the jitter's two. The
+ * order matters: it is one sequence, so a port that jitters with one read desynchronises every
+ * later roll in the game.
+ */
+export function spawnSplat(world, kind, x, y, z, step = 0) {
+  const info = SPLATS[kind];
+  if (!info) return null;
+  const sector = sectorAt(world.level, x, y);
+  if (sector < 0) return null;
+  const sec = world.level.sectors[sector];
+  const at = Math.max(0, Math.min(info.run.length - 1, step));
+  let tics = info.tics - (pRandom(world.rnd) & 3);
+  if (tics < 1) tics = 1;
+  const splat = {
+    kind, info, sector,
+    x, y, z: z + splatJitter(world.rnd),
+    radius: info.radius, height: info.height,
+    momz: info.momz,
+    noGravity: !info.gravity,
+    float: false, target: null,
+    floorZ: sec.floor, ceilZ: sec.ceil,
+    step: at, frame: info.run[at], tics,
+  };
+  world.splats.push(splat);
+  return splat;
+}
+
+/**
+ * One tic of every splat: let its height run, age its chain, drop it at `S_NULL`.
+ *
+ * The height goes through `zMovement` and not through a local `z += momz`, because a blood drop
+ * landing is `P_ZMovement`'s floor clause and a puff stopping under a low ceiling is its ceiling
+ * clause -- a second integrator here would be a second copy of both, and the `--control`s that
+ * patch `zMovement` would not reach it.
+ *
+ * `P_MobjThinker`'s own gate applies: a thing at rest on the floor with no momentum is not
+ * integrated, which is what a landed blood drop is for most of its life.
+ */
+export function runSplats(world) {
+  const keep = [];
+  for (const s of world.splats) {
+    if (s.z !== s.floorZ || s.momz) zMovement(world, s);
+    s.tics -= 1;
+    if (s.tics <= 0) {
+      s.step += 1;
+      if (s.step >= s.info.run.length) {   // S_NULL: `P_RemoveMobj`
+        world.stats.splatsSpent += 1;
+        continue;
+      }
+      s.frame = s.info.run[s.step];
+      s.tics = s.info.tics;
+    }
+    keep.push(s);
+  }
+  world.splats = keep;
+  return world.splats.length;
+}
+
+/** Whether a splat's current state is the fullbright one. A step and not a flag, because
+ *  `FF_FULLBRIGHT` is set on `S_PUFF1` alone and cleared on the three states after it. */
+export function splatIsFull(s) {
+  return s.step === s.info.fullAt;
+}
+
+/**
+ * `P_SpawnBlood`'s damage thresholds (`p_mobj.c:855-857`), as the state the chain starts at.
+ *
+ * Three bands and not a scale: 13 and up starts at `S_BLOOD1` and shows all three frames, 9 to 12
+ * starts at `S_BLOOD2`, under 9 at `S_BLOOD3` and shows one. So a shotgun pellet leaves the
+ * smallest mark in the game and a rocket's direct hit the largest, off the same three sprites.
+ */
+export const BLOOD_BIG_AT = 13;
+export const BLOOD_MID_AT = 9;
+export function bloodStepFor(damage) {
+  if (damage >= BLOOD_BIG_AT) return 0;
+  if (damage >= BLOOD_MID_AT) return 1;
+  return 2;
+}
+
+/**
+ * `PTR_ShootTraverse`'s thing branch (`p_map.c:1003-1008`): "Spawn bullet puffs or blod spots,
+ * depending on target type."
+ *
+ * The test is `MF_NOBLOOD`, which in episode one is the exploding barrel alone. A port that drew
+ * blood on everything shootable is right about every monster and wrong about the one thing a reader
+ * shoots deliberately, so the two are counted apart as well as drawn apart.
+ */
+export function markHit(world, th, spot, damage) {
+  const info = th.info || MONSTERS[th.type];
+  if (info && info.noBlood) {
+    if (spawnSplat(world, "puff", spot.x, spot.y, spot.z, 0)) world.stats.puffsOnThings += 1;
+    return "puff";
+  }
+  if (spawnSplat(world, "blood", spot.x, spot.y, spot.z, bloodStepFor(damage))) {
+    world.stats.bloodDrops += 1;
+  }
+  return "blood";
 }
 
 
@@ -4476,6 +7924,16 @@ export function applyAction(world, player, action, run = false) {
     const r = useLines(world, player);
     return { used: 1, fired: r.fired ? 1 : 0, why: r.why || "" };
   }
+  /* `P_MovePlayer`: "Do not let the player control movement if not onground."
+   *     onground = (player->mo->z <= player->mo->floorz);
+   *     if (cmd->forwardmove && onground) P_Thrust (...);
+   * A falling player keeps the momentum they left with and gains none, so a step off a ledge is
+   * committed the moment it is taken. The turn is NOT gated -- Doom lets a player look around in
+   * mid-air, and the gate is on the two thrusts only (431). */
+  if (MOVE_VECTORS[action] && player.z > player.floorZ) {
+    world.stats.thrustsRefusedInTheAir += 1;
+    return { refused: 1, airborne: 1 };
+  }
   let dx = 0, dy = 0;
   /* The four directions as DATA: `[forward, strafe]` in the player's own frame, scaled by the
    * distance that direction travels. Written as four branches it was four copies of one rotation,
@@ -4511,7 +7969,7 @@ export function moveWithMomentum(world, player) {
     return { moved: 0, slid: 0, refused: 0, crossed: 0 };
   }
   const ox = player.x, oy = player.y;
-  const how = slideMove(lvl, player, mx, my);
+  const how = slideMove(lvl, player, mx, my, world);
   if (how === "none") {
     player.momx = 0; player.momy = 0;
     return { moved: 0, slid: 0, refused: 1, crossed: 0 };
@@ -4635,7 +8093,7 @@ export function applyMotion(world, player, motion) {
     const dx = cos * fwd + sin * side;
     const dy = sin * fwd - cos * side;
     const ox = player.x, oy = player.y;
-    const how = slideMove(lvl, player, dx, dy);
+    const how = slideMove(lvl, player, dx, dy, world);
     if (how === "none") refused = 1;
     else {
       moved = 1;
@@ -4697,14 +8155,109 @@ export const WEAPON_AMMO = Object.freeze([
 export const DEAD_VIEW_HEIGHT = 6;
 export const DEATH_SINK_PER_TIC = 1;
 
-/** The eye's height this tic, sinking towards `DEAD_VIEW_HEIGHT` while the player is dead. */
-export function viewHeightOf(player) {
-  if (player.health > 0) return VIEW_HEIGHT;
-  if (player.viewZ === undefined) player.viewZ = VIEW_HEIGHT;
-  if (player.viewZ > DEAD_VIEW_HEIGHT) {
-    player.viewZ = Math.max(DEAD_VIEW_HEIGHT, player.viewZ - DEATH_SINK_PER_TIC);
+/**
+ * `P_CalcHeight` (`p_user.c:76-143`): where the eye is this tic.
+ *
+ * Before this the eye rode at a constant 41 units and never moved, so a step up was a jump cut, a
+ * hard landing had no squat, and walking had no bob at all -- three of the things that make Doom
+ * read as Doom, absent with nothing raising an error. The renderer was handed `z + VIEW_HEIGHT`
+ * and had no way to know.
+ *
+ * **`bob` is computed before the airborne test and not after it.** The comment in the original says
+ * why: it "needs to be calculated for gun swing even if not on ground". A port that skips the whole
+ * function in mid-air freezes the gun.
+ *
+ * **The airborne branch computes a ceiling clamp and then discards it.** `p_user.c:99-105` sets
+ * `viewz` from `VIEWHEIGHT`, clamps it to `ceilingz-4`, and then OVERWRITES it with
+ * `z + viewheight` without clamping again. That is the original's own behaviour, dead store and
+ * all, and it is transcribed rather than tidied: tidying it would hold the eye below a ceiling in
+ * mid-air where Doom does not, which is a difference a reader jumping under a low ceiling sees.
+ *
+ * **The low clamp restarts the climb.** At `VIEWHEIGHT/2` a non-positive `deltaviewheight` is
+ * forced to 1, so an eye driven to the floor by a deep step always comes back up. Without it a
+ * large enough step parks the eye at half height for the rest of the level.
+ */
+export function calcHeight(world, player, onground) {
+  // "Regular movement bobbing", capped. The squared speed, quartered.
+  player.bob = Math.min(MAXBOB, (player.momx * player.momx + player.momy * player.momy) / 4);
+
+  if (!onground) {
+    player.viewz = player.z + player.viewheight;
+    return player.viewz;
   }
-  return player.viewZ;
+
+  const angle = (BOB_PER_TIC * world.tics) & (BOB_FINEANGLES - 1);
+  const bob = (player.bob / 2) * Math.sin((2 * Math.PI * angle) / BOB_FINEANGLES);
+
+  // `PST_LIVE`. A dead player's viewheight is driven by `deathView` instead, and not by this.
+  if (player.health > 0) {
+    player.viewheight += player.deltaviewheight;
+    if (player.viewheight > VIEW_HEIGHT) {
+      player.viewheight = VIEW_HEIGHT;
+      player.deltaviewheight = 0;
+    }
+    if (player.viewheight < VIEW_HEIGHT / 2) {
+      player.viewheight = VIEW_HEIGHT / 2;
+      if (player.deltaviewheight <= 0) player.deltaviewheight = 1;
+    }
+    if (player.deltaviewheight) {
+      player.deltaviewheight += DELTA_VIEW_STEP;
+      /* `if (!player->deltaviewheight) player->deltaviewheight = 1;` -- an EXACT zero test, which
+       * the step can produce from exactly -0.25. Without it a climb that lands on zero mid-flight
+       * stops there, leaving the eye low with nothing to restart it. */
+      if (!player.deltaviewheight) player.deltaviewheight = 1;
+    }
+  }
+
+  player.viewz = player.z + player.viewheight + bob;
+  const cap = player.ceilZ - VIEW_CEILING_GAP;
+  if (player.viewz > cap) player.viewz = cap;
+  return player.viewz;
+}
+
+/**
+ * `A_WeaponReady`'s sway (`p_pspr.c:330-333`): where the gun is this tic.
+ *
+ * **It is the READY state's action, so a firing weapon holds its last offsets.** That is not an
+ * optimisation and it is visible: a gun frozen mid-recoil does not sway, which is what makes a
+ * burst look like a burst rather than a walk. The guard is `fireTics`, the port's own name for the
+ * state chain still running.
+ *
+ * `psy` is returned as a DELTA from the psprite origin rather than as vanilla's absolute
+ * `WEAPONTOP + ...`, because `pspriteOrigin` derives this port's rest row from the FRAME -- the
+ * view here is 200 rows with the bar drawn over it, not vanilla's 168 with the bar below. Adding
+ * `WEAPONTOP` on top of a frame-derived origin would hang the gun 32 rows lower than its own
+ * anchor and is the shape of the defect that first put the hand across half the screen.
+ */
+export function weaponSway(world, player) {
+  if (player.fireTics > 0) return { sx: player.psx, sy: player.psy };
+  const angle = (WEAPON_SWAY_PER_TIC * world.tics) & (BOB_FINEANGLES - 1);
+  player.psx = WEAPON_REST_SX + player.bob * Math.cos((2 * Math.PI * angle) / BOB_FINEANGLES);
+  /* `angle &= FINEANGLES/2-1` BEFORE the sine, and the mask is the figure-eight. Folding the full
+   * turn into the table's first half makes the dip twice as frequent as the sweep and never
+   * negative, so the gun drops from rest and does not rise above it. */
+  const half = angle & (BOB_FINEANGLES / 2 - 1);
+  player.psy = player.bob * Math.sin((2 * Math.PI * half) / BOB_FINEANGLES);
+  return { sx: player.psx, sy: player.psy };
+}
+
+/**
+ * `P_DeathThink`'s view half (`p_user.c:181-190`): the eye SINKS, it does not drop.
+ *
+ * Doom lowers `viewheight` by one unit a tic until it reaches 6, so dying is a second-long fall to
+ * the floor rather than a cut. This held 6 as a constant and swapped to it in one frame, which is
+ * the difference between a death and a death animation -- and was labelled a simplification rather
+ * than transcribed. `docs/PRACTICES.md` P21.
+ *
+ * It lowers the SAME `viewheight` the living path integrates and then calls `P_CalcHeight`, so a
+ * dead player still bobs with whatever momentum is left and is still held below a ceiling. Zeroing
+ * `deltaviewheight` is what stops the living climb fighting the sink.
+ */
+export function deathView(world, player) {
+  if (player.viewheight > DEAD_VIEW_HEIGHT) player.viewheight -= DEATH_SINK_PER_TIC;
+  if (player.viewheight < DEAD_VIEW_HEIGHT) player.viewheight = DEAD_VIEW_HEIGHT;
+  player.deltaviewheight = 0;
+  return calcHeight(world, player, player.z <= player.floorZ);
 }
 
 /** The status line's text, as one definition. A check predicting how many ops it costs must read
@@ -4800,6 +8353,16 @@ export async function run(env) {
     startX: 0, startY: 0, startAng: 0, camX: 0, camY: 0, camAng: 0,
     keys: 0, unknownKeys: 0, moves: 0, slides: 0, refusedMoves: 0, uses: 0, usesFired: 0,
     crossed: 0, tics: 0, thinkersPeak: 0, resizes: 0, refusals: 0,
+    /* The vertical half (431). `playerFallTics` is the one figure that separates a player who
+     * FELL off a ledge from one who was put at the bottom of it: before `P_ZMovement` existed both
+     * read the same on every other count, the arrival being instantaneous. */
+    playerFallTics: 0, playerLandings: 0, thrustsRefusedInTheAir: 0,
+    /* The eye's half (433), counted apart from the body's. `viewStepUps` and `viewSquats` are the
+     * two events `zMovement` reports and `calcHeight` eases, and `viewBobPeak` is the walk cycle's
+     * own amplitude -- which is zero for a player who never moved and for a port with no bob at
+     * all, so it is the one reading that separates those two. */
+    viewStepUps: 0, viewSquats: 0, viewBobPeak: 0,
+    gunSwayPeak: 0,
     /* The controls, counted apart from each other so a dead one is visible as a zero. `runSteps`
      * and `strafeSteps` are the two modifiers constraint 393 is about, and `pointers` against
      * `mouseTurns` separates "the mouse reaches this program" from "the mouse moves the player":
@@ -4809,6 +8372,9 @@ export async function run(env) {
      * floor, so a stimpack at full health is a refusal that is CORRECT, and the two are counted
      * apart because an engine that always collects looks identical on `pickups` alone. */
     pickups: 0, pickupsRefused: 0, powerups: 0,
+    // Damage the FLOOR did, counted apart from a monster's: a reader losing health in an empty
+    // room needs the two to be separable (413).
+    floorDamage: 0,
     health: 0, armor: 0, weapon: 0, bullets: 0, keysHeld: 0,
     /* The fight. `dryFires` is a pull with no ammunition, counted apart from `fires` because a gun
      * that clicks and a gun that shoots are the same gesture and only the counter tells them
@@ -4954,7 +8520,11 @@ export async function run(env) {
               if ((ev.mods >>> 0) & WPTR_LEAVE) { lastPointer = null; continue; }
               const m = pointerIntent(lastPointer, ev);
               lastPointer = m.at;
-              if (m.fire) account.fires += 1;
+              /* `G_BuildTiccmd`: `if (gamekeydown[key_fire] || mousebuttons[mousebfire]) cmd->
+               * buttons |= BT_ATTACK;` -- one bit, two inputs. Counting the click and firing
+               * nothing made a documented binding that does visibly nothing, which this repo
+               * names as the defect rather than a gap. */
+              player.mouseFire = m.fire ? 1 : 0;
               if (m.turn || m.walk || m.side) {
                 const did = applyMotion(world, player, m);
                 account.mouseTurns += did.turned;
@@ -4979,8 +8549,18 @@ export async function run(env) {
     // One tic of the world per frame: the pace IS Doom's tic, which is what `INTERVAL_MS_DEFAULT`
     // being 28 ms means. A door that took 62 tics to open takes 62 frames.
     const live = runTic(world);
-    runPsprite(player);
+    runPsprite(world, player);
+    // `P_PlayerThink`'s counters, once a tic like the psprite and for the same reason.
+    tickPowers(player);
     account.thrusts += thrustHeld(world, player, holds, account.tics);
+    /* The trigger, sampled once a tic like the directions and for the same reason (401). Beside
+     * the thrust and not inside it: `P_MovePlayer` and `P_MovePsprites` are two calls. */
+    {
+      const shot = fireHeld(world, player, holds, account.tics);
+      account.fires += shot.fired || 0;
+      account.dryFires += shot.dry || 0;
+      if (shot.said) { said = shot.said; saidAt = account.tics; }
+    }
     /* The player's own move, once a tic and not once a key. Every press this frame has already
      * added to the velocity, so two keys add up where before the second overwrote nothing and the
      * frame moved twice as far in one jump. */
@@ -4993,7 +8573,7 @@ export async function run(env) {
     /* Collected once a tic and not once a move, because a lift can carry an item to the player and
      * because a mouse and a key both move them: a pickup hung off either input would be two call
      * sites deciding the same thing. */
-    for (const got of touchThings(level, player)) {
+    for (const got of touchThings(level, player, world.drops)) {
       if (got.refused) { account.pickupsRefused += 1; continue; }
       account.pickups += 1;
       if (got.inert) account.powerups += 1;
@@ -5007,21 +8587,63 @@ export async function run(env) {
     if (stand && stand.blockedBy < 0) {
       player.floorZ = stand.floorZ;
       player.ceilZ = stand.ceilZ;
-      player.z = stand.floorZ;
       player.sector = stand.sector;
     }
+    /* ...and then the player FALLS the rest of the way, rather than being put on the floor. This
+     * assignment was `player.z = stand.floorZ` and was the player's half of the teleporting step
+     * (431). `P_PlayerThink` runs `P_MobjThinker` on the player's own mobj, so the gate is the
+     * same one the monsters get. */
+    if (player.z !== player.floorZ || player.momz) {
+      const fell = zMovement(world, player);
+      if (fell.fell) account.playerFallTics += 1;
+      if (fell.landed && fell.hardLanding) account.playerLandings += 1;
+      /* The VIEW's half of the same two events is applied by `zMovement` itself, where
+       * `p_mobj.c:251-257` and `:306` write it. Only the counting is here: applying it in this
+       * loop would be a second copy of the expression, and one no control that patches
+       * `zMovement` could reach (433). */
+      if (fell.stepUp) account.viewStepUps += 1;
+      if (fell.hardLanding) account.viewSquats += 1;
+    }
+    // `applyAction` is the one place a thrust is refused, so the count is read off the world's
+    // own tally rather than summed from every call site.
+    account.thrustsRefusedInTheAir = world.stats.thrustsRefusedInTheAir;
+    /* `P_PlayerThink`'s own order: the move, then `P_CalcHeight`, then the special sector
+     * (`p_user.c:272-275`). AFTER the re-read above and not before it, because the function's first
+     * test is `player->mo->z != sector->floorheight` -- asking it against last tic's floor answers
+     * about the sector the player has left (413). */
+    if (player.health > 0) {
+      const slime = playerInSpecialSector(world, player);
+      if (slime.hurt) account.floorDamage += slime.hurt;
+      if (slime.secret) { said = "A secret is revealed!"; saidAt = account.tics; }
+    }
+
+    /* `P_PlayerThink` branches here: a living player gets `P_MovePlayer` then `P_CalcHeight`, a
+     * dead one gets `P_DeathThink`, which sinks the eye and then calls `P_CalcHeight` itself. Both
+     * leave the answer on `player.viewz`, so the renderer reads one field (433). */
+    const eye = player.health > 0
+      ? calcHeight(world, player, player.z <= player.floorZ)
+      : deathView(world, player);
+    account.viewBobPeak = Math.max(account.viewBobPeak, player.bob);
+    /* `P_MovePsprites`, which `P_PlayerThink` runs AFTER `P_CalcHeight` -- the sway reads the
+     * `bob` that call just computed, so the order is load-bearing and not alphabetical (434). */
+    weaponSway(world, player);
+    account.gunSwayPeak = Math.max(account.gunSwayPeak, Math.abs(player.psx - WEAPON_REST_SX));
 
     const a = performance.now();
     const st = renderFrame(r, {
       x: player.x, y: player.y, angle: player.angle,
-      // The eye sinks to the floor on death, which is the one thing a player SEES happen to them.
-      // `viewHeightOf` advances it a unit a tic, as `P_DeathThink` does.
-      z: player.z + viewHeightOf(player),
+      z: eye,
       // The gun is drawn from the player, so the view carries it rather than the renderer
       // holding a reference: a renderer that kept one could draw a stale weapon. The missiles
       // ride the same way, for the same reason.
       player,
       missiles: world.missiles,
+      // The marks a bullet left, which is the only thing a shot at a wall puts on screen (436).
+      splats: world.splats,
+      // The live monsters, so each is drawn where it is rather than where it was placed (398).
+      mobjs: world.mobjs,
+      // What dead monsters left on the floor, drawn beside the level's own things (430).
+      drops: world.drops,
     });
     account.segs += st.segs;
     account.subsDrawn += st.subsectors;

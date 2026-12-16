@@ -170,6 +170,30 @@ class FakeFs {
     return 0;
   }
 
+  /**
+   * A SYMLINK, because the Bin's origin record IS one (309) and `files` reaches for it on every
+   * delete. This fake had neither verb, so the moment the rig stopped throwing on its own
+   * unawaited Promise (409) the program threw instead: `env.fs.symlink is not a function`.
+   *
+   * It STORES THE TARGET VERBATIM and applies no `NAME_MAX` to it, which is the real filesystem's
+   * behaviour and the reason an origin is a link rather than a file of bytes.
+   */
+  symlink(target, path) {
+    const p = norm(path);
+    if (this.frozen(p)) return -E.EROFS;
+    if (this.nodes.has(p)) return -E.EEXIST;
+    if (!this.nodes.has(parentOf(p))) return -E.ENOENT;
+    this.nodes.set(p, { type: "link", target: String(target) });
+    return 0;
+  }
+
+  readlink(path) {
+    const n = this.nodes.get(norm(path));
+    if (!n) return -E.ENOENT;
+    if (n.type !== "link") return -E.EINVAL;
+    return n.target;
+  }
+
   /** CLOBBERS AN OCCUPIED DESTINATION, which is `rename(2)`'s contract and `src/fs/vfs.mjs`'s
    *  behaviour. A fake that refused here would make the program's own pre-check untestable. */
   rename(from, to) {
@@ -386,7 +410,7 @@ const itemEvent = (index, flags = 0) => ({
 /** Run `files` with a scripted event stream. `S` is 1 for the whole run — no `WEV_CLIENT` is
  *  delivered — so a CSS pixel and a surface pixel are the same number and a press can be aimed with
  *  `FILES_METRICS.rowMid` directly. The dpr case is the browser page's, where a real ratio exists. */
-function drive(fs, data, argv, script, opts = {}) {
+async function drive(fs, data, argv, script, opts = {}) {
   const out = [];
   const win = new FakeWin(script, opts);
   const env = {
@@ -401,11 +425,15 @@ function drive(fs, data, argv, script, opts = {}) {
     std,
     write: (fd, bytes) => { out.push(std.text(bytes)); return bytes.length; },
   };
-  const account = runFiles(env);
+  /* AWAITED. `files.run` is `async`, so this returned a Promise and every `account.rows` read
+   * as undefined: the rig threw on its first clause (409). */
+  const account = await runFiles(env);
   return { account, win, stdout: out.join("") };
 }
 
 const HOME = "/home/nchafy";
+/** The Bin, asked for by the program's own metrics rather than spelled here (`FILES_METRICS`). */
+const BIN_DIR = FILES_METRICS.binDirIn(HOME);
 
 /** A fresh tree per section, because a verb that ran in the section above is state this one did not
  *  ask for. Three files and a folder: enough for a range, a sort and a non-empty rmdir. */
@@ -446,8 +474,8 @@ const rowIndexOf = (account, name) => account.rows.findIndex((r) => r.name === n
 /**
  * THE PRESS POINT FOR THE ROW NAMED `name`, LEARNED FROM THE PROGRAM'S OWN LISTING.
  */
-const rowYOf = (fs, dirPath, name) => {
-  const probe = drive(fs, new FakeData(), dirPath ? [dirPath] : [], []);
+const rowYOf = async (fs, dirPath, name) => {
+  const probe = await drive(fs, new FakeData(), dirPath ? [dirPath] : [], []);
   const i = rowIndexOf(probe.account, name);
   if (i < 0) throw new Error(`rowYOf: ${dirPath || HOME} has no row named ${name}`);
   return FILES_METRICS.rowMid(i);
@@ -458,7 +486,7 @@ const rowYOf = (fs, dirPath, name) => {
   const data = new FakeData();
   // Ctrl+N, then a second one: the SECOND is what proves the numbering, because `New folder` is
   // taken by then and a program that did not look would be refused EEXIST.
-  const { account } = drive(fs, data, [], [[byteEvent(14)], [byteEvent(14)]]);
+  const { account } = await drive(fs, data, [], [[byteEvent(14)], [byteEvent(14)]]);
   check("new folder: two were created", account.created, ["New folder", "New folder (2)"]);
   checkThat("new folder: the first is a DIRECTORY in the fake filesystem",
     (fs.lstat(`${HOME}/New folder`).mode & S_IFMT) === S_IFDIR,
@@ -484,9 +512,9 @@ const rowYOf = (fs, dirPath, name) => {
     [...std.bytes("z.md")].map((b) => byteEvent(b)),
     [byteEvent(10)],
   ];
-  const first = drive(fs, data, [], []).account;
+  const first = (await drive(fs, data, [], [])).account;
   check("rename: row 1 is the file the press lands on", nameAt(first, 1), "a.txt");
-  const { account } = drive(fs, data, [], script);
+  const { account } = await drive(fs, data, [], script);
   check("rename: the program reports the move", account.renamed, [{ from: "a.txt", to: "z.md" }]);
   check("rename: the BYTES are at the new name", fs.textAt(`${HOME}/z.md`), "alpha");
   check("rename: and nothing is at the old one", fs.textAt(`${HOME}/a.txt`), null);
@@ -508,7 +536,7 @@ const rowYOf = (fs, dirPath, name) => {
     [...std.bytes("b.txt")].map((b) => byteEvent(b)),
     [byteEvent(10)],
   ];
-  const { account } = drive(fs, data, [], script);
+  const { account } = await drive(fs, data, [], script);
   check("rename onto an occupied name: refused by name, with EEXIST",
     account.refusals.map((r) => [r.what, r.errno]), [["b.txt", "EEXIST"]]);
   check("rename onto an occupied name: the occupant's bytes are untouched",
@@ -527,7 +555,7 @@ const rowYOf = (fs, dirPath, name) => {
     [...std.bytes("x/y")].map((b) => byteEvent(b)),
     [byteEvent(10)],
   ];
-  const { account } = drive(fs, data, [], script);
+  const { account } = await drive(fs, data, [], script);
   // A SLASH IS THE PROGRAM'S OWN REFUSAL AND CARRIES NO ERRNO, which is the distinction `refuse`'s
   // third argument makes: a clause asserting "it refused with an errno" must not pass for this.
   check("rename to a path: refused by name, with NO errno",
@@ -543,7 +571,7 @@ const rowYOf = (fs, dirPath, name) => {
     [byteEvent(27)],
     [byteEvent(10)],
   ];
-  const { account } = drive(fs, data, [], script);
+  const { account } = await drive(fs, data, [], script);
   check("Esc abandons the edit", account.renaming, null);
   check("Esc renames nothing", account.renames, 0);
   check("Esc is not a refusal", account.refusals, []);
@@ -554,7 +582,7 @@ const rowYOf = (fs, dirPath, name) => {
 {
   const fs = freshFs();
   const data = new FakeData();
-  const { account } = drive(fs, data, [], [
+  const { account } = await drive(fs, data, [], [
     [pressEvent(60, rowY(1)), releaseEvent(60, rowY(1))],
     [keysymEvent(WKEY_DELETE)],
   ]);
@@ -567,16 +595,27 @@ const rowYOf = (fs, dirPath, name) => {
   const fs = freshFs();
   const data = new FakeData();
   // Row 0 is `sub`, the non-empty directory: directories sort first.
-  const { account } = drive(fs, data, [], [
+  const { account } = await drive(fs, data, [], [
     [pressEvent(60, rowY(0)), releaseEvent(60, rowY(0))],
     [keysymEvent(WKEY_DELETE)],
   ]);
-  check("delete: row 0 is the directory", nameAt(account, 0), "sub");
-  check("delete a non-empty folder: refused by name, with ENOTEMPTY",
-    account.refusals.map((r) => [r.what, r.errno]), [["sub", "ENOTEMPTY"]]);
-  check("delete a non-empty folder: and its contents are still there",
-    fs.textAt(`${HOME}/sub/deep.txt`), "deep");
-  check("delete a non-empty folder: nothing was deleted", account.deleted, []);
+  /* **A NON-EMPTY FOLDER IS MOVED, NOT REFUSED**, and these four clauses used to say the
+   * opposite. A delete has been a `rename` into the Bin since M21 (309), so `rmdir`'s ENOTEMPTY is
+   * not on the path at all and a folder goes whole with its subtree. The clauses were written
+   * against the pre-Bin world and could not be read, because this rig threw before reaching them
+   * (409).
+   *
+   * Row 0 of the REPORTED listing is `$Recycle.Bin`: the directory did not exist when the press
+   * was aimed and the delete created it, and a directory sorts first. The press landed on `sub`,
+   * which is what `account.deleted` says. */
+  check("delete a folder: the Bin is now row 0 and the press landed on the folder",
+    [nameAt(account, 0), account.deleted], ["$Recycle.Bin", ["sub"]]);
+  check("delete a non-empty folder: it was moved whole and not refused",
+    account.refusals.map((r) => [r.what, r.errno]), []);
+  check("delete a non-empty folder: its contents went with it",
+    fs.textAt(`${BIN_DIR}/sub/deep.txt`), "deep");
+  check("delete a non-empty folder: and nothing is left at the old path",
+    stateOf(fs, `${HOME}/sub`), -E.ENOENT);
 }
 
 {
@@ -587,8 +626,8 @@ const rowYOf = (fs, dirPath, name) => {
    * (`src/bin/files.mjs`). An empty one navigated INTO keeps the window, which is section 6. */
   fs.seedFile(`${HOME}/into/keep.txt`, "keep");
   const data = new FakeData();
-  const y = rowYOf(fs, null, "a.txt");
-  const copy = drive(fs, data, [], [
+  const y = await rowYOf(fs, null, "a.txt");
+  const copy = await drive(fs, data, [], [
     [pressEvent(60, y), releaseEvent(60, y)],
     [byteEvent(3)],
   ]);
@@ -599,7 +638,7 @@ const rowYOf = (fs, dirPath, name) => {
   check("copy: as DOBJ_PATHS and nothing else", fmtsOf(data.clipboard.offer), [DOBJ_PATHS]);
   // A SECOND PROCESS pastes it, which is the whole point of the slot being the kernel's: the
   // copying program has already exited.
-  const paste = drive(fs, data, [`${HOME}/into`], [[byteEvent(22)]]);
+  const paste = await drive(fs, data, [`${HOME}/into`], [[byteEvent(22)]]);
   check("paste: one file landed", paste.account.pasted, [{ name: "a.txt", moved: false }]);
   check("paste: the BYTES are equal", fs.textAt(`${HOME}/into/a.txt`), "alpha");
   check("paste: the original is still there", fs.textAt(`${HOME}/a.txt`), "alpha");
@@ -611,13 +650,13 @@ const rowYOf = (fs, dirPath, name) => {
   const fs = freshFs();
   fs.seedDir(`${HOME}/into`);
   const data = new FakeData();
-  const y = rowYOf(fs, null, "a.txt");
+  const y = await rowYOf(fs, null, "a.txt");
   /* ONE PROCESS, TWO DIRECTORIES, AND THE CUT CROSSES A RE-LIST. The intent is this program's own
    * state (the published object is sealed and carries no field for it), so the paste has to happen
    * in the SAME process — and `into` is navigated into by a double-click, which is the route a
    * reader takes. A second process pasting the same list would be a COPY, which is section 5. */
-  const intoY = rowYOf(fs, null, "into");
-  const { account } = drive(fs, data, [], [
+  const intoY = await rowYOf(fs, null, "into");
+  const { account } = await drive(fs, data, [], [
     [pressEvent(60, y), releaseEvent(60, y)],
     [byteEvent(24)],
     [pressEvent(60, intoY, 1, WPTR_CLICK2), releaseEvent(60, intoY)],
@@ -637,19 +676,19 @@ const rowYOf = (fs, dirPath, name) => {
   fs.seedDir(`${HOME}/into`);
   fs.seedFile(`${HOME}/into/a.txt`, "ALREADY HERE");
   const data = new FakeData();
-  const y = rowYOf(fs, null, "a.txt");
-  drive(fs, data, [], [
+  const y = await rowYOf(fs, null, "a.txt");
+  await drive(fs, data, [], [
     [pressEvent(60, y), releaseEvent(60, y)],
     [byteEvent(3)],
   ]);
-  const refused = drive(fs, data, [`${HOME}/into`], [[byteEvent(22)]]);
+  const refused = await drive(fs, data, [`${HOME}/into`], [[byteEvent(22)]]);
   check("paste onto an occupied name: refused by name, with EEXIST",
     refused.account.refusals.map((r) => [r.what, r.errno]), [["a.txt", "EEXIST"]]);
   check("paste onto an occupied name: the occupant's bytes SURVIVE",
     fs.textAt(`${HOME}/into/a.txt`), "ALREADY HERE");
   check("paste onto an occupied name: nothing landed", refused.account.pasted, []);
 
-  const clobber = drive(fs, data, [`${HOME}/into`, "--paste-clobbers"], [[byteEvent(22)]]);
+  const clobber = await drive(fs, data, [`${HOME}/into`, "--paste-clobbers"], [[byteEvent(22)]]);
   check("--paste-clobbers: it lands instead", clobber.account.pasted,
     [{ name: "a.txt", moved: false }]);
   check("--paste-clobbers: AND THE READER'S FILE IS DESTROYED, which is the control",
@@ -662,12 +701,12 @@ const rowYOf = (fs, dirPath, name) => {
   fs.seedDir(`${HOME}/into`);
   fs.seedFile(`${HOME}/into/keep.txt`, "keep");
   const data = new FakeData();
-  const y = rowYOf(fs, null, "sub");
-  drive(fs, data, [], [
+  const y = await rowYOf(fs, null, "sub");
+  await drive(fs, data, [], [
     [pressEvent(60, y), releaseEvent(60, y)],
     [byteEvent(3)],
   ]);
-  const { account } = drive(fs, data, [`${HOME}/into`], [[byteEvent(22)]]);
+  const { account } = await drive(fs, data, [`${HOME}/into`], [[byteEvent(22)]]);
   check("copying a directory: refused by name", account.refusals.map((r) => r.what), ["sub"]);
   check("copying a directory: with NO errno, because it is this program's own refusal",
     account.refusals.map((r) => r.errno === undefined), [true]);
@@ -676,7 +715,7 @@ const rowYOf = (fs, dirPath, name) => {
 
 {
   const BASE = "/usr/share";
-  const mk = () => {
+  const mk = async () => {
     const fs = new FakeFs(["/usr"]);
     fs.seedDir(BASE);
     fs.seedFile(`${BASE}/note.txt`, "frozen");
@@ -685,12 +724,12 @@ const rowYOf = (fs, dirPath, name) => {
   };
   const press0 = [pressEvent(60, rowY(0)), releaseEvent(60, rowY(0))];
 
-  const made = drive(mk(), new FakeData(), [BASE], [[byteEvent(14)]]);
+  const made = await drive(await mk(), new FakeData(), [BASE], [[byteEvent(14)]]);
   check("read-only: New folder refuses with EROFS",
     made.account.refusals.map((r) => [r.what, r.errno]), [["New folder", "EROFS"]]);
   check("read-only: and nothing was created", made.account.created, []);
 
-  const del = drive(mk(), new FakeData(), [BASE], [press0, [keysymEvent(WKEY_DELETE)]]);
+  const del = await drive(await mk(), new FakeData(), [BASE], [press0, [keysymEvent(WKEY_DELETE)]]);
   check("read-only: Delete refuses with EROFS",
     del.account.refusals.map((r) => [r.what, r.errno]), [["note.txt", "EROFS"]]);
   check("read-only: and nothing was deleted", del.account.deleted, []);
@@ -701,16 +740,16 @@ const rowYOf = (fs, dirPath, name) => {
     [...std.bytes("x")].map((b) => byteEvent(b)),
     [byteEvent(10)],
   ];
-  const ren = drive(mk(), new FakeData(), [BASE], renameScript);
+  const ren = await drive(await mk(), new FakeData(), [BASE], renameScript);
   check("read-only: rename refuses with EROFS",
     ren.account.refusals.map((r) => [r.what, r.errno]), [["note.txt", "EROFS"]]);
   check("read-only: and nothing was renamed", ren.account.renames, 0);
 
   // COPY IS NOT REFUSED THERE, and that is correct rather than an omission: reading a frozen file
   // and putting its path on the clipboard mutates nothing. The PASTE is where EROFS arrives.
-  const roFs = mk();
+  const roFs = await mk();
   const roData = new FakeData();
-  const copied = drive(roFs, roData, [BASE], [press0, [byteEvent(3)]]);
+  const copied = await drive(roFs, roData, [BASE], [press0, [byteEvent(3)]]);
   check("read-only: Copy is allowed, because it writes nothing",
     copied.account.refusals, []);
   check("read-only: and the clipboard holds the frozen path", roData.paths(),
@@ -719,15 +758,15 @@ const rowYOf = (fs, dirPath, name) => {
    * this directory is refused for being there and never reaches the destination at all, which is a
    * different clause. So a writable `/tmp` is seeded, copied from, and pasted here — the
    * destination is what refuses and EROFS is the kernel's own answer to `open(O_CREAT)`. */
-  const crossFs = mk();
+  const crossFs = await mk();
   crossFs.seedFile("/tmp/bring.txt", "from outside");
   const crossData = new FakeData();
-  const tmpY = rowYOf(crossFs, "/tmp", "bring.txt");
-  drive(crossFs, crossData, ["/tmp"], [
+  const tmpY = await rowYOf(crossFs, "/tmp", "bring.txt");
+  await drive(crossFs, crossData, ["/tmp"], [
     [pressEvent(60, tmpY), releaseEvent(60, tmpY)],
     [byteEvent(3)],
   ]);
-  const intoRo = drive(crossFs, crossData, [BASE], [[byteEvent(22)]]);
+  const intoRo = await drive(crossFs, crossData, [BASE], [[byteEvent(22)]]);
   check("read-only: Paste into it refuses by name, with EROFS",
     intoRo.account.refusals.map((r) => [r.what, r.errno]), [["bring.txt", "EROFS"]]);
   check("read-only: and nothing landed there", stateOf(crossFs, `${BASE}/bring.txt`), -E.ENOENT);
@@ -736,7 +775,7 @@ const rowYOf = (fs, dirPath, name) => {
 {
   const fs = freshFs();
   const data = new FakeData();
-  const onRow = drive(fs, data, [], [[pressEvent(60, rowY(1), 2)]]);
+  const onRow = await drive(fs, data, [], [[pressEvent(60, rowY(1), 2)]]);
   check("a right press raises exactly one menu", onRow.win.menus.length, 1);
   check("and the program counts it", onRow.account.menus, 1);
   check("the ROW menu's labels",
@@ -758,7 +797,7 @@ const rowYOf = (fs, dirPath, name) => {
    * into two functions for — inside the viewport, on no row — so it is the right point rather than
    * a convenient one. */
   const emptyY = FILES_METRICS.rowTop(0) + FILES_METRICS.ROW_H + 1;
-  const onEmpty = drive(freshFs(), new FakeData(), [], [[pressEvent(60, emptyY, 2)]]);
+  const onEmpty = await drive(freshFs(), new FakeData(), [], [[pressEvent(60, emptyY, 2)]]);
   check("empty space raises the OTHER menu",
     onEmpty.win.menus[0].items.map((r) => r.label), ["New folder", "", "Paste"]);
   check("Paste is DISABLED with an empty clipboard",
@@ -766,8 +805,8 @@ const rowYOf = (fs, dirPath, name) => {
   check("and the program reports which row it was raised on", onEmpty.account.menuTarget, -1);
 
   const withClip = new FakeData();
-  drive(fs, withClip, [], [[pressEvent(60, rowY(1)), releaseEvent(60, rowY(1))], [byteEvent(3)]]);
-  const live = drive(freshFs(), withClip, [], [[pressEvent(60, emptyY, 2)]]);
+  await drive(fs, withClip, [], [[pressEvent(60, rowY(1)), releaseEvent(60, rowY(1))], [byteEvent(3)]]);
+  const live = await drive(freshFs(), withClip, [], [[pressEvent(60, emptyY, 2)]]);
   check("Paste is LIVE once the clipboard holds a path list",
     (live.win.menus[0].items[2].flags & WITEM_DISABLED) !== 0, false);
 }
@@ -777,7 +816,7 @@ const rowYOf = (fs, dirPath, name) => {
   const data = new FakeData();
   // Row 5 of the row menu is Delete. The kernel would send the index; this sends it directly,
   // which is the same record the page's `activateItem` produces.
-  const { account } = drive(fs, data, [], [
+  const { account } = await drive(fs, data, [], [
     [pressEvent(60, rowY(1), 2)],
     [itemEvent(5)],
   ]);
@@ -787,7 +826,7 @@ const rowYOf = (fs, dirPath, name) => {
 }
 {
   const fs = freshFs();
-  const { account } = drive(fs, new FakeData(), [], [
+  const { account } = await drive(fs, new FakeData(), [], [
     [pressEvent(60, rowY(1), 2)],
     [itemEvent(-1)],
   ]);
@@ -799,7 +838,7 @@ const rowYOf = (fs, dirPath, name) => {
 {
   // A SEPARATOR'S INDEX. The kernel refuses this and never sends it, so what is asserted here is
   // the program's own second line of defence: `runVerb` has no verb for it and says so.
-  const { account } = drive(freshFs(), new FakeData(), [], [
+  const { account } = await drive(freshFs(), new FakeData(), [], [
     [pressEvent(60, rowY(1), 2)],
     [itemEvent(1, WITEM_SEPARATOR)],
   ]);
@@ -808,7 +847,7 @@ const rowYOf = (fs, dirPath, name) => {
 }
 {
   // An index past the menu's rows: refused by name rather than acted on.
-  const { account } = drive(freshFs(), new FakeData(), [], [
+  const { account } = await drive(freshFs(), new FakeData(), [], [
     [pressEvent(60, rowY(1), 2)],
     [itemEvent(99)],
   ]);
@@ -817,7 +856,7 @@ const rowYOf = (fs, dirPath, name) => {
 }
 {
   // A `WEV_ITEM` with no `WITEM_CONTEXT` indexes a list this program never published.
-  const { account } = drive(freshFs(), new FakeData(), [], [
+  const { account } = await drive(freshFs(), new FakeData(), [], [
     [{ type: WEV_ITEM, mods: 0, a: 0, b: 0, c: 0 }],
   ]);
   check("an item from somewhere other than a context menu is refused",
@@ -825,7 +864,7 @@ const rowYOf = (fs, dirPath, name) => {
 }
 
 {
-  const { account, win } = drive(freshFs(), new FakeData(), [], [[pressEvent(60, rowY(1), 2)]],
+  const { account, win } = await drive(freshFs(), new FakeData(), [], [[pressEvent(60, rowY(1), 2)]],
     { menuErrno: E.EHOSTGONE });
   check("the call was made", win.menus.length, 1);
   check("a refused raise is counted apart from a successful one",
@@ -835,8 +874,8 @@ const rowYOf = (fs, dirPath, name) => {
 }
 
 {
-  const plain = drive(freshFs(), new FakeData(), [], [[pressEvent(60, rowY(1), 2)]]);
-  const control = drive(freshFs(), new FakeData(), ["--menu-in-surface"],
+  const plain = await drive(freshFs(), new FakeData(), [], [[pressEvent(60, rowY(1), 2)]]);
+  const control = await drive(freshFs(), new FakeData(), ["--menu-in-surface"],
     [[pressEvent(60, rowY(1), 2)]]);
   check("--menu-in-surface: no win_menu reaches the kernel", control.win.menus.length, 0);
   check("--menu-in-surface: so none is counted", control.account.menus, 0);
@@ -850,7 +889,7 @@ const rowYOf = (fs, dirPath, name) => {
 
 {
   const fs = freshFs();
-  const { account } = drive(fs, new FakeData(), [], [
+  const { account } = await drive(fs, new FakeData(), [], [
     [pressEvent(60, rowY(1)), releaseEvent(60, rowY(1))],
     [keysymEvent(WKEY_F2)],
     [...std.bytes("zz")].map((b) => byteEvent(b)),
@@ -865,7 +904,7 @@ const rowYOf = (fs, dirPath, name) => {
 
 {
   const fs = freshFs();
-  const { account } = drive(fs, new FakeData(), [], [
+  const { account } = await drive(fs, new FakeData(), [], [
     [pressEvent(60, rowY(1)), releaseEvent(60, rowY(1))],
     [keysymEvent(WKEY_F2)],
     // A Delete key and a Ctrl+X while the box is open: both must do NOTHING.

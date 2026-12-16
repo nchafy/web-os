@@ -558,6 +558,11 @@ export const ICON_BY_EXT = Object.freeze({
   md: WICON_TEXT,
   png: WICON_IMAGE,
   rgba: WICON_IMAGE,
+  /* A program is not a page. `row.exec` is read off `st.mode & 0o111` and is false for a row that
+   * has not been statted, so a `/usr/bin` listing fell through `isProgram` to `WICON_GENERIC` --
+   * the blank page -- and a reader met the game filed as a document. The extension answers without
+   * a stat, so this row is what makes the picture right before the mode is known (442). */
+  mjs: WICON_PROGRAM,
 });
 
 /**

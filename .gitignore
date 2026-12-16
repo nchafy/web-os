@@ -24,3 +24,8 @@ bench/**/*.png
 
 # rendered mockup screenshots: regenerate with mockups/shoot.py
 mockups/*.png
+
+# A negative control's patched copy of the thing under test. Written per control run and unlinked
+# in the same `finally`, so one is only on disk while a sweep is mid-control -- which is exactly
+# when a `git add -A` races it. Two were committed that way (436, 439) before this rule existed.
+bench/**/patched-*.mjs

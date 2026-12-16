@@ -3,7 +3,7 @@
 
 import {
   F_SINK, F_FILE, F_SYNTH, F_TMP, F_PIPE_R, F_PIPE_W, F_TTY, F_PTY_M, F_WIN, F_DATA,
-  EBADF, EINVAL, ESPIPE, EMFILE, O_APPEND, OPEN_MAX, MAX_INLINE, fnv1a, FNV1A_BASIS,
+  EBADF, EINVAL, ENOSYS, ESPIPE, EMFILE, O_APPEND, OPEN_MAX, MAX_INLINE, fnv1a, FNV1A_BASIS,
 } from "../abi.mjs";
 // store.mjs imports nothing from this file, so this is not a cycle.
 import { errnoOfFsError } from "./store.mjs";
@@ -104,18 +104,77 @@ registerKind(F_FILE, {
   },
 });
 
-/** F_SYNTH: a generated file, its bytes produced at `open` and held on the description.
- *  SYNCHRONOUS — no handle, so `read` returns a count and settle() is never entered. `write` is
- *  absent, which the table answers -ENOSYS. */
+/**
+ * THE BYTES AN F_SYNTH DESCRIPTION READS. TWO READINGS AND NOT ONE, and the discriminator is
+ * `d.mut` — the backing store `openDecision` put there, which only a WRITABLE generated mount has
+ * (397).
+ *
+ * `/proc` IS SNAPSHOTTED AT OPEN ON PURPOSE: a process reading `/proc/<pid>/status` in two `read()`
+ * calls must not see two moments (`src/kernel/synth.mjs`'s `openDecision`). A row on a writable
+ * `/usr` is the opposite case — a write made through another fd, or through this one, has to be
+ * the next read's answer, or an editor saves and then reads back what it replaced.
+ *
+ * THE SNAPSHOT IS THE FALLBACK AND NOT DEAD WEIGHT. `bytesOf` answers null for a name that was
+ * unlinked or renamed under an open fd, and POSIX keeps an unlinked open file readable; this is
+ * also what keeps the function TOTAL, which `HANDLERS.seek` and `HANDLERS.fstat` need — neither is
+ * inside a try/catch and a throw there panics the dispatcher.
+ */
+export function synthBytes(d) {
+  if (!d.mut) return d.bytes;
+  return d.mut.bytesOf(d.rel) ?? d.bytes;
+}
+
+/** F_SYNTH: a generated file. Its bytes are the snapshot `open` took, or — on a writable generated
+ *  mount — the mount's own tree; `synthBytes` is the one place that chooses. SYNCHRONOUS: no
+ *  handle, so `read` returns a count and settle() is never entered. */
 registerKind(F_SYNTH, {
   read(d, p, dstOff, length, at) {
+    const have = synthBytes(d);
     const from = at === undefined ? d.pos : at;
     if (from < 0) return -EINVAL;
-    if (from >= d.bytes.length) return 0;        // EOF
-    const n = Math.min(length, d.bytes.length - from);
-    p.bytes.set(d.bytes.subarray(from, from + n), dstOff);
+    if (from >= have.length) return 0;           // EOF
+    const n = Math.min(length, have.length - from);
+    p.bytes.set(have.subarray(from, from + n), dstOff);
     if (at === undefined) d.pos = from + n;
     return n;
+  },
+  /** -ENOSYS WITHOUT A STORE, which is what the ABSENCE of this row answered before a generated
+   *  mount could be writable. The mount's own EROFS is `calls.mjs`'s and is raised at `open`, so a
+   *  description on a read-only mount was never opened for writing and this is unreachable from a
+   *  correct caller — changing it to EROFS would move a refusal the registered suite reads. */
+  write(d, u8, offset, length, p, at) {
+    if (!d.mut) return -ENOSYS;
+    // The append offset is resolved PER WRITE for F_TMP's reason: two O_APPEND descriptions on one
+    // file must not both start at the same end and both be told they wrote.
+    let from;
+    if (at !== undefined) from = at;
+    else if (d.flags & O_APPEND) from = synthBytes(d).length;
+    else from = d.pos;
+    if (from < 0) return -EINVAL;
+    let n;
+    try {
+      n = d.mut.writeAt(d.rel, from, u8.subarray(offset, offset + length));
+    } catch (error) {
+      // THE ERRNO BOUNDARY IS HERE, as it is for F_TMP: the tree throws FsError and the dispatcher
+      // wraps no handler, so a throw escaping this row panics the kernel.
+      return errnoOfFsError(error);
+    }
+    if (at === undefined) d.pos = from + n;
+    return n;
+  },
+  truncate(d, size) {
+    if (!d.mut) return -ENOSYS;
+    try {
+      return d.mut.truncate(d.rel, size);
+    } catch (error) {
+      return errnoOfFsError(error);
+    }
+  },
+  /** 0 where there is a store, for F_TMP's reason — nothing to force, and a program checking the
+   *  return would read a no-op as failure. -ENOSYS where there is none, which is what the absence
+   *  of this row answered. */
+  fsync(d) {
+    return d.mut ? 0 : -ENOSYS;
   },
   close() {
     return 0;

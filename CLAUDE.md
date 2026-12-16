@@ -24,6 +24,7 @@ Read in this order. The first four are enough to start work.
 | 2 | `docs/CONSTRAINTS.md` | The numbered constraints. **Normative.** Cite by number in code comments and commit messages. |
 | 2b | `docs/PRACTICES.md` | How the work is done, as numbered rules, each with its incident and its expiry. **Normative.** `scripts/check_practices.py` lints that shape. |
 | 3 | `docs/ABI.md` | The syscall table, the SAB layout, the errno space, fd inheritance, and the five decisions that carry the design. §Two counts reconciles specified against realised. |
+| 3b | `docs/PROGRAMS.md` | The same boundary from inside a process: what `env` reaches, why a program is one file, the awaits that never settle, and what a syscall costs. **Read before writing anything in `src/bin/`.** |
 | 4 | `MILESTONES.md` | What is done, what is next, the proof and negative control each milestone owes. |
 | 5 | `docs/DECISIONS.md` | Each decision, what it rejected, and whether it rests on a measurement or a judgement. **Read before arguing with any of them.** |
 | 6 | `PLAN.md` | Why the order is the order; options A/B/C; §10 what is still unknown. |
@@ -66,6 +67,7 @@ docs/
   PRACTICES.md    how the work is done, each rule with its incident and its expiry
   PROCEDURES.md   what to do and in what order, per thing added; procedure 9 is the lifecycle
   ABI.md          the syscall table: specified against realised, reconciled in §Two counts
+  PROGRAMS.md     the same boundary from inside a process  ← read before writing a program
   DECISIONS.md    decision log with evidence class per decision
   GLOSSARY.md     terms
   LEARNING-MODE.md  option D: learning mode, the teaching CPU, device providers
@@ -109,7 +111,8 @@ src/
     trace.mjs     the syscall trace ring. Reads no clock; see constraint 72
     providers.mjs the provider table as data, and the only place a request URL is built
     advance.mjs   the measured glyph advances, as data and never as a measuring capability
-    providerfs.mjs  /usr, mounted atomically over a provider or refused loudly
+    providerfs.mjs  /usr, mounted atomically over a provider or refused loudly, and `ProviderTree`
+                    — the one object that is the reader, the lister AND the writable store (397)
     seed.mjs      the read-only base copied into the writable volume once (D40, 306)
     ramdisk.mjs   an OPFS-shaped device in RAM, and the capability probe that chooses it. A
                   browser whose storage is session-only refuses the sync handle (363); this is
@@ -133,9 +136,13 @@ src/
                   blit `fbtest.mjs` priced. Movement is through the blockmap with Doom's step
                   rule; doors, lifts and switches run; items are collected with Doom's own
                   figures and its own refusals. Controls are `m_misc.c`'s defaults, mouse
-                  included (393). **No actors and no firing** — a weapon can be selected and
-                  spent on nothing, there is no shot and nothing takes damage, and the status
-                  bar is a text line rather than `STBAR`. All of it stated in `src/doc/doom.txt`
+                  included (393). Monsters run `p_enemy.c`'s state machine, wake by eye and by
+                  ear (445), fire hitscans and real missiles, take damage and die. **A monster is
+                  drawn from its live mobj and never from its map entry** — the thing's `x`/`y`
+                  never move, so drawing from them pinned an animated copy at every spawn point
+                  for the whole milestone and explained three separate reader reports at once
+                  (398). Still owed: `P_RadiusAttack`, the 967 states of `info.c`, `STBAR` in
+                  place of a text status line, and sound output. All of it in `src/doc/doom.txt`
     debugfs.mjs   the filesystem's own structure, from inside: one row per inode and the names
                   that reach it, the blob each one's bytes live in, the mounts as boundaries, and
                   what the superblock and the journal said at mount beside what is true now. Named
@@ -146,6 +153,13 @@ src/
     wchan.mjs     who is parked, in which call, and on whom, live. `top` prices cost and `xray`
                   steps a frozen trace; this is the one view that joins both ends of a blocking
                   relationship, through the `pipe:`/`pty:` field `src/kernel/procfs.mjs` publishes
+    editor.mjs    a document as a display list, and TWO SURFACED DIALOGS — the close prompt and
+                  Save As. Both draw rather than writing bytes: a text pane inside a glass frame is
+                  the one window in this shell that does not look like it (396). `win_surface` is a
+                  ONE-WAY DOOR, so a `fs.write` left beside a drawing is an -EINVAL nobody reads,
+                  and a refusal is a REPLACED `note` rather than a line appended under the field.
+                  The Save As type menu's anchor is the one thing surfacing changed about it:
+                  `win_menu` takes surface px for a surfaced window and CELLS for a text one (248)
     sh.mjs        the shell
   lessons/        M32: the teaching corpus, one file per subject, mounted at `/usr/lessons`.
                   `src/bin/xray.mjs` builds its syscall map from these files' own `calls:`
@@ -299,7 +313,9 @@ row below rather than restate it.
 | Whether a provider's `Range` may be ignored | `rangeOptional` on a row of `PROVIDERS` in `src/kernel/providers.mjs`, read by `probeProvider` and `readRange` and nowhere else. One row has it — `local`, the page's own origin — and `bench/range-optional/probe.mjs --control remote-declares` is what keeps that true: the clauses holding the remote refusal were assertions over a constant until that control existed. A 200 from a declaring row is `PROBE.SLICED` and never `PROBE.OK`, because `readRange` pays a different price there and a caller that cannot see which world it is in cannot report it (347, D46) |
 | Which bytes belong to one build | `BUILD_MANIFEST`, `DIGEST_HEX`, `parseBuildManifest` and `buildKeyFor` in `src/abi.mjs` — the kernel and the page are the two readers — generated by `write_build`/`build_id` in `scripts/publish.py`, which is the only deriver of the id. **`id` is a label and `files` is the check**, and an absent manifest leaves a boot unverified rather than refusing it. `/build.json` is the one file `_headers` sends `no-store` (`BUILD_RULE`). Constraint 359 carries the rest, including the length-only digest test that refused every mount from a correct origin |
 | The one reference the product may carry to a file it does not publish | `UNFETCHED` in `scripts/publish.py`. Each row carries a `guard` needle in `src/libos/lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back — an expiry, not a stale `KNOWN_RED` |
-| Which device the volume is on, and why | `ramMode`/`ramWhy` in `src/kernel/kernel.mjs`, published as `store`/`storeWhy` on `fsState()` and carried to the page by `seedState` in `www/shell.mjs` — the one place the page reads `up.fs`. **Data for a gate and never rendered** (364, by instruction): a desktop on OPFS and a desktop on the ramdisk are the same picture, so a check has no other way to tell them apart. The probe is `syncHandleWorks` in `src/kernel/ramdisk.mjs`, exercised and never inferred from the API's presence |
+| Whether a generated mount accepts a write, and which object stores it | `mut` on a `SynthFS`, supplied by the mount and `null` by default; `ProviderTree` in `src/kernel/providerfs.mjs` is that object for `/usr`, `/etc` and `/bench`, and `providerWritable = cfg.ephemeral === true` in `src/kernel/kernel.mjs` is the one place the flag is read (397). **Writability is the MOUNT's property and never the class's** — `/proc` and `/dev` are the same `SynthFS` and pass nothing, because a write to a filesystem regenerated per read vanishes instantly. **The store MUST be the same object `lookup` and `list` read and nothing can check that**, `lookup` being a closure, so one object is all three roles; `--control store-not-the-reader` is the world where it is not, and every verb succeeds there while no reader ever sees the result. **The flag is `cfg.ephemeral` and NOT `ramMode`**: `ramMode` is also set by a browser that refused the OPFS sync handle (363) and is forced inside the suite by `--negative patched-no-opfs`. `report.mounts.rows[].writable` is the published reading, data for a gate |
+| Which device the volume is on, and why | `ramMode`/`ramWhy` in `src/kernel/kernel.mjs`, published as `store`/`storeWhy` on `fsState()` and carried to the page by `seedState` in `www/shell.mjs` — the one place the page reads `up.fs`. **Data for a gate and never rendered** (364, by instruction): a desktop on OPFS and a desktop on the ramdisk are the same picture, so a check has no other way to tell them apart. The probe is `syncHandleWorks` in `src/kernel/ramdisk.mjs`, exercised and never inferred from the API's presence. **`cfg.ephemeral` is asked BEFORE the probe** (395), because the probe is the thing that touches OPFS and a build told to forget must not open the volume at all |
+| Whether this build's volume survives a reload | `BUILDCONF_AS` + `buildconf_text` in `scripts/publish.py`, read by the block in `www/index.html` that publishes `report.ephemeral` and passes `cfg.ephemeral`. **GENERATED AND NOT IN THE REPOSITORY**, which `_headers` and `/build.json` already show the shape of and which `publish.py`'s byte-for-byte contract forces — a rewritten repository file would break `theServedBytesAreTheRepoBytes`. `GENERATED_AS` is the one list `page_closure` and that clause both read. **The polarity follows from that and is NOT fail-closed**: absent means a developer's tree and persists, present means a published bundle and forgets (395). Two clauses in `bench/m30-endpoint/probe.py`, because the file the origin serves and the device the kernel chose are two readings; `--control omit-buildconf` moves exactly those two |
 | Whether a preflight row may refuse the boot | the fourth field of its row in `www/index.html`'s `CHECKS`, and `addRow`'s `required` argument for the three worker-probed rows. `PREFLIGHT_ROWS` in `scripts/check.py` is the harness's own copy and is deliberately not read back from the page — an expectation derived from its subject is one the subject cannot fail — so editing one fails `check_boot` until the other is edited too. Three rows are optional for three unrelated reasons (364) |
 | WHAT A FINGER's samples mean, and the numbers it is decided with | `src/wm/touch.mjs` —
 `TouchTrack`, `TapCounter`, `LONG_PRESS_MS`, `SLOP_PX`, `DOUBLE_TAP_MS`, `TARGET_MIN_PX`,
@@ -353,7 +369,9 @@ rather than hidden, and **a clause about a MOUSE must read `rightPresses` MINUS 
 (367). `#focusKeyboard` is asked per focus and never cached, because `matchMedia` at construction
 time says nothing about a reader who later docks a keyboard (370) |
 | What one key press asked for, and what a mouse sample means | `KEYMAP`, `WEAPON_KEYS`, `intentFor`, `pointerIntent` and `applyMotion` in `src/bin/doom.mjs`, with `DOOM_FORWARD`/`DOOM_SIDE`/`DOOM_TURN` as Doom's own `g_game.c` tables and `RUN_SCALE` derived from them — never a second constant, which is how the two stop being Doom's ratio. **A modifier needs no key release** and so is exact over an ABI that carries none (393): `WMOD_SHIFT` and `WMOD_ALT` ride the `mods` word of the event they modify, and `run: []` was bound to nothing for a milestone. **Alt REPLACES the turn rather than modifying it**, so the substitution is `intentFor`'s and not `applyAction`'s. `applyAction` and `applyMotion` MUST NOT be merged: one is a tic of a named direction and the other an arbitrary vector, and a merge needs a parameter telling the cases apart. Fire cannot be Doom's right Ctrl — the keysym table has no row for a bare modifier — so it is labelled, not quietly rebound |
+| Which way a monster turns to chase | `newChaseDir` in `src/bin/doom.mjs`, with `DIRS`, `OPPOSITE_DIR`, `DIAG_DIR`, `CHASE_DEAD_ZONE` and `CHASE_SWAP_ROLL` beside it, from `P_NewChaseDir` (`p_enemy.c:363-489`). `DIRS`' indices ARE `dirtype_t`'s, which is what lets `opposite[]` and `diags[]` be transcribed as tables rather than rewritten as arithmetic. **The turnaround is refused at every step and taken only as the last resort** (440): the port chose by nearest angle instead and reversed on 339 of 530 direction changes against 59 of 539. **`OPPOSITE_DIR` is kept as the table even though it is `(d + 4) % 8`**, because `OPPOSITE_DIR[DI_NODIR]` must answer `DI_NODIR` and an arithmetic form invites that row away. **The `||` in the swap test keeps the original's operand order**, the roll first, so a tall approach still consumes it; reordering changes no direction and desynchronises every later `P_Random` in the game. `P_TryWalk` sets `movedir` BEFORE it steps, so the angle is taken only if a direction survived — `P_Move`'s special branch clears it and returns true |
 | What collecting a thing does | `PICKUPS` + `collect`/`touchThings` and `CLIP_AMMO`/`MAX_AMMO`/`ammoCeiling` in `src/bin/doom.mjs`, from `p_inter.c`'s `P_TouchSpecialThing`. `THING_SPRITES` says WHICH things are collectable and this says what each is for. **A refusal is correct and is counted apart**: Doom leaves an item that would give nothing on the floor, so `pickupsRefused` is not a failure count, and an engine that always collects is identical on the first touch and strips the level. **A collected thing is marked on the thing OBJECT** — `placeThings` binned those objects by sector at load, so there is no second table keyed by index |
+| The editor's two dialogs — their boxes, rows, buttons and the type menu's anchor | `EDITOR_METRICS` in `src/bin/editor.mjs`. The close prompt is `ASK_*` + `askButtonBoxes`/`buttonAt` (declared inverses); Save As is `SA_*` + `saveAsBoxes`/`inBox` and `saveAsButtonBoxes`. **One layout for both button rows** — `buttonRowBoxes` over two lists, because the footer, the gap and the padding are the same picture in both windows. **The type menu's point is DERIVED from `saveAsBoxes` and never declared beside the drawing**: it is the type field's own bottom-left corner, so moving the row moves the popup, and nothing raises when it is wrong — the kernel opens a correct popup over the name a reader is typing (`--control anchor-on-the-name-row`). **A run is cut by `fitMono` BEFORE it is encoded**, because `DLT_ELLIPSIS` is documented in `src/abi.mjs` and implemented in no renderer — `src/wm/surface.mjs` reads `a5` only as a line width (396) |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Addresses, not arguments. Re-grep before trusting any
@@ -382,6 +400,12 @@ count here; three successive hand-kept figures in this section were wrong
   `PROGRAM_IMPORTS` is `["/src/abi.mjs"]`. That allowlist is M6's, and the owner was asked and
   answered no.
 - `modeString` and `joinPath` in both `src/fs/vfs.mjs` and `src/bin/ls.mjs`.
+- `ProviderTree.writeAt`/`truncate` in `src/kernel/providerfs.mjs` against `TmpFS.write`/`truncate`
+  in `src/kernel/tmpfs.mjs` — the same grow-and-splice arithmetic, written twice (397). **Blocked by
+  the keying, not by a "not yet"**: `TmpFS` is keyed by INODE and commits a size through its `VFS`'s
+  own op record, and this tree is keyed by NAME with no inode table and no journal, so the two
+  cannot share an expression. The cost is real — a zero-fill or an off-by-one fixed in one is still
+  wrong in the other.
 - `src/wm/aero.mjs`'s `UI_FONT` is a deliberately different stack — it names Selawik for a
   licensing reason its own docstring gives (37) — so merging it would change the font the advance
   table is priced against. The cost: the DOM chrome falls back through Selawik and the canvas does
@@ -942,6 +966,11 @@ scripts/publish.py                   # assemble build/publish: the OS and nothin
 scripts/serve.py --root build/publish   # ...and http://127.0.0.1:8000/ is the OS, one endpoint
 python3 bench/m30-endpoint/probe.py  # does the assembled site boot, and is it only the OS? (343)
 python3 bench/m30-endpoint/probe.py --prove-failure   # ...four controls, each moving its subset
+python3 bench/m30-endpoint/probe.py --control omit-buildconf   # THE DEPLOYED SITE THAT REMEMBERS
+                                     # EVERYTHING A VISITOR SAVES: the storage flag left out of the
+                                     # bundle, which boots, mounts and draws identically (395).
+                                     # TWO clauses, because the file the origin serves and the
+                                     # device the KERNEL chose are two readings
 python3 bench/m30-endpoint/probe.py --control headers-without-csp    # the world that shipped:
                                      # COOP/COEP in `_headers` and no realm policy, so every
                                      # deployed realm can `eval`. `headers-csp-everywhere` is the
@@ -1064,7 +1093,6 @@ scripts/check_practices.py --prove-failure   # ...and it MUST catch the five bad
                                      # whether the linter said anything at all (P16)
 scripts/fsfuzz.py                    # the fs codecs under node + 10k torn journals. No browser
 scripts/mkicons.py                   # write the icons; --check is the drift gate
-scripts/mkwad.py                     # write the Doom map; --check is the drift gate
 scripts/bidi.py                      # Firefox with real trusted input, and its own self-test
 
 node bench/m7-win/probe.mjs          # the window table and one window, under node
@@ -1190,6 +1218,31 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/fs-observe/probe.m
                                      # declared clauses moved and every other clause held.
                                      # `clean-over-torn` is the sharpest — a clean replay reported
                                      # over a discarded tail, D7's shape on the filesystem
+node bench/writable-base/probe.mjs   # CAN A READER EDIT THE SYSTEM ITSELF? The ephemeral build's
+                                     # writable /usr, /etc and /bench (397) through the REAL
+                                     # dispatch table under plain node: 209 clauses over the real
+                                     # `mountProvider` and the shipped manifests, in BOTH worlds —
+                                     # with a store and without one, since the without-store world
+                                     # is what keeps ~20 existing EROFS gates honest. Each fd verb
+                                     # is asserted by its OWN name, which are not all the same:
+                                     # `write` ENOSYS, `pwrite` EROFS, `ftruncate` EINVAL
+node bench/writable-base/probe.mjs --controls   # ...six, and the one none of the others catch is
+                                     # `store-not-the-reader`: a store that is not the object
+                                     # `lookup` reads, where every VERB answers 0 and only a
+                                     # READER afterwards sees it, so a probe that wrote and read
+                                     # one fd back would pass over the whole broken world. It
+                                     # patches the shipped providerfs.mjs, because a world
+                                     # assembled in the probe is one the probe designed rather
+                                     # than one `mountProvider` can produce
+python3 bench/writable-base/accept.py   # ...AND THE SAME QUESTION AT A REAL PROMPT, both arms. It
+                                     # publishes its own bundle and starts BOTH origins, since the
+                                     # two differ by one generated file and a stale build/publish
+                                     # makes the ephemeral arm a reading about a previous assembly.
+                                     # ctrl-S on /usr/doc/doom.txt saves, `cat` reads the mark back
+                                     # in another process, a reload restores the file — and the
+                                     # developer tree answers EROFS to the same keystrokes. THE
+                                     # SECOND ARM IS NOT A COURTESY: without it the first cannot
+                                     # tell a writable base from a system where nothing is read-only
 node bench/m28-upload/probe.mjs      # what does a drop do when one of its files is refused? a
                                      # real TmpFS and a real mount table under node (351)
 node bench/m28-upload/probe.mjs --control broken-counter   # ...the typo as it shipped, with the
@@ -1357,6 +1410,29 @@ bench/m11-glass/shell.py             # `ls /usr/bin` at a real prompt on the Aer
 bench/m12-governor/shell.py          # type `winopen -n 4` and watch the glass go
 bench/m10-data/shell.py              # `files &` and `imgview &`, and a real drag
 bench/m9-modal/shell.py              # type `editor` and press its X; --clean inverts it
+bench/m9-modal/shell.py --cmd "editor -p notes.txt" --save-as   # ...and the SAVE AS dialog, opened
+                                     # with a real ctrl-shift-S. It asserts the renderer's own
+                                     # record of what it drew (`Surface.runs`) and not the
+                                     # screenshot: a drawn field and a live one are one picture.
+                                     # It then presses ctrl-T and asserts WHERE THE TYPE MENU
+                                     # LANDED, through `host.lastMenu`'s own `clientY` — at or
+                                     # below the type row's drawn baseline and above the name
+                                     # row's. **It drives at dpr 2 and that is load-bearing**: the
+                                     # anchor crosses CSS px into surface px and `Math.round(v*1)`
+                                     # is `v`, so at dpr 1 a correct conversion and a missing one
+                                     # give the SAME point and the clause verifies nothing. The
+                                     # unit error measured 650.0 against a 678.5 baseline — the
+                                     # popup 28.5 px ABOVE the field it changes, with nothing
+                                     # raised anywhere (396). A RELATION between three drawn
+                                     # positions and never a pixel against a constant (297)
+bench/m9-modal/shell.py --cmd "editor -p notes.txt" --save-as --batch-refusal
+                                     # ...Esc with eight printable keys behind it in ONE JS task.
+                                     # The guard is `if (isSaveAs && !saveAs) continue;` and
+                                     # patching it out takes four frames to ONE, 3 of 3 runs — a
+                                     # better gate than the close dialog's 2 of 3, because every
+                                     # printable byte behind the answer reaches `saveAs.stem` where
+                                     # only some batches reach `dialog.focus`. A RED is conclusive
+                                     # and a green is weak evidence (396, `docs/PRACTICES.md` P11)
 python3 bench/m14-shell/coreutils.py # mkdir, rm -r, cp, mv, sort, uniq at a real prompt
 ```
 

@@ -3683,6 +3683,16 @@ the one that is explained is a type gesture waiting on a batch count, where two 
 keystrokes had not been consumed when the page read the strip. The rest are recorded without a
 cause.
 
+`m23` / `aRealClickOnASegmentNavigated` SEEN AGAIN, 2026-12-15, during the editor's close-dialog
+slice. Full suite red at 10.16 s; `--only m23` green at 10.18 s, 47 expectations, on the same tree —
+the signature P11 already records for this clause, duration included. Two readings make it neither
+pre-existing nor the slice's: a second worktree two commits off `8b83562`, touching none of
+`src/bin/files.mjs`, had it GREEN at 10.08 s in a 38-of-38 sweep, and the slice's own diff reaches
+only `src/bin/editor.mjs`, `www/m9.html` and two bench files. The failing account carries the shape
+worth capturing next time: `crumbs` held a single `/` segment while the drawn `texts` already read
+`/ usr / share`, which is a sample taken before the crumb row settled rather than a navigation that
+did not happen.
+
 ---
 
 ## M27 — the environment, and the two calls that were NOT added · done · 1 day
@@ -4568,6 +4578,52 @@ controls.
 the wrong column in one branch, and the second was in the same shape — both reachable under node and
 invisible to every driven clause.
 
+### both dialogs are surfaced, and the second one's menu anchor changed unit · done
+
+Asked for: *"i want to make the save prompt for text editor in web-os to follow the same aesthetic
+as the desktop+window pane aesthetic, insteado f just text."* Both dialogs wrote bytes with
+`fs.write`, which the page rendered with the terminal widget — a white monospace pane behind Aero
+chrome, beside a document that had been a display list since M29. Constraint 396 carries the
+argument; the proof is 48 clauses and 13 controls in `bench/m29-editor/probe.mjs` plus
+`bench/m9-modal/shell.py --save-as`.
+
+**Three defects this change's own gates found in it, and one it found in the gate.**
+
+- `Math.round` on a button's width, caught by the `ask-row` clause on its first run: `monoRunW` is
+  an upper bound and rounding spent the slack, so `No` got a 34 px box for a 34.472 px label.
+  Rounding a bound must go the bound's own way.
+- A module-scope `monoRunW` call for the label column, which threw
+  `Cannot access 'chars' before initialization` at import — the program failed to load at all.
+  `monoRunW` is a hoisted `function`, so the call LOOKS safe; it reads a `const` declared hundreds
+  of lines below. `node --check` passes over it (288), and a comment beside it claimed it was safe
+  for exactly the wrong reason.
+- Both stale-boolean crashes. `isDialog` was found by `/code-review`; `isSaveAs` was found by
+  looking for the same shape again, which is the useful half — one fix per dialog, and the second
+  would not have been found by running anything.
+- And the m9 rig was DISHONEST before any of this: it focused `.terminal`, which
+  `WinHost.#surface` destroys, so the headline run had been scoring the X closing a CLEAN editor
+  since M29.
+
+**And a critic found two more that no run would have.** Both were silent: the type menu's anchor
+was passed in CSS px where `win_menu` takes surface px, so the popup opened 28.5 px ABOVE the field
+it changes at dpr 2 — measured — with the kernel raising nothing, because it opens a correct popup
+at a point nobody is looking at. The clause watching it read `saveAsBoxes`, which is CSS px and
+correct in both worlds, and the control re-implemented the bend against that same pure function. The
+second was `const sym = ev.a | 0` shadowing `keysymOf(ev)`: a keysym record carries `ev.a === 0`, so
+`step` was always 0 and Left/Right moved the Save As ring nowhere while the close dialog's identical
+pair worked. **What closes the first is making the CONVERSION a published function**
+(`saveAsMenuAt`) and scoring it at more than one ratio, plus a browser clause on where the popup
+LANDED — and the rig now drives at dpr 2, because `Math.round(v * 1)` is `v` and the two worlds are
+identical at dpr 1. Three more findings in the same pass: the dialog was created at its SURFACE's
+size, so every first frame was squashed 0.83 vertically until a `WEV_CLIENT` landed; `saveAsLive`
+had dropped `askLive`'s height conjunct; and `saveAs.boxes`/`btns` were written every paint and
+never read.
+
+**The Save As guard's control fires 3 of 3 where the close dialog's fires 2 of 3, and the
+difference is the dereference.** Every printable byte queued behind Esc reaches `saveAs.stem`;
+only some batches reach `dialog.focus`. Four frames to one, measured, by patching the served
+program. Recorded and not tuned (`docs/PRACTICES.md` P11).
+
 ---
 
 ## M30 — one endpoint, and it is the product · done · 1 day
@@ -4792,6 +4848,73 @@ served from loopback, which neither adds latency nor drops a request, so the sui
 either defect and cannot see either fix. `bench/m3-provider/probe.mjs` is the gate for both
 mechanisms and `origin-blips.py` for the origin's own rate; the boot figures needed a real network
 and nothing else produces them.
+
+### the published build forgets its volume · done
+
+Asked for: *"instead of having the save be persistent, when saving changes they should all just be
+in the local browser. on reload it should reset. only when an admin/edit flag is enabled will saves
+be persistent."* Chosen mechanism, by the owner: a build-time flag, persistence off in the deployed
+site and on for local dev, with no per-user toggle. Constraint 395 carries the argument. **It adds
+no storage code**: M26's ramdisk (364) is the device, and `cfg.ephemeral` only chooses it — asked
+BEFORE `syncHandleWorks`, because the probe is the thing that touches OPFS.
+
+**The first design would have shipped and then reddened a clause about something else.** It
+rewrote `export const EPHEMERAL = false` to `true` inside a published COPY of a repository file.
+`scripts/publish.py`'s own header says every published file is copied byte for byte and no path
+inside one is edited, and `theServedBytesAreTheRepoBytes` asserts it. So the flag is a GENERATED
+file instead, which is `_headers`' and `/build.json`'s arrangement — and that inverts the default:
+absence means a developer's tree and persists. The fail-closed direction is unavailable and is
+stated rather than quietly traded (395).
+
+**Proof:** `thePublishedBuildIsToldToForgetItsVolume` reads the flag off the ASSEMBLED bundle's
+wire; `theBootedProductForgetsItsVolume` reads `report.seed.store`, which is the kernel's own
+answer. `--control omit-buildconf` moves exactly those two, and all 15 of
+`bench/m30-endpoint/probe.py`'s controls move exactly what they declare.
+
+**What it costs, measured and unmeasured.** An ephemeral volume takes the inline storage edge, so a
+deployed reader loses the I/O worker's head-of-line protection (58, 59) — but those figures were
+taken against OPFS flushes a ramdisk does not perform, so they are an upper bound and the
+ramdisk's own contention cost is **not measured**. `STORE.quota` is `null` on RAM, so `df` draws
+`-` and a runaway write grows tab memory with nothing to refuse it.
+
+### the whole filesystem is editable on a published build · done
+
+Asked for: *"i would prefer if the entire filesystem is editable by the user"*, *"even if it breaks
+things. this allows the user to play around and see what happens when things are changed"*, *"and
+then on reload it is fixed"*. Constraint 397 carries the argument. The reader's own report was a
+Save As that could not escape `/usr/doc`: the dialog derives its folder from `savePath` and offers
+no way to change it, and `nameFault` refuses a `/` on purpose so the folder line cannot lie — so on
+a read-only file it is a dead end by construction.
+
+**It adds no storage code and no syscall.** `/usr`'s bytes were already fully resident (78), so
+`ProviderTree` hands the filesystem the tree it already reads, as a backing store. The rejected
+alternative was priced first: copying the whole base into the volume at boot costs **~450 ms** —
+119 files, 9,372,417 B, scaled from `bench/m19a-seed/results-headless.json`'s `nofsync` phase at
+3.681 ms/file — 247 journal records, and roughly double `/usr`'s resident footprint. The bytes are
+nearly free (all 248 chunks are ~1.24 ms of device write), so the cost is per-file fixed overhead
+and the WAD is not it.
+
+**The flag is `cfg.ephemeral` and NOT `ramMode`, and that is what kept twenty gates green.** The
+registered suite runs without `BUILDCONF_AS`, so `/usr` stays `MNT_RO` there and every existing
+EROFS expectation stands unedited across `m19a`, `m20`, `m22`, `bench/m3-provider` and
+`bench/m5-sh`, plus four negative controls whose `Expect(held=..)` partitions would otherwise be
+wrong. `ramMode` is the wrong flag twice: a browser that refused the OPFS handle sets it (363), and
+`--negative patched-no-opfs` forces it inside the suite.
+
+**Proof, in two arms, because one arm proves nothing.** Against the assembled bundle: `ctrl-S` on
+`/usr/doc/doom.txt` answers `[saved 13083 byte(s)]`, `cat` reads the mark back in a different
+process, `mkdir /usr/freshdir` lands and `ls /usr` lists it, `rm` leaves `cat: ENOENT` — and after a
+reload the file is back, the mark is gone and the directory is gone. Against the developer tree on
+the same repo the same keystrokes answer `EROFS — NOT saved` and `mkdir: /usr/freshdir: EROFS`.
+19 of 19 clauses, both arms. Without the second arm the first cannot tell a writable base from a
+system where nothing is read-only, which is the anti-vacuity shape
+`bench/m19a-seed-firefox/firefox-session.py` already records for the seed.
+`bench/writable-base/probe.mjs` is the node-only gate over the real dispatch table.
+
+**Three layers refused a write and all three had to be addressed** — the mount's flag, the
+filesystem's own `mutErrno` ahead of the lookup, and `F_SYNTH`'s ops row, which carried no `write`
+at all. Clearing `MNT_RO` alone changes nothing a clause can see, which `seed-moves-base`'s own
+`why` had already recorded as measured.
 
 ---
 

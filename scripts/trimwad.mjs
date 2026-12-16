@@ -58,6 +58,10 @@ const CARRIED_SPRITES = Object.freeze([
   "PLAY", "PUNG", "PISG", "PISF", "SHTG", "SHTF", "CHGG", "CHGF", "MISG", "MISF",
   "PLSG", "PLSF", "BFGG", "BFGF", "SAWG", "PUFF", "BLUD", "MISL", "PLSS", "PLSE",
   "BFS1", "BFE1", "BFE2", "TFOG", "IFOG", "BAL1", "BAL2", "BAL7", "APLS", "APBX", "MANF",
+  /* A barrel's EXPLOSION. `BAR1` is discovered, because a map places barrels; `BEXP` is the death
+   * run's own sprite and no map mentions it, so the shipped WAD had the barrel and not its blast
+   * (415). The same shape as `MISL` two rows up: a sprite reached only through a state chain. */
+  "BEXP",
 ]);
 
 /** The lumps the engine looks up by name and would refuse to start without. */

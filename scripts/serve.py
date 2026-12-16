@@ -80,6 +80,19 @@ def abi_const(name: str) -> str:
 #: a request path arrives.
 BUILD_MANIFEST_PATH = abi_const("BUILD_MANIFEST").lstrip("/")
 
+#: WHERE THE STORAGE FLAG LIVES IN A PUBLISHED BUNDLE, and the one definition of that path.
+#:
+#: IT IS HERE AND NOT IN `scripts/publish.py` BECAUSE THREE READERS NEED IT AND ONLY THIS MODULE IS
+#: IMPORTED BY ALL OF THEM: `publish.py` writes the file, `scripts/check.py` declares its 404 as
+#: EXPECTED, and `www/index.html` fetches it. `publish.py` imports this module already — that is how
+#: `_headers` is derived from `ISOLATION_HEADERS` — and `check.py` imports this module and not that
+#: one. A literal in each would be three copies of one path, and the third would go stale silently:
+#: an allowance for a name nothing requests is a 404 pre-forgiven for the wrong path (395).
+#:
+#: THE REPOSITORY HAS NO SUCH FILE, so this server 404s it and that is the LOCAL answer rather than a
+#: defect — absence is what tells `www/index.html` it is in a developer's tree.
+BUILDCONF_PATH = "www/buildconf.mjs"
+
 #: M6's second half. A Content-Security-Policy on the response that CREATES the process realm.
 #:
 #: WHERE IT IS DELIVERED IS A MEASURED FACT, not a preference. `bench/m6-realm/csp-probe.py`

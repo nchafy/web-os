@@ -485,7 +485,9 @@ async function framed (host, title, skip = null, ms = 20000) {
  * `src/bin/editor.mjs` became a surfaced program: its DOCUMENT is drawn and its one message — the
  * save's byte count, or the errno — lives in a status strip that is REPLACED and never appended to.
  * A clause asking "did it ever say X" has to become "does it say X now", which is what the save
- * waits assert. The DIALOGS are still text windows, so `saveAs` and `askWin` read a transcript.
+ * waits assert. ITS TWO DIALOGS ARE SURFACED TOO, so `saveAs` and `askWin` read `Surface.runs` and
+ * not a transcript — which is why neither of them slices either, and why a clause about the Save As
+ * name must ask whether the field says it NOW rather than whether the window ever did.
  */
 const screenOf = (entry) => {
   if (!entry) return ''
