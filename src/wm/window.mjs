@@ -384,7 +384,15 @@ export class Win {
      * is a role and not a state: `WST_MAX` means "as big as a window may be" and a saver is not a
      * window in that sense. The z-index that puts it over the strip is `src/wm/aero.mjs`'s, since
      * the strip is page chrome the kernel does not order. */
-    if (this.role === WROLE_SCREENSAVER) return { ...this.surface() };
+    /* `x: 0, y: 0` SPELLED OUT, because `surface()` answers `{w, h}` and NOTHING ELSE. Spreading it
+     * alone gave a box with no origin, `Win.apply` wrote `data-x="undefined"`, and every reader of
+     * the frame's published geometry got `NaN` — measured by `www/m38.html`, which printed
+     * `box 740x620 at NaN,NaN` beside a work area that was fine. The frame still LOOKED right,
+     * because `style.left`/`style.top` were `"undefinedpx"` and the browser kept the previous
+     * values. The desktop's branch above does not have the bug because it goes through
+     * `workArea()`, which adds the origin itself. The whole surface starts at the desktop's origin
+     * by definition, which is what makes these two zeroes a statement and not a guess. */
+    if (this.role === WROLE_SCREENSAVER) return { x: 0, y: 0, ...this.surface() };
     if (state === WST_MAX) return { ...wa };
     if (state === WST_SNAP_L || state === WST_SNAP_R) {
       // HALF, ROUNDED, AND THE OTHER HALF IS THE REMAINDER: two `floor(w/2)` halves leave a one

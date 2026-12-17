@@ -170,6 +170,19 @@ src/
                   and a refusal is a REPLACED `note` rather than a line appended under the field.
                   The Save As type menu's anchor is the one thing surfacing changed about it:
                   `win_menu` takes surface px for a surfaced window and CELLS for a text one (248)
+    screensaver.mjs  M38: Mystify, and the X11 division that makes a screen saver an ORDINARY
+                  PROCESS. The KERNEL counts idle time — `WinMgr.feed` is the one place input
+                  arrives — and publishes it on `/proc/idle`; this polls it and takes a
+                  `WROLE_SCREENSAVER` window when the count crosses its own timeout, which stays
+                  here because a timeout is a reader's preference and not a fact the two sides must
+                  agree on. While nothing is blanked it holds NO WINDOW: one small file read a
+                  second, and nothing on screen that can be wrong. **An idle clock fed by any
+                  syscall cannot work** — the saver's own repaint resets the clock it is waiting on,
+                  0 of 1,000 frames (455). **A still pointer is not a reader** (456): a full-screen
+                  window appearing under a stationary cursor makes the browser report that cursor
+                  again, so counting it has the saver dismiss itself and cycle for ever. Dismissal
+                  is `/proc/idle` FALLING and never an event this window saw — a key goes to the
+                  FOCUSED window, which is whatever the reader was last typing in
     sh.mjs        the shell
   lessons/        M32: the teaching corpus, one file per subject, mounted at `/usr/lessons`.
                   `src/bin/xray.mjs` builds its syscall map from these files' own `calls:`
@@ -389,6 +402,10 @@ time says nothing about a reader who later docks a keyboard (370) |
 | Which way a monster turns to chase | `newChaseDir` in `src/bin/doom.mjs`, with `DIRS`, `OPPOSITE_DIR`, `DIAG_DIR`, `CHASE_DEAD_ZONE` and `CHASE_SWAP_ROLL` beside it, from `P_NewChaseDir` (`p_enemy.c:363-489`). `DIRS`' indices ARE `dirtype_t`'s, which is what lets `opposite[]` and `diags[]` be transcribed as tables rather than rewritten as arithmetic. **The turnaround is refused at every step and taken only as the last resort** (440): the port chose by nearest angle instead and reversed on 339 of 530 direction changes against 59 of 539. **`OPPOSITE_DIR` is kept as the table even though it is `(d + 4) % 8`**, because `OPPOSITE_DIR[DI_NODIR]` must answer `DI_NODIR` and an arithmetic form invites that row away. **The `||` in the swap test keeps the original's operand order**, the roll first, so a tall approach still consumes it; reordering changes no direction and desynchronises every later `P_Random` in the game. `P_TryWalk` sets `movedir` BEFORE it steps, so the angle is taken only if a direction survived — `P_Move`'s special branch clears it and returns true |
 | What collecting a thing does | `PICKUPS` + `collect`/`touchThings` and `CLIP_AMMO`/`MAX_AMMO`/`ammoCeiling` in `src/bin/doom.mjs`, from `p_inter.c`'s `P_TouchSpecialThing`. `THING_SPRITES` says WHICH things are collectable and this says what each is for. **A refusal is correct and is counted apart**: Doom leaves an item that would give nothing on the floor, so `pickupsRefused` is not a failure count, and an engine that always collects is identical on the first touch and strips the level. **A collected thing is marked on the thing OBJECT** — `placeThings` binned those objects by sector at load, so there is no second table keyed by index |
 | The editor's two dialogs — their boxes, rows, buttons and the type menu's anchor | `EDITOR_METRICS` in `src/bin/editor.mjs`. The close prompt is `ASK_*` + `askButtonBoxes`/`buttonAt` (declared inverses); Save As is `SA_*` + `saveAsBoxes`/`inBox` and `saveAsButtonBoxes`. **One layout for both button rows** — `buttonRowBoxes` over two lists, because the footer, the gap and the padding are the same picture in both windows. **The type menu's point is DERIVED from `saveAsBoxes` and never declared beside the drawing**: it is the type field's own bottom-left corner, so moving the row moves the popup, and nothing raises when it is wrong — the kernel opens a correct popup over the name a reader is typing (`--control anchor-on-the-name-row`). **A run is cut by `fitMono` BEFORE it is encoded**, because `DLT_ELLIPSIS` is documented in `src/abi.mjs` and implemented in no renderer — `src/wm/surface.mjs` reads `a5` only as a line width (396) |
+| How long since a reader did anything, and how many times they have | `WinMgr.lastInputAt`/`inputs` + `noteInput`/`idleMs`/`idleReport` in `src/kernel/wins.mjs`, reset from **`feed` and nowhere else** — the one place an input event enters the kernel, which is `WinMgr.pointer`'s reason and X11's (the server counts, because the server sees every event). **Never from a syscall** (455): a saver repaints every frame through `win_draw`, so a clock fed that way is moved by the saver's own drawing and the saver survives 0 of 1,000 frames. **`lastInputAt === 0` means no input has EVER arrived**, and `idleMs()` then answers `K.now()` — `performance.now()` in the kernel worker, so it IS the time since the kernel came up, with no boot stamp needed to say it; `inputs: 0` is what separates that from a reader who stopped a moment ago. The test in front of it is `#readerMoved`, which refuses a buttonless move to the point the pointer already occupies (456) and a leave (304), and lets a suppressed key and an unwanted release through — whether a program may ACT on an event and whether a person is THERE are different questions over one record |
+| What `/proc/idle` says, and its grammar | `formatIdleText`/`parseIdleText` + `IDLE_PATH` in `src/abi.mjs`, declared inverses asserted at module load, with `idleText` in `src/kernel/procfs.mjs` as the writer and `src/bin/screensaver.mjs` as the reader. **In the ABI for `parseSchemeText`'s reason** — two readers on two sides of the boundary, and this is the one module both may import; `src/bin/debugfs.mjs` carries a `parseKeyed` of its own for `/proc/fsstat`, which is the copy this avoids being a third of. **A missing key is a refusal and never a zero**: a reader that defaulted `idlems` to 0 would hold a desktop awake for ever over bytes it failed to parse, and the screen simply never blanks. `ctx.wins ?` and not `ctx.wins()` — `SynthFS.listRel` calls `lookup` on every child, so a bare `ls /proc` renders this file and `bench/fs-observe/probe.mjs` builds a ctx with no window manager at all |
+| What the screen-saver role means, and who enforces it | `WROLE_SCREENSAVER` in `src/abi.mjs`; the kernel's half is `setRole`, `setState`, `screensaver()` and `#pinScreensaver` in `src/kernel/wins.mjs`; the geometry is **one word** in `Win.boxForState` (`src/wm/window.mjs`) — `this.surface()` and not the work area, which is the whole difference from `WST_MAX` (457); the z-index over the taskbar and an open start menu is `.is-screensaver` in `src/wm/aero.mjs`, because that chrome is the page's and the kernel does not order it. **Unique, un-owned, un-minimizable, pinned to the end of the stack.** Two savers would not LOOK like a defect, which is why -EBUSY matters more here than for the desktop: both are full-screen opaque frames and the lower one would repaint a surface nobody sees. **The pin is reachable without a reader** — `win_raise` and `win_create` are syscalls — and the raise is GRANTED rather than refused. **Nothing was added to the taskbar, Alt+Tab or `appFrames`**: `inWindowList` is an inclusion list (`role === WROLE_NORMAL`), so the new role is excluded by construction |
+| What covers the boot's blank gap, and what it must never cover | `#splash` + `splashOn`/`splashPhase`/`splashOff` and `report.splash` in `www/index.html`. Raised only AFTER `requireIsolation` returns true and taken down by three paths — after `stageDesktop`, by the `catch` before the panel reopens, and by `alertReader` (458). `hidden` is in the MARKUP, so a page whose module fails to parse shows the preflight table instead. `position: fixed` and not a flex item, or it would take height from `#desktop`, which the taskbar reserves out of. The duration is `report.splash.ms`, measured per load, and is deliberately not a figure in any document |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Addresses, not arguments. Re-grep before trusting any
@@ -476,6 +493,14 @@ These are the ones a plausible-looking change breaks. Each has a constraint numb
   The desktop's icons are the one part cashed in: a desktop icon is a directory entry, so it needs
   no window enumeration. The grid's arithmetic is `FILES_METRICS`' (320, **D43**).
   **The taskbar exception above is unchanged and MUST NOT be collapsed into this.**
+- **A screen saver is a process, and the idle count is the kernel's.** The kernel counts idle time
+  because `WinMgr.feed` is the one place input arrives, publishes it on `/proc/idle`, and knows
+  nothing about screen savers; `/usr/bin/screensaver` polls that count and takes a
+  `WROLE_SCREENSAVER` window. The division is X11's — the server counts and MIT-SCREEN-SAVER
+  publishes, so xscreensaver is a client — and it is kept because the taskbar's stated exception
+  above is about cross-process window ENUMERATION, which a saver needs none of. **No syscall was
+  added**: the count is a read of `/proc`, which is what `cat` does. The TIMEOUT stays in the
+  program, `src/wm/chords.mjs`' rule. (455, 456, 457, **D49**)
 - **A touchscreen is a device, and it is translated below the window manager — never above it.**
   A long press is a right press and a one-finger drag is a wheel; `src/wm/touch.mjs` decides and
   `src/wm/winhost.mjs` dispatches a real mouse or wheel event on the element a hand would have hit.
@@ -1163,6 +1188,26 @@ node bench/ramdisk/probe.mjs         # The RAM device under the real `makeIoCore
 node bench/m21-bin/probe.mjs         # can a delete-to-Bin survive a torn journal? (309, 310)
 node bench/m21-abi/probe.mjs         # `utimes` and `realpath`, every refusal asserted separately
 node bench/m23-blit/probe.mjs        # `DL_BLIT`'s codec, its five refusals and the payload map
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m38-screensaver/probe.mjs
+                                     # M38: does a desktop notice nobody is there, and does the
+                                     # saver STAY up once it is? 65 clauses over the real WinMgr
+                                     # with an INJECTED CLOCK, so both edges of a ten-minute
+                                     # timeout are reachable in microseconds rather than being
+                                     # structurally untestable. The loader is load-bearing:
+                                     # `src/bin/screensaver.mjs` imports `/src/abi.mjs` by a
+                                     # server-absolute path, so a plain `node` run fails to resolve
+                                     # rather than reporting a smaller number
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m38-screensaver/probe.mjs --controls
+                                     # ...four, each declaring the clause subset it moves and
+                                     # scored BOTH ways: the declared clauses must move and every
+                                     # other clause must hold. `idle-from-any-syscall` is the
+                                     # design this one replaced and the sharpest — a blanked saver
+                                     # survives 0 of 1,000 frames there (455), with nothing thrown
+                                     # and `/proc/idle` reading correctly throughout. Its FIRST
+                                     # version was INERT: it renamed `noteInput` and defined an
+                                     # identical one beside it, so it patched a real file, matched
+                                     # its needle exactly once, and changed nothing. The gate
+                                     # caught it as two declared clauses that held
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs
                                      # M37's decode and renderer measurement, taken before the
                                      # page existed: 35 clauses over Freedoom's own 27.46 MB file

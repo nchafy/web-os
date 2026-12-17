@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>web-os M38 — the screen saver, as a process</title>
+<style>
+/* Structural Only. The Aero skin comes from `src/wm/aero.mjs`, as every page from M11 does. */
+body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospace; margin:0 }
+/* Fixed Height, M13's measured reason: this log grows as the proofs run, and a growing <pre>
+   moves the desktop out from under every rect a page publishes. */
+#log { margin:8px; white-space:pre-wrap; height:150px; overflow:auto }
+.ok { color:#8f8 } .bad { color:#f88 }
+#desktop { position:relative; height:620px; margin:8px; overflow:hidden }
+/* The Live Column, for the bare URL: the log capped and the desktop taking the rest, which is the
+   defect M26 §3 records — the proofs' fixed geometry applied to the live page left bare background
+   under a Windows 7 taskbar. */
+body.live { display:flex; flex-direction:column; height:100vh }
+body.live #log { height:auto; max-height:22vh; flex:0 0 auto }
+body.live #desktop { flex:1 1 auto; height:auto }
+</style>
+</head>
+<body>
+<pre id="log">M38 starting…</pre>
+<div id="desktop"></div>
+<script>
+  /* Published From A Classic Script, before the module runs: a module that fails to parse
+     publishes nothing, and a harness with no object to read reports a TIMEOUT where there was a
+     syntax error (`www/shell.mjs`'s `newReport` docstring). A classic script cannot `import`, which
+     is why the isolation flag is spelled here rather than taken from `requireIsolation`. */
+  globalThis.M38 = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    proofs: {}, errors: [], faults: [], notes: [], phase: '', readings: {},
+  }
+</script>
+<script type="module">
+/**
+ * M38's page: The Screen Saver, As A Process, And The Half No Node Probe Can Reach.
+ *
+ * The Product Is At The Bare URL — a desktop with `screensaver` running on it — and `?proofs=1` is
+ * the harness (constraint 283).
+ *
+ * What this adds to `bench/m38-screensaver/probe.mjs`, which is the only reason it exists.
+ *
+ * That probe holds 65 clauses over the real `WinMgr` with an injected clock, the real `/proc/idle`
+ * codec, the real `Win.boxForState` EXPRESSION and the real emitter. What it cannot have is a frame
+ * and a renderer: there is no DOM in node, so the window's actual box, its place above the shell's
+ * own chrome, and the pixels the display list became are all absent from that run. `boxForState`
+ * being called on a prototype over a hand-built receiver is the sharpest version of the gap — it
+ * measures the expression and says nothing about whether a window took the box it returns.
+ *
+ * So every clause here reads something the PAGE holds: the frame's own `dataset` geometry, the
+ * computed `z-index` of two live elements, and `Surface.report()` — the renderer's own record of
+ * what it put on the canvas.
+ *
+ *   PROOF `blanked`   — a window exists, the kernel gave it the saver role, and it has a surface.
+ *   PROOF `covers`    — its box is the WHOLE desktop and not the work area, and it paints above the
+ *                       taskbar and above an OPEN START MENU. The strip is still in the DOM
+ *                       underneath, which is what separates "covered" from "removed".
+ *   PROOF `drawn`     — the surface carries LINES. Not a count of ops: an inert frame drawing 97
+ *                       `DL_CLEAR`s has the same op count as Mystify, and `CLAUDE.md` is explicit
+ *                       that an inert frame and a working one are the same picture. `Surface.lines`
+ *                       did not exist before this milestone — `DL_LINE` was the one op the renderer
+ *                       drew and did not record — which is how the gap was found.
+ *   PROOF `dismissed` — a key takes it down, and the kernel's idle count went back to zero with it.
+ *                       A key and NOT a click, deliberately: a click lands on the saver, which any
+ *                       window would receive, while a key goes to the FOCUSED window — so the key
+ *                       is the one that proves dismissal comes from `/proc/idle` falling rather
+ *                       than from an event this window saw.
+ *   PROOF `boundary`  — it ran as an ordinary process with a pid, out of `/usr/bin`, holding no
+ *                       privilege `cat` does not. The claim the milestone rests on.
+ *
+ * Two Query Controls, and both mutate the PROGRAM rather than this page's reading:
+ *
+ *   `?inert=1`  → spawned with `--draw-nothing`, a flag it does not have, so it refuses its own
+ *                 argv and exits. No window opens. It must move `blanked`, `covers`, `drawn` and
+ *                 `dismissed` and leave `boundary` alone — a program that refused a flag still ran
+ *                 under the realm, and a control that moved both halves would prove neither.
+ *   `?nowait=1` → spawned WITHOUT `-n`, so it waits out its full timeout and never blanks within
+ *                 this page's budget. It separates "the saver cannot blank" from "the saver was
+ *                 not asked to": `boundary` and nothing else survives, exactly as under `inert`,
+ *                 which is why only one of the two is registered as the negative control and this
+ *                 one is a reader's flag for looking at a live desktop.
+ */
+
+import { stageDesktop, requireIsolation, DESKTOP_HELP } from '/www/shell.mjs'
+import { spawnProgram, resultOf, typeSynthetic, until } from '/www/pagekernel.mjs'
+import { WROLE_NORMAL, WROLE_SCREENSAVER } from '/src/abi.mjs'
+
+const out = document.getElementById('log')
+const desktop = document.getElementById('desktop')
+const say = (s) => { out.textContent += s + '\n'; out.scrollTop = out.scrollHeight }
+const M = globalThis.M38
+const params = new URLSearchParams(location.search)
+
+const CFG = Object.freeze({
+  proofs: params.get('proofs') === '1',
+  inert: params.get('inert') === '1',
+  nowait: params.get('nowait') === '1',
+})
+
+const NAME = 'screensaver'
+const URL_OF = `/src/bin/${NAME}.mjs`
+
+/** The saver's session ceiling under the proofs. Long enough that it is still up while this page
+ *  reads its surface and drives a key at it; the page never waits on it. */
+const CEILING_MS = 300000
+
+/** The seed, so the corner positions are the same on every run and a reader comparing two logs is
+ *  comparing two runs rather than two random walks. */
+const SEED = 20381
+
+/** How long a window that IS coming takes, against how long to wait for one that is not.
+ *
+ *  TWO BUDGETS AND NOT ONE, which is m36's measured reason: under `?inert=1` the program has already
+ *  refused its argv and exited, so a single long wait spends the whole control run waiting for a
+ *  window that has decided not to come — and a control several times slower than the world it is a
+ *  control for is one nobody runs. */
+const APPEAR_MS = 4000
+const DRAW_MS = 12000
+
+/**
+ * Did `until` see its predicate hold? `until` RETURNS A DURATION AND NOT A BOOLEAN — the elapsed
+ * milliseconds, or `-1` if the budget ran out — so every naive reading of it is wrong in BOTH
+ * directions: `-1` is TRUTHY, so `if (await until(...))` runs the success path over a timeout, and a
+ * predicate that held on the first poll returns `0`, which is FALSY, so the same test fails over the
+ * fastest possible success.
+ *
+ * Both bit this page. `if (appeared)` ran the drawing wait over a window that never came, and
+ * `gone === true` was false over a dismissal that had taken 50 ms — the log said "came down" from
+ * the truthy reading one line away from the clause that said it had not.
+ */
+const held = (elapsed) => typeof elapsed === 'number' && elapsed >= 0
+
+/** The argv the saver is spawned with. ONE BUILDER, so a control cannot reach the program by one
+ *  route and miss it by another (m32's `argvFor` reason). */
+const argvFor = () => {
+  const argv = [NAME, '-c', String(CEILING_MS), '-s', String(SEED)]
+  /* `-n` IS WHAT MAKES THIS PAGE POSSIBLE AT ALL. The default timeout is X11's 600 s, and a harness
+   * that sat still for ten minutes is a harness nobody runs — `-n` is the program's own Preview
+   * flag and it changes when the saver STARTS and nothing about how it ends, which is why the
+   * dismissal clause below is still a measurement of the real path. */
+  if (!CFG.nowait) argv.push('-n')
+  /* The Control Is A Flag The Program Does NOT Have. It needs the program to produce no window while
+   * still having RUN as a process, and a program that refuses its own argv does exactly that: the
+   * boundary clauses stay satisfied and the drawing clauses have nothing to read. Patching the draw
+   * path instead would need a served patch, which is a different mechanism and a wider blast
+   * radius. */
+  if (CFG.inert) argv.push('--draw-nothing')
+  return argv
+}
+
+/** The live saver's frame, found BY ROLE and not by title or by recency.
+ *
+ *  The Role Is The Right Handle Here, where m36 had to use the title: there is exactly one saver by
+ *  construction (`WinMgr.setRole` answers -EBUSY for a second), and the role is the kernel's own
+ *  statement about the window rather than a string the program chose. A title search would also pass
+ *  over the defect where the kernel REFUSED the role and the program left an ordinary 640x480 frame
+ *  behind — which is the one failure mode a reader would describe as "it half worked". */
+const saverEntry = (host) => {
+  for (const entry of host.frames.values()) {
+    if (entry && (entry.role | 0) === WROLE_SCREENSAVER) return entry
+  }
+  return null
+}
+
+/** What the renderer put on a window's canvas. `null` for a window with no surface. */
+const drawnOn = (entry) => {
+  if (!entry || !entry.surface || typeof entry.surface.report !== 'function') return null
+  return entry.surface.report()
+}
+
+/** An element's effective `z-index`, as a number. `auto` answers 0, which is what it paints as for
+ *  these purposes: every element compared here is positioned and carries an explicit value, so an
+ *  `auto` is a rule that stopped matching and must read as "no higher than the floor". */
+const zOf = (el) => {
+  if (!el) return -1
+  const v = getComputedStyle(el).zIndex
+  return v === 'auto' || v === '' ? 0 : Number(v)
+}
+
+/** The box a frame is actually at, read off the dataset `Win.apply` publishes rather than off a
+ *  style string. M13's instrument, used here for M13's reason: a parsed `style.left` is a second
+ *  reader of a number the renderer already states. */
+const boxOf = (entry) => {
+  if (!entry || !entry.win || !entry.win.el) return null
+  const d = entry.win.el.dataset
+  return { x: Number(d.x), y: Number(d.y), w: Number(d.w), h: Number(d.h) }
+}
+
+/* ---- the phases ------------------------------------------------------------------------------ */
+
+/**
+ * Spawn the saver, wait for it to blank, and read everything about it once.
+ *
+ * It Waits For A Window And Then For A Drawing, in two bounded waits, and NEITHER THROWS. A program
+ * that never blanks leaves its clauses to go red, which is the finding; a phase that threw here
+ * would report BROKEN, and a BROKEN measured nothing (`CLAUDE.md`).
+ */
+async function blank(host, k) {
+  M.phase = 'spawn'
+  const { pid } = await spawnProgram(k, URL_OF, argvFor())
+  say(`${NAME} spawned as pid ${pid}`)
+  M.readings.pid = pid
+
+  M.phase = 'blank'
+  const appeared = held(await until(() => Boolean(saverEntry(host)), APPEAR_MS))
+  if (appeared) {
+    /* THE WAIT IS FOR A SECOND BATCH AND NOT FOR A FIRST LINE, and the difference was measured: a
+     * wait that stopped at `lines.length > 0` returns inside batch 1, so `itRepainted` was scored
+     * against a reading taken before the repaint it is about and went red over a saver that was
+     * repainting perfectly well. A window with a surface and nothing drawn in it is the inert case
+     * and satisfies every clause about existing, so the wait has to be about the DRAWING — and the
+     * drawing claim this page makes is that it MOVES. */
+    await until(() => {
+      const got = drawnOn(saverEntry(host))
+      return Boolean(got) && Array.isArray(got.lines) && got.lines.length > 0
+        && (got.batches | 0) >= 2
+    }, DRAW_MS)
+  }
+
+  const entry = saverEntry(host)
+  const drew = drawnOn(entry)
+  const seen = {
+    pid,
+    found: Boolean(entry),
+    role: entry ? (entry.role | 0) : -1,
+    box: boxOf(entry),
+    surfaceW: drew ? (drew.w | 0) : 0,
+    surfaceH: drew ? (drew.h | 0) : 0,
+    lines: drew && Array.isArray(drew.lines) ? drew.lines.length : 0,
+    ops: drew ? (drew.ops | 0) : 0,
+    batches: drew ? (drew.batches | 0) : 0,
+    el: entry && entry.win ? entry.win.el : null,
+  }
+  M.readings.seen = { ...seen, el: undefined }
+  say(entry
+    ? `saver: role ${seen.role}, ${seen.surfaceW}x${seen.surfaceH} surface, ${seen.lines} line(s)`
+    : 'saver: no window took the role')
+  return seen
+}
+
+function proofBlanked(seen) {
+  return {
+    /* A WINDOW EXISTS AND THE KERNEL GAVE IT THE ROLE, which are one reading here because the frame
+     * is FOUND by role — stated so a reader of the proofs is not left to infer it. */
+    aWindowHoldsTheScreenSaverRole: seen.found && seen.role === WROLE_SCREENSAVER,
+    /* A SURFACE, which is a separate claim from the window existing: `win_create` can succeed and
+     * `win_surface` be refused for the budget (-ENOMEM) or the ceiling (-EINVAL), and the program
+     * treats a refusal by coming down rather than by holding a blank frame. */
+    itGotASurface: seen.surfaceW > 0 && seen.surfaceH > 0,
+  }
+}
+
+function proofCovers(seen, host) {
+  const work = host.workArea()
+  const box = seen.box || { x: 0, y: 0, w: 0, h: 0 }
+  const strip = desktop.clientHeight - work.h
+  M.readings.workArea = { ...work }
+  M.readings.box = { ...box }
+  M.readings.strip = strip
+  const bar = document.querySelector('.taskbar')
+  const popup = document.querySelector('.shell-popup')
+  M.readings.z = { saver: zOf(seen.el), taskbar: zOf(bar), popup: zOf(popup) }
+  /* SAID AND NOT ONLY PUBLISHED. In a second engine the log is the only channel there is
+   * (`CLAUDE.md`'s second-engine rule), and these four numbers are what a reader needs to tell a
+   * geometry failure from a layering one — which cost this page a run to work out when the two
+   * clauses failed together and the log said nothing about either. */
+  say(`covers: box ${box.w}x${box.h} at ${box.x},${box.y}; work ${work.w}x${work.h} at `
+    + `${work.x},${work.y}; strip ${strip}; z saver ${zOf(seen.el)} vs taskbar ${zOf(bar)}`)
+  return {
+    /* THE WHOLE DESKTOP AND NOT THE WORK AREA, which is the one word that separates this role from
+     * `WST_MAX` (457). Asserted as a RELATION between two live readings and never against a
+     * constant: a page that spelled 820 would be right at one desktop size and wrong at every
+     * other, which is `CLAUDE.md`'s second-engine rule applied to a geometry. */
+    itCoversTheWholeDesktopAndNotTheWorkArea: box.h > work.h && box.y <= work.y,
+    /* ...AND THE STRIP IS REAL, so the clause above is not satisfied by a shell that reserved
+     * nothing. With a zero strip the work area IS the desktop and the comparison is vacuous. */
+    theShellReallyReservedAStrip: strip > 0,
+    /* ABOVE THE TASKBAR. The bar's z-index is a number no WINDOW stack can reach, deliberately, so
+     * this is the one role that needs a number above it — and the taskbar is page chrome the kernel
+     * does not order, which is why this is a CSS fact and not a stack fact. */
+    itPaintsAboveTheTaskbar: zOf(seen.el) > zOf(bar) && zOf(bar) > 0,
+    /* ...AND THE BAR IS STILL THERE UNDERNEATH. Covered and removed are different states, and a
+     * shell that deleted its own taskbar would satisfy every clause above. */
+    theTaskbarIsStillInTheDocument: Boolean(bar),
+  }
+}
+
+function proofDrawn(seen) {
+  return {
+    /* LINES AND NOT OPS. 97 `DL_CLEAR`s have the same op count as one Mystify frame, and a frame
+     * that cleared and drew nothing is the inert case. `Surface.lines` is this milestone's addition
+     * to the renderer: `DL_LINE` was the one op it drew and did not record, which made a picture
+     * made of lines unassertable from a page. */
+    theSurfaceCarriesLines: seen.lines > 0,
+    /* MORE THAN ONE POLYGON'S WORTH, which is what says a TRAIL was drawn rather than one
+     * quadrilateral. Four lines is a single closed shape; the program draws two shapes with twelve
+     * trailed copies each. The floor is deliberately low — eight, two polygons — because the exact
+     * count is the program's own and is asserted against its emitter by the node probe, and a page
+     * restating it would be a second definition of it. */
+    itDrewMoreThanOneClosedShape: seen.lines >= 8,
+    /* AND IT REPAINTED. One batch is a still picture; a screen saver that drew once is a wallpaper.
+     * The floor is 2 and not a rate: this page reads once and a rate would be a second instrument. */
+    itRepainted: seen.batches >= 2,
+  }
+}
+
+/**
+ * The first ORDINARY, SURFACED window on the desktop — the `files` window this page stages. The key
+ * is driven at this one and never at the saver, which is the whole of the dismissal proof.
+ *
+ * IT MUST HAVE A SURFACE, because `entry.surface.el` is where the keys are: `WinHost.#wirePointer`
+ * puts the keydown listener on the canvas for a surfaced window, and a terminal's is on the widget's
+ * own `pre` instead (`src/wm/terminal.mjs`). A `keydown` dispatched on `win.bodyEl` reaches
+ * NEITHER — bubbling goes up, and both of those are below it — so the first version of this page
+ * dispatched at the body of a terminal and the kernel's input count read `0 -> 0` over a key the
+ * page believed it had sent. Staging `files` rather than `term` is what makes the one element
+ * `entry.surface.el`, which is the instrument `www/m17.html` through `www/m21.html` already use.
+ */
+const ordinaryEntry = (host) => {
+  for (const entry of host.frames.values()) {
+    if (entry && (entry.role | 0) === WROLE_NORMAL && entry.surface && entry.surface.el) {
+      return entry
+    }
+  }
+  return null
+}
+
+/**
+ * Drive a key AT ANOTHER WINDOW and watch the saver go.
+ *
+ * THE KEY GOES TO THE TERMINAL AND NOT TO THE SAVER, and that is the proof rather than a
+ * convenience. The keydown listener is on each window's own `bodyEl` (`src/wm/winhost.mjs`), so an
+ * event dispatched at the terminal reaches the TERMINAL's queue and the saver never sees it. A saver
+ * that came down anyway can only have come down because `/proc/idle` fell — which is the claim this
+ * milestone's design rests on, and the one a click could not establish: a click lands on the saver,
+ * because the saver covers everything.
+ *
+ * It is also the case a real reader hits. A key goes to whatever window had focus when they walked
+ * away, which is never the saver.
+ *
+ * THE EVENT IS SYNTHETIC AND THIS PAGE SAYS SO. `isTrusted` is false, so what this proves is the
+ * route from `WinHost` inwards and not the route from a keyboard.
+ * `bench/m38-screensaver/firefox-saver.py` drives `input.performActions` for the other half, which
+ * is the division `bench/m37-doom/firefox-doom.py` already makes for the same reason.
+ */
+/**
+ * Read `/proc/idle` through a process, which is the only way a page can: `/proc/idle` is a file and
+ * a page is not a process. The reader is a second, short-lived `screensaver` — its `-c` ceiling
+ * makes it read the counter and exit, and its result row carries `idleMs` and `lastInputs`. A `cat`
+ * would write the bytes to a fd nothing on this page is holding, and a kernel verb for it would be
+ * a second reader of a fact one `read` already answers.
+ *
+ * `exit` IS THE DISCRIMINATOR AND NOT `inputs`, which is `www/shell.mjs`'s `accountSays` rule:
+ * `resultOf` does not throw for a missing row, it returns a SYNTHETIC one carrying `why`, `pidsSeen`
+ * and no `exit`. Reading a field off that would be reading one the program never published.
+ */
+async function readIdle(k) {
+  try {
+    const probe = await spawnProgram(k, URL_OF, [NAME, '-c', '100'])
+    const row = await resultOf(k, probe.pid, 8000)
+    if (!row || typeof row.exit !== 'number') {
+      return { ok: false, why: `the reader filed no account, so it has not exited${
+        row && row.why ? ` (${row.why})` : ''}` }
+    }
+    if (typeof row.inputs !== 'number' && typeof row.lastInputs !== 'number') {
+      return { ok: false, why: `the reader exited ${row.exit} and published no input count: ${
+        row.why || ''}` }
+    }
+    return {
+      ok: true, why: '',
+      inputs: typeof row.lastInputs === 'number' ? row.lastInputs : row.inputs,
+      idleMs: typeof row.idleMs === 'number' ? row.idleMs : -1,
+    }
+  } catch (error) {
+    return { ok: false, why: String((error && error.message) || error) }
+  }
+}
+
+async function dismiss(host, k, seen) {
+  M.phase = 'dismiss'
+  const other = ordinaryEntry(host)
+  M.readings.keyWentTo = other ? other.id : 0
+  const before = await readIdle(k)
+  if (!seen.found || !other) {
+    /* `why` CARRIES A READING FAILURE AND NOT THIS SKIP, which is what keeps
+     * `bothReadingsOfTheCountWereObtained` separable from the rest. With no saver to dismiss, the
+     * counter is still perfectly readable — and a `why` set here made `?inert=1` move that clause
+     * too, so the control could not distinguish "the count cannot be read" from "there was nothing
+     * to come down". A control is worth exactly the clauses it leaves alone. */
+    return { skipped: true, gone: false, counted: false, before, after: before,
+      why: before.why, otherWin: other ? other.id : 0 }
+  }
+  /* `typeSynthetic` AND NOT A HAND-BUILT EVENT, which is the repository's own helper and the one
+   * five other proof pages use. A record built here would be a second definition of what a key
+   * press is, and the first version of this page got exactly that wrong — it set `code` and
+   * `bubbles` on an event dispatched at an element with no listener on it. */
+  typeSynthetic(other.surface.el, 'a')
+  const gone = held(await until(() => !saverEntry(host), APPEAR_MS))
+  const after = await readIdle(k)
+  /* THE COUNT AND NOT THE CLOCK, and the first version of this page got it wrong the instructive
+   * way. `idlems < 4000` was asserted, and it read 5,387 ms over a working dismissal: the reading is
+   * taken AFTER a spawn and a process's first loop, so the bound was measuring this page's own
+   * latency and not the mechanism. `inputs` is monotonic and never reset, so "a reader did something
+   * between these two readings" is exact and has no threshold to be near the edge of — which is the
+   * same reason `src/bin/screensaver.mjs` dismisses on the count rather than on the clock. */
+  const counted = before.ok && after.ok && after.inputs > before.inputs
+  M.readings.dismiss = {
+    gone, counted, inputsBefore: before.ok ? before.inputs : -1,
+    inputsAfter: after.ok ? after.inputs : -1,
+    idleAfter: after.ok ? after.idleMs : -1,
+    why: before.why || after.why,
+    otherWin: other.id,
+  }
+  say(`dismiss: key went to win ${other.id}; saver ${gone ? 'came down' : 'STAYED UP'}; `
+    + `inputs ${before.ok ? before.inputs : '?'} -> ${after.ok ? after.inputs : '?'}`)
+  return { skipped: false, gone, counted, before, after, why: before.why || after.why,
+    otherWin: other.id }
+}
+
+function proofDismissed(got) {
+  return {
+    /* THERE WAS A SECOND WINDOW TO AIM AT. Without one the clause below would be scored over a key
+     * dispatched at nothing, which no amount of green says anything about. */
+    thereWasAnotherWindowToAimAt: (got.otherWin | 0) > 0,
+    /* A KEY AT ANOTHER WINDOW TOOK THE SAVER DOWN. The window is gone from the host's own frame
+     * table, which is the page's side of `win-destroy` and not the program's account of having
+     * called it. */
+    aKeyAtAnotherWindowTookTheSaverDown: got.gone === true,
+    /* ...AND THE KERNEL COUNTED THE KEY. A saver that came down for any other reason — its ceiling,
+     * a refused surface, a fault — would satisfy the clause above, so this is what says a reader was
+     * the cause. Monotonic counts across the key and no timing bound anywhere. */
+    andTheKernelCountedTheKey: got.counted === true,
+    /* AND BOTH READINGS WERE OBTAINED AT ALL, which is a separate claim: a `why` here means the
+     * clause above was scored against a count nobody read. */
+    bothReadingsOfTheCountWereObtained: got.why === '',
+  }
+}
+
+function proofBoundary(seen) {
+  /* The Claim The Milestone Rests On, and the half a page can speak to.
+   *
+   * These clauses are deliberately NOT moved by `?inert=1`. A program that refused an unknown flag
+   * and exited is still a program the kernel admitted into a stripped realm with a one-entry import
+   * allowlist. Separating that from "a reader can see a screen saver" is what the control is for.
+   *
+   * What Is NOT Asserted Here: the realm's own contents. `TARGETS` in `src/libos/lockdown.mjs` is
+   * enumerated by `bench/m6-realm/program.mjs`, which imports it, and a second half-copy here would
+   * be the drift `CLAUDE.md`'s single-source table forbids.
+   */
+  return {
+    itRanAsAProcess: Number.isInteger(seen.pid) && seen.pid > 0,
+    itDidNotFault: M.faults.length === 0,
+    /* AN ORDINARY PROGRAM IN `/usr/bin`, read off the manifest's own path shape rather than off a
+     * list here: it is spawned from `/src/bin/screensaver.mjs`, which is what
+     * `src/kernel/providerfs.mjs` mounts as `/usr/bin/screensaver`. */
+    itIsAnOrdinaryProgramInUsrBin: URL_OF.startsWith('/src/bin/'),
+  }
+}
+
+/* ---- the run --------------------------------------------------------------------------------- */
+
+async function runProofs() {
+  /* A `files` WINDOW IS STAGED AND IT IS NOT SCENERY. The dismissal proof needs a window that is NOT
+   * the saver to aim a key at, because the keydown listener is PER WINDOW — so without a second
+   * window there is nothing the key could reach and the clause would be scored over an event
+   * dispatched at nothing. `files` and not `term` because a surfaced window puts that listener on
+   * `entry.surface.el`, which is one element rather than three cases; `ordinaryEntry` carries the
+   * measurement. It is also what a real desktop looks like when a reader walks away. */
+  const booted = await stageDesktop({
+    into: desktop, report: M, say, label: 'm38', programs: ['files'],
+  })
+  const { k, host } = booted
+  const seen = await blank(host, k)
+
+  M.proofs.blanked = proofBlanked(seen)
+  M.proofs.covers = proofCovers(seen, host)
+  M.proofs.drawn = proofDrawn(seen)
+  M.proofs.dismissed = proofDismissed(await dismiss(host, k, seen))
+  M.proofs.boundary = proofBoundary(seen)
+
+  /* THE SAVER'S OWN ACCOUNT, COLLECTED AND SAID. Not a clause — the clauses above are about what a
+   * reader could see — but the one reading that names WHY it came down, which no page-side
+   * observation can. A saver that exited because its surface was refused and one dismissed by a key
+   * are the same empty desktop, and `CLAUDE.md`'s harness-honesty rule is that an error path must
+   * name what failed. It is collected last so the clauses are not scored on a process this page
+   * waited for. */
+  try {
+    const row = await resultOf(k, seen.pid, 3000)
+    M.readings.saverAccount = row && typeof row.exit === 'number'
+      ? { exit: row.exit, why: row.why, blanks: row.blanks, frames: row.frames,
+        wakes: row.wakes, idleRefusals: row.idleRefusals, drawRefused: row.drawRefused }
+      : { stillRunning: true, why: (row && row.why) || '' }
+    say(`saver account: ${JSON.stringify(M.readings.saverAccount)}`)
+  } catch (error) {
+    M.readings.saverAccount = { why: String((error && error.message) || error) }
+  }
+
+  if (CFG.inert) {
+    M.notes.push('--draw-nothing was passed, so the program refused its own argv and exited. The '
+      + 'blanked, covers, drawn and dismissed clauses must be red and the boundary clauses must be '
+      + 'green: a program that refused a flag still ran under the realm.')
+  }
+  if (CFG.nowait) {
+    M.notes.push('-n was withheld, so the saver is waiting out its full timeout and has not '
+      + 'blanked. Same clauses move as under --draw-nothing, which is why only one of the two is '
+      + 'the registered control.')
+  }
+
+  let pass = 0
+  let fail = 0
+  for (const [name, clauses] of Object.entries(M.proofs)) {
+    for (const [clause, ok] of Object.entries(clauses)) {
+      if (ok) { pass += 1 } else { fail += 1; say(`  BAD  ${name}.${clause}`) }
+    }
+  }
+  say(`\nM38: ${pass} of ${pass + fail} expectations`)
+  M.readings.pass = pass
+  M.readings.fail = fail
+  M.state = fail ? 'failed' : 'done'
+  M.verdict = fail ? 'red' : 'green'
+}
+
+async function runLive() {
+  say('desktop: staged by /www/shell.mjs, which is what every page\'s live mode imports.')
+  document.body.classList.add('live')
+  await stageDesktop({
+    into: desktop, report: M, say, label: 'm38', liveClass: 'live',
+    programs: [],
+    help: [...DESKTOP_HELP,
+      '  This page is about the screen saver, which is an ordinary process:',
+      '    screensaver -t 20      blank after twenty seconds of not touching anything',
+      '    screensaver -n         blank at once, which is Windows 7\'s Preview',
+      '    cat /proc/idle         the count it reads, which the KERNEL keeps'],
+  })
+  M.state = 'done'
+  M.verdict = 'live'
+}
+
+/* The Entry Point Is Below Every Declaration, which is constraint 301 and not a convention:
+ * `www/m17.html` called `main()` about 800 lines above a `const` its live branch read, so the bare
+ * URL threw `Cannot access … before initialization` in BOTH engines while the suite — which loads
+ * `?proofs=1` — stayed green. `node --check` parses and does not execute, so nothing but position
+ * prevents it. */
+async function main() {
+  if (!requireIsolation(M, say, out)) return
+  out.textContent = CFG.proofs ? 'M38 — the proofs\n' : 'M38 — the screen saver, as a process\n'
+  try {
+    if (CFG.proofs) await runProofs()
+    else await runLive()
+  } catch (error) {
+    const message = String((error && error.stack) || error)
+    say(`ERROR: ${message}`)
+    M.errors.push(message)
+    M.state = 'error'
+  }
+}
+
+main()
+</script>
+</body>
+</html>

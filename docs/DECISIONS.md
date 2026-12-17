@@ -1599,3 +1599,71 @@ from a mouse — because the whole design is that nothing downstream can. A clau
 read `rightPresses` minus `touchMenus`, which is stated at the counters and in constraint 367. And
 one `!important` in the Aero sheet, for the grips, because `src/wm/window.mjs` writes their extent
 inline so a host without the skin is still resizable.
+
+## D49 — the screen saver is a PROCESS and the idle count is the KERNEL's; the loading screen is the page's
+
+**The question.** The ask was "implement screensaver and loading screen for web-os". A screen saver
+has to cover the taskbar, which `WST_MAX` is clamped out of, and something has to notice the desktop
+went idle — and a process cannot see input that is not its own window's. So: page-side shell chrome
+beside `src/wm/taskbar.mjs`, or a process plus whatever the kernel has to publish for it?
+
+**The decision.** A process. `/usr/bin/screensaver` polls `/proc/idle`, which the kernel writes from
+`WinMgr.feed`, and takes a `WROLE_SCREENSAVER` window when the count crosses its own timeout. The
+LOADING screen is the opposite call and goes page-side, in `www/index.html`.
+
+*Evidence: judgement, on this repository's own stated rule, plus one measurement that chose the
+mechanism's shape.* The ask had two readings that lead to different mechanisms, so it was put to the
+owner before either was built (`docs/PRACTICES.md` P23), and they chose the process.
+
+**Why a process, and it is `CLAUDE.md`'s architecture rule rather than a preference.** *"The shell is
+a userland client of the same ABI — with one stated exception."* That exception is the taskbar, and
+it exists because cross-process window ENUMERATION is a privilege no ordinary client may have. A
+saver needs no such thing: it needs to know the desktop is idle, and to cover it. D43 is the
+precedent pointing the same way — the desktop's icons were page-side chrome and became a
+`files --desktop` process once nothing required them to be chrome.
+
+**The split between the two halves is X11's, not invented.** The X server counts idle time because it
+is the one place every input event passes through, and MIT-SCREEN-SAVER publishes that count to a
+client as `XScreenSaverInfo.idle`
+(<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>); xscreensaver is then a daemon
+that polls it (xscreensaver(1)). `WinMgr.feed` is that one place here. So the kernel counts and knows
+nothing about screen savers, and the TIMEOUT stays in the program — `src/wm/chords.mjs`' rule, that
+not every number is a fact the two sides must agree on.
+
+**What that cost the ABI, and what it did not.** One role, `WROLE_SCREENSAVER`, which the kernel
+enforces: unique, un-owned, un-minimizable, the whole surface rather than the work area, and pinned
+to the end of the stack. **No syscall was added.** The idle count is a read of `/proc`, which is what
+`cat` does, so the program holds no privilege `winopen` does not — and `inWindowList` being an
+inclusion list (`role === WROLE_NORMAL`) meant the taskbar, Alt+Tab and `appFrames` excluded the new
+role with no edit at all, which is the shape that rule was written for.
+
+**Rejected: page-side chrome.** Faster and smaller — one more module under `src/wm/` beside the
+taskbar, no ABI change, no kernel edit, idle measured in `WinHost` where browser events already
+arrive. (The path is written as a directory on purpose: `scripts/check_links.py` resolves every
+backticked path under `src/`, and a rejected design has no file to resolve to.) It was rejected
+because
+it widens the taskbar's stated exception for a thing that does not need it, and because a saver drawn
+by the page would be the one full-screen surface in this system that is not evidence for the
+boundary.
+
+**One measurement chose the mechanism's SHAPE, and it is the entry worth keeping.** The obvious idle
+clock is "time since the last syscall". Under that design the saver's own repaint — a `win_draw`
+every frame — resets the clock it is waiting on, so a blanked saver survives **0 of 1,000 frames**
+(`bench/m38-screensaver/probe.mjs --control idle-from-any-syscall`, constraint 455). Nothing throws
+and `/proc/idle` reads correctly throughout. The clock is therefore fed by input RECORDS at
+`WinMgr.feed` and by nothing else.
+
+**And the loading screen went the other way for a reason that is not symmetry.** It covers the gap
+between `diag.open = false` and the desktop arriving, which is a gap in the PAGE's own lifetime:
+there is no kernel for part of it, no `/usr`, and no process that could draw. A process cannot cover
+the moment before processes exist. Constraint 458 carries the placement rules, of which the
+load-bearing one is that it is raised only after `requireIsolation` has already returned true — a
+cover over a refusal is a cover over the only thing a reader has.
+
+**What is owed rather than guessed at.** There is no inhibit: freedesktop publishes
+`org.freedesktop.ScreenSaver.Inhibit` and X11 has `XScreenSaverSuspend`, so a video player can say
+"not now", and nothing here can — a reader watching `doom` stand still will be blanked. Adding one is
+a decision about the ABI (a syscall, or a file a process writes) and not an addition to the program,
+so `MILESTONES.md` M38 records it as owed. There is also no lock: a screen LOCKER would be making a
+security claim this project cannot honour, the realm lockdown being hardening and not a security
+boundary.

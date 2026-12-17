@@ -817,6 +817,47 @@ row's flags.
 `KeyboardEvent.code`, a browser string, and both of its readers are page-side. This file holds what
 the kernel and a process must agree on. Constraints 312 and 313 and `DECISIONS.md` D41 carry it.
 
+### The fourth role, and the file that needs no call (M38)
+
+**`WROLE_SCREENSAVER: 3`, and `WROLE_LIMIT` becomes 3.** The fourth value of the role axis, which
+stays dense from 0 with `WROLE_NORMAL` as the quiet value — `selfTest` asserts both, because the role
+is read out of a `win_set` argument and a gap would make an unset one mean something.
+
+**NO NEW SYSCALL AND NO NEW EVENT.** The role is set through `win_set(fd, WIN_SET_ROLE, role)`,
+which already exists, and the idle count a screen saver needs is a `read` of a `/proc` file. So the
+whole feature is one enum value plus a generated row — the same shape M22's eighth item flag had, and
+for the same reason: a capability a program can already express needs no call of its own.
+
+**What the kernel enforces about the role** (`WinMgr.setRole`, `setState`, `#pinScreensaver`):
+
+| | |
+| --- | --- |
+| unique | a second answers **EBUSY**. Two savers are two full-screen opaque frames, so the upper one simply hides the lower and the lower repaints a surface nobody sees — a refusal that matters more than the desktop's because the defect has no symptom |
+| un-owned | an owned window, or one that owns another, answers **EINVAL**. The desktop is the window nothing may ride above and the saver is the one nothing may ride below, so an owner chain is meaningless at both ends |
+| one-way | a saver asking for any other role answers **EINVAL**, which is `WROLE_DESKTOP`'s rule over the whole role space rather than a list |
+| never docked | `win_set(…, WIN_SET_STATE, …)` answers **EINVAL**. Its geometry is the role's, and `WST_MIN` would leave a full-screen window off screen with no way back |
+| pinned on top | a window raised or created under a live saver is put back below it, before the order is posted. The raise is **granted** — the window is above every other window — and `stats.pinnedSaver` is the reading |
+
+**The geometry is NOT in this document.** `Win.boxForState` answers the whole surface for the role
+(constraint 457), and that is `src/wm/`'s: the kernel orders windows and the page lays them out
+(constraint 226). The z-index that takes a saver over the taskbar is page-side for the same reason —
+the taskbar is chrome the kernel does not order at all.
+
+**`/proc/idle` is `key:\tvalue`, two keys, and its codec is `src/abi.mjs`'s.** `idlems` is
+milliseconds since an input record reached `WinMgr.feed`; `inputs` is a monotonic count of those
+records, never reset. The second key is what makes the first readable — a large `idlems` is either
+"they stopped a while ago" or "nobody has touched this since the kernel came up", and only
+`inputs: 0` says which. `formatIdleText`/`parseIdleText` are declared inverses asserted at module
+load, and they live in the ABI for `parseSchemeText`'s reason: the kernel writes the file and a
+program reads it, and this is the one module both may import. **The TIMEOUT is not in the file**:
+when to blank is a reader's preference and lives in the program.
+
+**What `WinMgr.feed` counts as an input record** is not an ABI fact and is deliberately not listed
+here — it is the kernel's reading of records this document already defines, and constraints 455 and
+456 carry it. What belongs here is the consequence: a program MUST NOT assume the count rises with
+every `WEV_POINTER` it receives, because a leave and a buttonless move to an unchanged point are
+both delivered and neither is counted.
+
 ---
 
 ## The five decisions that carry the design
