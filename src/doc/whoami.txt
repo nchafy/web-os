@@ -13,7 +13,7 @@ SYNOPSIS
 OPTIONS
 
   none         there is nothing to select
-  --           end the options; an operand after it is still refused
+  --           end the options; the word after it is an operand, and refused
 
 
 NOTES
@@ -33,6 +33,11 @@ session can reach a second identity.
 
 
 CAVEATS
+
+An operand is refused with exit 2 and not discarded, which is `ps`' rule here
+and coreutils' own. `whoami nchafy` that printed `root` and exited 0 would read
+as an answer about the name that was typed. `df` and `pwd` discard an operand
+they cannot use; this program will not.
 
 A uid no account claims is refused by number, as coreutils' own `whoami` does,
 rather than being printed as though it were a name. That path is unreachable

@@ -42,20 +42,21 @@ const check = (name, got, want) => {
  * The clauses the broken world below must turn red. Each is about the identity of the credential
  * this pid's status file carries, which is what a uid of 1000 destroys.
  *
- * Four and not three: the discarded-operand clause runs as the same pid and so reads the same
- * broken file, which was measured rather than reasoned about (docs/PRACTICES.md P3).
+ * Four at one point and three now: a fourth clause read the same broken file because it ran as the
+ * same pid, and it went when the program started refusing an operand instead of discarding one.
+ * Both movements were measured rather than reasoned about (docs/PRACTICES.md P3).
  *
- * Three clauses are deliberately absent and their silence is the informative half. An absent status
+ * Five clauses are deliberately absent and their silence is the informative half. An absent status
  * file, an unreadable one and one with no `uid:` row are all still refused in this world, because
  * `ProcFs.open`'s lever reaches one path — so the program's error paths are shown reached by
- * their own inputs and not by the control. The first form of the lever answered every `/proc` open
- * and took all three red as well, 7 of 16, which is a control a reader cannot locate.
+ * their own inputs and not by the control, and the two operand refusals never read a status at all.
+ * The first form of the lever answered every `/proc` open and took the first three red as well,
+ * 7 of 16, which is a control a reader cannot locate.
   */
 const MUST_BREAK = [
   "whoami prints the account name of uid 0",
   "and it says nothing on stderr and exits 0",
   "the uid it reports is the one the status file carries",
-  "an operand is discarded, as coreutils' whoami discards one",
 ];
 
 const T_DIR = "dir";
@@ -274,11 +275,18 @@ const run = (argv, opts = {}) => drive(argv, { ...opts, ...BREAK });
   check("an unknown flag is named, with EXIT_USAGE",
     [bad.err, bad.exit], ["whoami: unknown option -x\n", std.EXIT_USAGE]);
 
-  // `whoami` on Linux discards an operand. So does this, and the page says so rather than the
-  // program inventing a refusal no coreutils has.
+  // An operand is refused and not discarded, which is `ps`' rule here and coreutils' own. `whoami
+  // nchafy` printing `root` and exiting 0 would read as an answer about the name that was typed.
   const operand = run(["nchafy"]);
-  check("an operand is discarded, as coreutils' whoami discards one",
-    [operand.out, operand.exit], ["root\n", 0]);
+  check("an operand is refused and names itself",
+    [operand.out, operand.err, operand.exit],
+    ["", "whoami: nchafy: whoami takes no operands\n", std.EXIT_USAGE]);
+
+  // ...and `--` ends the options without making what follows an operand this program will take.
+  const ended = run(["--", "-x"]);
+  check("`--` ends the options and the word after it is still an operand",
+    [ended.err, ended.exit],
+    ["whoami: -x: whoami takes no operands\n", std.EXIT_USAGE]);
 }
 
 // ---- the report ---------------------------------------------------------------------------------

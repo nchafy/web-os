@@ -42,9 +42,18 @@ export function uidFieldOf(text) {
 
 export function run(env) {
   const std = env.std;
-  const { bad } = std.getopt((env.argv || []).slice(1), "");
+  const { operands, bad } = std.getopt((env.argv || []).slice(1), "");
   if (bad) {
     return { exit: std.complain(env, NAME, null, `unknown option ${bad}`, std.EXIT_USAGE) };
+  }
+  // An operand is refused and not discarded, which is `ps`' rule here and coreutils' own: `whoami`
+  // answers `extra operand` and exits non-zero. `whoami nchafy` printing `root` and exiting 0 would
+  // read as an answer about the name that was typed. `df` and `pwd` discard what they cannot use;
+  // this program will not, because its subject is a credential a reader may be asking to confirm.
+  if (operands.length) {
+    return {
+      exit: std.complain(env, NAME, operands[0], "whoami takes no operands", std.EXIT_USAGE),
+    };
   }
   const path = `/proc/${env.pid}/status`;
   const text = std.readFileText(env, path);
