@@ -9,6 +9,20 @@
 Seven moves, in dependency order. Each one carries what proves it done and the control that proves
 the proof can fail, because a check never shown failing establishes nothing.
 
+**A control is owed only for what is written here.** A rule shipped by a maintained package is
+already tested upstream, so re-proving it is work this repository pays for twice. What is never
+tested upstream is the *configuration* and the *scoping* — which rules resolved, over which files —
+and that is where every control below points. Two of the controls originally drafted for this plan
+disappeared once the custom half they guarded was replaced by a package:
+
+| Control that was needed | Why it is not needed now |
+| --- | --- |
+| Prove the git hook and the CI workflow agree | `pre-commit install` writes the hook and `pre-commit/action@v3.0.1` runs the same `.pre-commit-config.yaml` on the server. One definition cannot disagree with itself. |
+| Prove a rule fires on bad input and stays quiet on good input | `vale test` does exactly this, and **rejects a case carrying no assertion** — the "attached to nothing" failure, guarded by the tool. `vale test --coverage` additionally requires every rule to fire in at least one case, which is the "inert lever" failure. |
+
+Those two failure species are the ones `CLAUDE.md` already names from incidents here. Both have an
+off-the-shelf guard, and neither needs writing.
+
 Every measurement this plan rests on is in `docs/research/codebase-health.md`, with the published
 sources for each practice it borrows. Unfamiliar word? See **Terms** at the end.
 
@@ -86,9 +100,14 @@ are not interchangeable.
 
 | Artifact | Where | What it removes |
 | --- | --- | --- |
-| **A git hook** | `.githooks/pre-commit` | Having to remember. Git runs it whether anyone chose to or not. |
+| **A git hook** | written by `pre-commit install` | Having to remember. Git runs it whether anyone chose to or not. |
 | **A skill** | `.claude/skills/validate/SKILL.md` | Having to re-derive the procedure: which checks exist, in what order, how to read the output, how to prove one can fail. |
-| **A workflow** | `.github/workflows/check.yml` | Trusting that the hook was installed on the machine that made the commit. |
+| **A workflow** | `pre-commit/action@v3.0.1` | Trusting that the hook was installed on the machine that made the commit. |
+
+**The hook is not hand-written.** `pre-commit install` generates it from
+`.pre-commit-config.yaml`, and the same file drives the server, so there is one list of checks
+rather than two that drift. The published action is in maintenance mode and points at the hosted
+`pre-commit.ci` instead; either is fine, and both read the same committed config.
 
 The distinction between the first two is the point, and the published guidance is explicit about it:
 instruction files "aren't enforced configuration. To block an action regardless of what Claude
@@ -105,19 +124,19 @@ which pages to open and how to shut things down safely. That goes in the skill, 
 
 1. `pipx install pre-commit`, then write `.pre-commit-config.yaml` with the two checks that are
    already under a second: `check_practices.py` and `check_modules.py`.
-2. Write `.githooks/pre-commit` and set `git config core.hooksPath .githooks`. Commit both — nothing
-   under `.claude/` or `.githooks/` is committed in this repository today.
+2. `pre-commit install`. Nothing is hand-written and nothing under `.claude/` is committed in this
+   repository today, so the config and the skill are the only new files.
 3. Write `.claude/skills/validate/SKILL.md`: which checks exist, the order, how to read a failure,
    and how to run a negative control.
-4. Write `.github/workflows/check.yml` running the same set on push.
+4. Add `pre-commit/action@v3.0.1` to a workflow, pointed at no config of its own.
 
 **Done when:** a commit touching one document with a 101-column line is rejected without anyone
 running a command, and the same commit, pushed from a machine where the hook was never installed, is
 rejected by the workflow.
 
 **Negative control:** make that commit again with `--no-verify`, push it, and confirm the workflow
-still rejects it. If the workflow passes, it is not reading what the hook reads, and the third
-artifact is decoration.
+still rejects it. This is the one control the package cannot supply, because `--no-verify` is git's
+own escape hatch and the server is the only thing behind it.
 
 ---
 
@@ -164,10 +183,11 @@ true.
 **Done when:** Vale reports the same `S1` and `S3` lines the old checker reported on the sample, and
 both old programs and the count file are gone from the tree.
 
-**Negative control:** plant a line reading "we should probably" and a shouted word, and confirm Vale
-flags both. Then rename `.vale.ini` and confirm the check **errors** rather than reporting zero
-findings. A configuration file that is not found and a tree with no violations produce the same
-green, and this repository has already shipped that failure under the name "attached to nothing".
+**Negative control:** `vale ls-config` resolves the configuration the way a lint run would and
+prints it as JSON, so the control is asserting that the expected rules are in that output rather
+than renaming the file and watching what happens. A configuration that is not found and a tree with
+no violations produce the same green, and this repository has already shipped that failure under
+the name "attached to nothing" — `ls-config` is the published way to tell the two apart.
 
 ---
 
@@ -327,7 +347,9 @@ a program launch is no slower than the baseline recorded in step 2.
 
 **Negative control:** add a 51-line function to a file the commit does not otherwise touch, and
 confirm it is **not** reported. If it is, the limit is not scoped to changed files, and the 145
-existing ones become a blocking cleanup on the first commit anybody makes.
+existing ones become a blocking cleanup on the first commit anybody makes. The scoping itself is
+the runner's job — `pre-commit` passes the staged filenames to each hook — so this control is
+checking that the limit was registered as a hook and not bolted on beside one.
 
 ---
 
@@ -337,9 +359,13 @@ They turned out to be three unrelated problems, and only one of them is a missin
 
 | Rule | State on the main branch | What it needs | Cost |
 | --- | --- | --- | --- |
-| `S4` | 45 dated headings in documents meant to describe the present | A scope decision, then a short checker | half a day |
+| `S4` | 45 dated headings in documents meant to describe the present | A scope decision, expressed as Vale config | an hour |
 | `S5` | 0 of 124 error sites carry an empty message | A guard that keeps it at zero | an hour |
 | `S2` | No program can decide it | Advisory warnings, or retirement | folded into Move 2 |
+
+**No new checker is written for any of these.** Vale takes a rule as a small YAML file and reads
+code comments as well as documents, so all three are rules in a house style pack rather than Python
+programs in `scripts/`.
 
 ### `S4` cannot be checked because the rule has no scope
 
@@ -348,6 +374,18 @@ milestone, and that is the file doing its job — it exists to record what each 
 `docs/CONSTRAINTS.md` has 25 such headings and is meant to be a numbered rulebook. The identical
 sentence is correct in the first file and a defect in the second, so no program can judge `S4` until
 somebody says which files are which. **That decision is the missing piece, not the scanner.**
+
+The decision is also the whole implementation, because `.vale.ini` takes a section per path and a
+later section overrides an earlier one. *Present* and *record* are two sections, not a new table in
+`docs/STYLE.md` that something would then have to read:
+
+```ini
+[*.md]
+BasedOnStyles = Vale, House
+
+[MILESTONES.md]
+House.DatedHeading = NO
+```
 
 The checker must ignore retrospective *prose*. A phrase like "measured on 11 December 2026" beside a
 number is the citation style this repository requires, and `docs/CONSTRAINTS.md` alone has 304 lines
@@ -375,18 +413,21 @@ honest is leaving it numbered beside six rules a program enforces.
 
 ### Steps
 
-1. Add a table to `docs/STYLE.md` marking every authored document either *present* or *record*.
-2. Write the heading checker. It rejects, in a *present* document only, a heading naming a milestone
-   or a date.
-3. Write the `S5` denylist guard.
-4. Retire `S2` from the numbered rules, or record that a person reviews it.
+1. Write `House.DatedHeading` as a Vale rule matching a heading that names a milestone or a date,
+   and switch it off for the *record* documents with one `.vale.ini` section each.
+2. Write `House.EmptyErrorMessage` as a Vale rule over the contentless words, scoped to comments
+   and strings in `src/` and `scripts/`.
+3. Give both rules their test cases, including one `want: ''` case per rule.
+4. Retire `S2` from the numbered rules, or record in `docs/STYLE.md` that a person reviews it.
 
-**Done when:** the `S4` checker reports the 45 dated headings in *present* documents and none of the
-41 in `MILESTONES.md`.
+**Done when:** `vale` reports the 45 dated headings in *present* documents and none of the 41 in
+`MILESTONES.md`, and `vale test --coverage` passes over the house pack.
 
-**Negative control:** add a milestone-named heading to `docs/CONSTRAINTS.md` and an identical one to
-`MILESTONES.md`. The first must fail and the second must pass. A checker that flags both has no
-scope, which is the rule's original defect rewritten as code.
+**Negative control:** two test cases on `House.DatedHeading` — a milestone-named heading under the
+default section with `want` naming the alert, and the same heading under the `MILESTONES.md` section
+with `want: ''`. A rule that flags both has no scope, which is `S4`'s original defect rewritten as
+code. Vale refuses a case with no assertion, so the control cannot itself be inert, and
+`--coverage` refuses a rule with no case at all.
 
 ---
 
@@ -427,7 +468,9 @@ result as a run with no edit.
 
 **Negative control:** reproduce the 2026-12-03 incident with the snapshot disabled — edit a served
 file mid-run and confirm the run breaks. If it still passes, the suite is not reading the snapshot
-and is serving the live tree regardless.
+and is serving the live tree regardless. **This is the one move with no package behind it**, and so
+the only one whose control is written here: nothing off the shelf knows that `scripts/serve.py`
+reads from disk per request.
 
 ---
 
