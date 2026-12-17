@@ -121,9 +121,9 @@ const SKEL_LINKS = Object.freeze([
  * missing row rather than a row that silently does nothing.
  *
  * Opening a window is necessary and not sufficient. `fbtest` opens one and is deliberately absent,
- * because what it is for is the report it writes to stdout — it is a benchmark run from a prompt,
- * and `fb-test` ships no desktop entry on a real system either. `doom` is listed because its window
- * is the whole of it: its stdout is an account written at exit.
+ * because what it is for is the report it writes to stdout: a terminal beside its window is the
+ * half a reader came for, and a benchmark is run from a prompt. `doom` is listed because its
+ * window is the whole of it: its stdout is an account written at exit.
  */
 /* `screensaver` is deliberately NOT in the set below, and the check is what settled it.
  *
