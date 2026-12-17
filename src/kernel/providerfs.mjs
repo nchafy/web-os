@@ -72,6 +72,11 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/touch", path: "src/bin/touch.mjs" }),
   Object.freeze({ name: "bin/pkg", path: "src/bin/pkg.mjs" }),
   Object.freeze({ name: "bin/pwd", path: "src/bin/pwd.mjs" }),
+  /* The credential a path call is authorised against, by name. Beside `pwd` because it is the same
+   * shape: a field `src/kernel/procfs.mjs` already publishes, read by a program with no privilege
+   * for it — `uid:` in `/proc/<pid>/status` is readable by anything that can read `/proc`, and
+   * `bin/ps` reads the same row. */
+  Object.freeze({ name: "bin/whoami", path: "src/bin/whoami.mjs" }),
   Object.freeze({ name: "bin/stat", path: "src/bin/stat.mjs" }),
   Object.freeze({ name: "bin/df", path: "src/bin/df.mjs" }),
   Object.freeze({ name: "bin/tail", path: "src/bin/tail.mjs" }),
@@ -279,6 +284,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/pkg.txt", path: "src/doc/pkg.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/sh.txt", path: "src/doc/sh.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/term.txt", path: "src/doc/term.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/whoami.txt", path: "src/doc/whoami.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/winopen.txt", path: "src/doc/winopen.txt", mode: DATA_MODE }),
   /* `icons/`: THE ARTWORK, AND IT IS WHY A DESKTOP ICON IS A PICTURE RATHER THAN A RECTANGLE.
    *

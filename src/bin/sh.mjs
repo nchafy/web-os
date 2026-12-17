@@ -207,15 +207,97 @@ function resolveCommand(sh, name) {
   return null;
 }
 
-function commandNames(sh) {
-  const names = new Set(Object.keys(BUILTINS));
+/** The label the builtin table's own group carries. A `$PATH` group is labelled by its directory,
+ *  so this is the one row whose source is not a path. */
+const BUILTIN_LABEL = "builtins";
+
+/**
+ * This session's commands, grouped by where each comes from: the builtin table first, then one
+ * group per `$PATH` directory in the order the path names them.
+ *
+ * One walk for three callers — `commandNames` unions it for `complete` and for Tab, and `help`
+ * prints the groups. A second walk in `help` is how a reader comes to be offered a command Tab does
+ * not know, one level up from the defect `completionCtx` exists to prevent.
+ *
+ * A directory that cannot be listed carries its errno rather than being dropped, because `help`
+ * printing a short list and `help` printing a complete one are the same picture (docs/STYLE.md S5).
+ * `commandNames` reads `names` alone, so the field costs completion nothing.
+ *
+ * ENOENT is the one errno that is silent, which is `readSchemeSetting`'s rule in
+ * `src/kernel/seed.mjs`. `defaultPath` above names `<session>/usr/bin` for `pkg` to install in, so
+ * on a session where nothing has been installed that directory is absent — and a row saying
+ * so on every `help` would teach a reader to read past the one row that means something. A
+ * directory that exists and refuses is a different fact and keeps its name.
+ *
+ * The names are in the order they were found, not sorted. Sorting is a display decision and belongs
+ * at the one place that displays — `shlex.complete` sorts its own matches, so a sort here is a
+ * second opinion about an order it already owns.
+ *
+ * Exported with `commandNames` so `bench/help/probe.mjs` can assert the union of these groups IS
+ * what completion offers (docs/PROGRAMS.md §11). A probe that rebuilt the union itself would agree
+ * with a shell that had stopped calling this.
+ */
+export function commandGroups(sh) {
+  const groups = [{ label: BUILTIN_LABEL, names: Object.keys(BUILTINS), why: "" }];
   for (const dir of sh.path.split(":")) {
     if (!dir) continue;
     const entries = sh.env.std.listDir(sh.env, dir);
-    if (typeof entries === "number") continue;
-    for (const e of entries) if (e.type !== DT_DIR) names.add(e.name);
+    if (typeof entries === "number") {
+      if (-entries !== ENOENT) {
+        groups.push({ label: dir, names: [], why: sh.env.std.errnoName(entries) });
+      }
+      continue;
+    }
+    // A directory is not a command, and `.` and `..` are directories, so one test covers both.
+    groups.push({
+      label: dir,
+      names: entries.filter((e) => e.type !== DT_DIR).map((e) => e.name),
+      why: "",
+    });
   }
+  return groups;
+}
+
+export function commandNames(sh) {
+  const names = new Set();
+  for (const group of commandGroups(sh)) for (const name of group.names) names.add(name);
   return [...names];
+}
+
+/** Where a reader is sent for one command's detail. `man` is the discovery mechanism for a page
+ *  (src/bin/man.mjs), so naming it is the whole of what this program owes about one command. */
+const HELP_FOOTER = "man NAME shows one command's page.\n";
+
+/**
+ * What `help` prints for a set of groups: a label per group, its names indented two spaces and
+ * sorted, and one line naming where detail lives.
+ *
+ * A pure function over the groups, so `bench/help/probe.mjs` scores the shape with no shell, no
+ * filesystem and no terminal (docs/PROGRAMS.md §11). The decision — which commands exist — is
+ * `commandGroups`'; this is only the rendering of it.
+ *
+ * It prints names and never descriptions. `man -k` already renders a page's own description line,
+ * and a second renderer of that fact is what the builtin table in `src/doc/sh.txt` warns about. It
+ * could not be complete either: a builtin has no page, so half the rows would carry a description
+ * and half a blank, which reads as a missing description rather than as a page that does not exist.
+ *
+ * One name per line, which is `sayMatches`' shape for the same reader. A column layout would be a
+ * second copy of `columnize` in `src/bin/ls.mjs`, and `PROGRAM_IMPORTS` makes sharing it impossible
+ * — so the choice is one renderer here or two definitions of a column, and `ls /usr/bin` already
+ * draws the columns for whoever wants them.
+ *
+ * A group with no names still prints its label, with the reason beside it when there is one. A
+ * directory on `$PATH` that answers ENOENT is a fact about why a command is missing, and omitting
+ * the row leaves a reader looking for the command instead of for the directory.
+ */
+export function helpText(groups) {
+  const lines = [];
+  for (const group of groups) {
+    lines.push(group.why ? `${group.label}: ${group.why}\n` : `${group.label}\n`);
+    for (const name of [...group.names].sort()) lines.push(`  ${name}\n`);
+  }
+  lines.push(HELP_FOOTER);
+  return lines.join("");
 }
 
 /**
@@ -372,6 +454,32 @@ const BUILTINS = {
       }
     }
     return status;
+  },
+
+  /**
+   * `help`: every command this session can run, builtins and `$PATH` programs.
+   *
+   * A builtin for `complete`'s reason, and it is the membership rule above and not a preference:
+   * the answer is the builtin table and this session's PATH, and `PROGRAM_IMPORTS` in
+   * `src/kernel/exec.mjs` is one entry, so no program can read either. A `help` in `/usr/bin` could
+   * list the directory and could not list a builtin, which would present a partial set as the whole
+   * one — and `jobs` already shows what a program cannot see about its own shell.
+   *
+   * The cost is the one every builtin pays: `help | grep x` is refused by `pipelineBuiltin`
+   * (constraint 20a), because there is no `fork`. `ls /usr/bin | grep x` is the filterable
+   * half, and it is the half a program could have answered anyway.
+   *
+   * An operand is refused rather than discarded. `help cd` has nothing to show — a builtin has no
+   * page, `/usr/doc` holds one per program, and `cd` is documented inside `man sh` — so accepting
+   * the word and printing the whole list again would be a command that looks like it answered.
+   */
+  help(sh, args) {
+    if (args.length) {
+      return sh.env.std.complain(sh.env, "help", args[0],
+        "help takes no operand; `man NAME` is one command's page", sh.env.std.EXIT_USAGE);
+    }
+    sh.env.std.say(sh.env, helpText(commandGroups(sh)));
+    return 0;
   },
 
   /** `complete <line>`: what Tab would offer. A builtin because the answer needs the builtin table

@@ -668,6 +668,33 @@ export function iconArtPath(id) {
 }
 
 /**
+ * Who a credential is, by name. A userland convention, like `FORMAT_BY_EXT`: the kernel carries a
+ * uid on every path call (constraint 29) and knows no names, so the mapping cannot live there.
+ *
+ * One row, because this system has one account. `src/kernel/table.mjs` starts every slot at uid 0,
+ * `spawn` copies the parent's, and the syscall table has no `setuid`, so every process a reader
+ * starts is uid 0. A second row would name an identity nothing here can reach.
+ *
+ * The home directory is not the account name. `HOME_DIR` below is `/home/nchafy`, and deriving the
+ * name from its leaf would report `nchafy` for calls the filesystem authorises as uid 0 — a name
+ * contradicting the thing that decides what a reader may touch. The two facts stay separate: one is
+ * where a reader's files are, the other is whose credential opened them.
+ */
+export const USER_BY_UID = Object.freeze({ 0: "root" });
+
+/**
+ * `uid`'s account name, or `null` for a uid no account claims.
+ *
+ * Null and never the number, which is `iconForName`'s rule: a caller handed `1000` back as a name
+ * would print a uid where a reader expects an account, and nothing downstream could tell the two
+ * apart. The refusal belongs to the caller — `src/bin/whoami.mjs` reports it the way coreutils'
+ * `whoami` does, naming the id it could not resolve.
+ */
+export function userName(uid) {
+  return Object.prototype.hasOwnProperty.call(USER_BY_UID, uid) ? USER_BY_UID[uid] : null;
+}
+
+/**
  * THE SESSION'S OWN TREE: the writable copy of the read-only base, under userland's name for it.
  *
  * `/usr` is a provider mount with `MNT_RO` and `mutErrno: "EROFS"` — install media — so the kernel

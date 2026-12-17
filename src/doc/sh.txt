@@ -85,10 +85,17 @@ A builtin is a command that cannot be a program. Everything else is in
   jobs         the background pipelines, reporting each finish once
   wait [SPEC]  wait for a job, a pid or all of them
   complete L   what Tab would offer for that line
+  help         every command this session can run, grouped by where it lives
 
 A builtin cannot be a stage of a pipeline and cannot be backgrounded, both for
 the same reason: without `fork` there is no second process to run it in, and
 `cd` in a child would change a directory and then exit.
+
+`help` and `complete` are builtins because their answer is this table and this
+session's `$PATH`, and a program can read neither: a program may import nothing
+but `/src/abi.mjs`, so a `help` in `/usr/bin` could list the directory and
+could not list a builtin. The cost is that `help` cannot be piped: a reader who
+wants to filter has `ls /usr/bin`, and `man NAME` is one command's page.
 
 
 CAVEATS

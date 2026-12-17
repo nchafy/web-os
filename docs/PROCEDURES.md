@@ -347,18 +347,22 @@ asserts that `src/bin/*.mjs` and the manifest's `bin/` rows are the same set.
 
 ## 6 Add a help page under `/usr/doc`
 
-**This is three edits and the gate only fires once all three exist.** Two of three is invisible.
+**This is two edits and the gate fires only once both exist.** One of two is invisible.
 
-1. Write `src/doc/<name>.txt` with a `KEYS` block. Each row is two spaces of indent, the label,
-   **two or more spaces**, then the gloss. A row with a single space is dropped from the parse; a
-   file with no `KEYS` block makes the clause unmeasurable rather than red.
+1. Write `src/doc/<name>.txt` with a `KEYS` or an `OPTIONS` block. Each row is two spaces of indent,
+   the label, **two or more spaces**, then the gloss. A row with a single space is dropped from the
+   parse; a file with neither heading makes the clause unmeasurable rather than red. The rest of
+   S7's shape — the 80-column bound and the distinctive last line the harness waits for — is
+   `docs/STYLE.md`'s.
 2. Add the manifest row to `USR_ENTRIES` in `src/kernel/providerfs.mjs`: `{ name: "doc/<name>.txt",
    path: "src/doc/<name>.txt", mode: DATA_MODE }`. `DATA_MODE` matters — a `0o555` text file is
    spawnable.
-3. **Call `std.docPathFor(NAME)` in the program's own source.** `scripts/check.py` decides a program
-   is expected to have a doc by searching that program's source for the literal string
-   `docPathFor(`. A program that does not call it is not expected to have a doc, so moving a header
-   comment into a doc file drops it out of coverage with no symptom.
+
+**A `docPathFor(` call in the program is not a third edit and nothing asserts it.** `man` is the
+discovery mechanism (`src/bin/man.mjs`), so `_landing_docs` globs `src/doc/*.txt` and pairs it
+against the manifest's `doc/` and `bin/` rows. The clause this replaced keyed its expected set on
+that literal, which coupled 33 programs to a harness string; five programs still print their own
+path as a courtesy. `docs/STYLE.md` S7 carries why.
 
 A `.txt` file that is not a program's help text MUST NOT go under `doc/`. Twelve lesson files placed
 there made this clause unmeasurable, measured on the first run after the rows were added; they live

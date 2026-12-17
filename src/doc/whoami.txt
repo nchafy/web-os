@@ -1,0 +1,48 @@
+whoami -- print the account name of this process's credential.
+
+The name of the user id every path call this process makes is authorised
+against, on one line. It is the credential and not the home directory: a
+reader whose files live under `/home/nchafy` is still running as uid 0.
+
+
+SYNOPSIS
+
+  whoami
+
+
+OPTIONS
+
+  none         there is nothing to select
+  --           end the options; an operand after it is still refused
+
+
+NOTES
+
+It reads `uid:` from `/proc/<pid>/status`, because there is no `getuid`.
+`src/kernel/procfs.mjs` publishes that field from the process table, and `ps`
+reads the same row, so the number is the kernel's and this program renders it.
+One publisher, two readers.
+
+The uid is turned into a name by `USER_BY_UID` in `src/libos/std.mjs`, which is
+userland's convention. The kernel knows no names: it carries a uid on every
+path call and nothing else, so a table of names could not live there.
+
+There is one account, `root` at uid 0. Every process starts at uid 0 and
+inherits its parent's, and the syscall table has no `setuid`, so nothing in a
+session can reach a second identity.
+
+
+CAVEATS
+
+A uid no account claims is refused by number, as coreutils' own `whoami` does,
+rather than being printed as though it were a name. That path is unreachable
+from a prompt today and is kept because the table is what makes it unreachable,
+not the program.
+
+A status file that cannot be read is reported with its errno, and one that
+parses with no `uid:` row is reported as that. The two are different facts: a
+reader who sees ENOENT knows the process is gone, and one who sees the missing
+field knows the kernel stopped publishing it.
+
+There is no `-u` and no `id`. A uid wanted as a number is already drawn beside
+the thing that owns it, by `ps` for a process and by `stat` for a file.

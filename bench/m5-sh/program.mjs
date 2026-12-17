@@ -345,6 +345,65 @@ function pBuiltins(env) {
     ok: env.std.lines(compPath.output).includes("/usr/bin/true"),
   });
 
+  /* `help` is a builtin for `complete`'s reason: the answer is the builtin table and this session's
+   * PATH, and a program can read neither. It belongs in this section because it spawns nothing,
+   * which keeps `spawn_self` specific — a clause reaching for a program to list `/usr/bin`
+   * would go red along with the pipelines and satisfy the control by accident.
+   *
+   * Asserted on the two halves together, because either alone is reachable by a shell that lists
+   * one of them: `help` is in the builtin table and `ls` is in `/usr/bin`, and nothing else in this
+   * session can report both. */
+  const help = runSh(env, "help");
+  const helpLines = env.std.lines(help.output);
+  rows.push({
+    name: "help lists a builtin and a program from one command",
+    got: { builtins: helpLines.includes("  help"), programs: helpLines.includes("  ls"),
+      lines: helpLines.length },
+    want: "both, indented under their labels",
+    ok: helpLines.includes("  help") && helpLines.includes("  ls"),
+  });
+
+  /* And what it printed is what Tab offers, at a real prompt, which is the one thing
+   * `bench/help/probe.mjs` cannot say: that probe builds the groups itself, and this reads both out
+   * of the same live shell over the real `/usr/bin`. A name in one and not the other is a reader
+   * told to run something that is not there, or not told about something that is. */
+  const everything = runSh(env, "complete ");
+  const offered = env.std.lines(everything.output).filter((l) => l !== "").sort();
+  const listed = helpLines.filter((l) => l.startsWith("  ")).map((l) => l.slice(2)).sort();
+  const uniq = [...new Set(listed)].sort();
+  rows.push({
+    name: "and what help printed is what completion offers",
+    got: { onlyInHelp: uniq.filter((n) => !offered.includes(n)),
+      onlyInComplete: offered.filter((n) => !uniq.includes(n)), listed: listed.length },
+    want: "the same set, both non-empty",
+    ok: uniq.length > 0 && offered.length > 0
+      && JSON.stringify(uniq) === JSON.stringify(offered),
+  });
+
+  /* A command that is both a builtin and a program appears under both labels, and the comparison
+   * above is therefore over sets. `pwd` is the measured case: it is in `BUILTINS` and in
+   * `/usr/bin`, and which one runs is the builtin. Collapsing the two rows would hide that a reader
+   * typing `pwd` is not running the program of that name — and the first form of that clause
+   * compared the two lists as arrays and failed here over a correct shell, 56 rows against 55
+   * names. */
+  const twice = listed.filter((n, i) => listed.indexOf(n) !== i);
+  rows.push({
+    name: "a command that is both a builtin and a program is listed under both",
+    got: { twice, builtinPwd: helpLines.indexOf("  pwd") },
+    want: "pwd among them",
+    ok: twice.includes("pwd"),
+  });
+
+  // An operand is refused rather than discarded: `help cd` has no page to show, so a command that
+  // reprinted the whole list would look like it had answered the question that was asked.
+  const operand = runSh(env, "help cd");
+  rows.push({
+    name: "help with an operand is refused and says where a page lives",
+    got: { output: operand.output.trim(), status: operand.status },
+    want: "a non-zero status naming `man`",
+    ok: operand.status !== 0 && /man NAME/.test(operand.output),
+  });
+
   const failed = rows.filter((r) => !r.ok);
   return { ok: failed.length === 0, rows, failed };
 }
