@@ -57,7 +57,7 @@ const CONTROL_PROG = "control";
  */
 const DESK_ENTRY_MODE = 0o644;
 
-/** Where the programs are. The start menu is this directory FILTERED BY `OPENS_OWN_WINDOW`, so a
+/** Where the programs are. The start menu is this directory filtered by `OPENS_OWN_WINDOW`, so a
  *  program added to `src/kernel/providerfs.mjs`'s manifest reaches the menu only once that set
  *  names it — which is `docs/PROCEDURES.md` §5 step 4, and is now load-bearing rather than
  *  cosmetic. A manifest row alone puts the program in `/usr/bin` and on a prompt, nowhere else. */
@@ -107,16 +107,16 @@ const SKEL_LINKS = Object.freeze([
 ]);
 
 /**
- * THE PROGRAMS THAT OPEN A WINDOW OF THEIR OWN, WHICH IS THE SAME QUESTION AS WHICH ONES THE START
- * MENU LISTS. Everything else in `/usr/bin` writes to stdout and owns nothing, and a row for one of
+ * THE PROGRAMS THAT OPEN A WINDOW OF THEIR OWN, which is the same question as which ones the start
+ * menu lists. Everything else in `/usr/bin` writes to stdout and owns nothing, and a row for one of
  * those is a row with nothing behind it: spawned bare it writes to a stdout nobody is showing and
  * exits, and wrapped in a terminal it is a prompt a reader could have opened themselves. Either way
  * `cat`, `ls`, `grep` and `wc` are not applications, and 30 of this directory's 45 programs are
  * exactly that — the menu was 44 rows and is 14 (constraint 290).
  *
- * SO THE SET IS THE MENU'S MEMBERSHIP TEST, which is what a Linux menu does by reading desktop
+ * So the set is the menu's membership test, which is what a Linux menu does by reading desktop
  * entries off disk: coreutils ships none, so no menu carries a row for `ls`
- * (<http://specifications.freedesktop.org/menu/latest/>). It stays an ALLOWLIST — a new program is
+ * (<http://specifications.freedesktop.org/menu/latest/>). It stays an allowlist — a new program is
  * absent until someone says it draws a window, and the cost of that default being wrong is a
  * missing row rather than a row that silently does nothing.
  *
@@ -151,7 +151,7 @@ const OPENS_OWN_WINDOW = new Set([
   "doom", "syscount", "debugfs", "wchan", "arena", CONTROL_PROG, NAME,
 ]);
 
-/** Programs the menu does not list EVEN THOUGH THEY DRAW A WINDOW. ONE ENTRY AND A REASON: a second
+/** Programs the menu does not list even though they draw a window. ONE ENTRY AND A REASON: a second
  *  `desktop` is refused by the kernel with -EBUSY (there is one desktop, and `WinMgr.setRole`
  *  enforces it), so a row for it would be a row that always fails.
  *
@@ -774,18 +774,10 @@ export function run(env) {
         }
       }
 
-      /* ONLY THE PROGRAMS THAT DRAW A WINDOW, WHICH IS WHAT A LINUX MENU LISTS (constraint 290).
-       *
-       * A menu is built from desktop entries — "Information about each application (menu item) is
-       * stored in a desktop entry" (<http://specifications.freedesktop.org/menu/latest/>) — and
-       * coreutils ships none, which is exactly why no Linux menu carries a row for `ls`. A reader
-       * reaches those through the terminal, and `term` is in this menu.
-       *
-       * `OPENS_OWN_WINDOW` IS THE STANDING ANSWER TO "DOES THIS CARRY AN ENTRY" and is not a second
-       * list: the set already names every program whose window is the whole of it, so a program
-       * that owns nothing is a program with no entry. The allowlist's polarity is unchanged — a new
-       * program is absent from the menu until someone says it draws a window, and the cost of that
-       * default being wrong is an absent row rather than a row that does nothing visible. */
+      /* ONLY THE PROGRAMS THAT DRAW A WINDOW (constraint 290). The argument is at
+       * `OPENS_OWN_WINDOW` and is not restated here; what matters at this line is that the two
+       * `continue`s are different questions — `HIDDEN_FROM_MENU` is the spec's `NoDisplay` over an
+       * application, and the second is whether there is an application at all. */
       for (const name of names) {
         if (HIDDEN_FROM_MENU.has(name)) continue;
         if (!OPENS_OWN_WINDOW.has(name)) continue;

@@ -140,7 +140,8 @@ def _launchable():
     owns = re.search(r"const OPENS_OWN_WINDOW = new Set\(\[(.*?)\]\)", src, re.S)
     hid = re.search(r"const HIDDEN_FROM_MENU = new Set\(\[(.*?)\]\)", src, re.S)
     if not owns or not hid:
-        raise SystemExit("firefox-landing: could not read the launchable set from src/bin/desktop.mjs")
+        raise SystemExit(
+            "firefox-landing: could not read the launchable set from src/bin/desktop.mjs")
     # QUOTED NAMES ONLY. `CONTROL_PROG` and `NAME` are symbols in that set, so `control` and
     # `desktop` are never candidates here — which narrows the pick and cannot widen it. `desktop`
     # being absent is the point: it is `HIDDEN_FROM_MENU`'s one member and has no row.
@@ -374,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
                     if len(after) <= before:
                         bad.append(("menu", "the start-menu row %r opened nothing" % row["label"]))
 
-                # AND NOT ONE ROW FOR A PROGRAM THAT OWNS NO WINDOW (constraint 290). The suffix is
+                # And not one row for a program that owns no window (constraint 290). The suffix is
                 # the shape the old default left behind, and a row carrying it here means the
                 # served desktop is the pre-declutter one however green the rest of this run is.
                 consoles = [lab for lab in ff.evaluate(MENU_LABELS)

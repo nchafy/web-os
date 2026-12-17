@@ -577,7 +577,8 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
 @check(
     name="landing",
     milestone="m17a",
-    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE, Control.NO_SKEL,
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE,
+              Control.MENU_CLUTTERED, Control.NO_SKEL,
               Control.WORKER_UNMEASURED, Control.DOC_ROW_DROPPED),
     labels=LANDING_LABELS,
     requires_isolation=True,
@@ -627,7 +628,14 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
          "negative controls: --negative launcher-stale adds one program to `HIDDEN_FROM_MENU` in "
          "the served copy of src/bin/desktop.mjs, so a program that is in /usr/bin and draws its "
          "own window has no row — two of the four derived clauses must go red and the desktop "
-         "around them must keep working. --negative no-skel removes the `copySkelDesktop` call "
+         "around them must keep working. --negative menu-cluttered is the other direction and the "
+         "two are not redundant: it removes the `OPENS_OWN_WINDOW` guard from the start-menu loop, "
+         "which is the loop as it stood before constraint 290 was rewritten, so all 45 programs "
+         "get a row and the 30 owning no window read `<name> (in a terminal)`. Exactly one clause "
+         "moves there — `and no row for a program that owns no window` — because the cluttered "
+         "menu is a SUPERSET of the correct one and every positive clause holds over it. Without "
+         "that control the absence clause would be green on a tree where the declutter had been "
+         "reverted. --negative no-skel removes the `copySkelDesktop` call "
          "from `ensureDeskDir` in the same served file, so the session's Desktop is MADE and "
          "nothing is installed into it: exactly one clause moves, and `the desktop drew the rows "
          "the process published` HOLDS beside it over a desktop carrying one icon — which is why "
@@ -876,7 +884,7 @@ def check_landing(env: Env) -> None:
                     {"orb": got["orb"], "bar": got["bar"], "popup": menu["kind"],
                      "rows": len(menu["labels"])})
 
-    # EVERY APPLICATION, AND NOTHING THAT IS NOT ONE (constraint 290). The menu lists `/usr/bin`
+    # Every application, and nothing that is not one (constraint 290). The menu lists `/usr/bin`
     # FILTERED by `OPENS_OWN_WINDOW`, so this is two clauses and not one: the positive half alone
     # passes over a menu that also carries 30 rows for `cat`, `ls` and `grep`, which is the state
     # this replaced.
@@ -889,7 +897,7 @@ def check_landing(env: Env) -> None:
                     {"absent": absent, "wanted": len(wanted_rows), "shown": len(menu["labels"]),
                      "published": got["menuRows"], "hidden": sorted(hidden)})
 
-    # THE NEGATIVE HALF, AND IT IS THE ONE THAT HOLDS THE DECLUTTER. Two shapes a row can take: the
+    # The negative half, and it is the one that holds the declutter. Two shapes a row can take: the
     # bare name a launcher row would carry, and the `<name> (in a terminal)` wrapper that was the
     # old default. Both are asserted, because reverting either half of src/bin/desktop.mjs brings
     # back a different one of them.

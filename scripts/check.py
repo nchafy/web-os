@@ -792,6 +792,11 @@ class Control:
     #: parameter (`www/index.html` calls `applyControls({})`) and a page that could be put into a
     #: broken world by its own URL would be a page with a proof mode (constraint 283).
     LAUNCHER_STALE = "launcher-stale"
+    #: THE LANDING DESKTOP'S MENU, AS IT STOOD BEFORE THE DECLUTTER: the `OPENS_OWN_WINDOW` guard is
+    #: removed from the start-menu loop in src/bin/desktop.mjs, so all 45 programs get a row again
+    #: and the 30 that own no window are labelled `<name> (in a terminal)`. A SERVED-BYTES control
+    #: for `launcher-stale`'s reason (constraint 283, 290).
+    MENU_CLUTTERED = "menu-cluttered"
     #: THE LANDING DESKTOP'S SECOND CONTROL. `ensureDeskDir` still makes the session's Desktop and
     #: no longer copies `/etc/skel/Desktop` into it, which is the state this tree was in before the
     #: skel slice landed — a folder a reader lands on with nothing on it. A SERVED-BYTES control
@@ -1132,6 +1137,7 @@ CONTROL_RUNS = {
     Control.UNCLAMPED_SCROLL: ("unclamped-scroll",),
     Control.NO_WHEEL_COALESCE: ("no-wheel-coalesce",),
     Control.LAUNCHER_STALE: ("launcher-stale",),
+    Control.MENU_CLUTTERED: ("menu-cluttered",),
     Control.ONE_CLICK_OPENS: ("one-click-opens",),
     Control.NO_HANDLER_TABLE: ("no-handler-table",),
     Control.KEYSYM_AS_BYTE: ("keysym-as-byte",),
@@ -5867,6 +5873,46 @@ _HIDDEN_SET_PLUS = 'new Set([NAME, "%s"]);' % LANDING_STALE_PROG
 
 def _landing_launcher_stale(source: pathlib.Path) -> pathlib.Path:
     return _patch_tree(source, "src/bin/desktop.mjs", _HIDDEN_SET, _HIDDEN_SET_PLUS)
+
+
+#: `src/bin/desktop.mjs`'s start-menu loop, verbatim, and the same loop as it stood BEFORE
+#: constraint 290 was rewritten: the `OPENS_OWN_WINDOW` guard gone, and a program that owns no
+#: window given a row labelled `<name> (in a terminal)` that opens `term --run <name>`.
+#:
+#: IT IS THE OLD PRODUCT AND NOT AN INVENTED WORLD, which is what makes it a control over the
+#: declutter rather than over an arbitrary edit. The clause it must break reads what is NOT in the
+#: menu, and a clause of that shape passes a tree where the subject was never built — so without
+#: this control "and no row for a program that owns no window" would be green on a desktop whose
+#: menu process had been reverted, which is exactly the regression it exists to catch.
+_MENU_FILTER = """        if (!OPENS_OWN_WINDOW.has(name)) continue;
+        rows.push({
+          icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
+          flags: WITEM_MENU | (pinned.has(name) ? WITEM_TRAY : 0),
+          label: name,
+          run: () => [name],
+        });"""
+_MENU_FILTER_GONE = """        const ownWindow = OPENS_OWN_WINDOW.has(name);
+        rows.push({
+          icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
+          flags: WITEM_MENU | (pinned.has(name) ? WITEM_TRAY : 0),
+          label: ownWindow ? name : `${name} (in a terminal)`,
+          run: () => (ownWindow
+            ? [name]
+            : ["term", "--ceiling", String(ceiling), "--run", name]),
+        });"""
+
+
+def _landing_menu_cluttered(source: pathlib.Path) -> pathlib.Path:
+    return _patch_tree(source, "src/bin/desktop.mjs", _MENU_FILTER, _MENU_FILTER_GONE)
+
+
+#: WHAT A CLUTTERED MENU MUST BREAK, AND IT IS ONE CLAUSE. The positive half still holds — every
+#: application keeps its row, and a click still opens its window — because the old menu listed the
+#: applications too. Only the clause about what is absent can tell the two menus apart, which is
+#: the property this control is here to prove it has.
+_MENU_CLUTTERED_FAILS = (
+    "and no row for a program that owns no window",
+)
 
 
 #: WHAT A STALE LAUNCHER MUST BREAK, and the whole reason this check derives its expectations
@@ -11929,6 +11975,36 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "the start menu, while the desktop around it keeps working",
             failed=_LAUNCHER_STALE_FAILS,
             held=held_rest(LANDING_LABELS, _LAUNCHER_STALE_FAILS),
+        )},
+    ),
+    "menu-cluttered": NegativeControl(
+        name="menu-cluttered",
+        why="the `OPENS_OWN_WINDOW` guard is removed from the start-menu loop in the SERVED copy "
+            "of src/bin/desktop.mjs, which is the loop as it stood before constraint 290 was "
+            "rewritten: all 45 programs in /usr/bin get a row again, and the 30 that own no window "
+            "are labelled `<name> (in a terminal)` and open `term --run <name>`. A served-bytes "
+            "fixture over the REPOSITORY root (`repo_fixture`) for `launcher-stale`'s reason: "
+            "www/index.html is the product and reads no control parameter (constraint 283).\n"
+            "WHAT MUST BREAK: one clause, and only one. The menu is a superset of the correct "
+            "one, so every clause about an application HOLDS — the rows are all still there and a "
+            "click still opens each window. Only `and no row for a program that owns no window` "
+            "can tell a decluttered menu from the old one.\n"
+            "WHAT MUST HOLD: that the desktop is UP, and that every application is reachable. "
+            "This world is the shipped product of a fortnight ago; nothing about it is broken "
+            "except that the menu is 44 rows to reach 14 applications.\n"
+            "WHAT IT IS ABOUT: a clause that reads what is ABSENT passes a tree where its subject "
+            "was never built, which is the failure mode docs/PRACTICES.md P16 is about. Reverting "
+            "src/bin/desktop.mjs alone would otherwise leave the landing check green over a "
+            "cluttered menu, because every other clause there is a positive one.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_landing_menu_cluttered,
+        expects={"landing": Expect(
+            Outcome.FAIL,
+            why="a start menu that lists programs owning no window must be caught, while every "
+                "application in it stays listed and launchable",
+            failed=_MENU_CLUTTERED_FAILS,
+            held=held_rest(LANDING_LABELS, _MENU_CLUTTERED_FAILS),
         )},
     ),
     "no-skel": NegativeControl(
