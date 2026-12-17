@@ -1558,7 +1558,10 @@ export function parseToUnicode(bytes) {
         i += 2;
       } else s += String.fromCharCode(unit);
     }
-    if (b.length === 1) s += String.fromCharCode(b[0]);
+    // An ODD length, at any length and not only at one: the comment above claimed the trailing
+    // byte was read rather than dropped, and the guard it was written beside was `length === 1`,
+    // so a 3, 5 or 7 byte destination lost its last byte exactly as the comment said it did not.
+    if (b.length % 2 === 1) s += String.fromCharCode(b[b.length - 1]);
     return s;
   };
   /* The walk steps over whatever is not one of the two keywords by reading an object, and never by
@@ -1643,6 +1646,7 @@ export function readFont(doc, dict) {
     subtype: "", base: "", bold: false, italic: false, mono: false, serif: false,
     twoByte: false, widths: new Map(), defaultWidth: 0.5, toUnicode: null,
     differences: new Map(), baseEncoding: "Standard", missingGlyphNames: 0, blind: false,
+    unknownNames: new Set(),
   };
   if (!(dict instanceof Map)) return font;
   const sub = doc.resolve(dict.get("Subtype"));
@@ -1751,7 +1755,19 @@ export function readFont(doc, dict) {
       if (v instanceof Name) {
         const cp = codeForGlyphName(v.name);
         if (cp) font.differences.set(code, String.fromCodePoint(cp));
-        else font.missingGlyphNames += 1;
+        else {
+          /* A code the document NAMED and this table cannot resolve, recorded so `charsOf` can
+           * refuse it rather than fall through.
+           *
+           * The fall-through was an invented letter reaching the reader by the door the `blind`
+           * path was built to shut: `/Differences [65 /alpha]` with `(A) Tj` means a Greek alpha,
+           * and without this set `charsOf` read code 65 through the base encoding and drew `A`.
+           * The document has said, in its own file, that 65 is NOT `A` here. A refusal that
+           * becomes a counted `?` is the honest answer; `missingGlyphNames` is the count and this
+           * set is what makes it reach a reader rather than sit unread. */
+          font.unknownNames.add(code);
+          font.missingGlyphNames += 1;
+        }
         code += 1;
       }
     }
@@ -1816,6 +1832,9 @@ export function codesOf(font, bytes) {
 export function charsOf(font, code) {
   if (font.toUnicode && font.toUnicode.has(code)) return font.toUnicode.get(code);
   if (font.differences.has(code)) return font.differences.get(code);
+  // A code the document's own `/Differences` named and this table could not resolve. The document
+  // has said what it is NOT, so the base encoding is not a fallback here -- see `readFont`.
+  if (font.unknownNames.has(code)) return "\ufffd";
   // A blind font's code is a glyph index and names no character. See `readFont`'s `blind`.
   if (font.blind) return "";
   if (font.twoByte) return code >= 0x20 && code < 0xd800 ? String.fromCharCode(code) : "";
@@ -1901,7 +1920,7 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
     texts: [], rects: [], lines: [], bars: [], images: [],
     dropped: {
       curves: 0, diagonals: 0, images: 0, shadings: 0, clips: 0, inlineImages: 0, type3: 0,
-      unknownOps: 0,
+      unknownOps: 0, strayBytes: 0,
     },
     substituted: 0, unmapped: 0, invisible: 0, chars: 0, ops: 0, fonts: new Set(), warnings: [],
   };
@@ -2109,8 +2128,18 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
     const v = p.readObject();
     if (v === undefined) {
       const op = p.lastToken;
-      if (op === "" || p.at >= bytes.length) break;
-      if (p.at === before) { p.at += 1; continue; }
+      /* An empty `lastToken` is not the end of the stream, and reading it as one dropped the
+       * rest of the page.
+       *
+       * `readObject` answers `undefined` for a stray `)`, `]`, `>`, `{` or `}` by consuming the
+       * byte and leaving `lastToken` empty, so this arm met a junk delimiter and stopped --
+       * everything after it on the page discarded, with nothing in `warnings` or `dropped` saying
+       * so. A writer that emits an unescaped `)` inside a literal string produces exactly that: the
+       * string ends early and a bare `)` is left behind. What ends a stream is the CURSOR not
+       * moving, which is the test here now; a delimiter that was stepped over is counted and the
+       * walk goes on. */
+      if (p.at === before || p.at >= bytes.length) break;
+      if (op === "") { out.dropped.strayBytes += 1; operands.length = 0; continue; }
       out.ops += 1;
       switch (op) {
         case "q": stack.push({ ...state }); break;
@@ -2392,9 +2421,20 @@ export function layoutPage(model, box, fit, { scroll = { x: 0, y: 0 }, view } = 
     const v = (y - box.y) * fit.scale;
     const w = box.w * fit.scale;
     const h = box.h * fit.scale;
-    if (fit.rotate === 90) return [sx + (h - v), sy + u];
+    /* Each case composes the y flip with the rotation, and the test that it IS a rotation is the
+     * DETERMINANT: the flip alone is a reflection, so every case must stay at -1. The first form
+     * of this function had 90 and 270 at +1 -- their x components were each other's -- which draws
+     * a MIRRORED page, legible enough to be missed and wrong in the one direction a reader would
+     * not think to check. Measured on a 400x800 page: the page's top-left landed on the display's
+     * left at `rotate: 90`, where a clockwise quarter turn puts the top edge on the right.
+     *
+     * `u` runs along the page's x and `v` along its y, both already scaled; `w` and `h` are the
+     * page's scaled extent. Written out per case rather than as a matrix so each is readable
+     * beside the quadrant it describes -- a 2x3 matrix here was wrong for 180 and nothing on
+     * screen said which quadrant it had gone to. */
+    if (fit.rotate === 90) return [sx + v, sy + u];
     if (fit.rotate === 180) return [sx + (w - u), sy + v];
-    if (fit.rotate === 270) return [sx + v, sy + (w - u)];
+    if (fit.rotate === 270) return [sx + (h - v), sy + (w - u)];
     return [sx + u, sy + (h - v)];
   };
   const inView = (x, y, w, h) => !view

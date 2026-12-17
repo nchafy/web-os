@@ -5308,11 +5308,33 @@ its ink phase reads **14,342 ink px above the status band against 0** for a file
 and the `doc/` pairing — and `--only m10`, `--only m23` and `--only m14` confirm the
 `share/sample.pdf` row shifted no listing index.
 
-**Negative controls.** Seven, each declaring the clause subset it moves, both ways: a declared
-clause that still passes and an undeclared clause that fails are each a refusal.
+**Negative controls.** Ten, each declaring the clause subset it moves, both ways: a declared clause
+that still passes and an undeclared clause that fails are each a refusal.
 `cmap-stops-at-a-name`, `blind-font-invents-letters`, `no-inflate-ceiling`,
-`refusal-forgets-its-fields`, `no-png-predictor`, `no-object-streams`, `decrypts-anyway`. Four are
-worlds this work really shipped.
+`refusal-forgets-its-fields`, `no-png-predictor`, `no-object-streams`, `mirrored-rotation`,
+`stray-ends-the-page`, `guess-an-unnamed-glyph`, `decrypts-anyway`. **Every one is a world this
+work really shipped** — seven found by reading documents, three by a critic.
+
+**And the critic found the one the author's own gates were built to miss.** `DL_CLIP` intersects and
+never replaces, and `DLC_RESET` is the only way out of a clip; `repaint` pushed the status band's
+region after the page's, the two do not overlap by construction, so the intersection was empty and
+**the whole status band was clipped away on every page that rendered**. No errno: `win_draw`
+validates a clip against the surface and not against the live region. The band is the honesty
+mechanism the page is drawn with, so the program kept its picture and lost the only thing telling a
+reader what was missing from it. It survived on exactly one page — the no-pages case, where
+`view.model` is null and the page clip is never pushed — which is the case `bench/pdf/firefox-pdf.py`
+used as its control, so the gate compared page-area ink between a window whose band was gone and a
+window that was nothing BUT band, and passed. The first repair of the gate was wrong too: a band
+cut at 0.85 of the canvas height put 78 rows of page into the band's count, so with the band gone it
+still read 636 ink px and still passed. The reading is the last 18 device rows now, which is inside
+a 22 CSS px band at any ratio, and with the reset removed it reads **0 against 692** and goes red
+naming the cause. Three other findings were fixed with it: a quarter-turned page was drawn
+**mirrored** (both the 90 and 270 branches composed with the y flip to determinant +1, measured
+before and after); a stray `)` in a content stream was read as end-of-stream and **dropped the rest
+of the page** in silence; and a `/Differences` glyph name this tree cannot resolve fell through to
+the base encoding and **drew a letter the document had said it was not**. Four harness defects came
+with them — a case asserting nothing, a clause that could not fail for the defect it named, a
+ternary whose branches were the same string, and a timeout scored as a pass.
 
 **The corpus found what inspection did not, and that is the finding.** 51 real documents were read:
 49 parse, 2 refuse by name, none throws, 1–158 ms. Four defects came out of that and none out of

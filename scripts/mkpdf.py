@@ -3,17 +3,20 @@
 
 Why the file is derived and not committed as opaque bytes. `src/bin/pdfview.mjs` is scored against
 this document, so what it contains is part of the measurement: a reader of `bench/pdf/probe.mjs`
-has to be able to see that the page really does hold 3 pages, 2 rules and one unsupported curve
-without opening a binary. `scripts/mkicons.py` and `scripts/trimwad.mjs` are the precedent --
-artwork and map data are their script's output, and `--check` re-derives and compares.
+has to be able to see that the document really does hold 3 pages, six rule-shaped items -- one
+under the title and five under the table's rows -- and one unsupported curve, without opening
+a binary. The figures here are the ones `bench/pdf/probe.mjs` asserts; three of them were
+wrong in this docstring while the code and the probe agreed, which a critic found.
+`scripts/mkicons.py` and `scripts/trimwad.mjs` are the precedent -- artwork and map data are their
+script's output, and `--check` re-derives and compares.
 
 What it deliberately exercises, one feature per page, because a sample that uses only the easy
 subset cannot fail over the hard one:
 
   page 1  FlateDecode content, a standard-14 font, WinAnsiEncoding high bytes (the curly quotes and
           the em dash a word processor emits), a filled rule, and a TJ array with kerning offsets
-  page 2  a table: filled rectangles for the header band, thin rectangles as rules, and a second
-          font resource in the same page's dictionary
+  page 2  a table: a filled rectangle for the header band, five STROKED `m l S` segments as the
+          rules under its rows, and a second font resource in the same page's dictionary
   page 3  a form XObject under its own /Matrix, a Bezier curve that this program counts and does
           not draw, and a 90-degree /Rotate
 
@@ -102,7 +105,8 @@ def page_one() -> bytes:
 
 
 def page_two() -> bytes:
-    """A table: a filled header band, four thin rules, and two fonts."""
+    """A table: a filled header band, one stroked rule under each of its five rows, and two
+    fonts. Five and not four -- the loop writes one per row and `rows` has five."""
     top = PAGE_H - MARGIN
     rows = [
         ("Operator", "What it draws"),
@@ -187,7 +191,12 @@ class Writer:
         xref_at = self.at
         rows = [b"xref\n0 %d\n" % size, b"0000000000 65535 f \n"]
         for num in range(1, size):
-            rows.append(b"%010d 00000 n \n" % self.offsets.get(num, 0))
+            # `self.offsets[num]` AND NOT `.get(num, 0)`. A number below `/Size` that was never
+            # written became an in-use row pointing at byte 0 -- the `%PDF` header -- so a future
+            # edit that raises `size` without adding the object writes a table that silently points
+            # at nothing, the reader falls through to its scan, and `probe.mjs`'s "raises no
+            # warning" clause would likely still pass. A KeyError names the missing object instead.
+            rows.append(b"%010d 00000 n \n" % self.offsets[num])
         trailer = b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
             size, root, xref_at,
         )

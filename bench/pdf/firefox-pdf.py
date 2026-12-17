@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Does a PDF read inside a REAL process, in a SECOND ENGINE, at a real prompt?
+"""Does a PDF read inside a real process, in a second engine, at a real prompt?
 
     pkill -9 -f "showup-firefox-"
     python3 bench/pdf/firefox-pdf.py
@@ -8,7 +8,7 @@
 Run the pkill on its OWN line, never in a compound command: `pkill -f` matches the whole command
 line, so a compound containing the pattern kills the shell running it (CLAUDE.md).
 
-WHAT THIS REACHES THAT `bench/pdf/probe.mjs` CANNOT. That probe drives `src/views/pdf.mjs` under
+What this reaches that `bench/pdf/probe.mjs` cannot. That probe drives `src/views/pdf.mjs` under
 plain node, where every binding exists. A real process runs in a realm `src/libos/lockdown.mjs` has
 stripped, loaded through `src/kernel/exec.mjs`'s allowlist, reading a file out of a provider mount
 over HTTP range requests, in an engine the registered suite never drives. Each of those four is a
@@ -25,7 +25,7 @@ way the parse can be correct and still not run, and none of them is visible from
 manager cannot be checked by screenshot (CLAUDE.md): an inert window and a working one are the same
 picture, where a line of the document's own text at a prompt is not.
 
-EVERY CASE CARRIES ITS OWN NEGATIVE HALF, which is `bench/m14-shell/coreutils.py`'s rule and the
+Every case carries its own negative half, which is `bench/m14-shell/coreutils.py`'s rule and the
 reason the refusals are here beside the readings. A row that only asserts the happy path passes for
 a program that prints a success it did not have -- and this program's whole claim is that it says
 what it could NOT read, so the refusals are the half that matters.
@@ -33,6 +33,7 @@ what it could NOT read, so the refusals are the half that matters.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -86,7 +87,11 @@ CASES = [
 
     # ---- the page is reachable, which is two edits and fires only once both exist -----------
     ("man pdfview | head -3", ["pdfview"], ["ENOENT"]),
-    ("man pdfview | grep -c Tj", [], ["ENOENT"]),
+    # A row of the KEYS table, by its own words. The first form of this case was
+    # `man pdfview | grep -c Tj` with an EMPTY `musts`, which can only fail on the literal ENOENT:
+    # the page contains no `Tj`, `grep -c` printed `0`, and the row reported ok over content that
+    # was never there. A critic found it. An empty `musts` asserts nothing and must not be written.
+    ('man pdfview | grep "the next page"', ["the next page"], ["ENOENT"]),
 ]
 
 
@@ -94,19 +99,22 @@ CASES = [
 #: colour, plus the window's title. Returned as one object so the title and the pixels come from the
 #: SAME window rather than from two lookups that could resolve differently.
 #:
-#: WHY PIXELS AT ALL, GIVEN THAT A WINDOW MANAGER CANNOT BE CHECKED BY SCREENSHOT. That rule is
+#: Why pixels at all, given that a window manager cannot be checked by screenshot. That rule is
 #: about a FRAME -- an inert frame and a working one are the same picture -- and this is not about
 #: the frame. "Did the parse reach the canvas" has no other reading available from outside the
-#: process: the surface report is exposed only on the proof pages, and a window that opened with a
-#: correct title over a blank canvas is exactly the failure a title check passes.
+#: process: the surface report is exposed only on the proof pages, and a window that opened
+#: with a correct title over a blank canvas is exactly the failure a title check passes.
 #:
 #: The most common colour is the paper, whatever the scheme resolved to, so the count is not keyed
 #: on a palette constant this driver would then be restating.
+#: `__TITLE__` is substituted by `str.replace` and NOT by `%`-formatting. The template is
+#: JavaScript with comments in it, and a `%` anywhere in those comments makes `%`-formatting
+#: raise `not enough arguments for format string` -- which it did, from the word `85%`.
 INK_AT = """JSON.stringify((() => {
   const frames = Array.from(document.querySelectorAll('.window'))
   const hit = frames.find((f) => {
     const h = f.querySelector('.window-title')
-    return h && h.textContent.indexOf(%s) >= 0
+    return h && h.textContent.indexOf(__TITLE__) >= 0
   })
   if (!hit) return { found: false, titles: frames.map((f) => {
     const h = f.querySelector('.window-title')
@@ -126,18 +134,34 @@ INK_AT = """JSON.stringify((() => {
   for (const [k, n] of tally) if (n > most) { most = n; paper = k }
   let ink = 0
   for (const [k, n] of tally) if (k !== paper) ink += n
-  // ...and the same count confined to the PAGE AREA, which is everything above the status band.
+  // ...and the same count confined to the page area, which is everything above the status band.
   // The band is the one thing a document with no pages still draws, so a whole-canvas count
   // cannot tell a drawn page from a drawn refusal and this is the reading that can.
-  const cut = Math.floor(c.height * 0.85) * c.width * 4
+  /* Two regions, and the gap between them is what makes either reading mean anything.
+   *
+   * The band is `BAND_H_CSS` (22) CSS px tall at the foot of the canvas, so at any device-pixel
+   * ratio of 1 or more the last 18 device rows are inside it and nothing else is. A cut at 0.85 of
+   * the height was tried first and is wrong: on a 664 px canvas it put 78 rows of page above
+   * the band into the band's count, so with the status line clipped away the band still read
+   * 636 ink px and the clause passed. Measured, with the defect in place.
+   *
+   * `page` stops 26 rows short for the same reason from the other side, leaving 8 rows nothing is
+   * credited with rather than letting one region's ink answer for the other. */
+  const bandTop = Math.max(0, c.height - 18)
+  const pageEnd = Math.max(0, c.height - 26)
   let above = 0
-  for (let i = 0; i < cut; i += 4) {
+  for (let i = 0; i < pageEnd * c.width * 4; i += 4) {
     const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]
     if (k !== paper) above += 1
   }
+  let below = 0
+  for (let i = bandTop * c.width * 4; i < d.length; i += 4) {
+    const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]
+    if (k !== paper) below += 1
+  }
   return {
     found: true, canvas: true, w: c.width, h: c.height,
-    colours: tally.size, ink: ink, above: above,
+    colours: tally.size, ink: ink, above: above, below: below,
     title: (hit.querySelector('.window-title') || {}).textContent || '',
   }
 })())"""
@@ -146,7 +170,7 @@ INK_AT = """JSON.stringify((() => {
 def ink_phase(ff, at, bad: list[str]) -> int:
     """Open the viewer on a document and on bytes that are not one, and read both canvases.
 
-    THE SECOND HALF IS THE CONTROL AND IT IS NOT OPTIONAL. A clause that only asserts "the page
+    The second half is the control and it is not optional. A clause that only asserts "the page
     drew something" passes for a viewer that fills its canvas with one rectangle, so the reading
     is a COMPARISON: a document with three pages of text must put far more distinct colours and
     far more ink on its canvas than a file with no pages at all, which draws only the status band
@@ -156,7 +180,7 @@ def ink_phase(ff, at, bad: list[str]) -> int:
     ran = 0
     seen = {}
     for label, operand in (("document", SAMPLE), ("no pages", "/usr/share/logo.png")):
-        # THE TERMINAL IS RE-FOCUSED BEFORE EVERY COMMAND, and skipping it cost this phase its
+        # The terminal is re-focused before every command, and skipping it cost this phase its
         # control half: opening the viewer moves focus to the new window, so the second command was
         # typed into a window that reads `q` and nothing else, and the clause reported "no window"
         # over a program that had never been asked to start.
@@ -166,7 +190,7 @@ def ink_phase(ff, at, bad: list[str]) -> int:
         got = None
         for _ in range(60):
             time.sleep(0.25)
-            got = ff.evaluate(INK_AT % ('"%s"' % operand))
+            got = ff.evaluate(INK_AT.replace("__TITLE__", json.dumps(operand)))
             if got and got.get("found") and got.get("canvas"):
                 break
         ran += 1
@@ -180,8 +204,9 @@ def ink_phase(ff, at, bad: list[str]) -> int:
             print("%-20s BAD  no canvas" % label)
             continue
         seen[label] = got
-        print("%-20s %dx%d  ink %d px (%d above the band)  %d colour(s)"
-              % (label, got["w"], got["h"], got["ink"], got["above"], got["colours"]))
+        print("%-20s %dx%d  ink %d px (%d page, %d band)  %d colour(s)"
+              % (label, got["w"], got["h"], got["ink"], got["above"], got["below"],
+                 got["colours"]))
         # Close it, so the next window is found by its own title and not by a stale one.
         ff.type_keys("q")
         time.sleep(0.4)
@@ -192,10 +217,20 @@ def ink_phase(ff, at, bad: list[str]) -> int:
         if not doc["ink"] > bare["ink"] * 3:
             bad.append("a three-page document drew %d ink px against %d for a file with no pages; "
                        "the parse is not reaching the canvas" % (doc["ink"], bare["ink"]))
-        # THE PAGE AREA IS THE CLAUSE THAT DISCRIMINATES, and the colour count was the clause
+        # The page area is the clause that discriminates, and the colour count was the clause
         # that did not: 176 against 166 over the whole canvas, a margin antialiasing on the status
         # band alone accounts for. Above the band a document has its text and a refusal has
         # nothing, so the two populations are separated by the thing the reading is about.
+        # The band is asserted on both windows, and it is the clause a critic's finding bought.
+        # `DL_CLIP` intersects and never replaces, so a band region pushed after the page's region
+        # resolves to an empty one and the whole status line vanishes -- on every page that
+        # RENDERS, and on no page that does not, because the page clip is what it is intersected
+        # with. A reading taken only from the page area therefore passed over a window with no
+        # status line at all. Both windows draw a band; neither may draw none.
+        for label, got in seen.items():
+            if not got["below"] > 0:
+                bad.append("the %s window drew no ink in its status band; the band is clipped away"
+                           % label)
         if not doc["above"] > bare["above"] * 10:
             bad.append("above the status band a three-page document drew %d ink px against %d "
                        "for a file with no pages; the page is not reaching the canvas"
@@ -247,13 +282,20 @@ def main(argv: list[str] | None = None) -> int:
                 # Wait for the PROMPT and not for a timer, which is `coreutils.py`'s rule: a command
                 # slower than a guess has its output read as the next command's.
                 out = ""
+                returned = False
                 for _ in range(60):
                     time.sleep(0.15)
                     screen = ff.evaluate(SCREEN, raw=True)
                     out = screen[before:]
                     if re.search(r"\$ $|\$\s*$", out) and len(out.strip()) > len(cmd):
+                        returned = True
                         break
                 ran += 1
+                # A prompt that never came back is a failure and not a slow pass. Without it the
+                # loop fell through on timeout and scored whatever partial text the last poll saw,
+                # so a command that hung was judged on half its own output.
+                if not returned:
+                    bad.append("%r never returned a prompt within 9 s" % cmd)
                 flat = " ".join(out.split())
                 # The echoed command is not output. Without this cut every `musnt` naming a string
                 # that appears in the command itself fires on the echo -- `?` in a grep pattern, or
@@ -278,6 +320,11 @@ def main(argv: list[str] | None = None) -> int:
             httpd.shutdown()
 
     print("\n%d case(s) run" % ran)
+    # A selector that matched nothing is not a pass. Zero cases, an empty `bad`, and the success
+    # line printed is a green second-engine gate over a run that drove nothing at all.
+    if ran == 0:
+        print("BAD  no case ran; --only %r matched nothing" % args.only)
+        return 1
     if bad:
         for line in bad:
             print("BAD  %s" % line)

@@ -29,7 +29,7 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP,
-  DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_CLIP, DL_MAX_OPS,
+  DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_CLIP, DLC_RESET, DL_MAX_OPS,
   DLT_BOLD, DLT_CENTER,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
   WKEY_PAGE_UP, WKEY_PAGE_DOWN,
@@ -166,6 +166,20 @@ class Batcher {
  * Printable ASCII and no em dash, which is the one typographic rule a display-list string has:
  * `advanceWidth` prices ADV_CP_MIN..ADV_CP_MAX and answers null outside it.
  */
+/** How each `dropped` key reads on the band. Data beside the walk that uses it, so adding a key to
+ *  `runContent`'s counter needs a row here and gets a counted line either way. */
+const DROPPED_WORDS = Object.freeze({
+  images: "image(s) not drawn",
+  inlineImages: "inline image(s) not drawn",
+  curves: "curve(s) dropped",
+  diagonals: "diagonal(s) dropped",
+  shadings: "shading(s) dropped",
+  clips: "non-rectangular clip(s) ignored",
+  type3: "glyph procedure(s) not run",
+  unknownOps: "operator(s) this program does not know",
+  strayBytes: "stray byte(s) stepped over",
+});
+
 export function statusLine(state) {
   const parts = [`page ${state.page + 1} of ${state.pages}`];
   if (state.zoom > 0) parts.push(`${Math.round(state.zoom * 100)}%`);
@@ -176,13 +190,22 @@ export function statusLine(state) {
   const notes = [];
   if (m.unmapped) notes.push(`${m.unmapped} char(s) in a font with no map, drawn as bars`);
   if (m.substituted) notes.push(`${m.substituted} substituted`);
-  if (m.dropped.images) notes.push(`${m.dropped.images} image(s) not drawn`);
-  if (m.dropped.curves) notes.push(`${m.dropped.curves} curve(s) dropped`);
-  if (m.dropped.diagonals) notes.push(`${m.dropped.diagonals} diagonal(s) dropped`);
-  if (m.dropped.shadings) notes.push(`${m.dropped.shadings} shading(s) dropped`);
-  if (m.dropped.inlineImages) notes.push(`${m.dropped.inlineImages} inline image(s) not drawn`);
-  if (m.dropped.clips) notes.push(`${m.dropped.clips} non-rectangular clip(s) ignored`);
   if (m.invisible) notes.push(`${m.invisible} invisible run(s)`);
+  /* Every `dropped` key, walked rather than listed.
+   *
+   * A hand-written clause per key is a clause per key someone remembered: the first form of this
+   * function named six of the eight, so a page whose only unreadable items were unknown operators
+   * or Type 3 glyph procedures fell through to "all drawn" while `droppedTotal` was non-zero and
+   * `--text` printed the opposite figure for the same page. That divergence is the exact
+   * dishonesty this function exists to prevent, so the keys are the model's own and a new one
+   * cannot be forgotten -- `DROPPED_WORDS` supplies the wording and an unlabelled key still gets
+   * counted under its own name.
+   *
+   * A critic found it. */
+  for (const [key, n] of Object.entries(m.dropped)) {
+    if (!n) continue;
+    notes.push(`${n} ${DROPPED_WORDS[key] || `${key} dropped`}`);
+  }
   if (notes.length === 0) notes.push(`${m.texts.length} run(s), all drawn`);
   return `${parts.join("  ")}  ${notes.join(", ")}`;
 }
@@ -428,7 +451,27 @@ export function run(env) {
       }
     }
 
-    // The band is outside the paper's clip and is drawn last, so nothing on the page can reach it.
+    /*
+     * The band is drawn last, and it needs the clip RESET before it or it is never drawn at all.
+     *
+     * `DL_CLIP` intersects and never replaces (`Surface.replay` in `src/wm/surface.mjs` says so
+     * in its own comment), so pushing the band's region after the paper's gives their overlap
+     * -- and the two do not overlap by construction: `paperBox` ends one inset ABOVE where the band
+     * begins, so the intersection is empty and the fill, the rule and the status text were all
+     * clipped away. No errno says so: `win_draw` validates a clip against the SURFACE and not
+     * against the live region, so the batch is accepted and the band is simply absent.
+     *
+     * `DLC_RESET` is the only way out of a clip, and every other view in this tree pushes one
+     * before its chrome (`src/views/strace.mjs`, `syscount.mjs`, `wchan.mjs`, `debugfs.mjs`). It
+     * MUST come after `Batcher.headOps`, which re-emits the paper clip at the top of every later
+     * batch -- which is also why the band could not escape by landing in a batch of its own.
+     *
+     * A critic found this. The window renders its page and the honesty mechanism the page is drawn
+     * WITH was missing from every document that displayed, which is the one defect this program
+     * could not afford.
+     */
+    b.push([{ op: DL_CLIP, flags: DLC_RESET, a0: 0, a1: 0, a2: 0, a3: 0 }]);
+
     const bandClip = {
       op: DL_CLIP, a0: 0, a1: Math.max(0, store.h - band), a2: store.w, a3: band,
     };

@@ -45,6 +45,11 @@ import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { deflateSync } from "node:zlib";
+import { DL_MAX_OPS, TEXT_SIZES, encodeTextRun, textOpCount } from "/src/abi.mjs";
+
+/** One encoder for the whole run. `textOpCount` takes a BYTE length and not a string: handed a
+ *  string it computes `string | 0`, which is 0, and answers 1 for every run however long. */
+const ENCODER = new TextEncoder();
 
 const argv = process.argv.slice(2);
 const control = (() => {
@@ -144,6 +149,31 @@ const CONTROLS = {
     moves: ["an object stream yields the objects it holds",
       "a cross-reference stream is read through its table, not by scanning"],
     why: "an object stream is never unpacked, so the objects it holds are unreachable",
+  },
+  /* The world a critic found: 90 and 270 with each other's x component, which composes with the y
+   * flip into a REFLECTION rather than a rotation. One line, and it is the whole defect. */
+  "mirrored-rotation": {
+    needle: "    if (fit.rotate === 90) return [sx + v, sy + u];",
+    replacement: "    if (fit.rotate === 90) return [sx + (h - v), sy + u];",
+    moves: ["every rotation is a rotation and not a reflection",
+      "a quarter turn clockwise puts the page's top edge on the right"],
+    why: "a quarter-turned page is drawn mirrored",
+  },
+  /* ...and the arm that read an empty `lastToken` as the end of the stream, so a junk delimiter
+   * discarded everything after it on the page. */
+  "stray-ends-the-page": {
+    needle: "      if (p.at === before || p.at >= bytes.length) break;",
+    replacement: "      if (op === \"\" || p.at >= bytes.length) break;",
+    moves: ["a stray delimiter is stepped over and counted, not read as the end of the page"],
+    why: "a stray delimiter is read as the end of the content stream",
+  },
+  /* ...and the fallback that drew a letter for a glyph name the document had said was something
+   * else. */
+  "guess-an-unnamed-glyph": {
+    needle: "  if (font.unknownNames.has(code)) return \"\\ufffd\";",
+    replacement: "  if (false) return \"\\ufffd\";",
+    moves: ["a glyph name with no mapping becomes a counted mark and never a guessed letter"],
+    why: "a glyph name this tree cannot resolve falls through to the base encoding",
   },
   "decrypts-anyway": {
     needle: "  if (doc && doc.encrypted) {",
@@ -543,9 +573,18 @@ is("page 1 is read, at the size the script wrote",
   const lines = pdf.textLines(page1.model);
   clause("the first line of text is the title", lines[0] === SAMPLE_FACTS.title,
     `first line is ${JSON.stringify(lines[0])}`);
+  /* The WHOLE line, and the spaces in it are the assertion.
+   *
+   * A clause testing only that the three words are present cannot fail for the defect it names: an
+   * engine that parses the array and applies every offset as zero returns `KernedbyTJoffsets.` and
+   * passes it. The gaps ARE the offsets -- `scripts/mkpdf.py` writes -400, -400 and -1200 and
+   * nothing else puts a space between those words -- so the string with its spaces is what tells
+   * the two worlds apart. A critic found it, and `SAMPLE_FACTS.kerned` was already the right
+   * expectation sitting unread. */
   clause("a TJ array's words survive its kerning offsets",
-    lines.some((l) => l.includes("Kerned") && l.includes("TJ") && l.includes("offsets")),
-    `no line carries the kerned words; lines: ${JSON.stringify(lines.slice(-3))}`);
+    lines.some((l) => l.trim() === SAMPLE_FACTS.kerned),
+    `no line reads ${JSON.stringify(SAMPLE_FACTS.kerned)}; lines: `
+      + `${JSON.stringify(lines.slice(-3))}`);
 
   // The WinAnsi high bytes. `scripts/mkpdf.py` writes 0x93, 0x94 and 0x97, which are a left
   // double quote, a right one and an em dash -- none of which Latin-1 has at those positions.
@@ -627,6 +666,57 @@ is("there is no page 4", [pdf.readPage(sample, 3).ok, pdf.readPage(sample, 3).wh
     Boolean(title) && Boolean(after) && after.x > title.x && after.y > title.y,
     after ? `${title.x},${title.y} became ${after.x},${after.y}` : "the title was not placed");
 
+  /*
+   * Every rotation is a rotation, and the test is the DETERMINANT of the placement.
+   *
+   * The y flip from PDF space to surface space is a reflection, so the unrotated case has
+   * determinant -1 and composing a real rotation with it must leave it there. A sign of +1 is a
+   * MIRRORED page -- legible enough to be missed, and wrong in the one direction a reader would not
+   * think to check. Both the 90 and the 270 branch were +1: their x components were each other's.
+   * The quadrant clause below is not enough on its own, which is why this one exists -- a
+   * reflection can put a corner in the right quadrant.
+   *
+   * A critic found it. Measured, before and after, on this page.
+   */
+  const dets = {};
+  for (const rotate of [0, 90, 180, 270]) {
+    const rfit = pdf.fitPage(page1.box, view, { zoom: 1, rotate });
+    const probeModel = {
+      texts: [
+        { x: page1.box.x, y: page1.box.y, size: 10, text: "O", rgba: 0, clip: null },
+        { x: page1.box.x + 1, y: page1.box.y, size: 10, text: "X", rgba: 0, clip: null },
+        { x: page1.box.x, y: page1.box.y + 1, size: 10, text: "Y", rgba: 0, clip: null },
+      ],
+      rects: [], lines: [], bars: [], images: [],
+    };
+    const pts = Object.fromEntries(
+      pdf.layoutPage(probeModel, page1.box, rfit, {}).texts.map((t) => [t.text, t]),
+    );
+    dets[rotate] = (pts.X.x - pts.O.x) * (pts.Y.y - pts.O.y)
+      - (pts.Y.x - pts.O.x) * (pts.X.y - pts.O.y);
+  }
+  is("every rotation is a rotation and not a reflection",
+    [dets[0] < 0, dets[90] < 0, dets[180] < 0, dets[270] < 0], [true, true, true, true]);
+
+  /* ...and which way each one turns, which a determinant cannot say. A quarter turn clockwise puts
+   * the page's TOP edge on the display's RIGHT, and a counter-clockwise one puts it on the left. */
+  const corner = (rotate, x, y) => {
+    const rfit = pdf.fitPage(page1.box, view, { zoom: 1, rotate });
+    const m = { texts: [{ x, y, size: 10, text: "C", rgba: 0, clip: null }],
+      rects: [], lines: [], bars: [], images: [] };
+    return pdf.layoutPage(m, page1.box, rfit, {}).texts[0];
+  };
+  const topY = page1.box.y + page1.box.h - 1;
+  const botY = page1.box.y + 1;
+  clause("a quarter turn clockwise puts the page's top edge on the right",
+    corner(90, page1.box.x + 1, topY).x > corner(90, page1.box.x + 1, botY).x,
+    `top at x=${corner(90, page1.box.x + 1, topY).x}, `
+      + `bottom at x=${corner(90, page1.box.x + 1, botY).x}`);
+  clause("and a quarter turn the other way puts it on the left",
+    corner(270, page1.box.x + 1, topY).x < corner(270, page1.box.x + 1, botY).x,
+    `top at x=${corner(270, page1.box.x + 1, topY).x}, `
+      + `bottom at x=${corner(270, page1.box.x + 1, botY).x}`);
+
   // Scrolling past the content culls it, which is the reading that tells a blank page from a page
   // scrolled off the end.
   const scrolled = pdf.layoutPage(page1.model, page1.box, fit, {
@@ -636,8 +726,40 @@ is("there is no page 4", [pdf.readPage(sample, 3).ok, pdf.readPage(sample, 3).wh
     scrolled.texts.length === 0 && scrolled.culled > 0,
     `${scrolled.texts.length} run(s) placed, ${scrolled.culled} culled`);
 
+  /*
+   * What one page costs a batch, priced the way the program pays for it.
+   *
+   * `src/bin/pdfview.mjs` cuts its display list at `DL_MAX_OPS` because the kernel refuses an
+   * oversize batch WHOLE, and a page of a real document is thousands of ops. The price is taken
+   * from what `encodeTextRun` really emits for each run -- `textOpCount` over the UTF-8 length --
+   * and never from a count of runs, which is the mis-pricing `CLAUDE.md` records a sibling session
+   * shipping a blank window with.
+   *
+   * The assertion is the ARITHMETIC and not an inequality against the ceiling, for M37's reason:
+   * 2,000 ops of margin cannot be crossed by any plausible edit, so `ops < DL_MAX_OPS` holds in
+   * every world and verifies nothing. What is asserted is that the emitter and the price agree
+   * about this page, run for run.
+   */
+  const chrome = 2 + placed.rects.length + placed.lines.length + placed.bars.length;
+  const priced = placed.texts.reduce(
+    (a, t) => a + textOpCount(ENCODER.encode(t.text).length), chrome,
+  );
+  const emitted = placed.texts.reduce(
+    (a, t) => a + encodeTextRun(t.text, { x: 0, y: 0, size: t.size, rgba: 0 }).length, chrome,
+  );
+  is("a page is priced at what the display-list encoder really emits", priced, emitted);
+  clause("and page 1 of the shipped document fits one batch",
+    priced <= DL_MAX_OPS && priced > chrome,
+    `page 1 prices at ${priced} ops of ${DL_MAX_OPS}, chrome ${chrome}`);
+
+  /* The nearest size AND that it is a size the table actually prices. The first form compared a
+   * ternary whose branches were the same string, over `pdf.TEXT_SIZES` -- which the view imports
+   * from the ABI and never re-exports, so it was always `undefined` and the membership half of the
+   * label was unreachable. `TEXT_SIZES` is read from the ABI here, which is where it lives. */
   is("a measurable text size is one the advance table prices",
-    [pdf.nearestTextSize(11.4), pdf.TEXT_SIZES === undefined ? "n/a" : "n/a"], [11, "n/a"]);
+    [pdf.nearestTextSize(11.4), TEXT_SIZES.includes(pdf.nearestTextSize(11.4)),
+      TEXT_SIZES.includes(pdf.nearestTextSize(1000))],
+    [11, true, true]);
 }
 
 /* ── a cross-reference stream, an object stream, and a predictor ──────────────────────────────*/
@@ -802,6 +924,56 @@ is("there is no page 4", [pdf.readPage(sample, 3).ok, pdf.readPage(sample, 3).wh
   const runs = page.ok ? page.model.texts.map((t) => t.text) : [];
   is("an inline image is skipped whole and the operators after it still run",
     [runs, page.ok ? page.model.dropped.inlineImages : -1], [["Before", "After"], 1]);
+}
+
+/* ── a stray delimiter does not end the page ──────────────────────────────────────────────────*/
+
+{
+  /* An unescaped `)` inside a literal string is what a careless writer emits, and it leaves a bare
+   * `)` in the operator position. The clause is about the text AFTER it: `readObject` consumes
+   * such a byte and leaves `lastToken` empty, and reading that as end-of-stream discarded the rest
+   * of the page in silence. A critic found it. */
+  const content = "BT /F1 9 Tf 1 0 0 1 9 80 Tm (Smiley :) ) Tj ET\n"
+    + "BT /F1 9 Tf 1 0 0 1 9 60 Tm (After) Tj ET";
+  const doc = pdf.parseDocument(buildClassic([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 200 100] >>",
+    "<< /Type /Page /Parent 2 0 R /Contents 4 0 R "
+      + "/Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ]));
+  const page = pdf.readPage(doc, 0);
+  const runs = page.ok ? page.model.texts.map((t) => t.text) : [];
+  clause("a stray delimiter is stepped over and counted, not read as the end of the page",
+    page.ok && runs.includes("After") && page.model.dropped.strayBytes > 0,
+    `runs=${JSON.stringify(runs)} strayBytes=`
+      + `${page.ok ? page.model.dropped.strayBytes : "-"}`);
+}
+
+/* ── a glyph name this tree cannot resolve is refused, not guessed ─────────────────────────────*/
+
+{
+  /* `/Differences [65 /alpha]` says, in the document's own file, that code 65 is NOT `A`. A
+   * fallback to the base encoding draws `A` anyway, which is the invented letter the `blind` path
+   * refuses arriving by the other door. A critic found it: the counter was written and never read.
+   * The honest answer is a counted `?`. */
+  const content = "BT /F1 9 Tf 1 0 0 1 9 80 Tm (A) Tj ET";
+  const doc = pdf.parseDocument(buildClassic([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 200 100] >>",
+    "<< /Type /Page /Parent 2 0 R /Contents 4 0 R "
+      + "/Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+      + "/Encoding << /Differences [65 /alpha] >> >>",
+  ]));
+  const page = pdf.readPage(doc, 0);
+  const runs = page.ok ? page.model.texts.map((t) => t.text) : [];
+  clause("a glyph name with no mapping becomes a counted mark and never a guessed letter",
+    page.ok && runs.join("") === "?" && page.model.substituted === 1,
+    `runs=${JSON.stringify(runs)} substituted=`
+      + `${page.ok ? page.model.substituted : "-"}`);
 }
 
 /* ── the report ───────────────────────────────────────────────────────────────────────────────*/
