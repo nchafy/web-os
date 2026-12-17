@@ -56,13 +56,35 @@ world "flush-every-close" \
 #    following `return` could not match and produced a control that changed nothing. The harness
 #    above caught that as BROKEN, which is why the `cmp` guard is in it.
 world "write-marks-nothing" \
-  '/this\.#dirty\.add(this\.#key(rel));/d' \
+  '/this\.#mark(this\.#key(rel));/d' \
   "a written row is dirty"
 
 # 4. A row whose provider path is ignored, so bytes go to the tree name instead of the source path.
 world "path-from-name" \
   's|      made.path = row.path ?? null;|      made.path = row.name;|' \
   "it went to the row.s provider path"
+
+# 5. The rename hijack, restored: a renamed row keeps the provider path its bytes came from, so a
+#    write to the NEW name overwrites the OLD file. This was a real defect in this diff.
+world "rename-keeps-path" \
+  's|      at.path = null;|      at.path = at.path;|' \
+  "a renamed row does not write to its old path"
+
+# 6. The lost update, restored: clear the mark whatever landed during the PUT.
+world "flush-clears-across-await" \
+  's|    if (this.#dirty.get(key) === sending) this.#dirty.delete(key);|    this.#dirty.delete(key);|' \
+  "a write during a PUT stays dirty"
+
+# 7. A discard that says nothing, which is how a dropped save becomes invisible.
+world "discard-is-silent" \
+  '/if (this\.#writeThrough \&\& row \&\& row\.path) this\.#onFlushFailed(row\.path, why);/d' \
+  "and says the pending bytes were dropped"
+
+# 8. `writesThrough` always true, which is what testing `d.mut.flush` amounted to — every close on
+#    the deployed ephemeral build parking on a promise for a feature that is not there.
+world "writes-through-always-true" \
+  's|    return this.#writeThrough !== null;|    return true;|' \
+  "writesThrough is false without a hook"
 
 echo
 if [ "$fail" -eq 0 ]; then

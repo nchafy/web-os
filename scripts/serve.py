@@ -29,6 +29,7 @@ import argparse
 import os
 import re
 import sys
+import tempfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 #: Sent on every response, including errors. A header set on only the document is not enough:
@@ -503,18 +504,41 @@ class Handler(SimpleHTTPRequestHandler):
         return target
 
     def _edit_forged(self):
-        """True when a request carries an `Origin` this server did not serve.
+        """True when a request must not be treated as coming from this server's own page.
 
-        A PUT is not a simple request, so a cross-origin page must preflight it and this server
-        answers no `Access-Control-*` header on any method — that is what actually stops a foreign
-        page writing, and it holds with this test removed. This is the second lock: it refuses a
-        request that announces a foreign origin rather than relying on the browser to have refused
-        to send it, which matters for a non-browser caller replaying one.
+        TWO TESTS, AND THE `Host` ONE IS THE LOAD-BEARING ONE.
+
+        The `Origin`-equals-`Host` test alone is defeated by DNS REBINDING, and binding to
+        127.0.0.1 does not help — rebinding is what defeats a loopback bind. A page on
+        `evil.example` whose DNS re-resolves to 127.0.0.1 is SAME-ORIGIN in the browser's view, so
+        no preflight is sent, `Origin: http://evil.example:8771` equals `http://{Host}`, and the PUT
+        lands in the developer's working tree. `src/libos/*` is in `provider_rows`, so that is
+        arbitrary code in the files the next boot executes.
+
+        So `Host` itself is allowlisted to the names this server actually answers to: loopback,
+        `localhost`, and `<branch>.localhost` for a review server (`REVIEW_HOST_SUFFIX`, which the
+        resolver sends to 127.0.0.1 too). Anything else is a name that reached us through someone
+        else's DNS.
+
+        A PUT is also not a simple request, so a genuinely cross-origin page must preflight it and
+        this server answers no `Access-Control-*` header on any method. That stops the ordinary
+        case; these two tests stop the rebinding case and a replayed request.
         """
+        host = (self.headers.get("Host") or "").strip()
+        bare = host.rsplit(":", 1)[0] if ":" in host and not host.endswith("]") else host
+        bare = bare.strip("[]").lower()
+        # THE SUFFIX KEEPS ITS DOT. `REVIEW_HOST_SUFFIX` is `.localhost`, and stripping the dot to
+        # compare would admit `evillocalhost` — a name an attacker can register, which is exactly
+        # the DNS this test exists to refuse.
+        allowed = (
+            bare in ("127.0.0.1", "::1", "localhost")
+            or bare.endswith(REVIEW_HOST_SUFFIX)
+        )
+        if not allowed:
+            return True
         origin = self.headers.get("Origin")
         if not origin:
             return False
-        host = self.headers.get("Host") or ""
         return origin not in (f"http://{host}", f"https://{host}")
 
     def do_PUT(self):
@@ -548,8 +572,14 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError:
             self.send_error(411, "Length Required")
             return
+        # A NEGATIVE LENGTH IS NOT AN OVERSIZE ONE. Sharing the branch answered
+        # `413 over READ_CEILING` for `Content-Length: -5`, which refuses correctly and names the
+        # wrong thing — and this file's own rule is that an error path names what failed.
+        if length < 0:
+            self.send_error(400, "negative Content-Length")
+            return
         ceiling = read_ceiling_cached()
-        if length < 0 or length > ceiling:
+        if length > ceiling:
             # The mount's own ceiling, not a second number: a file this server accepted and the
             # kernel then refused to read back would be a save that vanished on the next boot.
             self.send_error(413, f"over READ_CEILING ({ceiling} B)")
@@ -562,9 +592,15 @@ class Handler(SimpleHTTPRequestHandler):
         # refused write: the kernel would mount a truncated object next boot and the row's digest
         # would disagree with the manifest. `os.replace` is atomic within one filesystem, which a
         # sibling guarantees and `/tmp` does not.
-        tmp = f"{target}.edit-{os.getpid()}.tmp"
+        #
+        # `mkstemp` AND NOT A PID-DERIVED NAME. `Server` is a `ThreadingHTTPServer`, so a per-PROCESS
+        # name is the SAME name in every thread: two tabs saving one row both opened it `"wb"`,
+        # interleaved their writes, and the second `os.replace` raised `FileNotFoundError` — the
+        # half-written file this comment claims to prevent, produced by the mechanism meant to
+        # prevent it. `mkstemp` is per request and never collides.
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".edit.tmp")
         try:
-            with open(tmp, "wb") as fh:
+            with os.fdopen(fd, "wb") as fh:
                 fh.write(body)
                 fh.flush()
                 os.fsync(fh.fileno())

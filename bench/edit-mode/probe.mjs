@@ -154,6 +154,83 @@ const sentAt = (sent, i, key) => (sent[i] === undefined ? null : sent[i][key]);
   clause("a created row sends nothing", sent.length, 0);
 }
 
+// ---- what a rename does to a row's origin ----------------------------------------------------
+//
+// EVERY CLAUSE BELOW WAS A REAL DEFECT, each found by a critic over this diff and each reproduced
+// against the module before it was fixed. They are the reason `#discard`, the edit number and
+// `writesThrough` exist.
+
+{
+  const { tree, sent } = makeTree();
+  tree.rename("/doc/editor.txt", "/doc/copy.txt");
+  tree.writeAt("/doc/copy.txt", 0, enc("HIJACK"));
+  await tree.flush("/doc/copy.txt");
+  // `mv a b` then `echo > b` PUT to a's provider path: a source file the reader never named,
+  // silently overwritten, exit status 0. `rename` carried `path` across the move.
+  clause("a renamed row does not write to its old path", sentAt(sent, 0, "path"), null);
+  clause("a renamed row writes nowhere at all", sent.length, 0);
+}
+
+{
+  const { tree, failures } = makeTree();
+  tree.writeAt("/doc/editor.txt", 0, enc("PENDING"));
+  tree.rename("/doc/editor.txt", "/doc/copy.txt");
+  // The mark used to stay on the OLD key for ever: `dirtyCount()` could never reach zero, and the
+  // pending save was dropped with nothing said about it.
+  clause("a rename clears the old key's mark", tree.dirtyCount(), 0);
+  clause("and says the pending bytes were dropped", failures.length, 1);
+}
+
+{
+  const { tree, failures } = makeTree();
+  tree.writeAt("/doc/editor.txt", 0, enc("x"));
+  tree.unlink("/doc/editor.txt");
+  clause("an unlink clears the mark", tree.dirtyCount(), 0);
+  clause("and names the discard", sentAt(failures, 0, "path"), "src/doc/editor.txt");
+}
+
+// ---- a write that lands during an in-flight PUT ------------------------------------------------
+
+{
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  const sent = [];
+  const tree = new ProviderTree(ROWS(), {
+    writable: true,
+    writeThrough: ({ path, bytes }) => {
+      sent.push({ path, text: dec(bytes) });
+      return gate.then(() => ({ ok: true }));
+    },
+    onFlushFailed: () => {},
+  });
+  tree.writeAt("/doc/editor.txt", 0, enc("AAA"));
+  const inflight = tree.flush("/doc/editor.txt");
+  tree.writeAt("/doc/editor.txt", 0, enc("BBB"));   // lands WHILE the first PUT is in flight
+  release();
+  await inflight;
+  // The completing PUT used to clear a mark belonging to bytes that never left, so `BBB` was lost
+  // and the next `close` answered 0 over it.
+  clause("a write during a PUT stays dirty", tree.isDirty("/doc/editor.txt"), true);
+  const second = await tree.flush("/doc/editor.txt");
+  clause("and the next flush resends it", second, 0);
+  clause("so both versions were sent", sent.length, 2);
+  clause("the second carrying the later bytes", sentAt(sent, 1, "text"), "BBBginal doc\n");
+}
+
+// ---- a tree with no edit mode must not look like one --------------------------------------------
+
+{
+  const { tree } = makeTree({ writeThrough: false });
+  // `files.mjs` used to gate `close` on `d.mut.flush`, which is a PROTOTYPE METHOD and so truthy for
+  // every provider tree — including the deployed ephemeral build's, where there is no edit mode at
+  // all. Every close went PENDING through `settle` for nothing.
+  clause("writesThrough is false without a hook", tree.writesThrough, false);
+}
+{
+  const { tree } = makeTree();
+  clause("writesThrough is true with one", tree.writesThrough, true);
+}
+
 // ---- report ---------------------------------------------------------------------------------
 
 let red = 0;

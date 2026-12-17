@@ -252,10 +252,32 @@ TEXT = {
 
 
 def main() -> int:
-    headed = "--headed" in sys.argv
+    """Parse argv STRICTLY. An unrecognised argument is refused, not ignored.
+
+    `--control no-edit` arriving as ONE argument — which is what an unquoted `$w` gives in zsh,
+    since it does not word-split parameter expansions — matched no flag, so the probe silently ran
+    the DEFAULT world and printed five green clauses under the control's name. Three worlds were
+    reported from three identical runs. A harness that cannot reach what it was pointed at must say
+    so; `argv` is the thing it is pointed at.
+    """
+    args = sys.argv[1:]
+    headed = False
     control = None
-    if "--control" in sys.argv:
-        control = sys.argv[sys.argv.index("--control") + 1]
+    i = 0
+    while i < len(args):
+        if args[i] == "--headed":
+            headed = True
+            i += 1
+        elif args[i] == "--control":
+            if i + 1 >= len(args):
+                print("drive.py: --control needs a world name")
+                return 2
+            control = args[i + 1]
+            i += 2
+        else:
+            print(f"drive.py: unrecognised argument {args[i]!r}. Pass --control and its world as "
+                  f"TWO arguments; known worlds: {sorted(k for k in WORLDS if k)}")
+            return 2
     if control not in WORLDS:
         print(f"drive.py: no such world {control!r}; known: {sorted(k for k in WORLDS if k)}")
         return 2

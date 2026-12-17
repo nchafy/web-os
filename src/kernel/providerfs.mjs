@@ -575,7 +575,7 @@ export class ProviderTree {
       // eslint-disable-next-line no-console
       console.error(`provider: edit mode could not write ${path}: ${why}`);
     });
-    this.#dirty = new Set();
+    this.#dirty = new Map();
     this.#rows = new Map();
     for (const row of rows) {
       const made = this.#make(FILE, row.mode, row.bytes);
@@ -607,10 +607,21 @@ export class ProviderTree {
    *  than imported so this class stays testable under plain Node with no network at all. */
   #writeThrough;
 
-  /** Keys whose bytes have changed since the last successful flush. A SET AND NOT A FLAG PER ROW:
-   *  `flush` is called per description at close, and the question it asks is "is there anything to
-   *  write for THIS key", which a membership test answers without walking the tree. */
+  /**
+   * Keys whose bytes have changed since the last successful flush, each mapped to the EDIT NUMBER
+   * of its most recent change.
+   *
+   * A MAP AND NOT A SET, because the number is what closes a lost update. `flush` awaits a PUT, and
+   * a second write can land on the same row while it is in flight; clearing the mark on completion
+   * then discards a mark that belongs to bytes which never left. `flush` captures the number before
+   * the await and clears only if it is unchanged — measured: without it, fd A writing `AAA` and fd
+   * B writing `BBB` during A's PUT sends ONE request and `BBB` is lost with `close` reporting 0.
+   */
   #dirty;
+
+  /** Monotonic, per tree. Only ever compared for equality, so it needs no meaning beyond "a
+   *  different edit"; a per-key counter would be the same comparison with more bookkeeping. */
+  #edits = 0;
 
   /** `(path, why) => void`. A CONSTRUCTOR OPTION AND NOT A PRIVATE METHOD, so a check under plain
    *  Node can read the failure without a console and without the network: a swallowed flush
@@ -746,6 +757,9 @@ export class ProviderTree {
     // EISDIR AND NOT EPERM, which is `src/fs/vfs.mjs`'s answer, so one `rm` reads the same refusal
     // on every mount.
     if (row.type === DIR) throw new FsError("EISDIR", rel);
+    // BEFORE the row goes, so `#discard` can still read its `path` to name what was dropped. A
+    // mark left behind here is a `dirtyCount()` that can never reach zero again.
+    this.#discard(key, "the row was unlinked with a save still pending; the bytes were discarded");
     this.#rows.delete(key);
   }
 
@@ -778,11 +792,36 @@ export class ProviderTree {
       if (key === a) moved.push([a, b, at]);
       else if (key.startsWith(`${a}/`)) moved.push([key, `${b}${key.slice(a.length)}`, at]);
     }
+    /**
+     * A RENAMED ROW LOSES ITS PROVIDER PATH, AND THAT IS THE WHOLE OF THE FIX FOR A REAL HIJACK.
+     *
+     * `path` is where the row's bytes CAME FROM, not where the row now lives. Carried across a
+     * rename it becomes a write aimed at a file the reader did not name: measured against this
+     * module, `mv /usr/doc/editor.txt /usr/doc/copy.txt` then `echo HIJACK > /usr/doc/copy.txt`
+     * PUT to `src/doc/editor.txt` — a source file silently overwritten, exit status 0, with
+     * `mv` and `cp` both sitting in `/usr/bin` where a prompt can reach them.
+     *
+     * NULL AND NOT RE-POINTED, because there is no honest new value. Nothing on the origin
+     * corresponds to `copy.txt`, and inventing the path would mean edit mode CREATING files in the
+     * working tree from a name typed in a shell. A renamed row is therefore exactly a row created
+     * after boot: writable, RAM-only, and `flush` answers 0 for it.
+     *
+     * THE FILE THE ROW CAME FROM IS LEFT ALONE ON DISK. Edit mode writes content and never
+     * deletes: a `rm` or `mv` inside the OS removing a reader's source file would be a far worse
+     * surprise than a stale one, and the reload that rebuilds `/usr` restores the name anyway.
+     */
+    for (const [was] of moved) {
+      this.#discard(was, "the row was renamed with a save still pending; the bytes were discarded");
+    }
     // THE WHOLE SUBTREE IS LIFTED OUT BEFORE ANY OF IT IS PUT BACK. Deleting and setting in one
     // pass over a growing Map is how a move onto a deeper name under the same parent loses rows.
     for (const [was] of moved) this.#rows.delete(was);
+    this.#discard(b, "the row was replaced by a rename with a save still pending");
     this.#rows.delete(b);
-    for (const [, now, at] of moved) this.#rows.set(now, at);
+    for (const [, now, at] of moved) {
+      at.path = null;
+      this.#rows.set(now, at);
+    }
   }
 
   chmod(rel, mode) {
@@ -817,7 +856,7 @@ export class ProviderTree {
     next.set(src, at);
     row.bytes = next;
     row.mtime = this.#now();
-    this.#dirty.add(this.#key(rel));
+    this.#mark(this.#key(rel));
     return src.length;
   }
 
@@ -829,14 +868,43 @@ export class ProviderTree {
     next.set(row.bytes.subarray(0, Math.min(size, row.bytes.length)), 0);
     row.bytes = next;
     row.mtime = this.#now();
-    this.#dirty.add(this.#key(rel));
+    this.#mark(this.#key(rel));
     return 0;
+  }
+
+  /** Note that `key`'s bytes changed. One place, so the edit number cannot be bumped by one
+   *  mutation path and not another. */
+  #mark(key) {
+    this.#edits += 1;
+    this.#dirty.set(key, this.#edits);
+  }
+
+  /**
+   * Drop `key`'s pending bytes because the row is going away, and SAY SO where there were any.
+   *
+   * A ROW CAN BE UNLINKED OR RENAMED WITH A SAVE STILL PENDING, and edit mode cannot honour it: the
+   * bytes were destined for a provider object the row no longer stands for. Clearing the mark
+   * silently is the defect this exists to avoid — `dirtyCount()` would never return to zero and the
+   * save would report success — so the discard goes through the same channel a failed flush does.
+   */
+  #discard(key, why) {
+    if (!this.#dirty.has(key)) return;
+    this.#dirty.delete(key);
+    const row = this.#rows.get(key);
+    if (this.#writeThrough && row && row.path) this.#onFlushFailed(row.path, why);
   }
 
   /** Whether `rel` has unflushed bytes. For a gate and for `/proc`: a reader asking "did my save
    *  land" needs the answer from the tree, not from the editor's own status strip. */
   isDirty(rel) {
     return this.#dirty.has(this.#key(rel));
+  }
+
+  /** Whether this tree has anywhere to flush TO. `flush` exists on every `ProviderTree` and is
+   *  `async`, so it always answers a promise; `files.mjs` must not park a `close` on a mount that
+   *  has no edit mode, which on the deployed ephemeral build is every provider mount. */
+  get writesThrough() {
+    return this.#writeThrough !== null;
   }
 
   /** How many rows are waiting. Reported beside `writable` so a check can tell a tree that flushed
@@ -866,14 +934,23 @@ export class ProviderTree {
     const row = this.#rows.get(key);
     if (!row || row.type !== FILE) return 0;
     if (!this.#writeThrough || !row.path) return 0;
-    const result = await this.#writeThrough({ path: row.path, bytes: row.bytes });
+    /* THE EDIT NUMBER THESE BYTES ARE, CAPTURED BEFORE THE AWAIT. A second write can land on this
+     * row while the PUT is in flight, and clearing the mark on completion would then discard a mark
+     * belonging to bytes that never left — one request sent, `close` answering 0, the later write
+     * lost. `bytes` is read here too, so the request carries the version this number names. */
+    const sending = this.#dirty.get(key);
+    const bytes = row.bytes;
+    const result = await this.#writeThrough({ path: row.path, bytes });
     if (!result || result.ok !== true) {
       // NAMED, NOT SWALLOWED. A save that reported success while the file on disk did not change
       // is the worst outcome this feature has; the kernel log is the channel a reader has.
       this.#onFlushFailed(row.path, (result && result.why) || "no reason given");
       return -EIO;
     }
-    this.#dirty.delete(key);
+    // CLEARED ONLY IF NOTHING ELSE EDITED THE ROW. A newer number means a write landed during the
+    // request and the row is still dirty for it — leaving the mark is what makes the next `close`
+    // resend rather than report a success those bytes never had.
+    if (this.#dirty.get(key) === sending) this.#dirty.delete(key);
     return 0;
   }
 }

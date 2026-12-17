@@ -127,6 +127,21 @@ export function synthBytes(d) {
 /** F_SYNTH: a generated file. Its bytes are the snapshot `open` took, or — on a writable generated
  *  mount — the mount's own tree; `synthBytes` is the one place that chooses. SYNCHRONOUS: no
  *  handle, so `read` returns a count and settle() is never entered. */
+/**
+ * Whether this description's store has somewhere to flush TO.
+ *
+ * `d.mut.writesThrough` AND NOT `d.mut.flush`. The method is on `ProviderTree`'s prototype, so it
+ * is truthy for EVERY provider tree — and `mountProvider` installs the tree as `mut` whenever the
+ * mount is writable, which the deployed ephemeral build is (397). Testing the method therefore
+ * detected nothing: every `close` and `fsync` of a `/usr`, `/etc` or `/bench` descriptor returned a
+ * promise and went PENDING through `settle`, on a site with no edit mode at all, where a `grep`
+ * over `/usr` had previously paid no round-trips whatsoever. The flag answers the question the
+ * guard is actually asking.
+ */
+function writesThrough(d) {
+  return !!(d.mut && d.mut.writesThrough === true);
+}
+
 registerKind(F_SYNTH, {
   read(d, p, dstOff, length, at) {
     const have = synthBytes(d);
@@ -170,15 +185,13 @@ registerKind(F_SYNTH, {
       return errnoOfFsError(error);
     }
   },
-  /** 0 where there is a store, for F_TMP's reason — nothing to force, and a program checking the
-   *  return would read a no-op as failure. -ENOSYS where there is none, which is what the absence
-   *  of this row answered. */
   /** 0 where there is nothing to force AND where a flush succeeded; a negative errno where one
-   *  failed. `flush` exists only on a tree with edit mode wired, and answers 0 for a clean row — so
-   *  on every other generated mount this is the no-op it was. */
+   *  failed. 0 where there is a store but no edit mode, for F_TMP's reason — nothing to force, and
+   *  a program checking the return would read a no-op as failure. -ENOSYS where there is no store,
+   *  which is what the absence of this row answered. */
   fsync(d) {
     if (!d.mut) return -ENOSYS;
-    return d.mut.flush ? d.mut.flush(d.rel) : 0;
+    return writesThrough(d) ? d.mut.flush(d.rel) : 0;
   },
   /**
    * THE FLUSH POINT FOR EDIT MODE, and `close` rather than `write` for two reasons that both
@@ -191,8 +204,7 @@ registerKind(F_SYNTH, {
    * `grep` over `/usr` closes 56 descriptions and sends no requests.
    */
   close(d) {
-    if (!d.mut || !d.mut.flush) return 0;
-    return d.mut.flush(d.rel);
+    return writesThrough(d) ? d.mut.flush(d.rel) : 0;
   },
 });
 
