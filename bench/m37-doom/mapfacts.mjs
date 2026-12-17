@@ -134,24 +134,75 @@ function reportMarkPics() {
   console.log("  That hardcode is a workaround for id's WAD and misfits the art shipped here.");
 }
 
-function reportLinedefs() {
-  console.log("\n== 3. linedefs per map, which `AM_drawWalls` walks in full every frame ==\n");
-  const { lumps } = directory(new Uint8Array(fs.readFileSync(SHIPPED)));
+/** `ML_SECRET` and `ML_DONTDRAW`, which gate rows 3, 0 and 8 of `AM_drawWalls`' colour chain. */
+const ML_SECRET = 0x0020;
+const ML_DONTDRAW = 0x0080;
+
+/**
+ * One blockmap cell, in map units -- `MAPBLOCKUNITS` from `p_local.h:38`.
+ *
+ * `AM_drawGrid` phases the grid to `bmaporgx`/`bmaporgy` and NOT to the map origin
+ * (`am_map.c:1079-1081`), so a port that draws lines at multiples of this from zero is wrong by
+ * whatever the blockmap origin's remainder is. That remainder is what column four prints.
+ */
+const MAPBLOCKUNITS = 128;
+
+/** `W1 Teleport`, the only teleporter special `AM_drawWalls` tests (`am_map.c:1140`). */
+const W1_TELEPORT = 39;
+
+function reportMaps() {
+  console.log("\n== 3. per map: the walk, the grid phase, and the colour chain's own rows ==\n");
+  const { b, lumps } = directory(new Uint8Array(fs.readFileSync(SHIPPED)));
   let worst = { name: "", lines: 0 };
+  let teleport39 = 0;
+  let alignedGrids = 0;
+  let maps = 0;
+  console.log("map   linedefs  bmaporg            origin%128  secret  dontdraw  special39");
   for (let i = 0; i < lumps.length; i += 1) {
     if (!/^E[0-9]M[0-9]$/.test(lumps[i].name)) continue;
+    maps += 1;
     // A map's lumps follow its marker, in a fixed run; 10 is past the end of the longest run.
     const run = lumps.slice(i + 1, i + 11);
-    const sizeOf = (name) => (run.find((l) => l.name === name) || { size: 0 }).size;
-    const lines = sizeOf("LINEDEFS") / 14;
-    const verts = sizeOf("VERTEXES") / 4;
+    const lumpOf = (name) => run.find((l) => l.name === name);
+
+    const ld = lumpOf("LINEDEFS");
+    let secret = 0;
+    let dontdraw = 0;
+    let tele = 0;
+    for (let o = ld.start; o < ld.start + ld.size; o += 14) {
+      const flags = b.readUInt16LE(o + 4);
+      if (flags & ML_SECRET) secret += 1;
+      if (flags & ML_DONTDRAW) dontdraw += 1;
+      if (b.readInt16LE(o + 6) === W1_TELEPORT) tele += 1;
+    }
+    teleport39 += tele;
+
+    const bm = lumpOf("BLOCKMAP");
+    const ox = bm ? b.readInt16LE(bm.start) : 0;
+    const oy = bm ? b.readInt16LE(bm.start + 2) : 0;
+    // A negative origin's remainder is taken positive here only to PRINT the offset; `AM_drawGrid`
+    // itself relies on C's negative remainder, which JavaScript's `%` reproduces.
+    const rx = ((ox % MAPBLOCKUNITS) + MAPBLOCKUNITS) % MAPBLOCKUNITS;
+    const ry = ((oy % MAPBLOCKUNITS) + MAPBLOCKUNITS) % MAPBLOCKUNITS;
+    if (rx === 0 && ry === 0) alignedGrids += 1;
+
+    const lines = ld.size / 14;
     if (lines > worst.lines) worst = { name: lumps[i].name, lines };
-    console.log(`${lumps[i].name}  linedefs=${String(lines).padStart(4)}  vertexes=${verts}`);
+    console.log(
+      `${lumps[i].name}     ${String(lines).padStart(4)}  `
+      + `(${String(ox).padStart(6)},${String(oy).padStart(6)})`
+      + `    (${String(rx).padStart(3)},${String(ry).padStart(3)})`
+      + `   ${String(secret).padStart(5)}  ${String(dontdraw).padStart(7)}`
+      + `  ${String(tele).padStart(8)}`);
   }
   console.log(`\n  worst case: ${worst.name} at ${worst.lines} linedefs, each a clip plus a`);
   console.log("  Bresenham walk, against a 28 ms tic the renderer currently uses 2.37 ms of.");
+  console.log(`\n  maps whose blockmap origin IS a multiple of 128: ${alignedGrids} of ${maps}`);
+  console.log("  (so the grid must phase to the blockmap origin, not the map origin)");
+  console.log(`\n  linedefs with special 39 across the whole WAD: ${teleport39}`);
+  console.log("  (so `AM_drawWalls`' teleporter colour is unreachable here and carries no clause)");
 }
 
 reportPalette();
 reportMarkPics();
-reportLinedefs();
+reportMaps();

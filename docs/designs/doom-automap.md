@@ -38,7 +38,7 @@ never to `master`.
 |---|---|
 | `am_map.c` (1,349 lines) | [id-Software/DOOM@4eb368a `linuxdoom-1.10/am_map.c`](https://github.com/id-Software/DOOM/blob/4eb368a960647c8cc82d721d0183629ae10759d1/linuxdoom-1.10/am_map.c) |
 | `am_map.h` | [same tree, `am_map.h`](https://github.com/id-Software/DOOM/blob/4eb368a960647c8cc82d721d0183629ae10759d1/linuxdoom-1.10/am_map.h) |
-| `doomdata.h` (the `ML_*` flags) | [same tree, `doomdata.h#L105-L136`](https://github.com/id-Software/DOOM/blob/4eb368a960647c8cc82d721d0183629ae10759d1/linuxdoom-1.10/doomdata.h#L105-L136) |
+| `doomdata.h` (the `ML_*` flags) | [same tree, `doomdata.h#L101-L135`](https://github.com/id-Software/DOOM/blob/4eb368a960647c8cc82d721d0183629ae10759d1/linuxdoom-1.10/doomdata.h#L101-L135) |
 | `r_segs.c` (the one `ML_MAPPED` write) | [same tree, `r_segs.c#L394-L399`](https://github.com/id-Software/DOOM/blob/4eb368a960647c8cc82d721d0183629ae10759d1/linuxdoom-1.10/r_segs.c#L394-L399) |
 | `r_bsp.c` (who calls `R_StoreWallRange`) | [same tree, `r_bsp.c`](https://github.com/id-Software/DOOM/blob/4eb368a960647c8cc82d721d0183629ae10759d1/linuxdoom-1.10/r_bsp.c) |
 | `m_fixed.c` (`FixedMul` rounding) | [same tree, `m_fixed.c#L44-L49`](https://github.com/id-Software/DOOM/blob/4eb368a960647c8cc82d721d0183629ae10759d1/linuxdoom-1.10/m_fixed.c#L44-L49) |
@@ -49,10 +49,14 @@ Every bare path elsewhere in this document is this repository's. The two rows ab
 foreign `src/` paths, and they are spelled as a directory inside the linked repository for that
 reason.
 
-**Chocolate's `AM_drawWalls`, `AM_clipMline`, `AM_drawFline`, `AM_drawLineCharacter`, `AM_rotate`,
-`AM_drawGrid`, `AM_drawCrosshair`, `AM_Drawer`, every colour `#define` and both arrow tables are
-unchanged from vanilla.** Chocolate is vanilla with the undefined behaviour removed, so it is the
-reference for the values and vanilla is the reference for the intent comments. Crispy is read only
+**Chocolate's `AM_drawWalls`, `AM_drawCrosshair` and `AM_Drawer` are byte-identical to vanilla's**,
+and its `AM_clipMline`, `AM_drawFline`, `AM_drawLineCharacter`, `AM_rotate`, `AM_drawGrid`, colour
+`#define`s and arrow tables are unchanged *in every value and branch* while differing in
+declarations: `AM_drawFline` has `DEH_fprintf` and `static int fuck = 0;` where vanilla has
+`fprintf` and the pre-C99 `static fuck = 0;`, and `AM_clipMline` adds an unreachable
+`else { tmp.x = 0; tmp.y = 0; }` to silence a maybe-uninitialised warning. Chocolate is vanilla with
+the undefined behaviour removed, so it is the reference for the values and vanilla is the reference
+for the intent comments. Crispy is read only
 to know what is an addition rather than a transcription; none of its additions are in scope.
 
 Three things the research corrected, each of which a port would otherwise have carried as fact:
@@ -100,32 +104,117 @@ With a map coordinate `x` held as `u << 16` for `u` in map units, `MTOF(x)` is
 
 Every figure then reads directly, and every one is Doom's:
 
-| Vanilla | `am_map.c` | Value | As `mtof` |
+| Vanilla | `am_map.c` | At | As `mtof` |
 |---|---|---|---|
-| `INITSCALEMTOF` | `(.2*FRACUNIT)` = 13107.2 | line 88 | **0.2** px/unit |
-| `M_ZOOMIN` | `(int)(1.02*FRACUNIT)` = 66846 | line 94 | **×1.02** per tic |
-| `M_ZOOMOUT` | `(int)(FRACUNIT/1.02)` = 64250 | line 97 | **÷1.02** per tic |
-| `max_scale_mtof` | `FixedDiv(f_h<<FRACBITS, 2*PLAYERRADIUS)` | line 424 | **`f_h / 32`** = 168/32 = **5.25** |
-| `min_scale_mtof` | `min(FixedDiv(f_w<<FRACBITS, max_w), …f_h…max_h)` | lines 419-423 | **`min(f_w/levelW, f_h/levelH)`** |
-| `AM_LevelInit` scale | `FixedDiv(min_scale_mtof, (int)(0.7*FRACUNIT))` | line 553 | **`minMtof / 0.7`** |
-| `F_PANINC` | `4` px/tic, "140 pixels in 1 second" | line 91 | **`4 / mtof`** units/tic |
+| `INITSCALEMTOF` | `(.2*FRACUNIT)` = 13107.2 | line 107 | 0.2 px/unit — **and it never reaches a frame; see below** |
+| `M_ZOOMIN` | `(int)(1.02*FRACUNIT)` = 66846 | line 113 | **×1.02** per tic |
+| `M_ZOOMOUT` | `(int)(FRACUNIT/1.02)` = 64250 | line 116 | **÷1.02** per tic |
+| `max_scale_mtof` | `FixedDiv(f_h<<FRACBITS, 2*PLAYERRADIUS)` | line 421 | **`f_h / 32`** = 168/32 = **5.25** |
+| `min_scale_mtof` | `min(FixedDiv(f_w<<FRACBITS, max_w), …f_h…max_h)` | lines 417-420 | **`min(f_w/levelW, f_h/levelH)`** |
+| **the opening scale** | `FixedDiv(min_scale_mtof, (int)(0.7*FRACUNIT))` | line 548 | **`minMtof / 0.7`** |
+| …and its clamp | `if (scale_mtof > max_scale_mtof) scale_mtof = min_scale_mtof;` | lines 549-550 | falls back to **min**, not max |
+| `F_PANINC` | `4` px/tic, "140 pixels in 1 second" | line 110 | **`4 / mtof`** units/tic |
 | grid spacing | `MAPBLOCKUNITS<<FRACBITS` | `p_local.h:38` | **128 map units** |
 | `PLAYERRADIUS` | `16*FRACUNIT` | `p_local.h:46` | **16 map units** |
-| arrow `R` | `(8*PLAYERRADIUS)/7` | line 155 | **18.2857 map units** |
+| arrow `R` | `(8*PLAYERRADIUS)/7` | line 160 | **18.2857 map units** |
 
 `scale_ftom` is the reciprocal and needs no separate variable: `FTOM(p)` is `p / mtof`.
 
-**`MTOF` floors, and that is load-bearing.** `FixedMul` is
-`((long long) a * (long long) b) >> FRACBITS` (`m_fixed.c:48`) — an arithmetic shift on a signed
-value, which is floor division and not truncation toward zero. Doom map coordinates routinely go
-negative, so `Math.trunc` would differ from `Math.floor` by one pixel across every endpoint at
-negative `x` or `y`. The port MUST use `Math.floor` at the `MTOF` boundary.
+**`INITSCALEMTOF` is the opening scale that is not the opening scale, and a port that reads the
+first row as the entry value gets the level wrong by a factor of three.** `scale_mtof` is
+initialised to it at `am_map.c:275`, but `AM_Start` (`am_map.c:573-587`) calls `AM_LevelInit`
+whenever `gamemap`/`gameepisode` differ from its `static lastlevel`/`lastepisode`, which on the
+first open they always do — and `AM_LevelInit` overwrites `scale_mtof` at `am_map.c:548` before
+`AM_initVariables` derives `m_w`/`m_h` from it. On E1M1, whose vertex bounding box is
+x `[-704, 3248]` and y `[-1064, 2336]`, the real opening scale is
+`min(320/3952, 168/3400) / 0.7` = **0.0706 px/unit**, covering 4533 × 2380 map units. Opening at
+0.2 would cover 1600 × 840 and show a reader about a seventh of the area — the exact symptom the
+divide-by-0.7 exists to prevent. The clamp's fallback to `min_scale_mtof` rather than
+`max_scale_mtof` is a quirk no re-derivation will guess and MUST be transcribed.
 
-That same flooring is what `AM_doFollowPlayer` (`am_map.c:760`) is built on: it snaps the window to
-`FTOM(MTOF(plr->mo->x)) - m_w/2`, round-tripping through frame-buffer resolution on purpose. The
-round trip quantises scrolling to whole pixels and is what stops the map shimmering as the player
-walks. A float port that drops the round trip gets a map that jitters, and the jitter looks like a
-rendering defect rather than a missing `floor`.
+**That memoisation is also the automap's lifetime.** `AM_LevelInit` runs once per level, so the
+zoom, the pan and the marks survive closing the map and reopening it. A port that rebuilds the
+scale on every Tab resets the reader's zoom each time they glance at the map, which is a different
+feature.
+
+**`MTOF` floors, and the one place it matters is not where it looks like it matters.** `FixedMul`
+is `((long long) a * (long long) b) >> FRACBITS` (`m_fixed.c:48`) — an arithmetic shift on a signed
+value, which is floor division and not truncation toward zero. The port MUST use `Math.floor` at
+the `MTOF` boundary.
+
+It is tempting to justify that by saying map coordinates go negative, and **that reason is wrong.**
+`MTOF` is never applied to a raw coordinate on the drawing path: `CXMTOF(x)` is
+`f_x + MTOF((x)-m_x)` and `CYMTOF(y)` is `f_y + (f_h - MTOF((y)-m_y))` (`am_map.c:122-123`), so for
+any endpoint inside the window the argument lies in `[0, m_w]` and `floor` and `trunc` agree.
+E1M1's leftmost vertex is x = -704; at the opening scale `m_x` is about -2970, so the argument is
++2266 and both roundings give the same pixel.
+
+**The floor-sensitive site is `AM_doFollowPlayer`** (`am_map.c:760`), which applies `MTOF` to the
+*raw* `plr->mo->x`: it snaps the window to `FTOM(MTOF(plr->mo->x)) - m_w/2`, round-tripping through
+frame-buffer resolution on purpose. The player's x is negative over much of E1M1, so that is where
+`trunc` shifts the whole window by a pixel. The round trip also quantises scrolling to whole pixels
+and is what stops the map shimmering as the player walks; a float port that drops it gets a jitter
+that looks like a rendering defect rather than a missing `floor`.
+
+---
+
+## 2a. The zoom and pan state machine
+
+The scaling collapses to one float. **The state machine around it does not**, and six functions
+carry behaviour that a reader meets in the first second of pressing a key. Each is transcribed.
+
+**`AM_activateNewScale`** (`am_map.c:327-337`) is what makes zoom centre-preserving. It adds
+`m_w/2`, recomputes `m_w = FTOM(f_w)` and `m_h = FTOM(f_h)`, then subtracts the new half:
+
+```c
+    m_x += m_w/2;  m_y += m_h/2;
+    m_w = FTOM(f_w);  m_h = FTOM(f_h);
+    m_x -= m_w/2;  m_y -= m_h/2;
+    m_x2 = m_x + m_w;  m_y2 = m_y + m_h;
+```
+
+Without it the map magnifies about the window's lower-left corner, and on E1M1 the player slides
+off the bottom-left inside a second instead of staying under the crosshair.
+
+**`AM_changeWindowScale`** (`am_map.c:741-754`) applies the multiplier and clamps at **both** ends,
+and the clamp is not a `min`/`max` on the number — it routes through two functions that re-centre:
+
+```c
+    scale_mtof = FixedMul(scale_mtof, mtof_zoommul);
+    scale_ftom = FixedDiv(FRACUNIT, scale_mtof);
+    if (scale_mtof < min_scale_mtof)       AM_minOutWindowScale();
+    else if (scale_mtof > max_scale_mtof)  AM_maxOutWindowScale();
+    else                                   AM_activateNewScale();
+```
+
+`AM_minOutWindowScale` (`:592`) and `AM_maxOutWindowScale` (`:602`) each pin the scale to the limit,
+recompute the reciprocal and call `AM_activateNewScale`. Hold `-` for two seconds with no clamp and
+E1M1 shrinks to a few pixels.
+
+**`AM_changeWindowLoc`** (`am_map.c:429-452`) does two things beyond adding `m_paninc`, and the
+first is easy to miss because it is about a different variable:
+
+```c
+    if (m_paninc.x || m_paninc.y) { followplayer = 0; f_oldloc.x = MAXINT; }
+    m_x += m_paninc.x;  m_y += m_paninc.y;
+    if (m_x + m_w/2 > max_x)      m_x = max_x - m_w/2;
+    else if (m_x + m_w/2 < min_x) m_x = min_x - m_w/2;
+```
+
+So **panning turns follow mode off by itself** — without that, `AM_doFollowPlayer` snaps the window
+back to the player on the next tic and the arrows appear dead — and **the pan is clamped so the
+window centre stays inside the level's bounding box**, without which an arrow held in non-follow
+mode pans into empty space for ever.
+
+**`AM_initVariables`** (`am_map.c:458`) runs on every open, not every level: it sets
+`automapactive`, zeroes the clock, the light level and `m_paninc`, sets both zoom multipliers to
+`FRACUNIT`, derives `m_w`/`m_h` from the scale `AM_LevelInit` left, centres the window on the player
+and calls `AM_changeWindowLoc`. The split between it and `AM_LevelInit` is the lifetime recorded in
+§2: per-open state here, per-level state there.
+
+**`AM_Ticker`** (`am_map.c:805`) is the whole per-tic update and it is four lines: return unless
+active, `amclock++`, `AM_doFollowPlayer()` if following, `AM_changeWindowScale()` if
+`ftom_zoommul != FRACUNIT`, `AM_changeWindowLoc()` if `m_paninc` is nonzero.
 
 ---
 
@@ -155,9 +244,13 @@ here: the computer-area-map branch of `AM_drawWalls` has a flag waiting for it.
    `fillRect`, no `putPixel`. The wall-column and visplane-span writers are inline closures inside
    `renderFrame` and are not callable. `AM_drawFline` is brought in whole.
 2. **`ML_DONTDRAW` and `ML_MAPPED` are not defined.** The port defines `ML_TWOSIDED = 0x0004`
-   (doom.mjs:625) and `ML_SECRET = 0x0020` (doom.mjs:2187), which match `doomdata.h`'s 4 and 32
-   exactly. `ML_DONTDRAW = 128` and `ML_MAPPED = 256` (`doomdata.h:132,135`, verified) are appended
-   to the same block, and `LINE_NEVERSEE` is vanilla's own alias for `ML_DONTDRAW` (`am_map.c:126`).
+   (doom.mjs:625) under §4's "Line flags that matter to the renderer" and `ML_SECRET = 0x0020`
+   (doom.mjs:2187) under §6, 1,562 lines and two sections apart — so there is no one block to append
+   to. `ML_DONTDRAW = 128` and `ML_MAPPED = 256` (`doomdata.h:132` and `:135`, verified) go **beside
+   `ML_TWOSIDED` at doom.mjs:625**, because the renderer is what writes `ML_MAPPED` (§4) and the
+   automap reads both; `LINE_NEVERSEE` is vanilla's own alias for `ML_DONTDRAW` (`am_map.c:126`).
+   None of the port's `ML_*` constants is exported today, and a clause over the colour chain needs
+   them, so the block gains `export`.
 3. **Nothing records that a wall was seen.** No `line` object is mutated anywhere after it is built
    at doom.mjs:432-442.
 
@@ -221,14 +314,31 @@ missing when it is not called:
    reason `finit_height` is `SCREENHEIGHT - 32`: the automap window stops above the bar so the bar
    can stay. The automap path calls `drawStatusBar(r, player, stats)` itself.
 
-And one that belongs to this port rather than to Doom:
+And five more, which belong to this port rather than to Doom and which the automap path must take
+over or the plan must waive by name:
 
-4. **`r.coverage` must be written.** `AM_clearFB` paints palette index 0, which is a *written*
-   pixel, not a hole — the frame's coverage mask exists precisely because "index 0 means nothing was
-   drawn" is the wrong reading, and doom.mjs:721-730 records that it was measured as 14,404 holes
-   against a true 5,239 before the mask was added. An automap that fills 320×168 without touching
-   `r.coverage` reports 53,760 holes to every gate that counts them. This is a harness-honesty
-   defect, not a cosmetic one.
+4. **`r.coverage.fill(0)` (doom.mjs:863), then written.** `AM_clearFB` paints palette index 0, which
+   is a *written* pixel and not a hole — the mask exists precisely because "index 0 means nothing
+   was drawn" is the wrong reading, and doom.mjs:721-730 records it measuring 14,404 holes against a
+   true 5,239 before the mask was added. The clear is as load-bearing as the write: coverage that is
+   written but never cleared keeps the previous 3D frame's mask, so the hole count comes out
+   **under**-reported, which is the direction a gate does not catch.
+5. **`r.ceilClip.fill(-1)` and `r.floorClip.fill(H)`** (doom.mjs:864-865) and the `r.solid` sentinel
+   reset (:867). The automap needs none of them, but the next 3D frame does, and leaving them stale
+   across an automap frame is a defect that appears after the map is closed.
+6. **`r.stats = stats`** (doom.mjs:836). Nothing off the `renderFrame` path builds a `stats` object,
+   so the automap path passes `drawStatusBar(r, player, null)`. That works — `drawStatusBar` guards
+   with `if (stats)` at doom.mjs:6970 — and saying so is better than naming a variable that is not
+   in scope.
+
+**And the loop does not currently tolerate skipping `renderFrame` at all.** `const st =
+renderFrame(r, {…})` is at doom.mjs:9963 and `account.segs += st.segs` at :9978, followed by eight
+more `st.*` reads through :9986, none of them guarded. The first automap frame throws
+`TypeError: Cannot read properties of undefined (reading 'segs')`. §5's claim that the port
+"inherits this for free" is true of the *marking* behaviour and false of the loop: the `st.*`
+accounting needs a guard, or the automap branch needs to return a zeroed stats object. That is a
+decision the implementation must make explicitly, and the zeroed object is the better one — a guard
+at nine call sites is nine places to forget.
 
 `drawMenu` stays last (doom.mjs:9991), matching `D_Display`'s order.
 
@@ -249,7 +359,7 @@ with `if (seen.took) { … continue; }`. So:
 
 It does **not** go in `applyAction`. `applyAction(world, player, action, run)` (doom.mjs:8149)
 reaches no view state, and widening its signature for one case is the abstraction-with-a-flag that
-`CLAUDE.md` §Code design refuses. A responder is also the shape the feature actually needs, because
+`CLAUDE.md` §Code conventions refuses. A responder is also the shape the feature needs, because
 the automap must *swallow* its keys while it is up, which a single `map` action cannot express.
 
 **Two interactions that an invented version gets wrong, and both are transcribed:**
@@ -258,8 +368,20 @@ the automap must *swallow* its keys while it is up, which a single `map` action 
   move and doors tick while the map is open. §17's pause is this port's own deviation with a
   measured reason (a rebind prompt swallows the next key); that reason does not apply here, so
   `paused` is not set. A reader who opens the map is still in danger, as in Doom.
+
+  **And in Doom they can shoot back, which at this port's default bindings they could not.**
+  `AM_FOLLOWKEY` is `'f'` (`am_map.c:99`) and this port binds `fire: Object.freeze(["f"])`
+  (doom.mjs:7894). Vanilla has no collision because `key_fire` defaults to RCTRL, `AM_Responder`
+  returns false for it, and `gamekeydown[key_fire]` still raises `BT_ATTACK`. Transcribe the key
+  table blind and opening the map silently disarms the player — the exact opposite of the paragraph
+  above. **This is a decision the implementation owes, and it is the owner's**, because all three
+  answers cost something: move follow off `f`, leave fire shadowed while the map is up, or make the
+  automap's own keys bindable. The third is the most work and the most consistent with §17, which
+  already refuses to print a control it will not change (constraint 455). Note the same question
+  applies to all seven of the automap's letter and digit keys — `0 = - f g m c` — none of which
+  appear in `DEFAULT_BINDS`, `BIND_LABELS`, or `bindRefusal`'s fixed-row list today.
 - **In follow mode the arrows still turn the player.** `AM_Responder` has
-  `if (!followplayer) m_paninc.x = FTOM(F_PANINC); else rc = false;` (`am_map.c:629-654`) — the
+  `if (!followplayer) m_paninc.x = FTOM(F_PANINC); else rc = false;` (`am_map.c:641-643`) — the
   automap *declines* the arrow when following, so it falls through to movement. `followplayer`
   defaults to 1. A port that eats the arrows unconditionally takes turning away from the default
   mode, which is the opposite of what Doom does.
@@ -268,15 +390,21 @@ the automap must *swallow* its keys while it is up, which a single `map` action 
 `releaseHold` (doom.mjs:7074). Vanilla forces `rc = false` on every key-up, so releases always fall
 through — but presses are eaten. In non-follow mode that gives a press the automap took and a
 release the game sees, and entering non-follow mode while already holding a turn key leaves the
-player turning under a panning map. Vanilla has the mirror leak and it is worth naming rather than
-copying blind: hold a pan key, press `f` to re-enable follow, and the key-up handler's
-`if (!followplayer)` is false, so `m_paninc` is never zeroed and the map pans forever. This is the
-shape of §17's "opening the menu must drop every held key", and it is the first thing a clause
-should go at.
+player turning under a panning map. Vanilla has a mirror leak, and it is **narrower than it first
+looks**: hold a pan key, press `f` to re-enable follow, and the key-up handler's
+`if (!followplayer)` is false so `m_paninc` is not zeroed — but `AM_changeWindowLoc` sets
+`followplayer = 0` on the very next tic (`am_map.c:431-435`), so a release landing after that tic
+does clear it. The map pans forever only if the release lands inside that one-tic window. Both
+halves are the shape of §17's "opening the menu must drop every held key", and this is the first
+thing a clause should go at.
 
 **Key table**, transcribed from `am_map.c:613-735`. Tab is both `AM_STARTKEY` and `AM_ENDKEY`, which
 is how it toggles. `KEY_TOKENS.TAB` already exists (doom.mjs:7820) and `tokenOf` already returns it
-(doom.mjs:7838), so no ABI or token work is needed.
+(doom.mjs:7838), so no ABI or token work is needed — **and the key does arrive**, which is worth an
+address rather than an assumption: a surfaced window's `keydown` runs `bytesForKey`, which returns
+byte 9 for Tab (`src/wm/terminal.mjs:41`), then calls `preventDefault` before delivering
+(`src/wm/winhost.mjs:840-846`), so Tab reaches the process instead of moving focus out of the
+window. `map-desktop.py` still owes the end-to-end proof; this says the path exists.
 
 | Key | Macro | Effect |
 |---|---|---|
@@ -313,12 +441,35 @@ Everything funnels through `AM_drawMline` (`am_map.c:1055`), which is
 `if (AM_clipMline(ml, &fl)) AM_drawFline(&fl, color);`. One clip, one drawer, one entry point.
 
 **`AM_clipMline`** (`am_map.c:846-971`) is Cohen–Sutherland with `LEFT=1, RIGHT=2, BOTTOM=4, TOP=8`.
-Two details a port gets wrong: it uses **two outcode conventions in one function** — the trivial
+Three details a port gets wrong. It uses **two outcode conventions in one function** — the trivial
 reject tests map coords with y up (`ml->a.y > m_y2` ⇒ `TOP`), while `DOOUTCODE` tests pixel coords
-with y down (`my < 0` ⇒ `TOP`) — and the clip bounds are **asymmetric**, `TOP` to `y = 0` and `LEFT`
-to `x = 0` but `BOTTOM` to `f_h-1` and `RIGHT` to `f_w-1`, which is self-consistent with
-`DOOUTCODE`'s `>=` tests. `DOOUTCODE` is an unbraced multi-statement macro and becomes a function
-here.
+with y down (`my < 0` ⇒ `TOP`). `DOOUTCODE` is an unbraced multi-statement macro and becomes a
+function here.
+
+And **the `BOTTOM` branch is internally inconsistent, and MUST be transcribed inconsistent**
+(`am_map.c:932-938`):
+
+```c
+	else if (outside & BOTTOM)
+	{
+	    dy = fl->a.y - fl->b.y;
+	    dx = fl->b.x - fl->a.x;
+	    tmp.x = fl->a.x + (dx*(fl->a.y-f_h))/dy;
+	    tmp.y = f_h-1;
+	}
+```
+
+x is interpolated to `y = f_h`; y is then set to `f_h-1`. `RIGHT` uses `f_w-1` in both
+(`am_map.c:943-944`), and `LEFT` and `TOP` use 0 in both — so three branches of four are
+self-consistent and this one is not. A port that tidies `f_h` to `f_h-1` moves the clipped x by
+`dx/dy` pixels: for a near-horizontal wall crossing the bottom edge with `dx = 300, dy = 10`, that
+is 30 px, a visibly different line from vanilla's.
+
+**The four interpolations are C integer divisions, which truncate toward zero** — not `Math.floor`.
+§2 mandates flooring at the `MTOF` boundary and that rule MUST NOT be carried here: a right-to-left
+line (`dx < 0`) crossing `y = 0` produces a negative quotient, where `floor` and `trunc` differ by a
+pixel. Two roundings, two rules, and the design states both because one rule applied everywhere is
+how the wrong one spreads.
 
 **`AM_drawFline`** (`am_map.c:974-1049`) is the doubled-delta integer Bresenham: `ax = 2|dx|`,
 `ay = 2|dy|`, error seeded `ay - ax/2` on the x-major branch and `ax - ay/2` on the y-major one, two
@@ -363,8 +514,37 @@ The rotation is the one place the port's radians are an advantage rather than a 
 so `Math.cos`/`Math.sin` is the same function, and the port already does exactly this in
 `applyAction` (doom.mjs:8182) and `renderFrame` (doom.mjs:816-817).
 
-**`AM_drawCrosshair`** is `fb[(f_w*(f_h+1))/2] = color; // single point for now`. For
-`f_w = 320, f_h = 168` that index is 27040 — row 84, column 160. Transcribed as the one pixel it is.
+**`AM_drawGrid`** (`am_map.c:1071-1104`) is 128-unit lines, **phased to the blockmap origin and not
+to the map origin** (`am_map.c:1079-1081`):
+
+```c
+    start = m_x;
+    if ((start-bmaporgx)%(MAPBLOCKUNITS<<FRACBITS))
+	start += (MAPBLOCKUNITS<<FRACBITS)
+	    - ((start-bmaporgx)%(MAPBLOCKUNITS<<FRACBITS));
+```
+
+No shipped map's blockmap origin is a multiple of 128. Measured with
+`node bench/m37-doom/mapfacts.mjs`: E1M1's is `(-712, -1072)`, remainder `(56, 80)`; E1M7's is
+`(-1896, -1288)`, remainder `(24, 120)`; every one of the nine is offset. A port that draws
+gridlines at multiples of 128 from the map origin puts E1M1's verticals 56 map units out — about
+4 px at the opening scale and 56 px once zoomed to 1 px/unit. `readLevel` already reads
+`blockmap.originX`/`originY` (doom.mjs:522-532), so the input exists; it is only absent from the
+arithmetic. **`level.blockmap` is `null` when the lump is absent**, which `AM_drawGrid` has no
+answer for and this port must give one.
+
+Second-order and transcribed: in C, `(start-bmaporgx) % (MAPBLOCKUNITS<<FRACBITS)` with a negative
+dividend yields a **negative** remainder, so the first gridline sits one block further out than the
+naive reading suggests. JavaScript's `%` has the same sign rule as C's, so this transcribes
+directly — but it MUST NOT be "corrected" to a positive modulo.
+
+**`AM_drawCrosshair`** is `fb[(f_w*(f_h+1))/2] = color; // single point for now`, in
+`XHAIRCOLORS = GRAYS` = index 96 (`am_map.c:85`). For `f_w = 320, f_h = 168` that index is 27040 —
+row 84, column 160. Transcribed as the one pixel it is.
+
+`AM_Drawer`'s last statement, `V_MarkRect(f_x, f_y, f_w, f_h)` (`am_map.c:1347`), is **dropped**:
+it marks a dirty rectangle for a partial blit, and this port re-sends the whole surface through
+`frameToStrips` every frame. Named here because the order above claims to be transcribed.
 
 ---
 
@@ -394,11 +574,20 @@ WCAG relative luminance per index:
 constants transcribe directly with no substitution. That is the finding; it was not safe to assume.
 
 Two indices sit below WCAG's 4.5:1 against black — the teleporter red at 2.39:1 and the grid at
-2.56:1 — and both are vanilla's own values. §17 already settled the policy for this and recorded
-why: the floor is a measured separation and not a borrowed 4.5:1, because the ink is the IWAD's and
-a borrowed floor would be met by changing Doom's colours. Both are recorded here with their numbers
-rather than silently adjusted. The grid is off by default and `allmap` at 4.18:1 is the lowest
-colour a reader meets without pressing `g`.
+2.56:1 — and both are vanilla's own values. §17 already settled the policy and recorded why: the
+floor is a measured separation and not a borrowed 4.5:1, because the ink is the IWAD's and a
+borrowed floor would be met by changing Doom's colours. Both are recorded with their numbers rather
+than silently adjusted.
+
+**Only one of those two is reachable at all, and that changes what §10 can gate.** `AM_drawWalls`
+row 2 tests `special == 39`, and **special 39 occurs zero times across all nine shipped maps**
+(`node bench/m37-doom/mapfacts.mjs`). The shipped WAD's teleporters are special 97 (×23), 125 (×4)
+and 126 (×4), none of which `AM_drawWalls` tests, because 39 is `W1 Teleport` and these are the
+walk-through-repeatable and monster-only variants. So index 184 never appears on any map a reader
+can load: the row is transcribed because it is in `am_map.c`, and it is **declared unreachable on
+this WAD** rather than given a clause that would have to invent a level to pass. The grid at 2.56:1
+is off by default, which leaves `allmap` at 4.18:1 as the lowest colour a reader meets without
+pressing `g`.
 
 ---
 
@@ -414,8 +603,8 @@ carries none of them.**
 | `src/share/doom/doom1.wad` (shipped) | 1,503 | **0** — the only `AM*` match is `AMMOA0`, an ammo sprite |
 | `src/share/freedoom/freedoom1.wad` | 3,163 | 10, 527 B, every one 3×5 px |
 
-`scripts/trimwad.mjs` sweeps `ST*` by prefix (`STATUS_PREFIX`, trimwad.mjs:79) and names seven
-`M_*` lumps (`MENU_LUMPS`, :100). Nothing carries `AMMNUM*`. `blitPatch` answers zero for an absent
+`scripts/trimwad.mjs` sweeps `ST*` by prefix (`STATUS_PREFIX`, trimwad.mjs:80) and names seven
+`M_*` lumps (`MENU_LUMPS`, :97). Nothing carries `AMMNUM*`. `blitPatch` answers zero for an absent
 patch, so marks would draw nothing, and nothing would raise — **exactly the defect M37 already hit
 with the menu's artwork**, where all 82 `M_*` lumps were dropped and the page would have been a
 blank rectangle.
@@ -425,21 +614,27 @@ beside `MENU_LUMPS` and for the same reason, plus the assembly refusal that fire
 The cost is small enough that deferring it would be the more expensive choice — `AMMNUM0`–`AMMNUM9`
 are **527 B over 10 lumps**, measured above.
 
-**And `AM_drawMarks` must deviate here, with the deviation named.** Vanilla hardcodes the patch size
-and comments out the real reads (`am_map.c:1305`):
+**And `AM_drawMarks` must deviate here, with the deviation named.** Vanilla comments out the real
+reads and hardcodes the size, in that order (`am_map.c:1313-1316`, verbatim):
 
 ```c
+	    //      w = SHORT(marknums[i]->width);
+	    //      h = SHORT(marknums[i]->height);
 	    w = 5; // because something's wrong with the wad, i guess
 	    h = 6; // because something's wrong with the wad, i guess
-	    // SHORT(marknums[i]->width);
-	    // SHORT(marknums[i]->height);
 ```
 
-That hardcode is a workaround for *id's* WAD. Freedoom's `AMMNUM*` are 3×5, measured above, so
-transcribing `5`/`6` would misplace and misclip every mark against the art this port actually ships.
-The port uses the commented-out reads — the patch's own `width`/`height` — and says in the code that
-it is departing from vanilla, which value it departs from, and why. A workaround carried into a tree
-where its reason is absent is a defect wearing a transcription's clothes.
+That hardcode is a workaround for *id's* WAD. Freedoom's `AMMNUM*` are 3×5, measured above, so the
+port uses the commented-out reads — the patch's own `width`/`height` — and says in the code that it
+departs from vanilla, which value it departs from, and why. A workaround carried into a tree where
+its reason is absent is a defect wearing a transcription's clothes.
+
+**What the deviation does and does not change**: `w` and `h` are read only by the bounds test at
+`am_map.c:1319` (`fx >= f_x && fx <= f_w - w && fy >= f_y && fy <= f_h - h`) and never by
+`V_DrawPatch`, so transcribing 5/6 against 3×5 art would change the **clipping near the window edge
+and nothing else** — a mark 4 px from the right edge would be dropped where vanilla draws it.
+Placement is already correct either way, because this port's `blitPatch` subtracts
+`leftOffset`/`topOffset` exactly as `V_DrawPatch` does (doom.mjs:6870-6871).
 
 ---
 
@@ -470,12 +665,34 @@ both worlds share proves nothing, which is the error §17 made five times.
 | Tag | The break | Reading it must move |
 |---|---|---|
 | `mark-in-addseg` | set `ML_MAPPED` in `addSeg` (doom.mjs:987) instead of `emit` (:1065) | count of mapped lines after one frame facing a wall with geometry behind it — must **rise** |
-| `mtof-truncates` | `Math.trunc` for `Math.floor` in `MTOF` | pixel x of a line endpoint at negative map x — must shift by 1 |
-| `no-clip` | skip `AM_clipMline` | pixels written outside rows `0 .. ST_Y-1` — must become nonzero |
-| `secret-after-heights` | move the `ML_SECRET` test below the height comparisons | the colour index of a known secret line — 176 must become 64 or 231 |
-| `no-coverage` | stop writing `r.coverage` | the hole count — must jump by the window area |
+| `secret-after-heights` | move the `ML_SECRET` test below the height comparisons | the palette index sampled on a known secret line — 176 must become 64 or 231. E1M1 has 4 such lines and the WAD has 95 |
+| `zoom-off-centre` | drop `AM_activateNewScale`'s centre-preserving add/subtract | the player's pixel offset from the crosshair after ten `=` tics — must grow |
+| `no-pan-clamp` | drop `AM_changeWindowLoc`'s bbox clamp | `m_x + m_w/2` after 200 pan tics — must leave `[min_x, max_x]` |
+| `pan-keeps-follow` | drop `followplayer = 0` from `AM_changeWindowLoc` | window origin after a pan tic with the player still — must snap back |
+| `mtof-truncates` | `Math.trunc` for `Math.floor` **in `AM_doFollowPlayer`** | the window origin in follow mode at negative player x — must shift by one pixel |
+| `grid-off-blockmap` | phase the grid to the map origin instead of `bmaporgx` | the x of the first vertical gridline on E1M1 — must move 56 map units |
+| `no-coverage-clear` | write `r.coverage` without clearing it first | the hole count on the first automap frame after a 3D frame — must fall **below** the true figure |
 | `follow-eats-arrows` | eat the arrows in follow mode too | the player's angle change over an automap frame — must fall to zero |
-| `bar-not-redrawn` | skip `drawStatusBar` on the automap path | pixels in rows `ST_Y .. H-1` — must fall to zero |
+
+**Three controls were drafted for this table and withdrawn, because each proves nothing.** Writing
+them down is cheaper than someone re-deriving them:
+
+- **`no-clip` cannot fire.** `AM_drawFline`'s own guard (`am_map.c:995-1002`) returns without
+  plotting whenever any endpoint is outside the window, and §12 brings that guard in whole. Skipping
+  `AM_clipMline` therefore *drops* every off-window line rather than drawing out of bounds, and a
+  straight segment between two in-window endpoints cannot leave the window — so "pixels outside rows
+  `0 .. ST_Y-1`" stays at zero in both worlds. Worse, a JavaScript write to a negative typed-array
+  index is silently discarded, so even without the guard, lines clipped off the top would move
+  nothing. The honest reading for the clip is the **count of lines drawn** on a zoomed-in view where
+  most of the level is off-window, which the guard and the clip answer differently.
+- **`bar-not-redrawn` cannot fire** and it contradicts §5. `AM_clearFB` clears rows `0 .. ST_Y-1`
+  only, so rows `ST_Y .. H-1` still hold the previous 3D frame's `STBAR`. Skipping `drawStatusBar`
+  leaves them unchanged and non-zero. The bar's redraw is only observable across a *level change* or
+  a status value that moved, which is a different clause.
+- **`mtof-truncates` against a line endpoint cannot fire**, for the reason §2 now gives: `CXMTOF`
+  feeds `MTOF` the window-relative `x - m_x`, which is non-negative for every in-window point. It is
+  retained above, pointed at `AM_doFollowPlayer`, which is the one site that floors a raw
+  coordinate.
 
 Two readings must be **pictures and not counts**, because §17 shipped a page where every clause was
 green and `drawMenu` returned 8,261 correctly placed pixels that a reader could not read:
@@ -539,14 +756,22 @@ developer, and the §10 performance measurement can invalidate step 5.
    `CYMTOF` float transforms and the scale state. Pure functions over a frame; the densest clause
    surface and no interface yet. A day.
 3. **The drawer.** `AM_clearFB`, `AM_drawWalls` with the full chain, `AM_drawLineCharacter`,
-   `AM_drawPlayers`, `AM_drawCrosshair`, `AM_Drawer`'s order, `drawStatusBar` and `r.coverage`.
-   A day.
-4. **The responder and the loop.** `automapResponder` after `menuResponder`, `AM_Ticker`, follow,
-   zoom, pan, `0`, `g`, the messages, the `map` row restored across all four tables and the config
-   round trip. The §6 hazard lives here. A day.
-5. **The grid, the marks and the WAD.** `AM_drawGrid`, `AUTOMAP_LUMPS` in `trimwad.mjs` with its
-   refusal, `AM_drawMarks` with the named size deviation. Half a day.
-6. **The desktop gate and the performance measurement.** `map-desktop.py`, the per-frame cost on
+   `AM_drawPlayers`, `AM_drawCrosshair`, `AM_Drawer`'s order, `drawStatusBar`, and §5's eight
+   `renderFrame` responsibilities including the `st.*` accounting. A day.
+4. **The scale state machine.** §2a: `AM_activateNewScale`, `AM_changeWindowScale` with both
+   clamps, `AM_changeWindowLoc` with the bbox clamp and the follow-off, `AM_minOutWindowScale`,
+   `AM_maxOutWindowScale`, `AM_initVariables`/`AM_LevelInit`'s split lifetime, and `AM_Ticker`.
+   Four of the nine controls in §10 are here. **A day, and it was budgeted at nothing** — the first
+   draft of this design folded it into "follow, zoom, pan" in step 5 and named none of the six
+   functions.
+5. **The responder and the loop.** `automapResponder` after `menuResponder`, follow, pan, `0`, `g`,
+   the messages, the `map` row restored across all four tables and the config round trip. The §6
+   hazard lives here, and so does the `f` collision, **which is the owner's decision and blocks
+   this step**. A day.
+6. **The grid, the marks and the WAD.** `AM_drawGrid` phased to `bmaporgx` with an answer for a
+   null blockmap, `AUTOMAP_LUMPS` in `trimwad.mjs` with its refusal, `AM_drawMarks` with the named
+   size deviation. Half a day.
+7. **The desktop gate and the performance measurement.** `map-desktop.py`, the per-frame cost on
    E1M7, and a critic. Half a day.
 
 **Where it lands.** Appended to `MILESTONES.md`'s M37 row as a dated paragraph, following the
@@ -557,6 +782,53 @@ across two places. New constraints append from **461**; the highest in `docs/CON
 `src/doc/doom.txt:271`'s "There is no automap" paragraph is replaced, and the "Still absent" list in
 both the manual and `MILESTONES.md` loses its first entry.
 
-Per `~/.claude/rules/adversarial-review.md`, the change goes to a critic before it is reported done,
-briefed on the artifact and these acceptance criteria and **not** on the conclusion. §17's own
-record is the argument for it: a critic found eleven further defects there and every one was real.
+Per `~/.claude/rules/adversarial-review.md`, the implementation goes to a critic before it is
+reported done, briefed on the artifact and these acceptance criteria and **not** on the conclusion.
+§17's own record is the argument for it: a critic found eleven further defects there and every one
+was real.
+
+---
+
+## 13. What the critique of this document found
+
+The design itself went to a critic before any code, briefed on the artifact and §0-§12's acceptance
+criteria without the conclusions. **Eleven findings, every one verified against the source before it
+was acted on, and every one real.** They are recorded because the pattern in them is the useful
+part, not the individual fixes.
+
+**Three were wrong facts stated with an address, which is the worst kind.** The eight `am_map.c`
+line numbers in §2's table were each about 19 low, because they were taken from a research report
+and never resolved against the pinned file this document also cites. §6 cited `am_map.c:629-654` for
+a conditional at `:641-643`. §12 cited `trimwad.mjs:79` and `:100` for `:80` and `:97`. The
+countermeasure is in `docs/STYLE.md` already — no gate in this repository resolves a `:NNN` anchor,
+so a wrong line keeps a green run — and the lesson is narrower: **a transcribed address is a
+transcribed fact and gets the same treatment as a transcribed figure.** P21 covers more than
+numbers.
+
+**Three were claims about Doom that were plausible and false.** `INITSCALEMTOF` was presented as the
+entry scale when `AM_LevelInit` overwrites it before the first frame, and the clamp beside it was
+missing. `AM_clipMline`'s `BOTTOM` branch was called self-consistent when it is the one branch that
+is not. The justification for flooring `MTOF` named a quantity that is never negative on the
+drawing path, pointing the rule and its control at the wrong site.
+
+**Three were gates that could not fail**, which `MILESTONES.md`' rule exists for and which §10's own
+preamble warns about two paragraphs above them. `no-clip` is vacuous because `AM_drawFline`'s own
+guard already drops off-window lines; `bar-not-redrawn` is vacuous because `AM_clearFB` never
+touches the bar's rows; `mtof-truncates` tested a quantity whose sign makes both roundings agree.
+All three are withdrawn **in place, with the reason**, rather than deleted, and replaced with
+readings that move.
+
+**One was a whole section that did not exist.** The scale state machine — §2a — was budgeted at
+nothing: "the whole of `am_map.c`'s scaling collapses to one float" is true of the arithmetic and
+says nothing about `AM_activateNewScale`, the two zoom clamps, the pan clamp, or the fact that
+panning turns follow mode off. Six functions, four of §10's controls, and a day of work.
+
+**And one is a decision this document is not entitled to make.** `AM_FOLLOWKEY` is `'f'` and this
+port's fire key is `'f'`, so a blind transcription disarms the player at the moment §6 argues they
+are still in danger. It is now named as the owner's call, with the three options priced, and it
+blocks step 5.
+
+Two further measurements came out of the critique and are folded into §7 and §8: **no shipped map's
+blockmap origin is a multiple of 128**, so a grid phased to the map origin is 56 map units out on
+E1M1; and **`special == 39` occurs zero times in the shipped WAD**, so `AM_drawWalls`' teleporter
+colour is unreachable and cannot carry a clause.
