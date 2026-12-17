@@ -592,14 +592,21 @@ existing clones — if it does, the move has silently become the cleanup project
 | Time to check a one-file commit | 6.95s, cannot be narrowed | under 1s |
 | `CLAUDE.md` | 1,635 lines, 43 percent of it commands | under 400, no commands |
 | `docs/CONSTRAINTS.md` | 7,362 lines, 97 percent diary | under 1,000 |
-| Writing rules with a check behind them | 4 of 7 | 6 of 7, `S2` retired |
+| Writing rules with a check behind them | 4 of 7 | 6 of 6, `S2` retired rather than left ungated |
 | Functions over 50 lines | 145 of 1,771 | drops as files are touched |
 | Shouting violations | 13,659, of which 4,328 are exempt and counted anyway | about 4,328, and not counted |
+| Proof pages sharing one report definition | 16 of 32 | 32 of 32 |
+| Lines repeated across 3+ test files | 8,721 | falls only; a new clone is rejected |
 | Limits raised by a merge | 3 times | never, or no limit file at all |
 
 The first three rows are the ones that matter. A check that runs unasked is the only kind that
 survives the next merge, and a check slower than a commit gets switched off by whoever is in a
 hurry.
+
+**Every row is a number something already prints.** None is a hand-kept figure, which matters
+because three successive hand-kept counts in `CLAUDE.md` were wrong, and `docs/PRACTICES.md` P9
+exists because of it. The commands behind these rows are `check_style.py --count`, `wc -l`, `vale
+ls-config`, and `jscpd`.
 
 ---
 
