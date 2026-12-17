@@ -571,7 +571,7 @@ const SEAM_PANE = Object.freeze({
      `const` read by an object literal above its own declaration is a temporal dead zone, which
      throws at module load (301). */
   lo: () => Math.max(PAD + SEAM_FLOOR,
-    PAD + colMinWidth(COLUMNS, TEXT_PX - 1) + PANE_GAP / 2),
+    PAD + colMinWidth(COLUMNS, TEXT_PX - 1, PAD) + PANE_GAP / 2),
   hi: (box) => box.w - PAD - PANE_GAP / 2
     - Math.ceil(METER_VALUE_MAX * METER_TEXT_PX * MONO_ADVANCE_PER_PX) - 2 * CEN_PAD,
 });
@@ -626,27 +626,33 @@ function seamFrameOf(box, off, cols = COLUMNS) {
     [{ ...SEAM_CENSUS, span: () => [left, box.w] }], box, off,
   );
   /* The column boundaries resolve LAST, against the pane's OWN resolved position and not against
-   * `PANE_W`. The table's right edge moves when a reader drags the pane, so a boundary anchored by
-   * `fromRight` moves with it -- and a second expression spelling the constant width would leave
-   * every figure column where the undragged pane left it, which is the defect this view's sibling
-   * shipped with (`bench/seams/probe.mjs --control track-ignores-the-seam`).
+   * `PANE_W`. The table's right edge moves when a reader drags the pane, and that edge is every
+   * boundary's far bound -- a second expression spelling the constant width would leave every
+   * figure column where the undragged pane left it, which is the defect this view's sibling shipped
+   * with (`bench/seams/probe.mjs --control track-ignores-the-seam`).
    *
    * The resolved edge rides ON the box, which is how `src/views/xray.mjs` carries `bandH` into its
    * own frame: a seam's `of` is handed the box and nothing else, so a stage that depends on an
-   * earlier stage has to be told through it. */
+   * earlier stage has to be told through it. `colHeads` rides the same way and carries the DRAWN
+   * set, which the column rows resolve their divisions over: a content-sized table closes up over a
+   * withheld column, so a row resolved against `COLUMNS` publishes a position the budget does not
+   * agree with (`src/views/columns.mjs`' `colSeams`). */
   const drawn = new Set(cols.map((c) => c.head));
   const rows = SEAM_COLS.filter((r) => drawn.has(r.id.slice(4)));
   const bounds = seamFrame(
-    rows, { ...box, right: pane[0].pos - PANE_GAP / 2, colOff: off }, off,
+    rows,
+    { ...box, right: pane[0].pos - PANE_GAP / 2, colOff: off, colHeads: [...drawn] },
+    off,
   );
   return [pane[0], census[0], ...bounds];
 }
 
 /** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. One frame,
  *  read by the heads, the cells and the hit test alike. */
-function colFrameOf(box, off) {
-  const frame = seamFrameOf(box, off);
-  return colFrame(COLUMNS, frame, box.w - PAD - paneWidthOf(box, off) - PANE_GAP, TEXT_PX - 1);
+function colFrameOf(box, off, cols = COLUMNS) {
+  const frame = seamFrameOf(box, off, cols);
+  return colFrame(cols, frame, box.w - PAD - paneWidthOf(box, off) - PANE_GAP,
+    TEXT_PX - 1, PAD);
 }
 
 /** Where the right column begins, and where its two sections meet. Both read the frame, so the
@@ -716,52 +722,44 @@ const METER_OPS = METERS.length * (1 + SPARK_COLS + textOpCount(METER_LABEL_MAX)
   + textOpCount(16 + METERS.reduce((n, m) => n + m.label.length + 2, 0));
 
 /* ── the table's columns, as data ───────────────────────────────────────────────────────────────
- * A column is a header, an anchor, an alignment, a character budget and a function of a row —
- * `top`'s and `xray`'s shape, so a header cannot drift from the cell under it. `x` is a distance
- * from the table's left edge and `fromRight` a distance from its right edge; a column declares
- * exactly one and `colX` resolves it.
+ * A column is a header, a character budget and a function of a row — `top`'s and `xray`'s shape, so
+ * a header cannot drift from the cell under it. It declares no position: `src/views/columns.mjs`
+ * sizes each box from its own `max` and lays them out left to right.
  *
- * One left anchor and seven right ones, so a window made wider grows the one gap that benefits
- * from the room — after `CALL`, where the longest syscall name goes — and every figure keeps the
- * glyph room it was priced for. `max` is in characters and is what `SYSCOUNT_METRICS.cellFits`
- * prices the grid against; the renderer does not clip, so a cell longer than its room overruns its
- * neighbour in silence (`src/bin/xray.mjs`' `clipTo` carries the measurement behind that).
+ * `max` is in characters and is what `SYSCOUNT_METRICS.cellFits` prices the grid against; the
+ * renderer does not clip, so a cell longer than its room overruns its neighbour in silence
+ * (`src/bin/xray.mjs`' `clipTo` carries the measurement behind that). It is also the box's width,
+ * so a `max` wider than the widest cell is paper a reader scans across.
  *
  * `TIMED` is NOT A spare column. It is how many of `CALLS` had a measurable duration, so it is the
  * denominator of `LAT/ms`, `us/CALL` and `MAX/us` — and without it a reader cannot tell a quiet
  * call from a call whose enters were all lost. It is constraint 353's third loss made into a cell.
  */
 const COLUMNS = [
-  { head: "CALL", x: PAD, right: false, max: 16, of: (r) => r.name },
-  { head: "CALLS", fromRight: 390, right: true, max: 6, of: (r) => fmtCount(r.calls) },
-  { head: "FAIL", fromRight: 340, right: true, max: 6, of: (r) => fmtCount(r.fails) },
-  { head: "FAIL%", fromRight: 286, right: true, max: 5, of: (r) => fmtPct(r.fails, r.calls) },
+  { head: "CALL", max: 16, of: (r) => r.name },
+  { head: "CALLS", max: 6, of: (r) => fmtCount(r.calls) },
+  { head: "FAIL", max: 6, of: (r) => fmtCount(r.fails) },
+  { head: "FAIL%", max: 5, of: (r) => fmtPct(r.fails, r.calls) },
   {
     head: "LAT/ms",
-    fromRight: 212,
-    right: true,
     max: 9,
     timedOnly: true,
     of: (r, o) => (r.timed ? r.latMs.toFixed(1) : fmtUs(null, o)),
   },
   {
     head: "us/CALL",
-    fromRight: 138,
-    right: true,
     max: 8,
     timedOnly: true,
     of: (r, o) => fmtUs(r.timed ? (r.latMs * 1000) / r.timed : null, o),
   },
   {
     head: "MAX/us",
-    fromRight: 68,
-    right: true,
     max: 9,
     timedOnly: true,
     of: (r, o) => fmtUs(r.maxUs, o),
   },
   {
-    head: "TIMED", fromRight: 0, right: true, max: 6, timedOnly: true,
+    head: "TIMED", max: 6, timedOnly: true,
     of: (r) => fmtCount(r.timed),
   },
 ];
@@ -808,10 +806,6 @@ export function nextAvailableSort(from, table) {
   return from;
 }
 
-/** A column's x in CSS px, given the table's right anchor. The one resolver, so a header and the
- *  Cells under it cannot resolve the same entry two ways. */
-const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
-
 /* The column boundaries, as seam rows. Declared HERE and not beside the other two seams, because
    they are derived from `COLUMNS` and a `const` read above its own declaration is a temporal dead
    zone reached only once a window exists (constraint 301).
@@ -822,21 +816,20 @@ const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.
 
    `rightOf` reads `box.right` -- put there by `seamFrameOf`'s pane stage -- and falls back to the
    design edge for a caller that resolves these rows on their own. */
-/* The whole head row is GRABBABLE and only its gutter is DRAWN in -- the two last numbers. A mark
-   centred in the band crosses every head it divides, measured through this view's own `render` at
-   dpr 1: 18 grip rectangles over six heads, each reaching 5 px into the words either side. The
-   gutter is below the head text and over the header rule, which is the one strip of the band no
-   column's name is in. `COLHEAD_Y + TEXT_PX - 1` is the text's own foot: a head is drawn at
-   `TEXT_PX - 1` and `Surface.replay` puts the baseline at the TOP of the run, so the run occupies
-   its own size downward. `src/views/seams.mjs` carries why the pair rides the span. */
+/* The head row is GRABBABLE down to one px past the rule, and DRAWN in down to the rule itself --
+   the two last numbers. A boundary is a divider the full height of the header; it stops above the
+   rule so the two marks do not overlap, and the grab zone reaches past it so a press on the rule
+   still grabs the boundary. `src/views/seams.mjs` carries why the pair rides the span, and why a
+   column boundary carries no grip. */
 const COL_BAND = Object.freeze([
-  COLHEAD_Y - 3, RULE_Y + 1, COLHEAD_Y + TEXT_PX - 1, RULE_Y + 1,
+  COLHEAD_Y - 3, RULE_Y + 1, COLHEAD_Y - 3, RULE_Y,
 ]);
 const SEAM_COLS = colSeams(
   COLUMNS,
   (box) => (Number.isFinite(box.right) ? box.right : box.w - PAD - PANE_W - PANE_GAP),
   () => COL_BAND,
   TEXT_PX - 1,
+  PAD,
 );
 
 /* Every seam this view draws and hit-tests, in the order `seamAt` walks them. The two SECTION
@@ -882,22 +875,19 @@ const BAR_MAX_W = 240;
  * drawn over a figure is two marks a reader can read neither of, which is the overlap clause's own
  * subject.
  *
- * It reads the BUDGET's own `at` and not `colX`. A `fromRight` column's cells no longer end at
- * `right - fromRight`: `colPack` resolves those anchors against the content's edge, so `colX` is an
- * anchor the view declared and not a place a glyph is. Measured through `colX` at a 1600 px window:
- * the bar was drawn from 1010 while the last drawn figure, `FAIL%`, ended at 278.8 -- 731 px of
- * paper between the figures and the bar that is supposed to be beside them, correct at 700 px and
- * wrong in proportion to the window. `selfTest`'s non-overlap assertion holds either way, because a
- * bar too far RIGHT overlaps nothing.
+ * It reads the BUDGET's own `at` and never a column's own declaration, because a column declares no
+ * position: the box is a prefix sum over the drawn table, so only a resolution says where a glyph
+ * is. Read off the declaration instead, at a 1600 px window, the bar was drawn from 1010 while the
+ * last drawn figure ended at 278.8 -- 731 px of paper between the figures and the bar that is
+ * supposed to be beside them. `selfTest`'s non-overlap assertion holds either way, because a bar
+ * too far RIGHT overlaps nothing.
  *
  * There is no bar in the full-column mode: the room is the columns'.
  */
 const barBoxFor = (right, budget) => {
-  /* The furthest right any cell's ink reaches, over the columns actually drawn. A right-aligned
-     column's `at` IS its last pixel and a left-aligned one's is its first, so the alignment decides
-     which end `at` names -- the one case analysis this needs, and it is the budget row's own. */
-  const endsAt = budget.reduce((m, b) => Math.max(m,
-    b.right ? b.at : b.at + colInk(b.chars, TEXT_PX - 1)), 0);
+  /* The furthest right any cell's ink reaches, over the columns actually drawn. One justification,
+     so `at` is every column's first pixel and its ink runs right from there. */
+  const endsAt = budget.reduce((m, b) => Math.max(m, b.at + colInk(b.chars, TEXT_PX - 1)), 0);
   const x = endsAt + BAR_GAP;
   return { x, w: Math.max(0, Math.min(BAR_MAX_W, right - x)) };
 };
@@ -1038,12 +1028,6 @@ export function selfTest() {
     const lit = COLUMNS.filter((c) => c.head === s.head);
     if (lit.length !== 1) fail(`sort ${s.id} lights ${lit.length} columns`);
   }
-  // A column declares exactly one anchor, or `colX` resolves it by the silent precedence of a
-  // ternary rather than by the table saying which.
-  for (const c of COLUMNS) {
-    const has = (c.x === undefined ? 0 : 1) + (c.fromRight === undefined ? 0 : 1);
-    if (has !== 1) fail(`column ${c.head} declares ${has} anchors; exactly one is the rule`);
-  }
   // The head MUST fit its own cell budget. `max` is what the grid's gaps were priced against, and a
   // head wider than it overruns the column to its left at every ratio with nothing refused.
   for (const c of COLUMNS) {
@@ -1054,11 +1038,9 @@ export function selfTest() {
   // over each other and a reader who cannot read either.
   const right = GRID_W - PAD - PANE_W - PANE_GAP;
   const size = TEXT_PX - 1;
-  const spans = COLUMNS.map((c) => {
-    const w = c.max * size * MONO_ADVANCE_PER_PX;
-    const at = colX(c, right);
-    return { head: c.head, lo: c.right ? at - w : at, hi: c.right ? at : at + w };
-  }).sort((a, b) => a.lo - b.lo);
+  const spans = colFrame(COLUMNS, [], right, size, PAD).map((b) => ({
+    head: b.head, lo: b.at, hi: b.at + b.max * size * MONO_ADVANCE_PER_PX,
+  })).sort((a, b) => a.lo - b.lo);
   for (let i = 1; i < spans.length; i += 1) {
     if (spans[i].lo < spans[i - 1].hi) {
       fail(`${spans[i - 1].head} ends at ${spans[i - 1].hi.toFixed(1)} and ${spans[i].head} `
@@ -1091,22 +1073,20 @@ export function selfTest() {
    * one gap away and no further. The overlap clause above cannot see either half: the bar is a rect
    * and not a column, so it is in no `spans` list.
    *
-   * Both halves, and the second is the one that was missing. `barBoxFor` read `colX`, which is the
-   * anchor a view DECLARED and not where a glyph lands now that `colPack` resolves a `fromRight`
-   * anchor against the content's edge -- so at a 1600 px window the bar was drawn 731 px to the
-   * right of the figures, with every non-overlap test still satisfied. A mark too far from what it
-   * annotates is the same defect as a mark on top of it, and only one of the two was asserted.
+   * Both halves, and the second is the one that was missing: a bar read off a column's own
+   * declaration rather than off the budget was drawn 731 px right of the figures at a 1600 px
+   * window, with every non-overlap test still satisfied. A mark too far from what it annotates is
+   * the same defect as a mark on top of it, and only one of the two was asserted.
    *
    * Measured at the design width and at a window wide enough to separate the two readings, because
    * the error was proportional to the width and invisible at one figure. The budget is the resting
    * one -- an empty frame -- which is what `colFrame` falls back to. */
   const lastVisible = reduced[reduced.length - 1];
   for (const w of [right, GRID_W * 2]) {
-    const budget = colFrame(reduced, [], w, TEXT_PX - 1, COLUMNS);
+    const budget = colFrame(reduced, [], w, TEXT_PX - 1, PAD);
     const bar = barBoxFor(w, budget);
     const lastRow = budget[budget.length - 1];
-    const lastEnds = lastRow.right
-      ? lastRow.at : lastRow.at + colInk(lastRow.chars, TEXT_PX - 1);
+    const lastEnds = lastRow.at + colInk(lastRow.chars, TEXT_PX - 1);
     if (bar.x < lastEnds || !(bar.w > 0) || bar.x - lastEnds > BAR_GAP + 1) {
       fail(`at a ${w.toFixed(0)} px table the bar starts at ${bar.x.toFixed(1)} and is `
         + `${bar.w.toFixed(1)} wide, where ${lastVisible.head} ends at ${lastEnds.toFixed(1)} `
@@ -1740,7 +1720,7 @@ export const SYSCOUNT_METRICS = Object.freeze({
   METER_VALUE_MAX,
   ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, OPS_PER_ROW, CHROME_OPS, PANE_OPS_PER_ROW,
   UNKNOWN_CELL, SAMPLE_MS, TRACE_PATH, MONO_ADVANCE_PER_PX,
-  COLUMNS, colX, SORTS,
+  COLUMNS, SORTS,
   rowTop: (i) => HEAD_H + i * ROW_H,
   rowMid: (i) => HEAD_H + i * ROW_H + ROW_H / 2,
   rowTopAt: (i, scroll = 0) => HEAD_H + i * ROW_H - scroll,
@@ -1776,13 +1756,15 @@ export const SYSCOUNT_METRICS = Object.freeze({
      budget drew `CALLS` flush at 136.0 with its anchor at 178 -- a hairline 52 px from the column
      edge it is supposed to divide, with `render` itself correct, because `render` floors. A figure
      a driver reads must not be able to disagree with what the program drew. */
-  colBudgetFor: (wCss, hCss, off) =>
-    colFrameOf({ w: Math.max(GRID_W, wCss), h: hCss }, off),
-  /** Which column a text run at `xCss` belongs to, by its resolved anchor, or `null`. The declared
-   *  Inverse of `colX`: A right-aligned cell's x is its anchor, so the match is exact and not a
-   *  nearest-neighbour search — a tolerance here would let a 1 px rounding pick the column next
-   *  door, and the columns are tens of CSS px apart, not one. */
-  columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss),
+  /** `cols` is the subset a caller drew, for `src/views/wchan.mjs`' reason: a budget resolved over
+   *  a different subset from the frame is a second table, and a caller that withholds a column
+   *  deriving its own budget is a second definition of this one. */
+  colBudgetFor: (wCss, hCss, off, cols) =>
+    colFrameOf({ w: Math.max(GRID_W, wCss), h: hCss }, off, cols),
+  /** Which column a text run at `xCss` belongs to, or `null`. The declared inverse of the budget's
+   *  own `at`, so the match is exact and not a nearest-neighbour search — a tolerance here would
+   *  let a 1 px rounding pick the column next door, and the columns are tens of CSS px apart. */
+  columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss, PAD),
   /** How wide `cols` characters of monospace are at `sizeCss`, in CSS px. Ratio-free, because
    *  `MONO_ADVANCE_PER_PX` is (see its docstring in `src/abi.mjs`). The one arithmetic the grid's
    *  own fit is argued from, so a clause prices the columns with the program's expression and not
@@ -1991,7 +1973,7 @@ export function render(state) {
      row the frame still carries. `COLUMNS` rides beside it as the DECLARED table: the frame was
      resolved over the whole of it, and `colPack` is the one quantity a dropped column would
      otherwise change under a frame that cannot see the drop. */
-  const budget = colFrame(cols, frame, right, TEXT_PX - 1, COLUMNS);
+  const budget = colFrame(cols, frame, right, TEXT_PX - 1, PAD);
   const budgetOf = (head) => budget.find((b) => b.head === head);
   const bar = cols.length < COLUMNS.length ? barBoxFor(right, budget) : null;
   const barTop = table.reduce((m, r) => Math.max(m, r.calls), 0);
@@ -2054,7 +2036,7 @@ export function render(state) {
       // The lit column is the sort's own `head`, compared exactly. `selfTest` asserts it names a
       // column that exists, which is what a prefix match could not.
       rgba: col.head === SORTS[sortAt].head ? INK : HEAD_INK,
-      flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
+      flags: DLT_BOLD | DLT_MONO,
     }));
   }
   ops.push({
@@ -2111,7 +2093,7 @@ export function render(state) {
       ops.push(...encodeTextRun(colCell(col.of(row, fmt), b), {
         x: px(b.at), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "CALL" ? (allFailed ? LOSS_INK : INK) : figureInk,
-        flags: DLT_MONO | (col.right ? DLT_RIGHT : 0),
+        flags: DLT_MONO,
       }));
     }
   });

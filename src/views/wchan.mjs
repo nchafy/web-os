@@ -179,9 +179,12 @@ function bandHeldAt(box, off, rowsShown, cols = COLUMNS) {
     : 0;
   /* `colOff` stays the reader's own offsets: the band's float is the band's, and a column boundary
      resolving against it would read a displacement belonging to another seam. */
+  /* `colHeads` is the drawn set, which the column rows resolve their own divisions over: a
+     content-sized table closes up over a withheld column, so a row resolved against `COLUMNS`
+     publishes a position the budget does not agree with (`src/views/columns.mjs`' `colSeams`). */
   const frame = seamFrame(
     ALL_SEAMS.filter((r) => !r.id.startsWith("col:") || drawn.has(r.id.slice(4))),
-    { ...box, colOff: off },
+    { ...box, colOff: off, colHeads: [...drawn] },
     held || !floatOff ? off : { ...off, [SEAM_BAND.id]: floatOff },
   );
   return { frame, top: frame[0].pos };
@@ -333,44 +336,37 @@ const NO_OBJECT = Object.freeze({
 });
 
 /* ── the columns, as data ───────────────────────────────────────────────────────────────────────
- * A column is a header, an anchor, an alignment, a character budget and a function of a row —
- * `src/bin/top.mjs`' shape, so the header cannot drift from the cell under it. `x` is a distance
- * from the left edge and `fromRight` from the right; a column declares exactly one and `colX`
- * resolves it.
+ * A column is a header, a character budget and a function of a row — `src/bin/top.mjs`' shape, so
+ * the header cannot drift from the cell under it. It declares no position: `src/views/columns.mjs`
+ * sizes each box from its own `max` and lays them out left to right.
  *
  * `max` is in characters and is NOT decoration: the renderer does not clip (see `clipTo`), so a
- * cell longer than its room overruns its neighbour in silence.
- *
- * `ON` absorbs the slack, because it is the sentence and the only cell that is prose. */
+ * cell longer than its room overruns its neighbour in silence. It is also the box's width, so a
+ * `max` wider than the widest cell is paper a reader has to scan across. */
 const COLUMNS = [
-  { head: "PID", x: 48, right: true, max: 6, of: (r) => String(r.pid) },
-  { head: "PROCESS", x: 54, right: false, max: 22, of: (r) => `${"  ".repeat(r.depth)}${r.prog}` },
-  { head: "PGID", x: 252, right: true, max: 6, of: (r) => String(r.pgid) },
-  { head: "SID", x: 302, right: true, max: 6, of: (r) => String(r.sid) },
-  { head: "WCHAN", x: 314, right: false, max: 17, of: (r) => r.wchan },
-  { head: "ON", x: 436, right: false, max: 26, of: (r) => r.on },
-  { head: "WAITED/ms", fromRight: 0, right: true, max: 10, of: (r) => r.waited },
+  { head: "PID", max: 6, of: (r) => String(r.pid) },
+  { head: "PROCESS", max: 22, of: (r) => `${"  ".repeat(r.depth)}${r.prog}` },
+  { head: "PGID", max: 6, of: (r) => String(r.pgid) },
+  { head: "SID", max: 6, of: (r) => String(r.sid) },
+  { head: "WCHAN", max: 17, of: (r) => r.wchan },
+  { head: "ON", max: 26, of: (r) => r.on },
+  { head: "WAITED/ms", max: 10, of: (r) => r.waited },
 ];
-
-/** A column's x in CSS px given the list's right anchor. The one resolver, so a header and the
- *  cells under it cannot resolve the same entry two ways. */
-const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
 
 /* The column boundaries, as seam rows, declared HERE because they are derived from `COLUMNS` and a
    `const` read above its own declaration is a temporal dead zone (constraint 301). The band is the
    column head's row: a divider down every row turns a list into a ruled grid.
    `src/views/columns.mjs` carries the rest. */
-/* The whole head row is GRABBABLE and only its gutter is DRAWN in -- the two last numbers. A mark
-   centred in the band crosses every head it divides, measured through this view's own `render` at
-   dpr 1: 15 grip rectangles plus three hairlines over five heads, the hairline landing on a
-   left-aligned head's first glyph because the two share an x. The gutter is below the head text
-   and over the header rule, the one strip of the band no column's name is in.
-   `src/views/seams.mjs` carries why the pair rides the span. */
+/* The head row is GRABBABLE down to the rows, and DRAWN in down to the rule above them -- the two
+   last numbers. A boundary is a divider the full height of the header; it stops above the rule so
+   the two marks do not overlap, and the grab zone reaches past it so a press on the rule still
+   grabs the boundary. `src/views/seams.mjs` carries why the pair rides the span, and why a column
+   boundary carries no grip. */
 const COL_BAND = Object.freeze([
-  COLHEAD_Y - 3, ROWS_TOP - 1, COLHEAD_Y + TEXT_PX - 1, ROWS_TOP - 1,
+  COLHEAD_Y - 3, ROWS_TOP - 1, COLHEAD_Y - 3, ROWS_TOP - 3,
 ]);
 const SEAM_COLS = colSeams(
-  COLUMNS, (box) => Math.max(TABLE_W, box.w) - PAD, () => COL_BAND, TEXT_PX - 1,
+  COLUMNS, (box) => Math.max(TABLE_W, box.w) - PAD, () => COL_BAND, TEXT_PX - 1, PAD,
 );
 
 /* Every seam this view draws and hit-tests, the SECTION divider first so a press where a column
@@ -381,16 +377,17 @@ const ALL_SEAMS = Object.freeze([...SEAMS, ...SEAM_COLS]);
  * How this view budgets a frame it has already resolved. The ONE expression, called by the metrics
  * below and by `render`, which holds its own frame and may not resolve a second one.
  *
- * It exists because those two carried a copy each and the copies drifted, within one change:
- * `COLUMNS` is passed beside `cols` -- the two differ whenever `ON` is withheld, and the frame was
- * resolved over `COLUMNS`, so without it the budget packs a table the frame cannot see and
- * `WAITED/ms` is pinned to 4 of its 10 characters (`src/views/columns.mjs`' `colLayout` carries the
- * measurement). The repair was applied to the metrics copy first and `bench/columns/probe.mjs` went
- * green over a `render` that was still wrong, which is this project's `shadowed` control hazard
- * arriving in source: the probe asks the metrics, and the reader looks at the drawing.
+ * It exists because those two carried a copy each and the copies drifted within one change, and a
+ * repair applied to the metrics copy alone left `bench/columns/probe.mjs` green over a `render`
+ * that was still wrong -- this project's `shadowed` control hazard arriving in source, since the
+ * probe asks the metrics and the reader looks at the drawing.
+ *
+ * `cols` is the subset drawn, and the frame handed in MUST have been resolved over that same
+ * subset. `bandHeldAt` puts it on the box as `colHeads`; a budget over a different subset is a
+ * second table (`src/views/columns.mjs`' `colLayout`).
  */
 const colBudgetWith = (frame, box, cols) => colFrame(cols, frame,
-  Math.max(TABLE_W, box.w) - PAD, TEXT_PX - 1, COLUMNS);
+  Math.max(TABLE_W, box.w) - PAD, TEXT_PX - 1, PAD);
 
 /** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. */
 function colFrameOf(box, off, rowsShown, cols = COLUMNS) {
@@ -974,7 +971,7 @@ export const WCHAN_METRICS = Object.freeze({
   OPS_PER_ROW, CHROME_OPS, UNKNOWN_CELL, NOT_PARKED, TRACE_PATH, REFRESH_MS, SCAN_SHARE,
   MONO_ADVANCE_PER_PX,
   REARM_MS, HB_MISS_LIMIT, HB_PERIOD_MS,
-  FD_KINDS, FD_END, WAITS_ON, NO_OBJECT, COLUMNS, colX,
+  FD_KINDS, FD_END, WAITS_ON, NO_OBJECT, COLUMNS,
   rowTop: (i) => ROWS_TOP + i * ROW_H,
   rowMid: (i) => ROWS_TOP + i * ROW_H + ROW_H / 2,
   rowTopAt: (i, scroll = 0) => ROWS_TOP + i * ROW_H - scroll,
@@ -1032,8 +1029,8 @@ export const WCHAN_METRICS = Object.freeze({
     return Math.min(hCss - FOOT_H - BAND_H, ROWS_TOP + rowsShown * ROW_H + BAND_GAP);
   },
   /** Which column a text run at `xCss` belongs to, or `null`. `src/views/columns.mjs`'
-   *  `colOfX` carries the derivation, and why it is not `colX`. */
-  columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss),
+   *  `colOfX` carries the derivation, and why a column's own table cannot answer it. */
+  columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss, PAD),
   /**
    * The live/paused box, and its hit test, as a declared pair. `src/bin/xray.mjs`' transport, for
    * its reason: a control drawn in one place and hit-tested in another is a live-looking button
@@ -1399,7 +1396,7 @@ export function render(state) {
   for (const col of tableCols) {
     ops.push(...encodeTextRun(colCell(col.head, budgetOf(col.head)), {
       x: px(budgetOf(col.head).at), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
-      flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
+      flags: DLT_BOLD | DLT_MONO,
     }));
   }
   ops.push({
@@ -1446,7 +1443,7 @@ export function render(state) {
       ops.push(...encodeTextRun(colCell(col.of(cell), budgetOf(col.head)), {
         x: px(budgetOf(col.head).at), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "ON" || col.head === "WCHAN" ? ink : (ink === INK ? INK_DIM : ink),
-        flags: DLT_MONO | (col.right ? DLT_RIGHT : 0),
+        flags: DLT_MONO,
       }));
     }
   });

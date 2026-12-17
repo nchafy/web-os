@@ -52,8 +52,10 @@ export const SEAM_INK = Object.freeze({
   LINE: 0x3c4a58ff,
   /* The line while a reader is holding it, so a drag is visibly a drag and not a redraw. */
   HELD: 0x7fb2ffff,
-  /* The grip: three short marks at the seam's midpoint, which is how a reader LEARNS the seam is
-   * draggable at all. A hairline with no grip is indistinguishable from a rule. */
+  /* The grip: three short marks at the seam's midpoint, which is how a reader LEARNS a SECTION
+   * divider is draggable at all. A horizontal hairline across a pane is indistinguishable from a
+   * rule without it. A column boundary declares `grip: false` and carries no marks; `seamOps` has
+   * the reason. */
   GRIP: 0x6a7f94ff,
 });
 
@@ -81,16 +83,10 @@ const GRIP_GAP = 4;
  * at x = 10 on the census seam's own y answered `census` across the whole table.
  *
  * `span` MAY return two more numbers, `[from, to, inkFrom, inkTo]`: the part of the band the mark
- * is DRAWN in, where the whole band stays grabbable. A section divider declares no such pair --
- * nothing sits along it -- but a COLUMN boundary divides a band that is full of text, so a mark
- * centred in that band crosses every head it divides. The owner's words: *"the icon signifying
- * this is draggable is interfering with the column names"*. Measured through each view's own
- * `render` at dpr 1:
- * 51 seam rectangles intersected a head's own rectangle, 42 of them grip marks reaching 5 px into
- * the words either side and 9 of them the hairline itself, which a left-aligned head starts at the
- * same x as. Shortening the mark cannot fix that and neither can moving it sideways -- the two
- * alignments put their text on opposite sides of the same line -- so the one place clear of the
- * text is the band's own gutter, and the view is what knows where that is.
+ * is DRAWN in, where the whole band stays grabbable. A COLUMN boundary declares one. Its hairline
+ * is a divider between two heads and must stop above the header rule, or the two marks overlap and
+ * the rule reads as thickening at every boundary; its grab zone reaches past the rule, because a
+ * press on the rule is a press on the boundary a reader is aiming at.
  *
  * It arrives on `span` and not as a field of its own because `src/views/columns.mjs` builds a
  * boundary's row and passes the view's band through verbatim: the band is the only channel a
@@ -139,6 +135,7 @@ export function seamFrame(seams, box, offsets) {
     const inkFrom = Math.min(inkLo, span[1]);
     return Object.freeze({
       id: s.id, axis: s.axis, at, lo, hi, from: span[0], to: span[1],
+      grip: s.grip !== false,
       inkFrom, inkTo: Math.max(inkHi, inkFrom),
       /* A row MAY declare a narrower zone than `SEAM_GRAB`, and only one kind of seam does. Two
          section dividers are never close together, but COLUMN boundaries can be: a right-aligned
@@ -226,6 +223,15 @@ export function seamOps(frame, box, px, held) {
      * chosen to clear, with the module reporting nothing. At a long span it is the declared gap
      * and the picture is unchanged; at a short one the marks close up into one block, which is
      * the honest degrade: a handle a reader can see is better than three they cannot. */
+    /* A row MAY refuse the grip, and every COLUMN boundary does. The marks reach ACROSS the seam,
+       so a grip on a column boundary is a 10 px horizontal tick in a header gutter a few pixels
+       deep -- which is an underscore between two column names. The owner reported exactly that,
+       as a *"random phantom column mover"* and then as marks that *"read as typos"*. A vertical
+       hairline between two heads needs no grip: it is what Explorer, `NSTableView` and every
+       spreadsheet draw, so the convention carries the affordance where a pane divider has none.
+       `SEAM_OPS_EACH` is unchanged and still prices the marks, because it is a worst case over a
+       frame of mixed rows and a view's batch may not depend on which kind it holds. */
+    if (s.grip === false) continue;
     const mid = s.inkFrom + along / 2;
     const gap = Math.min(GRIP_GAP, Math.max(0, along - SEAM_W) / GRIP_MARKS);
     const span = GRIP_MARKS * gap;

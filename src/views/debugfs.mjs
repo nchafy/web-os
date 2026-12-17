@@ -219,29 +219,23 @@ export const keyCell = (facts, key) => {
 };
 
 /* ── the views, as data ─────────────────────────────────────────────────────────────────────────
- * A view is a head, a digit a reader presses, and a column list; a column is a head, an anchor, an
- * alignment and a function of a row. `src/bin/top.mjs`' shape, for its reason — the header cannot
+ * A view is a head, a digit a reader presses, and a column list; a column is a head, a character
+ * budget and a function of a row. `src/bin/top.mjs`' shape, for its reason — the header cannot
  * drift from the cell under it, because both read one entry.
  *
- * Two anchors. `x` is a distance from the table's left edge and `fromRight` from its right edge; a
- * column declares exactly one and `colX` resolves it. The identity columns are left-anchored and
- * the figure columns right-anchored, so a window made wider grows the one gap that benefits.
+ * A grid view's column declares no position: `src/views/columns.mjs` sizes each box from its own
+ * `max` and lays them out left to right. The two PROSE views are the exception and declare an `x`;
+ * the block above `COL_BAND` carries why they get no boundaries and no budget.
  *
  * `mark` is a predicate and not a colour. A view declares which of its rows carries the finding it
  * is about, and `paint` is the only place that becomes ink.
  *
- * `max` is the characters a cell may draw, and every column of a grid view declares one. It was
- * absent on all three tables while nothing clipped them, and absent is NOT a neutral default once a
- * boundary can be dragged: `colFrame` resolves the right-aligned column of a facing pair first and
- * gives it `min(room, max)`, so an uncapped one takes the whole gap and the left-aligned column
- * beside it gets the remainder of nothing. Measured over the real tables before these were declared
- * -- `JOURNAL`, `T` and `BLOB` each budgeted 0 characters at rest, which is the column drawing
- * nothing at all. Each figure is the content's own need, floored at the head's own length, because
- * `colCell` clips a head exactly as it clips a cell and `LINKS` cut to `L...` is a table whose
- * labels are the first thing to go. */
-
-/** A row's cell for a column, as a string. Every `of` here answers a string already. */
-const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
+ * `max` is the characters a cell may draw AND the width of its box, and every column of a grid view
+ * declares one. It was absent on all three tables while nothing clipped them, and absent is not a
+ * neutral default once a box is derived from it: a column with no `max` is priced at its own head,
+ * which is the shortest thing it can legibly draw. Each figure is the content's own need, floored
+ * at the head's own length, because `colCell` clips a head exactly as it clips a cell and `LINKS`
+ * cut to `L...` is a table whose labels are the first thing to go. */
 
 /**
  * A view's columns that carry a reading, given its rows.
@@ -264,12 +258,12 @@ export const columnsFor = (v, list) => v.columns.filter((c) => {
 });
 
 const MOUNT_COLUMNS = [
-  { head: "DEV", x: 30, right: true, max: 4, of: (r) => r.dev },
-  { head: "TYPE", x: 44, right: false, max: 12, of: (r) => r.type },
-  { head: "TARGET", x: 128, right: false, max: 24, of: (r) => r.path },
-  { head: "MODE", x: 300, right: false, max: 8, of: (r) => r.mode },
-  { head: "JOURNAL", x: 356, right: false, max: 8, of: (r) => r.journal },
-  { head: "BSIZE", fromRight: 250, right: true, max: 8, of: (r) => r.bsize },
+  { head: "DEV", max: 4, of: (r) => r.dev },
+  { head: "TYPE", max: 12, of: (r) => r.type },
+  { head: "TARGET", max: 24, of: (r) => r.path },
+  { head: "MODE", max: 8, of: (r) => r.mode },
+  { head: "JOURNAL", max: 8, of: (r) => r.journal },
+  { head: "BSIZE", max: 8, of: (r) => r.bsize },
   /* `dropWhenUniform`: the only information this column can carry is a disagreement. `namemax` is
    * `NAME_MAX` from `src/abi.mjs`, published by every `statfs` and restated by none, so on a tree
    * whose filesystems all come from this ABI the column is one compile-time constant drawn once a
@@ -277,34 +271,27 @@ const MOUNT_COLUMNS = [
    * disagree, which is the one state a reader would need it for, and `bsize` beside it is why the
    * flag is per column and not a rule over the table: it reads 4096 on five rows and 1 on two, and
    * that split is a reading. */
-  { head: "NAMEMAX", fromRight: 180, right: true, max: 8, dropWhenUniform: true,
-    of: (r) => r.namemax },
-  { head: "BLOCKS", fromRight: 90, right: true, max: 12, of: (r) => r.blocks },
-  { head: "FILES", fromRight: 0, right: true, max: 12, of: (r) => r.files },
+  { head: "NAMEMAX", max: 8, dropWhenUniform: true, of: (r) => r.namemax },
+  { head: "BLOCKS", max: 12, of: (r) => r.blocks },
+  { head: "FILES", max: 12, of: (r) => r.files },
 ];
 
 const NAME_COLUMNS = [
-  { head: "DEV", x: 30, right: true, max: 4, of: (r) => r.dev },
-  { head: "INO", x: 110, right: true, max: 8, of: (r) => r.ino },
-  { head: "T", x: 126, right: false, max: 2, of: (r) => r.t },
-  /* 196 and 238, moved right from 176 and 232 by the budget and not by taste. `T` is left-anchored
-   * and `LINKS` right-anchored, so the two draw toward each other in one gap and `colFrame`
-   * reserves `COL_MIN_CHARS` of it for the left one -- 26.5 of their 50 px -- leaving `LINKS` four
-   * characters for a five-character head, at every width. A clipped HEAD is the one cut a table may
-   * never make: a cell cut to `L...` says a figure was too long for its column, and a label cut to
-   * `L...` says nothing at all. `FOUND` follows: `LINKS` arriving at 196 leaves it five. */
-  { head: "LINKS", x: 196, right: true, max: 6, of: (r) => r.links },
-  { head: "FOUND", x: 238, right: true, max: 6, of: (r) => r.found },
-  { head: "SIZE", x: 310, right: true, max: 12, of: (r) => r.size },
-  { head: "NAMES", x: 322, right: false, max: NAME_MAX, of: (r) => r.names },
+  { head: "DEV", max: 4, of: (r) => r.dev },
+  { head: "INO", max: 8, of: (r) => r.ino },
+  { head: "T", max: 2, of: (r) => r.t },
+  { head: "LINKS", max: 6, of: (r) => r.links },
+  { head: "FOUND", max: 6, of: (r) => r.found },
+  { head: "SIZE", max: 12, of: (r) => r.size },
+  { head: "NAMES", max: NAME_MAX, of: (r) => r.names },
 ];
 
 const BLOB_COLUMNS = [
-  { head: "INO", x: 60, right: true, max: 8, of: (r) => r.ino },
-  { head: "GEN", x: 104, right: true, max: 4, of: (r) => r.gen },
-  { head: "BLOB", x: 116, right: false, max: 20, of: (r) => r.blob },
-  { head: "SIZE", x: 270, right: true, max: 12, of: (r) => r.size },
-  { head: "NAMES", x: 282, right: false, max: NAME_MAX, of: (r) => r.names },
+  { head: "INO", max: 8, of: (r) => r.ino },
+  { head: "GEN", max: 4, of: (r) => r.gen },
+  { head: "BLOB", max: 20, of: (r) => r.blob },
+  { head: "SIZE", max: 12, of: (r) => r.size },
+  { head: "NAMES", max: NAME_MAX, of: (r) => r.names },
 ];
 
 /**
@@ -593,11 +580,11 @@ const TERM_MAX = Math.max(...SUPER_ROWS.map((r) => termLine(r).length),
   ...JOURNAL_ROWS.map((r) => termLine(r).length));
 const VALUE_X = PAD + Math.ceil((TERM_MAX + 2) * MONO_ADVANCE_PER_PX * (TEXT_PX - 1));
 const FACT_COLUMNS = [
-  { id: "term", head: "", x: PAD, right: false, bold: true,
+  { id: "term", head: "", x: PAD, bold: true,
     of: (r) => (r.kind === "term" ? termLine(r) : "") },
-  { id: "value", head: "", x: VALUE_X, right: false,
+  { id: "value", head: "", x: VALUE_X,
     of: (r) => (r.kind === "term" ? r.value : "") },
-  { id: "says", head: "", x: PROSE_X, right: false, prose: true,
+  { id: "says", head: "", x: PROSE_X, prose: true,
     of: (r) => (r.kind === "says" ? r.says : "") },
 ];
 
@@ -670,29 +657,26 @@ export const VIEWS = Object.freeze([
  * that layout at all. Measured over the real table: `colFrame` gives `term` 46 characters and
  * `says` 118, and `value` `PROSE_X - VALUE_X` of room -- 28 minus 314, clamped to zero -- for a
  * budget of 0, so every figure the superblock and the journal publish draws as nothing. So a prose
- * view keeps `colX` and gets no budget, which is the one place this file reads `v.prose` for
+ * view keeps its own `x` and gets no budget, which is the one place this file reads `v.prose` for
  * geometry rather than for ink.
  *
  * This is NOT the decision `CLAUDE.md` records about debugfs declaring no seam: that one is about a
  * SECTION divider, and it stands -- this window is one table with nothing to divide it from.
  */
 /* Four terms and not two: the band a boundary is GRABBABLE in, then the sub-band its mark is
-   DRAWN in. The drawn band is the head row's own gutter -- from the foot of the head text to the
-   end of the band -- because a boundary's hairline lands on a left-aligned head's first glyph and
-   its grip ticks reach across the line into the names either side. Measured through this view's
-   own display list before the gutter existed: 36 intersections, 18 under `mounts`, 11 under
-   `names` and 7 under `blobs`, every boundary colliding. The grab band is unchanged, so no press
-   moves. 2 px of gutter here against the siblings' 3, because `COLHEAD_H` is 15; `seamOps` clamps
-   its grip pitch to the drawn band, so the marks land inside it. */
+   DRAWN in. A boundary is a divider the full height of the header; it stops above the rule over the
+   rows so the two marks do not overlap, and the grab zone reaches past it so a press on the rule
+   still grabs the boundary. `src/views/seams.mjs` carries why the pair rides the span, and why a
+   column boundary carries no grip. */
 const COL_BAND = Object.freeze([
-  COLHEAD_Y - 3, STEPS_TOP - 2, COLHEAD_Y + TEXT_PX - 1, STEPS_TOP - 2,
+  COLHEAD_Y - 3, STEPS_TOP - 2, COLHEAD_Y - 3, STEPS_TOP - 3,
 ]);
 /** The table's right edge, as the views' own `right` and never a second expression of it: `render`
  *  resolves `tableW - PAD` off a width already floored at `TABLE_W` by both hosts. */
 const colRightOf = (box) => Math.max(TABLE_W, box.w) - PAD;
 const SEAM_COLS = Object.freeze(Object.fromEntries(VIEWS.map((v) => [
   v.id,
-  v.prose ? Object.freeze([]) : colSeams(v.columns, colRightOf, () => COL_BAND, TEXT_PX - 1),
+  v.prose ? Object.freeze([]) : colSeams(v.columns, colRightOf, () => COL_BAND, TEXT_PX - 1, PAD),
 ])));
 
 /** The widest table's boundaries, which is what the chrome is priced for. */
@@ -709,8 +693,11 @@ const SEAM_OPS = Math.max(...VIEWS.map((v) => SEAM_COLS[v.id].length)) * SEAM_OP
  */
 function seamFrameOf(box, off, viewId, cols) {
   const drawn = new Set(cols.map((c) => c.head));
+  /* `colHeads` is the drawn set, which the column rows resolve their own divisions over: a
+     content-sized table closes up over a withheld column, so a row resolved against the whole table
+     publishes a position the budget does not agree with (`src/views/columns.mjs`' `colSeams`). */
   const rows = seamFrame(SEAM_COLS[viewId].filter((r) => drawn.has(r.id.slice(4))),
-    { ...box, colOff: off }, off);
+    { ...box, colOff: off, colHeads: [...drawn] }, off);
   /* A boundary with NO legal position but its own rest is not drawn and not grabbable. The filter
      is here, after the bounds are resolved against the live box, because `lo` and `hi` are
      functions of it -- a `fromRight` column's room moves with the window and an `x`-anchored one's
@@ -734,8 +721,7 @@ function colFrameOf(box, off, viewId, cols) {
   /* The view's DECLARED table goes in beside the drawn one, because `dropWhenUniform` makes them
      differ and the frame was resolved over the declared one. `src/views/columns.mjs`' `colLayout`
      carries what a budget packing the other table does to the figure column. */
-  return colFrame(cols, seamFrameOf(box, off, viewId, cols), colRightOf(box), TEXT_PX - 1,
-    columnsOf(viewId));
+  return colFrame(cols, seamFrameOf(box, off, viewId, cols), colRightOf(box), TEXT_PX - 1, PAD);
 }
 
 /** A view's whole column table, by id. A driver that names a view it does not have is a programming
@@ -1065,7 +1051,6 @@ export const DEBUGFS_METRICS = Object.freeze({
      one that wrote `'-'` for a clean journal would be asserting its own belief about what the
      kernel publishes rather than what this program was told. */
   UNKNOWN_CELL, JOURNAL_RAN_CLEAN, NOW, AT_MOUNT,
-  colX,
   /* The column boundaries and each column's character budget, published for a driver outside the
      process. Addressed by the view's id, because this window's five tabs are five tables and a
      driver
@@ -1594,9 +1579,10 @@ export function render(state) {
   const frame = seamFrameOf(box, seamOffset, v.id, tableCols);
   const budget = colFrameOf(box, seamOffset, v.id, tableCols);
   const budgetBy = new Map((budget || []).map((b) => [b.head, b]));
+  /* A prose view has no budget and keeps its own `x`; the block above `COL_BAND` carries why. */
   const xOf = (col) => {
     const b = budgetBy.get(col.head);
-    return b ? b.at : colX(col, right);
+    return b ? b.at : col.x;
   };
   /* A cell clipped to the budget a reader left it, and a clipped cell says so (`CLIP_MARK`). An
      unbudgeted prose cell is drawn whole -- a sentence cut at a boundary nobody can drag would be a
@@ -1611,7 +1597,7 @@ export function render(state) {
     if (!col.head) continue;
     ops.push(...encodeTextRun(cellOf(col, col.head), {
       x: px(xOf(col)), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
-      flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
+      flags: DLT_BOLD | DLT_MONO,
     }));
   }
   /* The rule under the heads is the table's own bottom edge, so a `prose` view does not draw one:
@@ -1659,7 +1645,7 @@ export function render(state) {
            amber beside it would read as the prose being the finding. */
         rgba: cell === UNKNOWN_CELL ? UNKNOWN_INK
           : col.prose ? PROSE_INK : (marked ? MARK_INK : INK_DIM),
-        flags: DLT_MONO | (col.right ? DLT_RIGHT : 0) | (col.bold ? DLT_BOLD : 0),
+        flags: DLT_MONO | (col.bold ? DLT_BOLD : 0),
       }));
     }
   });

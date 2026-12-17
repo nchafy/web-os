@@ -202,7 +202,7 @@ const SEAM_PANE = Object.freeze({
      drag drives a `fromRight` anchor past the first column's and the cell draws nothing at all.
      `src/views/columns.mjs`' `colMinWidth` carries the measurement. */
   lo: () => Math.max(PAD + SEAM_FLOOR,
-    PAD + colMinWidth(COLUMNS, TEXT_PX - 1) + PANE_GAP / 2),
+    PAD + colMinWidth(COLUMNS, TEXT_PX - 1, PAD) + PANE_GAP / 2),
   hi: (box) => box.w - PAD - PANE_GAP / 2 - SEAM_FLOOR,
 });
 const SEAMS = Object.freeze([SEAM_BAND, SEAM_PANE]);
@@ -214,9 +214,9 @@ function seamFrameOf(box, off) {
     [{ ...SEAM_PANE, span: () => [0, band[0].pos] }], box, off,
   );
   /* The column boundaries resolve LAST, against the pane's own resolved position: the step list's
-     right edge moves when a reader drags the pane, so a boundary anchored by `fromRight` has to
-     move with it. The resolved edge rides ON the box, which is how `bandH` already reaches this
-     frame -- a seam's `of` is handed the box and nothing else. */
+     right edge moves when a reader drags the pane, and that edge is every boundary's own far bound.
+     The resolved edge rides ON the box, which is how `bandH` already reaches this frame -- a seam's
+     `of` is handed the box and nothing else. */
   const cols = seamFrame(
     SEAM_COLS, { ...box, right: pane[0].pos - PANE_GAP / 2, colOff: off }, off,
   );
@@ -226,7 +226,7 @@ function seamFrameOf(box, off) {
 /** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. */
 function colFrameOf(box, off) {
   return colFrame(COLUMNS, seamFrameOf(box, off),
-    XRAY_METRICS.tableRightFor(box.w, off), TEXT_PX - 1);
+    XRAY_METRICS.tableRightFor(box.w, off), TEXT_PX - 1, PAD);
 }
 
 /* THE PALETTE, BOUND AND NOT OWNED. `PALETTE` in `src/abi.mjs` holds these roles once, for every
@@ -360,52 +360,40 @@ const ARG0_IS = Object.freeze({
 });
 
 /* ── THE STEP LIST'S COLUMNS, AS DATA ───────────────────────────────────────────────────────────
- * A column is a header, an ANCHOR, an alignment, a character budget and a function of a step —
- * `top`'s shape, so the header cannot drift from the cell under it. `x` is a distance from the
- * left edge and `fromRight` from the right; a column declares exactly one and `colX` resolves it.
+ * A column is a header, a character budget and a function of a step — `top`'s shape, so the header
+ * cannot drift from the cell under it. It declares no position: `src/views/columns.mjs` sizes each
+ * box from its own `max` and lays them out left to right.
  *
  * `max` IS IN CHARACTERS AND IS NOT DECORATION: the renderer does not clip (see `clipTo`), so a
  * cell longer than its room overruns its neighbour in silence. Measured on a real desktop before
- * these budgets existed: `2340 (enter lost)` ran out of a `RESULT` column priced for 16.5.
- *
- * `OPERATION` ABSORBS THE SLACK, because it is the sentence and the only cell that is prose. */
+ * these budgets existed: `2340 (enter lost)` ran out of a `RESULT` column priced for 16.5. It is
+ * also the box's width, so a `max` wider than the widest cell is paper a reader scans across. */
 const COLUMNS = [
-  { head: "STEP", x: 52, right: true, max: 7, of: (s) => String(s.step) },
-  { head: "SEQ", x: 108, right: true, max: 10, of: (s) => String(s.seq) },
-  { head: "PROCESS", x: 118, right: false, max: 16, of: (s) => `${s.prog}(${s.pid})` },
-  { head: "OPERATION", x: 236, right: false, max: 44, of: (s) => s.what },
-  /* 146 and not 86, DERIVED: `us` is right-aligned at the table's edge and its 8 characters of ink
-     occupy the last 53.1 px, so an anchor 86 px from the edge leaves this column 32.9 px for the 14
-     characters it declares -- 4 of them. The two were over-subscribed by 59.9 px at every width,
-     which drew as a 59.9 px OVERLAP before `colFrame` bounded a left-aligned column by the ink
-     beside it and as a 4-character `RESULT` after. `EROFS` reading `E...` is the second symptom of
-     the one defect, so the anchor is what moves. */
-  { head: "RESULT", fromRight: 146, right: false, max: 14, of: (s) => s.result },
-  { head: "us", fromRight: 0, right: true, max: 8, of: (s) => s.took },
+  { head: "STEP", max: 7, of: (s) => String(s.step) },
+  { head: "SEQ", max: 10, of: (s) => String(s.seq) },
+  { head: "PROCESS", max: 16, of: (s) => `${s.prog}(${s.pid})` },
+  { head: "OPERATION", max: 44, of: (s) => s.what },
+  { head: "RESULT", max: 14, of: (s) => s.result },
+  { head: "us", max: 8, of: (s) => s.took },
 ];
-
-/** A column's x in CSS px given the list's right anchor. The ONE resolver, so a header and the
- *  cells under it cannot resolve the same entry two ways. */
-const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
 
 /* The column boundaries, as seam rows, declared HERE because they are derived from `COLUMNS` and a
    `const` read above its own declaration is a temporal dead zone (constraint 301). The band is the
-   column head's row. `src/views/columns.mjs` carries the rest -- including why a boundary comes
-   from the resolved ANCHOR and never from the alignment, which two of these six columns need. */
-/* The whole head row is GRABBABLE and only its gutter is DRAWN in -- the two last numbers. A mark
-   centred in the band crosses every head it divides, measured through this view's own `render` at
-   dpr 1: 12 grip rectangles plus three hairlines over four heads, the hairline landing on a
-   left-aligned head's first glyph because the two share an x. The gutter is below the head text
-   and over the header rule, the one strip of the band no column's name is in.
-   `src/views/seams.mjs` carries why the pair rides the span. */
+   column head's row. `src/views/columns.mjs` carries the rest. */
+/* The head row is GRABBABLE down to the steps, and DRAWN in down to the rule above them -- the two
+   last numbers. A boundary is a divider the full height of the header; it stops above the rule so
+   the two marks do not overlap, and the grab zone reaches past it so a press on the rule still
+   grabs the boundary. `src/views/seams.mjs` carries why the pair rides the span, and why a column
+   boundary carries no grip. */
 const COL_BAND = Object.freeze([
-  COLHEAD_Y - 3, STEPS_TOP - 1, COLHEAD_Y + TEXT_PX - 1, STEPS_TOP - 1,
+  COLHEAD_Y - 3, STEPS_TOP - 1, COLHEAD_Y - 3, STEPS_TOP - 3,
 ]);
 const SEAM_COLS = colSeams(
   COLUMNS,
   (box) => (Number.isFinite(box.right) ? box.right : box.w - PAD - PANE_W - PANE_GAP),
   () => COL_BAND,
   TEXT_PX - 1,
+  PAD,
 );
 
 /* Every seam this view draws and hit-tests, the two SECTION dividers first so a press where a
@@ -1107,8 +1095,8 @@ export const XRAY_METRICS = Object.freeze({
     if (n <= 1) return 0;
     return Math.max(0, Math.min(n - 1, Math.round(((xCss - PAD) / w) * (n - 1))));
   },
-  COLUMNS, colX, ARG0_IS,
-  columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss),
+  COLUMNS, ARG0_IS,
+  columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss, PAD),
   monoFit, clipTo, wrap, parseTrace, parseKeyed, pairCalls, stateAt, sentenceFor,
   /* THE VERDICT TABLE AS AN ACCESSOR AND NOT AS A VALUE, because this object is FROZEN AT MODULE
    * LOAD and the scheme is not. `bindPalette` rebuilds `VERDICTS`, so a shorthand property here
@@ -1674,12 +1662,12 @@ export function render(state) {
      is smaller, so a column a reader narrows clips where the boundary was put -- and `RESULT`,
      whose 14 characters reach 6.9 px PAST the table's right edge and 59.9 px into `us` at every
      window width, is bounded by its room rather than by an anchor nothing checked. */
-  const budget = colFrame(COLUMNS, frame, listRight, TEXT_PX - 1);
+  const budget = colFrame(COLUMNS, frame, listRight, TEXT_PX - 1, PAD);
   const budgetOf = (head) => budget.find((b) => b.head === head);
   for (const col of COLUMNS) {
     ops.push(...encodeTextRun(colCell(col.head, budgetOf(col.head)), {
       x: px(budgetOf(col.head).at), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
-      flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
+      flags: DLT_BOLD | DLT_MONO,
     }));
   }
   ops.push({
@@ -1740,7 +1728,7 @@ export function render(state) {
       ops.push(...encodeTextRun(colCell(col.of(cell), budgetOf(col.head)), {
         x: px(budgetOf(col.head).at), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "OPERATION" ? rowInk : (rowInk === INK ? INK_DIM : rowInk),
-        flags: DLT_MONO | (col.right ? DLT_RIGHT : 0),
+        flags: DLT_MONO,
       }));
     }
   });

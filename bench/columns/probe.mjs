@@ -289,8 +289,7 @@ const DROPPED = {
     return {
       cols,
       frame: (w, off) => M.seamFrameFor(w, H, off, undefined, cols),
-      budget: (C, w, off) => C.colFrame(cols, M.seamFrameFor(w, H, off, undefined, cols),
-        M.tableRightFor(w, off), M.TEXT_PX - 1),
+      budget: (C, w, off) => M.colBudgetFor(w, H, off, cols),
     };
   },
   wchan: (mod, M) => {
@@ -444,20 +443,23 @@ async function clauses(C, views = {}) {
 
   /* ── The budget is the room, capped by what the column declares it needs ─────────────────── */
   const cols = [
-    { head: "NAME", x: 0, right: false, max: 20 },
-    { head: "N", x: 200, right: true, max: 6 },
-    { head: "FREE", x: 260, right: false },
+    { head: "NAME", max: 20 },
+    { head: "N", max: 6 },
+    { head: "FREE" },
   ];
   const b = budgetOf(C, cols, 600, 11, {});
+  const gut = C.colGutter(11);
   clause("a capped column is never given more than its max", b[0].chars, 20);
-  clause("...and an uncapped one takes the whole room", b[2].chars, colChars(600 - 260, 11));
-  /* The ink lands on the anchor the view declared, from whichever side it is flush to. That is the
-     whole requirement the box model had to meet: the boxes are derived from the anchors so that a
-     reader's hand-tuned default layout is reproduced rather than re-spaced. */
-  clauseThat("a right-aligned column's ink ends at the anchor the view declared",
-    Math.abs(b[1].at - 200) < 1e-9, `at ${b[1].at}`);
-  clauseThat("...and a left-aligned column's begins at its own",
-    Math.abs(b[2].at - 260) < 1e-9, `at ${b[2].at}`);
+  clause("...and an uncapped one takes the whole room",
+    b[2].chars, colChars(600 - b[2].at, 11));
+  /* Each box is its own content and the boxes are the prefix sum, so a column's ink begins a half
+     gutter into a box that started where the one before it ended. Asserted in that form -- the
+     arithmetic a reader can do from the table alone -- and not by re-deriving the module's rule. */
+  clauseThat("a column's ink begins a half gutter into its own box",
+    Math.abs(b[0].at - gut / 2) < 1e-9, `at ${b[0].at}, half a gutter is ${gut / 2}`);
+  clauseThat("...and the next column's box begins where the one before it ends",
+    Math.abs(b[1].at - (b[0].at + colInk(20, 11) + gut)) < 1e-9,
+    `${b[0].at} + ${colInk(20, 11)} + ${gut} against ${b[1].at}`);
   /* The boxes partition the table, which is what makes an overlap inexpressible rather than
      clamped: widths are non-negative and their sum is the table, so the divisions are monotonic
      for any sequence of drags. */
@@ -506,35 +508,40 @@ async function clauses(C, views = {}) {
     colCell("1234567", { chars: 4 }).length === 4,
     JSON.stringify(colCell("1234567", { chars: 4 })));
 
-  /* ── The boundary is the anchor, never the alignment ───────────────────────────────────────
-   * `src/views/xray.mjs`' `RESULT` is `fromRight: 86, right: false`: anchored to the right edge and
-   * drawn leftward from it. A boundary keyed off `right` puts it on the wrong side of its own text.
+  /* ── The gutter answers to two requirements, and is the larger ─────────────────────────────
+   * Two characters of the text the table is set in, and the mark's own reach either side. Asserted
+   * at both sizes where the two terms swap over, because a `max` written as a sum or as one term
+   * would be right at one size and wrong at the other with nothing saying so.
    */
-  const mixed = { head: "R", fromRight: 86, right: false };
-  clause("a fromRight column anchors from the right edge however it is aligned",
-    C.anchorOf(mixed, 600), 514);
-  clause("...and an x column from the left", C.anchorOf({ head: "L", x: 52 }, 600), 52);
+  clauseThat("the gutter is two characters of the table's own text",
+    Math.abs(C.colGutter(11) - colInk(2, 11)) < 1e-9,
+    `${C.colGutter(11)} against ${colInk(2, 11)}`);
+  clauseThat("...and never narrower than the mark and its reach either side",
+    C.colGutter(1) >= 2 * C.COL_GRAB_MIN + SEAMS.SEAM_W,
+    `${C.colGutter(1)} at size 1 against ${2 * C.COL_GRAB_MIN + SEAMS.SEAM_W}`);
 
   /* ── Keyed by head, because the column set is not fixed ──────────────────────────────────── */
   const full = [
-    { head: "A", x: 0, right: false, max: 8 },
-    { head: "B", x: 100, right: false, max: 8 },
-    { head: "C", x: 200, right: false, max: 8 },
+    { head: "A", max: 8 },
+    { head: "B", max: 8 },
+    { head: "C", max: 8 },
   ];
   const dropped = [full[0], full[2]];
-  const off = { "col:C": -40 };
+  const off = { "col:C": -20 };
   const rowsFull = colSeams(full, () => 600, () => [0, 10], 11);
   const fFull = frameOf(C, full, 600, 11, off);
   const fDropped = frameOf(C, dropped, 600, 11, off);
   /* The DISPLACEMENT and not the absolute position, which is the subject this section names: a
      reader who widened `CALL` must not find `FAIL%` widened instead the first time a call is timed.
      What the offset is keyed by decides that, and nothing else here does.
-     It used to assert the two worlds' `pos` were the same pixel. That held only while a division
-     WAS an anchor, which is a property of the old derivation rather than of the keying: a boundary
-     now rests at the midpoint of the gutter between its two neighbours' ink, so dropping B widens
-     the gutter A and C share and the midpoint moves with it -- by design, the same way
+     The two worlds' `pos` are NOT the same pixel and asserting that they are would be a clause
+     about a layout rather than about the keying: a content-sized table closes up over a withheld
+     column, so dropping B moves C's own box one box to the left -- by design, and the same way
      `colBudgetFor` is handed the drawn column set everywhere else in this interface. Measured:
-     176.5 against 126.5 at rest, carrying the same -40.
+     C rests at 132.7 with B and at 66.3 without it, carrying the same -20.
+     The displacement is -20 and not a figure large enough to be clamped. A clamped drag carries
+     the same shift in both worlds whatever it is keyed by, since both tables clamp against A's own
+     floor -- so the clause would hold over an index key and verify nothing.
      An offset keyed by INDEX is what this has to refuse, and under it C's own displacement lands on
      the boundary that was B's -- which `--control offset-by-index` is. */
   const restFull = frameOf(C, full, 600, 11, {});
@@ -542,8 +549,8 @@ async function clauses(C, views = {}) {
   const shift = (f, rest, id) => f.find((r) => r.id === id).pos
     - rest.find((r) => r.id === id).pos;
   clauseThat("the offset follows its column when another column leaves the table",
-    Math.abs(shift(fFull, restFull, "col:C") - -40) < 1e-9
-    && Math.abs(shift(fDropped, restDropped, "col:C") - -40) < 1e-9,
+    Math.abs(shift(fFull, restFull, "col:C") - -20) < 1e-9
+    && Math.abs(shift(fDropped, restDropped, "col:C") - -20) < 1e-9,
     `${shift(fFull, restFull, "col:C")} against ${shift(fDropped, restDropped, "col:C")}`);
   /* ...and it reaches NO other boundary, which is the half an index key breaks. Without this the
      clause above holds over a world that applied C's drag to C and to B's boundary both. */
@@ -635,9 +642,7 @@ async function clauses(C, views = {}) {
     /* The ink extent is computed here from `MONO_ADVANCE_PER_PX` and the alignment, and never from
        `colFrame`'s own `room`: a reader sharing the writer's arithmetic would agree about a layout
        neither lays out correctly. */
-    const inkOf = (c) => (c.right
-      ? [c.at - c.chars * size * MONO_ADVANCE_PER_PX, c.at]
-      : [c.at, c.at + c.chars * size * MONO_ADVANCE_PER_PX]);
+    const inkOf = (c) => [c.at, c.at + c.chars * size * MONO_ADVANCE_PER_PX];
     const overlapsIn = (rows) => {
       const bad = [];
       for (let i = 1; i < rows.length; i += 1) {
@@ -835,14 +840,11 @@ async function clauses(C, views = {}) {
 
       /* ...and the hairline still lands on the box edge of the column it names.
          The seam ROWS are built once from the whole table and a dropped column is filtered out of
-         the frame, so each surviving row's position is resolved over a set the budget is not given
-         -- and `colPack` is the first quantity in this module that a dropped column changes. It
-         changes it a lot: dropping `ON` leaves `WCHAN` facing `WAITED/ms`, so the reduced table's
-         pack is 247 px at 700 against the full table's 67, and the two tables disagree about where
-         the content ends by the difference.
-         The frame and the budget may not disagree about where a GRIP is, whatever they make of the
-         edge. A hairline drawn off its own box edge is a reader aiming at a boundary that is
-         somewhere else, which is `bench/seams/probe.mjs`' subject arriving through a column set. */
+         the frame, so the frame has to be told which columns the view drew -- `box.colHeads`, which
+         `src/views/columns.mjs`' `colSeams` reads. The frame and the budget may not disagree about
+         where a GRIP is: a hairline drawn off its own box edge is a reader aiming at a boundary
+         that is somewhere else, which is `bench/seams/probe.mjs`' subject arriving through a
+         column set. */
       const offEdge = [];
       let edges = 0;
       for (const w of WIDTHS) {
@@ -853,7 +855,7 @@ async function clauses(C, views = {}) {
           edges += 1;
           /* The box's left edge, rebuilt from the published row rather than re-resolved: `at` is
              the ink's flush edge and `pad` the distance to the box on that side. */
-          const x0 = c.right ? c.at + c.pad - c.width : c.at - c.pad;
+          const x0 = c.at - c.pad;
           if (Math.abs(row.pos - x0) > 0.5) {
             offEdge.push(`${w} ${row.id} line@${row.pos.toFixed(1)} box@${x0.toFixed(1)}`);
           }
@@ -865,21 +867,41 @@ async function clauses(C, views = {}) {
         || `${edges} boundaries over ${WIDTHS.length} widths, each on the edge of the column it `
         + "names");
 
+      /* ...and the table CLOSES UP over the drop rather than leaving a hole where the column was.
+         The clause above cannot see one: `colFrame` takes the frame's own `pos` as the box edge, so
+         the two agree about a boundary wherever the frame happens to have put it. What says the
+         boundary is in the right PLACE is the prefix sum over the columns actually drawn -- a box
+         is its own content and every gutter is the same, so each surviving boundary is a sum of
+         quantities a reader can see.
+         `--control seam-over-the-declared-table` is the world without it: on `names`, where
+         `NAMEMAX` is withheld on every mount this tree has, the three columns after it are
+         published 176 px right of where their cells are drawn. */
+      const prefix = [];
+      let summed = 0;
+      for (const w of WIDTHS) {
+        const bud = drop.budget(C, w, {});
+        for (let i = 1; i < bud.length; i += 1) {
+          summed += 1;
+          const prev = bud[i - 1];
+          const need = prev.max === undefined
+            ? colInk(prev.head.length, size) : colInk(prev.max, size);
+          const want = prev.at + need + C.colGutter(size);
+          if (Math.abs(bud[i].at - want) > 0.5) {
+            prefix.push(`${w} ${bud[i].head}@${bud[i].at.toFixed(1)} against ${want.toFixed(1)}`);
+          }
+        }
+      }
+      clauseThat(`...and the ${v.id} table closes up over the column it dropped`,
+        prefix.length === 0 && summed > 0,
+        prefix.slice(0, 3).join(" | ")
+        || `${summed} surviving boundaries over ${WIDTHS.length} widths, each at the prefix sum of `
+        + "the columns drawn");
+
       /* ...and a surviving column is budgeted exactly as it was before the drop.
-         The two clauses above both pass over the defect this one is about, which is why it is a
-         third and not a widened second: the starvation clause scores `chars` against
-         `COL_MIN_CHARS`, so a column holding 4 of its declared 10 characters is above the mark, and
-         the hairline clause rebuilds the box from the published row, so it agrees with a budget
-         that has moved. Measured on `wchan` with `ON` withheld -- the state `columnsFor` itself
-         calls the usual one -- the figure column came back 27 px wide with 4 of its 10 characters
-         at every width, head and cells both, because the budget packed the drawn subset while the
-         frame carried the declared table's pack. `1234.5` read `1...`.
-         Scored on `chars` and deliberately NOT on `width`. The box beside the hole inherits the
-         dropped column's room, which is the behaviour the views declare: `wchan`'s `WCHAN` goes
-         from 123 px to 306 and `syscount`'s `FAIL%` from 51 to 330, both still drawing exactly the
-         17 and 5 characters they drew before, and `src/views/wchan.mjs`' `columnsFor` says in so
-         many words that the withheld column's room *"becomes clear space"*. A clause over the
-         width calls that a defect; what a reader loses is characters. */
+         Scored on `chars` and deliberately not on `width`: the LAST column's box is the table's own
+         remainder, so dropping a column widens it by the whole box without changing one character
+         a reader can read. The starvation clause above does not cover this either -- a column
+         holding 4 of its declared 10 characters is above `COL_MIN_CHARS`. */
       const moved = [];
       let kept = 0;
       for (const w of WIDTHS) {
@@ -1091,10 +1113,8 @@ async function clauses(C, views = {}) {
       /* A run's ink, from the flush edge its column declares -- `render` draws both the head and
          the cells at `budgetOf(head).at`, so that is the one number they share. The head run is
          what a reader compares the line to; the cell run is what the line may not cross. */
-      const lHead = L.right ? [L.at - colInk(L.head.length, t.size), L.at]
-        : [L.at, L.at + colInk(L.head.length, t.size)];
-      const rHead = R.right ? [R.at - colInk(R.head.length, t.size), R.at]
-        : [R.at, R.at + colInk(R.head.length, t.size)];
+      const lHead = [L.at, L.at + colInk(L.head.length, t.size)];
+      const rHead = [R.at, R.at + colInk(R.head.length, t.size)];
       /* The DECLARED cell runs, off each column's own `max` -- never off `chars`. `chars` is the
          budget after it was fitted into the box, so by construction no two columns' achieved cells
          ever overlap and an exemption keyed on them finds nothing to exempt. `max` is what
@@ -1102,8 +1122,8 @@ async function clauses(C, views = {}) {
          existed at all. */
       const lNeed = L.max === undefined ? L.head.length : L.max;
       const rNeed = R.max === undefined ? R.head.length : R.max;
-      const lCellEnd = L.right ? L.at : L.at + colInk(lNeed, t.size);
-      const rCellStart = R.right ? R.at - colInk(rNeed, t.size) : R.at;
+      const lCellEnd = L.at + colInk(lNeed, t.size);
+      const rCellStart = R.at;
       pairs.push({
         t, s, L, R, lHead, rHead, abuts: rCellStart <= lCellEnd + 1e-9,
         lHeadEnd: lHead[1], rHeadStart: rHead[0],
@@ -1146,14 +1166,22 @@ async function clauses(C, views = {}) {
       || `${pairs.length} boundaries over ${WIDTHS.length} widths, none inside a head`);
 
   /* ── The owner's item 3: where a window's spare width lands ────────────────────────────────
-   * A view anchors a prefix of its columns from the table's left edge and a suffix from its right
-   * one, so exactly one gutter has a column of each kind beside it -- and before `colPack` that
-   * gutter absorbed every pixel the window gained. The reading is a column whose box is wider than
-   * any cell it can draw: room no character reaches, which a drag spends itself inside.
+   * The reading is a column whose box is wider than any cell it can draw: room no character
+   * reaches, which a drag spends itself inside. Before the boxes were sized from their content a
+   * view anchored a prefix of its columns from the table's left edge and a suffix from its right
+   * one, so exactly one gutter had a column of each kind beside it and absorbed every pixel the
+   * window gained -- `debugfs`' mount table went from 50 px of it at a 700 px window to 440 at
+   * 1600, `wchan` 39 to 459, `syscount` 14 to 369 and `xray` 6 to 320.
    *
-   * Scored as room and not as a gutter, because the room is what makes a boundary inert. A gutter
-   * is split between two boxes by the resting midpoint rule, so each of the pair holds half of it
-   * and either half alone is enough to swallow a drag.
+   * Scored as room and not as a gutter, because the room is what makes a boundary inert: a gutter
+   * is split between the two boxes beside it and either half alone is enough to swallow a drag.
+   *
+   * The LAST column is excluded, and the exclusion is the design rather than a tolerance. `div[n]`
+   * is the table's own edge, which is the bound every rightward drag runs into -- a table ending at
+   * its content has no rightward travel at all, which `--control table-ends-at-its-content` is. So
+   * the last box is the remainder by construction and its paper grows with the window. It is not
+   * the defect this clause is about: one justification puts that paper PAST the last figure rather
+   * than between two of them, and the drag clause below scores the last column like any other.
    */
   const tables = new Map();
   for (const t of rows) {
@@ -1162,7 +1190,7 @@ async function clauses(C, views = {}) {
   }
   const declaredInk = (c, size) =>
     colInk(c.max === undefined ? c.head.length : c.max, size);
-  const deadestOf = (t) => t.bud.reduce((worst, c) => {
+  const deadestOf = (t) => t.bud.slice(0, -1).reduce((worst, c) => {
     const dead = c.room - declaredInk(c, t.size);
     return dead > worst.dead ? { head: c.head, dead } : worst;
   }, { head: "—", dead: 0 });
@@ -1254,8 +1282,8 @@ const CONTROLS = [
   {
     name: "far-bound-one-neighbour",
     ...await patchedViews([
-      "      return r.div[r.div.length - 1] - r.tailFloor[i + 1];",
-      "      return r.want(i + 2) - r.floor[i + 1];",
+      "      return r.div[r.div.length - 1] - r.tailFloor[j < 0 ? i + 1 : j];",
+      "      return r.want((j < 0 ? i + 1 : j) + 1) - r.floor[j < 0 ? i + 1 : j];",
     ]),
     why: "the far bound naming one column -- the next boundary's own request less a single floor. "
       + "It stops a drag at its undragged neighbour's resting position however slack the rest of "
@@ -1287,39 +1315,21 @@ const CONTROLS = [
        With the floor in place the bad bound no longer reaches past its own pair in either view. */
     moves: [
       ...VIEWS.map((v) => `...and a ${v.id} boundary at its far bound has spent the whole tail`),
+      /* And ten more, declared from a run: a bound measured against a RAW request rather than a
+         resolved division reaches past its own pair, so a drag moves a column the line does not
+         touch and a pair of boundaries at their own bounds can invert. The travel clauses are the
+         subject -- a wall a reader cannot see the cause of -- and these are what that wall is made
+         of. `xray` keeps its `moves the two columns at the line` clause because its own far bound
+         is reached at a width where the tail is already at its floors. */
+      ...["syscount", "wchan"].map((id) =>
+        `...and a drag on any ${id} boundary moves the two columns at the line`),
+      ...["syscount", "wchan", "xray"].flatMap((id) => [
+        `...and no pair of ${id} boundaries at their own bounds inverts a division`,
+        `...and no reachable ${id} drag leaves a column at or under the clip mark`,
+      ]),
+      ...["syscount", "wchan"].map((id) =>
+        `...and no reachable ${id} drag starves a column when one is dropped`),
     ],
-  },
-  {
-    name: "frame-monotonic-only",
-    ...await patchedViews([
-      "  for (let i = 1; i <= n; i += 1) {\n    const least = at[i - 1] + (i <= n ? floor[i - 1] "
-      + ": 0);\n    if (at[i] < least) at[i] = least;\n  }",
-      "  for (let i = 1; i <= n; i += 1) {\n    if (at[i] < at[i - 1]) at[i] = at[i - 1];\n  }",
-    ]),
-    why: "the frame's divisions put back in order but not re-floored, which is the weaker test the "
-      + "box model shipped with. A division the frame carries no row for falls back to its resting "
-      + "position, so a neighbour cascading into it is measured against a number that has not "
-      + "moved. The route is a DROPPED column: `syscount` withholds its four `timedOnly` columns "
-      + "on a quiet desktop, and the seam rows are built from the whole table, so the budget is "
-      + "given a list the frame has rows beyond. Measured there: 84 reachable states leave "
-      + "`FAIL%` with zero characters, the whole column gone, at positions its own bounds call "
-      + "legal",
-    /* One clause, and the two that are absent are the finding. It was three until the column at the
-       table's right edge gained a boundary of its own: every division is carried now, so the
-       right-edge route this was first measured on -- xray at 1600 px with `{"col:RESULT": 92}`,
-       RESULT one pixel wide -- is unreachable, and the control moved 0 of 3 over a world it could
-       no longer build. `wchan` drops `ON`, which is an INTERIOR column, so its reduced table still
-       has a frame row for every division it budgets and the fallback is never taken there either.
-       The guard is live by one route and the control has to be pointed at that route.
-       That `wchan` sentence was briefly false and the episode is worth the line: under a `colPack`
-       reading the DRAWN subset the frame and the budget disagreed about where the content ends --
-       dropping `ON` leaves `WCHAN` facing the join, so the reduced pack was 247 px at a 700 px
-       window against the declared table's 67 -- and this control's missing re-floor then collapsed
-       `WAITED/ms` to zero characters in 54 of 60 states. The repair was to pack the DECLARED table,
-       which is a fix at the cause; it restores the sentence rather than earning a second clause.
-       Monotonicity is also enough to keep every width non-negative, so the pair sweep's own
-       crossing test holds in this world: a zero-width column is ordered. */
-    moves: ["...and no reachable syscount drag starves a column when one is dropped"],
   },
   {
     name: "no-char-epsilon",
@@ -1368,177 +1378,147 @@ const CONTROLS = [
        which is what established the distinction. That clause patches the real module through
        `loadsWith` rather than reading the control's, so it answers the same in every world by
        construction: it is a clause about the module's self-check, not about this needle.
-       The third is the reduced table's, and it is this world rather than a loose declaration: the
-       box beside a hole inherits the dropped column's room, so `syscount`'s `FAIL%` goes from 51 px
-       to 330. With the cap gone that room becomes characters -- 5 in the declared table against 49
-       in the reduced one -- where the capped module answers 5 in both. A cell allowed to grow into
-       room its column never asked for is exactly what the cap is about, and a dropped column is
-       where the most such room is. */
+       Two and not three: the reduced table's clause was declared while a box beside a hole
+       inherited the dropped column's room, which a content-sized table does not leave -- the
+       columns after a drop close up, so no cell has room to grow into whether or not it is
+       capped. */
     moves: [
       "a capped column is never given more than its max",
       "the module's own selfTest is empty",
-      "...and a surviving syscount column is budgeted as it was before the drop",
     ],
   },
   {
-    name: "boundary-by-alignment",
-    mod: await patched([
-      "export const anchorOf = (col, right) => (col.fromRight === undefined\n"
-      + "  ? col.x : right - col.fromRight);",
-      "export const anchorOf = (col, right) => (col.right ? right - (col.fromRight || 0) : col.x);",
+    name: "gutter-on-one-side",
+    ...await patchedViews([
+      "const padsOf = (columns, size) => columns.map(() => colGutter(size) / 2);",
+      "const padsOf = (columns, size) => { void size; return columns.map(() => 0); };",
     ]),
-    why: "the anchor is resolved from whether the text is right-aligned instead of from which "
-      + "anchor the column declares. `fromRight` and `right` are independent -- xray's `RESULT` is "
-      + "`fromRight: 86, right: false` -- so a left-aligned column anchored to the right edge is "
-      + "placed at its `x`, which it does not have",
-    /* Five clauses, because `anchorOf` is the one expression every box here is derived from: the
-       fixture's `N` is `x: 200, right: true`, which is wchan's real shape, and in this world its
-       anchor is the table's right edge. The clause the control is about is the last one -- the
-       others move because a wrong anchor is a wrong box, which is the consequence rather than the
-       subject. The view clauses do not move and cannot: this control patches the module alone, so
-       the real views go on importing the real `columns.mjs`. */
+    why: "the whole gutter spent on one side of the boundary, which is how the content-sized model "
+      + "reads before the pad splits it. The box is `needOf + colGutter`, so a pad of zero puts "
+      + "every division exactly on the next column's first glyph and the hairline is drawn through "
+      + "it -- the owner's *\"INO and T are together\"*, and the same of `SIZE`/`NAMES`, "
+      + "`DEV`/`TYPE`, `GEN`/`BLOB`, `PID`/`PROCESS`, `SID`/`WCHAN` and `SEQ`/`PROCESS`, "
+      + "reproduced by the model that replaced the anchors they were reported against. Measured: "
+      + "the clearance either side of a boundary goes from 6.6 px and 6.6 px to 13.3 px and 0",
+    /* Two clauses, and every other one in this file holds with the pad at zero -- which is the
+       measurement that made the split safe to make. A pad is not a box: the boxes still partition
+       the table, no cell overlaps, every budget clears its floor and every drag moves its own pair.
+       What moves is where the LINE sits inside a correct box, which is the one reading the owner
+       reported and the one thing a box-shaped clause cannot see.
+       The half-gutter clause moves with it and was not declared at first. It is the arithmetic the
+       gutter clause rests on -- half at each end of the box -- so a world that spends the gutter on
+       one side fails both, and declaring only the consequence would have left the premise
+       unguarded. */
     moves: [
-      "...and an uncapped one takes the whole room",
-      "a right-aligned column's ink ends at the anchor the view declared",
-      "...and a left-aligned column's begins at its own",
-      "a column squeezed below its content reports fewer characters than its max",
-      "at the narrowest width the table admits, every column is still legible",
-      "a fromRight column anchors from the right edge however it is aligned",
+      "a column's ink begins a half gutter into its own box",
+      "a boundary whose columns leave a gutter rests clear of both heads",
     ],
   },
   {
-    name: "boundary-at-the-anchor",
+    name: "box-wider-than-its-content",
     ...await patchedViews([
-      "    div[i] = safeLo <= safeHi ? Math.min(safeHi, Math.max(want, safeLo)) : want;",
-      "    void mid; void want; void safeLo; void safeHi;\n"
-      + "    div[i] = !here.right ? anchorOf(here, right)\n"
-      + "      : (prev.right ? anchorOf(prev, right)\n"
-      + "        : anchorOf(here, right) - needOf(here, size));",
+      "  colInk(col.max === undefined ? col.head.length : col.max, size);",
+      "  colInk((col.max === undefined ? col.head.length : col.max) + 4, size);",
     ]),
-    why: "the division placed AT an anchor, which is how this shipped and is the owner's whole "
-      + "report. A left-aligned column's boundary lands on its own first glyph and a right-aligned "
-      + "one's on its left neighbour's last, so `GRIP_LEN`'s ticks reach 5 px into the word either "
-      + "side and two heads read as one column with a grip stuck to it: measured, `col:T`@126 "
-      + "against `T`'s ink at 126, `col:PROCESS`@54 against `PROCESS`@54, `col:WCHAN`@314 against "
-      + "`WCHAN`@314, `col:TYPE`@44, `col:BLOB`@116, `col:NAMES`@282 and @322, and `col:SEQ`@118 "
-      + "-- eight pairs in four views, every one an exact collision. The mirror case is the "
-      + "boundary a reader cannot attribute to either column, `a(i) - needOf(i)` spending the "
-      + "whole gutter on one side: `col:LINKS`@156.2 between heads ending at 132.6 and beginning "
-      + "at 162.8, and `col:BSIZE`@688.9 in a 280 px gap",
-    /* Both gutter clauses, and nothing else -- which is the measurement that made this change
-       safe to make. Every other clause in this file holds under the anchor rule, because the
-       anchor rule was never wrong about a BOX: the boxes partitioned the table, no cell overlapped,
-       every budget cleared its floor and every drag moved its own pair. What it was wrong about is
-       where the LINE went inside a correct box, and until these two clauses existed nothing here
-       could see that -- 80 clauses, four views, four widths, all green over the defect the owner
-       reported. That is the gap this control exists to keep shut. */
-    /* ONE clause, and the one it does not move is the informative half. The anchor rule put a line
-       exactly AT a head's edge and never INSIDE a word, so `...and no boundary is drawn inside a
-       head's own ink` holds in this world -- it guards a different failure, and
-       `gutter-midpoint-unbounded` is the control that moves it. */
-    moves: ["a boundary whose columns leave a gutter rests clear of both heads"],
-  },
-  {
-    name: "gutter-midpoint-unbounded",
-    ...await patchedViews([
-      "    div[i] = safeLo <= safeHi ? Math.min(safeHi, Math.max(want, safeLo)) : want;",
-      "    void want; void safeLo; void safeHi; div[i] = mid;",
-    ]),
-    why: "the gutter midpoint with no flush-edge bound -- the repair for the anchor rule, stopped "
-      + "one step short. Where two columns' DECLARED ink overlaps there is no gutter to find a "
-      + "midpoint of, and the midpoint then falls inside one of them: `padsOf` clamps that "
-      + "column's "
-      + "pad to zero and its resting ink MOVES, which is the one thing a width model may not do to "
-      + "a hand-tuned layout. Measured on xray: `STEP` ends at 52 and `SEQ`'s ten declared "
-      + "characters begin at 41.7, so the line rests at 46.8 -- 5.2 px inside `STEP`'s own "
-      + "figures, "
-      + "at every width -- and `RESULT` moves 61.9 px at 760 px for the mirror reason",
-    /* It moves the inside-a-head clause and the two `rests where the view designed it` clauses for
-       the views whose anchors it relocates. The first is the point: a line drawn THROUGH a word is
-       a different reading from a line drawn beside one, and the anchor rule could not produce it,
-       so without this world that clause has no demonstration that it can fail. */
+    why: "every box four characters wider than the column it holds, which is the hand-tuned anchors "
+      + "in one line: they were set against a narrower table than any that ships, so every box was "
+      + "wider than its content and the paper piled up between the clumps. The owner reported it as "
+      + "*\"some columns move the cells on the right, where some move the columns on the left\"* -- "
+      + "`mounts` drew four columns crammed into its left half, 100 px of paper, `BSIZE` alone, "
+      + "another 100 px, then `BLOCKS` and `FILES` against the right edge. Every box still "
+      + "partitions the table and every cell still clears its floor, which is why nothing but the "
+      + "prefix-sum clause can see it: a box too wide for its content is a correct box of the wrong "
+      + "size",
+    /* The prefix-sum clause is the subject and the three `wchan` clauses are the consequence, both
+       declared from a run. `wchan` is the one table whose declared content already fills its own
+       design width, so four characters a column over-subscribes it: the boundaries come to rest
+       against the monotonic floor, where a drag no longer moves its own pair and a column can sit
+       at the clip mark. The other three views have the room to absorb it, which is why the set
+       names one view and not all four -- an over-subscribed table is a different reading from a
+       box of the wrong size, and only the first clause is about the second. */
     moves: [
-      "...and no boundary is drawn inside a head's own ink",
-    ],
-  },
-  {
-    name: "unpacked-right-edge",
-    ...await patchedViews([
-      "  return Math.max(0, gutterAt(join) - normal);",
-      "  void normal;\n  void gutterAt;\n  return 0;",
-    ]),
-    why: "the `fromRight` anchors resolved against the window's own edge, which is the tree the "
-      + "owner reported item 3 against. A view declares a prefix of its columns from the left edge "
-      + "and a suffix from the right one, so every pixel the window gains lands in the single "
-      + "gutter between the two groups: measured as the widest room no character can reach, "
-      + "`debugfs`' mount table goes from 50 px at a 700 px window to 440 at 1600, `wchan` 39 to "
-      + "459, `syscount` 14 to 369 and `xray` 6 to 320, while every other gutter in every table is "
-      + "the same figure at every width. A boundary with that much room beside it absorbs a drag "
-      + "without drawing anything differently -- at 1000 px a 24 px drag on `col:BSIZE` answered "
-      + "nothing in either direction, nor did `col:WAITED/ms` or `col:CALLS`",
-    /* Two clauses, and they are deliberately not one: a table can hold the same dead room at every
-       width and still have an inert grip, and it can grow room a reader never meets because no
-       boundary is beside it. The figure and the grip are separate readings of it.
-       It does NOT move the resting-ink clauses, and that is the option's own shape: packing moves
-       a `fromRight` column's ink by construction, so `anchorOf` goes on answering the window's edge
-       and the clauses asserting that are about the function and not about the layout. */
-    moves: [
-      "no column's unreachable room grows with the window",
-      "...and no boundary is held still by room no character can reach (24 px)",
-    ],
-  },
-  {
-    name: "pack-the-drawn-subset",
-    ...await patchedViews([
-      "  const edge = right - colPack(declared || columns, right, size);",
-      "  const edge = right - colPack(columns, right, size);",
-    ]),
-    why: "the pack read off the columns a view DREW rather than the table it declared, which is "
-      + "how "
-      + "`colPack` shipped. The seam rows are built once over the whole table, so a budget packing "
-      + "the subset puts the frame and the budget on two different tables -- and a dropped column "
-      + "moves the pack a long way, because it is usually the column facing the join. Measured on "
-      + "`wchan` with `ON` withheld, the state `columnsFor` calls the usual one: the reduced "
-      + "pack is 246.9 px at a 700 px window against the declared table's 67.0, so the frame put "
-      + "`col:WAITED/ms` at 613.6 where the reduced `div[n]` was 505.1 and the re-floor pinned the "
-      + "figure column to `colMinBox` -- 27 px and 4 of its 10 characters, at every width, head "
-      + "and "
-      + "cells both, so `1234.5` read `1...`",
-    /* ONE clause, over the one view this world can be demonstrated on, and the declaration was
-       written as two before it was run. `syscount` withholds its four `timedOnly` columns and
-       `debugfs` a `dropWhenUniform` one, and neither drop touches the column facing the join -- so
-       both reduced tables pack exactly as their declared ones do, and this world is identical to
-       the repaired one there. `wchan` drops `ON`, which IS the column facing the join, and that is
-       the whole difference.
-       The three clauses that do NOT move are why this control exists at all: the starvation clause
-       scores `chars` against `COL_MIN_CHARS` and 4 is above the mark, the hairline clause rebuilds
-       the box from the published row and so agrees with a budget that has moved, and `syscount`'s
-       reduced table is unaffected. Three readings of a reduced table, all green, over a figure
-       column drawing four of its ten characters.
-       The other two views are passed their declared table anyway. One rule applied wherever the
-       two sets CAN differ is the maintainable form; a per-view judgement about whose drop happens
-       to face the join is a fact about today's column order, and `dropWhenUniform` is attached to
-       a column rather than to a position. */
-    moves: [
+      "...and the next column's box begins where the one before it ends",
+      "...and the syscount table closes up over the column it dropped",
+      "...and the wchan table closes up over the column it dropped",
+      "...and a drag on any wchan boundary moves the two columns at the line",
+      "...and no reachable wchan drag leaves a column at or under the clip mark",
       "...and a surviving wchan column is budgeted as it was before the drop",
     ],
   },
   {
-    name: "inverse-reads-the-anchor",
+    name: "table-ends-at-its-content",
     ...await patchedViews([
-      "  const i = colFrame(columns, [], right, size)\n"
-      + "    .findIndex((b) => Math.abs(b.at - xCss) < 0.5);",
-      "  void size;\n  const i = columns.findIndex((c) => Math.abs(anchorOf(c, right) - xCss)"
-      + " < 0.5);",
+      [
+        "  div[n] = right;",
+        "  void right;\n  div[n] = n > 0 ? div[n - 1] + needOf(columns[n - 1], size) + gutter : 0;",
+      ],
+      /* The module refuses this world: its own `selfTest` asserts an uncapped column takes the
+         room, and in this world there is no room to take. The needle lifts the refusal so the
+         control can be imported at all, and the clause reading `selfTest` says it was real. */
+      THROW_NEEDLE,
     ]),
-    why: "the published inverse matching a column's declared ANCHOR instead of the budget's `at`, "
-      + "which is the expression all four views carried and which `colPack` falsified: a "
-      + "`fromRight` column's ink is at the CONTENT's edge less its `fromRight`, not the table's, "
-      + "so every right-anchored column answers `null` -- `wchan`'s `WAITED/ms` is 315 px from "
-      + "where "
-      + "the anchor puts it at a 1000 px window. A driver reading a drawn table back into columns "
-      + "then silently loses every figure column and keeps every name, which reads as a table with "
-      + "no figures in it rather than as a broken lookup",
+    why: "the table ending where its content ends rather than at the view's own edge, which is the "
+      + "design a content-sized layout invites and which costs the reader every rightward drag. "
+      + "`div[n]` is the bound a drag runs into: with it at the content's end every boundary's far "
+      + "bound is already at its resting position, so the whole table may be squeezed left and "
+      + "nothing may be widened. The last column's box reaching the table edge is what buys the "
+      + "other direction, and its trailing paper is the price -- a left-justified cell is drawn at "
+      + "the box's near edge, so the paper is past the last figure and not between two of them",
+    /* Declared from a run, and the set is what makes the design's cost legible. The module refuses
+       the world outright, because an uncapped column has no room to take -- `NAMES`, `ON` and
+       `OPERATION` are the real columns that shape, and in this world each gets a gutter. The
+       partition clause goes with it: `div[n]` is no longer `right`, so the boxes no longer sum to
+       the table and the sum IS the reading that says so. The reserve clause moves because
+       `colMinWidth` searches through `colFrame` itself, so a table that cannot grow answers a
+       different narrowest width.
+       The travel clauses do NOT move, and that is the informative half: a boundary still has its
+       whole leftward range, so `every boundary it draws can be moved` is satisfied by a table in
+       which nothing can be widened. Only a clause that compares a box with the table's own edge can
+       see this world, which is why the first three are the gate and the drag clauses are not. */
+    moves: [
+      "the module's own selfTest is empty",
+      "...and an uncapped one takes the whole room",
+      "the boxes partition the table, so no width is negative and their sum is the whole",
+      "...and one pixel narrower it is not, so the reserve is the table's own",
+    ],
+  },
+  {
+    name: "seam-over-the-declared-table",
+    ...await patchedViews([
+      "    const heads = box.colHeads ? new Set(box.colHeads) : null;",
+      "    void box.colHeads;\n    const heads = null;",
+    ]),
+    why: "a boundary's own division resolved over the view's DECLARED table where the budget "
+      + "resolves over the subset it DREW. A content-sized table closes up over a withheld column, "
+      + "so the two disagree by that column's whole box: measured on `names`, where `NAMEMAX` is "
+      + "withheld on every mount this tree has, the three columns after it are published 176 px "
+      + "right of where their cells are drawn -- a hairline over `NAMES`' own text, and 176 px of "
+      + "empty paper where `NAMEMAX` is not. `syscount` withholds four columns and `wchan` one, so "
+      + "the world is reachable in three of the four views",
+    /* ONE clause, over the one view this world is reachable in with a clause to see it. The
+       prefix-sum clause is asked of each view's DROPPED table, and `wchan`'s drop is the one that
+       takes a column out of the middle -- `syscount` withholds the last four, so its surviving
+       boundaries are a prefix the hole is past. `debugfs` withholds `NAMEMAX` from the middle of
+       `mounts` and is the view this was measured on, but its tables are not in `DROPPED`: the
+       interface addresses them by view id and a drop is what `columnsFor` answers, not a parameter.
+       The hairline clause does not move and cannot: `colFrame` takes the frame's own `pos` as the
+       box edge, so the two agree wherever the frame put the boundary. That is what makes the
+       prefix sum the only reading here that reaches this world. */
+    moves: ["...and the wchan table closes up over the column it dropped"],
+  },
+  {
+    name: "inverse-reads-the-box-edge",
+    ...await patchedViews([
+      "  const i = colFrame(columns, [], right, size, left)\n"
+      + "    .findIndex((b) => Math.abs(b.at - xCss) < 0.5);",
+      "  const i = colFrame(columns, [], right, size, left)\n"
+      + "    .findIndex((b) => Math.abs(b.at - b.pad - xCss) < 0.5);",
+    ]),
+    why: "the published inverse matching a column's BOX edge instead of the ink's. They are half a "
+      + "gutter apart -- 6.6 px at the size every view draws at -- which is over the 0.5 px the "
+      + "match allows, so every column answers `null`. A driver reading a drawn table back into "
+      + "columns then loses the whole table, which reads as a view that drew nothing rather than "
+      + "as a broken lookup",
     /* One clause, and it is the only one: no other reading in this file goes through the inverse,
        which is the whole reason the clause was added -- nothing in the tree calls it either, so
        without a clause this world and the repaired one are the same green. */
@@ -1622,24 +1602,27 @@ const CONTROLS = [
     ),
     why: "the table's own minimum width taken away, leaving each section seam guarded only by "
       + "`SEAM_FLOOR` -- which is about the section and says nothing about what is in it. A pane "
-      + "divider dragged left then carries every `fromRight` anchor past the first column's, and "
-      + "`syscount` drew `CALL:0 CALLS:0`: the syscall name and its count gone while every later "
-      + "column kept its figure, which is a table with its subject missing and its figures intact",
-    /* Five clauses. Two views and not three for the section-seam pair, and the absent one is the
-       informative part: `wchan` has no vertical section seam, so its table's right edge is the
-       window's and no pane can carry it anywhere.
-       The other three are consequences of the same missing reserve rather than second findings.
-       `colMinWidth` answering 0 makes the fixture's own narrowest table 0 px wide, and at 700 px
-       syscount's pane is no longer held off the table at all -- so the whole geometry at that
-       width is a different table, which is what the reserve exists to prevent.
-       Three now, not five. The two syscount clauses it lost were reading the budget at 700 px --
-       below `GRID_W` -- where `colBudgetFor` used to resolve against an unfloored width while the
-       frame was floored, so part of what they saw was that disagreement rather than the missing
-       reserve. The reserve's own defect is intact and is what the three remaining clauses name. */
+      + "divider dragged left then squeezes the table past its own content, and `syscount` drew "
+      + "`CALL:0 CALLS:0`: the syscall name and its count gone while every later column kept its "
+      + "figure, which is a table with its subject missing and its figures intact",
+    /* Six clauses, declared from a run. Two views and not three for the section-seam pair, and the
+       absent one is the informative part: `wchan` has no vertical section seam, so its table's
+       right edge is the window's and no pane can carry it anywhere.
+       The three `xray` clauses are the same missing reserve seen from inside the table rather than
+       second findings. `colMinWidth` answering 0 lets the pane be dragged until the table is
+       narrower than its own content, and `xray`'s content is the widest here -- 101 characters
+       against `wchan`'s 95 and `syscount`'s 73 -- so it is the table the squeeze reaches first.
+       Its boundaries then rest on the monotonic floor, where a drag no longer moves its own pair
+       and a column can sit at the clip mark.
+       The legibility clause is the reserve read directly: `colMinWidth` is what the narrowest
+       table is, and with it at 0 the narrowest table is 0 px. */
     moves: [
       ...["syscount", "xray"]
         .map((id) => `...and no drag on a ${id} section seam starves a column`),
       "at the narrowest width the table admits, every column is still legible",
+      "...and no xray column is below the floor at rest",
+      "...and a drag on any xray boundary moves the two columns at the line",
+      "...and no reachable xray drag leaves a column at or under the clip mark",
     ],
   },
   {

@@ -20,8 +20,8 @@
  * column on its right to the column on its left, and nothing else in the table moves.
  *
  *   1. One justification. The column left of the line grows and the one right of it shrinks, at
- *      every boundary in every view. There is no case analysis on the alignment and none on which
- *      anchor a column declares.
+ *      every boundary in every view. There is no case analysis: every column is drawn flush to
+ *      its box's left edge, so there is no alignment to analyse.
  *   2. One stop. A boundary stops where its right neighbour reaches `COL_MIN_CHARS`, and going the
  *      other way where its left neighbour does. No bound mentions a column that is not touching the
  *      line, so no distant column can hold a boundary still.
@@ -43,30 +43,28 @@
  * new address. The trade is what `NSTableView` and GTK's `GtkTreeView` do at a fixed total width.
  * **The reason is the absence of a scroll, not a preference.**
  *
- * ── What a resting box is derived from ─────────────────────────────────────────────────────────
+ * ── A resting box is its own content, and nothing else ─────────────────────────────────────────
  *
- * A view declares anchors, not widths: `x` from the table's left edge or `fromRight` from its right
- * one, plus an alignment. So the boxes are derived from the anchors, and the derivation is chosen
- * to leave every resting budget exactly as the view designed it -- a reader's default layout is
- * hand-tuned and a new width model must not re-space it.
+ * A column declares `max`: the widest cell it can draw. Its resting box is exactly that, plus one
+ * `colGutter` of paper before the next column. The table starts at the view's own inset and the
+ * boxes are the prefix sum. No column declares a position.
  *
- * A left-aligned column's ink starts at its anchor, so the division before it IS its anchor. A
- * right-aligned column's ink ends at its anchor, so the division before it is the previous column's
- * anchor where that column is right-aligned too, and otherwise the point where this column's own
- * declared ink begins. That is the whole rule, and it reproduces every resting character count in
- * `syscount`, `wchan` and `xray` at 900 px, including the two the tables are over-subscribed by:
- * `SEQ` draws 8 of the 10 it declares and `OPERATION` 34 of 44, at every width, both before this
- * model and after it.
+ * It replaced a table of hand-tuned `x` and `fromRight` anchors per column, and the owner reported
+ * what those cost three separate ways -- two heads reading as one word, a grip resting in open
+ * paper, and *"some columns move the cells on the right, where some move the columns on the
+ * left"*. `restDivisions` carries each symptom beside the adjacency that produced it.
  *
- * ── A pad, because the slack has to live in somebody's box ─────────────────────────────────────
+ * ── One justification, which is the other half of the same answer ──────────────────────────────
  *
- * Adjacent columns are not drawn edge to edge. A right-aligned column followed by a left-aligned
- * one leaves a gap between the first one's last glyph and the second one's first -- 6 px between
- * `wchan`'s `PID` and `PROCESS`, 10 between `xray`'s `SEQ` and `PROCESS`, 12 between `SID` and
- * `WCHAN`. Under a box model that gap belongs to exactly one column, so each column carries a
- * `pad`: the distance from its box edge to its ink on the side the ink is flush to. The pad is
- * derived from the resting divisions, held in pixels, and carried through a drag, which is what a
- * cell's padding does in every toolkit that has one.
+ * Every head and every cell is drawn at its box's left edge. The numbers-right convention is gone
+ * with the anchors, by the owner's choice, and the two go together: a right-flush figure is only
+ * legible beside a box sized for it, and the moment a box is wider than its content the figure
+ * retreats to the far edge while its left-flush neighbour stays at the near one. That is the
+ * picture the third complaint describes. A content-sized box has no far edge to retreat to, so the
+ * convention would be invisible on a resting table and misleading on a widened one.
+ *
+ * `pad` therefore reads zero for every column, and is published rather than deleted because `room`
+ * and `width` remain two separate readings.
  *
  * ── `max` caps the characters and not the box ──────────────────────────────────────────────────
  *
@@ -114,7 +112,7 @@
  */
 
 import { CLIP_MARK, MONO_ADVANCE_PER_PX, clipTo } from "/src/abi.mjs";
-import { SEAM_GRAB, SEAM_FLOOR } from "/src/views/seams.mjs";
+import { SEAM_GRAB, SEAM_FLOOR, SEAM_W } from "/src/views/seams.mjs";
 
 /**
  * The least a column may be squeezed to, in characters.
@@ -199,10 +197,19 @@ const CHAR_EPSILON = 1e-9;
 export const colChars = (w, size) => Math.max(0,
   Math.floor(w / (size * MONO_ADVANCE_PER_PX) + CHAR_EPSILON));
 
-/** A column's resolved anchor, from whichever of the two it declares. The one expression, so a
- *  second reader cannot disagree about which anchor wins. */
-export const anchorOf = (col, right) => (col.fromRight === undefined
-  ? col.x : right - col.fromRight);
+/**
+ * The paper between two columns, in CSS px at `size`.
+ *
+ * Derived from the two requirements that bind it, which is `colMinBox`' shape: two characters of
+ * the text the table is set in, and the boundary's own target -- `COL_GRAB_MIN` of reach either
+ * side of a `SEAM_W` mark. They are requirements on one quantity rather than terms of a sum, so
+ * this is a `max`.
+ *
+ * TWO characters and not one. One closes to 6.6 px at 11 px text, which clears the grab zone by
+ * nothing a reader can see: `names` drew `LINKS` and `FOUND` a character apart and the pair read as
+ * one word with an underscore in it, which is what the owner reported as a phantom.
+ */
+export const colGutter = (size) => Math.max(2 * COL_GRAB_MIN + SEAM_W, colInk(2, size));
 
 /** What a column declares it needs, as ink. A column with no `max` -- `debugfs`' prose tables had
  *  none -- is priced at its own head, which is the shortest thing it can legibly draw. */
@@ -223,196 +230,70 @@ const needOf = (col, size) =>
 const legibleCharsOf = (col) =>
   Math.min(COL_MIN_CHARS, col.max === undefined ? COL_MIN_CHARS : col.max);
 
-/**
- * A column's resting ink, as the interval its own cells occupy: from its anchor, in the direction
- * its text runs, for as many characters as it declares.
- *
- * The one expression both neighbours of a boundary are measured with, which is what lets
- * `restDivisions` state one rule instead of four. It is the column's WIDEST cell and not its head:
- * `PROCESS` declares 22 characters and spells 7, and a boundary placed off the head would sit
- * inside the cells below it.
- */
-const inkLoOf = (col, right, size) => (col.right
-  ? anchorOf(col, right) - needOf(col, size) : anchorOf(col, right));
-const inkHiOf = (col, right, size) => (col.right
-  ? anchorOf(col, right) : anchorOf(col, right) + needOf(col, size));
-
-/** Whether two columns are anchored from the same edge. One expression, because the pack below and
- *  the gutters it measures must agree about which pairs move together. */
-const sameEdge = (a, b) => (a.fromRight === undefined) === (b.fromRight === undefined);
-
-/**
- * How far the right-anchored columns are pulled left, in CSS px, so no gutter grows with the
- * window. The owner's item 3: *"the column justification, where some columns move the cells on the
- * right, where some move the columns on the left. see mount table (TARGET vs BLOCKS)."*
- *
- * ── Where a table's spare width actually goes ──────────────────────────────────────────────────
- *
- * A view declares a prefix of columns from the table's left edge and a suffix from its right one,
- * so exactly one gutter has an `x` column on one side and a `fromRight` column on the other -- and
- * that gutter, alone in the table, grows a pixel for every pixel the window does. Measured over the
- * six real tables at 700 to 1600 px, as the widest room no character can reach: `debugfs`' mount
- * table 50 px at 700 and 440 at 1600, `wchan` 39 and 459, `syscount` 14 and 369, `xray` 6 and 320.
- * Every other gutter in every table is the same figure at every width.
- *
- * That gutter is what made a boundary inert. `colLayout` moves a neighbour only as far as its floor
- * requires, so a column whose box is wider than its own declared ink absorbs a drag without drawing
- * anything differently: at 1000 px a 24 px drag on `debugfs`' `col:BSIZE` answered nothing either
- * way, nor did `wchan`'s `col:WAITED/ms`, nor `syscount`'s `col:CALLS` -- the owner's *"BSIZE
- * column cant be moved"*. Below each table's own floor width the same three answer, which is what
- * says the gutter and not the boundary is the subject.
- *
- * ── The pack, and why the target is measured rather than chosen ────────────────────────────────
- *
- * The join gutter is brought down to a NORMAL one, and normal is the median of the table's other
- * gutters. The tables do not agree on their spacing -- 6 px between `xray`'s `SEQ` and `PROCESS`,
- * 13 between `debugfs`' `INO` and `T` -- so a constant here would be this file's opinion about six
- * hand-tuned layouts. The median is a property of the table that declared it, and it is
- * width-independent: every pair it is taken over is anchored from one edge, so both ink spans move
- * together or neither does.
- *
- * Only the gutters that do not cross the join are counted. Including the join would average the
- * defect into its own repair, and the join is the one gutter whose figure depends on the window.
- *
- * A table anchoring nothing from the right has no join and is not packed: `debugfs`' `names` and
- * `blobs` are that table, and their spare width already lands in a left-flush `NAMES` whose `max`
- * is `NAME_MAX`, which is a column absorbing it rather than a gutter holding it.
- *
- * ── What this costs, which is the whole of the owner's choice ──────────────────────────────────
- *
- * A figure column is no longer flush with the window's right edge. `TIMED`, `WAITED/ms`, `us` and
- * `FILES` sit at the end of the CONTENT and the remainder is margin, so a wide window draws a table
- * narrower than itself. The option that keeps them flush -- a drag composed onto every division to
- * its right, Explorer's propagation -- was built and drawn beside this one and leaves the LAST
- * boundary of each table inert at every width: there is no division to the right of it to carry a
- * displacement, and a displacement is the only thing a seam has. The owner chose this one. Both
- * strips, and the audit over every box either draws, are at `bench/columns/options.*` in commit
- * 1357ff1; they are not in the tree, because a rig that draws TODAY's layout beside a preview of
- * what today already does is a rig drawing a picture nobody can read.
- *
- * The chrome is NOT packed with the columns, and that is a decision rather than an oversight. A
- * header rule and a cursor row span the table REGION -- `PAD` to the view's own right edge -- so at
- * a 1600 px window `wchan` rules and highlights from 14 to 1592 while its columns occupy 48 to 685.
- * A highlight marks a ROW and not a set of cells, which is what every list view does and what a
- * reader expects of a selection; stopping it at the last column would read as a row that had been
- * cut. The margin is paper, and nothing is drawn in it that could be mistaken for a column: every
- * hairline and every grip is at a division, and no division is past `div[n]`.
- */
-export function colPack(columns, right, size) {
-  const n = columns.length;
-  let join = -1;
-  for (let i = 1; i < n && join < 0; i += 1) {
-    if (columns[i].fromRight !== undefined && columns[i - 1].fromRight === undefined) join = i;
-  }
-  if (join < 0) return 0;
-  const gutterAt = (i) => inkLoOf(columns[i], right, size) - inkHiOf(columns[i - 1], right, size);
-  const others = [];
-  for (let i = 1; i < n; i += 1) {
-    if (i !== join && sameEdge(columns[i - 1], columns[i])) others.push(gutterAt(i));
-  }
-  others.sort((a, b) => a - b);
-  const normal = others.length ? Math.max(0, others[Math.floor(others.length / 2)]) : 0;
-  return Math.max(0, gutterAt(join) - normal);
-}
 
 /**
  * The resting divisions, in CSS px: `div[i]` is where column `i` begins and `div[n]` is the table's
- * right edge. Derived from the anchors so that every column's resting ink lands where the view put
- * it; the header carries the rule and the tables it was checked against.
+ * right edge. One rule, and the header carries what it replaced and why.
  *
- * ── The boundary is the GUTTER's midpoint, and that is the whole of this derivation ────────────
+ * ── A column is as wide as its own content, and every gutter is the same ───────────────────────
  *
- * A division is the midpoint between the left column's last possible glyph and the right column's
- * first. One rule for every adjacency, where this used to case-analyse all four, and the case
- * analysis is what the owner reported: *"INO and T are together"*, and the same of `SIZE`/`NAMES`,
- * `DEV`/`TYPE`, `GEN`/`BLOB`, `PID`/`PROCESS`, `SID`/`WCHAN` and `SEQ`/`PROCESS`.
+ * `div[i] = div[i - 1] + needOf(i - 1) + colGutter(size)`. A prefix sum over what each column
+ * declared it can need, with one gutter between every pair. There are no anchors: the table starts
+ * at `left`, each box holds its own widest cell, and the window's spare width is whatever is past
+ * the last one.
  *
- * Every one of those pairs is a right-aligned column followed by a left-aligned one, and the old
- * rule gave such a boundary the right column's own anchor -- so the hairline landed on that
- * column's first glyph and `GRIP_LEN`'s ticks reached 5 px into it either side. The whole gutter
- * sat on one side of the line, which is what makes two heads read as one column with a grip stuck
- * to it. Measured at a 1000 px table: `col:T`@126 against `T`'s own ink at 126, `col:PROCESS`@54
- * against `PROCESS`@54, `col:WCHAN`@314 against `WCHAN`@314 -- eight boundaries, eight exact
- * collisions, in four views. Under the midpoint they rest at 118, 51 and 308, with the gutter
- * split evenly and neither head touched.
+ * This replaced a table of hand-tuned `x` and `fromRight` anchors, one pair per column, which the
+ * owner reported three separate ways.
  *
- * The mirror case was reported as the other symptom: *"a random phantom column mover that doesn't
- * correlate to either"*, between `T` and `LINKS`, `JOURNAL` and `BSIZE`, `PROCESS` and `PGID`, and
- * `RESULT` and `us`. Each is a left-aligned column followed by a right-aligned one, where the old
- * rule spelled `a(i) - needOf(i)` -- the far END of the legal range, giving every pixel of slack to
- * the left column. The midpoint centres it. Where the two columns are already touching the
- * midpoint IS that position and the boundary does not move: `RESULT` draws 14 characters to 660.9
- * and `us` 8 back to the same pixel, so a grip anywhere else would be drawn through a cell.
+ *   - *"INO and T are together"*, and the same of `SIZE`/`NAMES`, `DEV`/`TYPE`, `GEN`/`BLOB`,
+ *     `PID`/`PROCESS`, `SID`/`WCHAN`, `SEQ`/`PROCESS`. Each pair's anchors were a character or two
+ *     apart, so the gutter between them was narrower than the mark that divides them.
+ *   - *"a random phantom column mover that doesn't correlate to either"*, between `T` and `LINKS`,
+ *     `JOURNAL` and `BSIZE`, `PROCESS` and `PGID`, `RESULT` and `us`. The mirror case: those
+ *     anchors were far enough apart that the boundary sat in open paper, attached to neither head.
+ *   - *"some columns move the cells on the right, where some move the columns on the left"*. The
+ *     anchors were set against a narrower table than any that ships, so every box was wider than
+ *     its content and the two justifications pulled their cells to opposite ends of it --
+ *     `mounts` drew four columns crammed into its left half, 100 px of paper, `BSIZE` alone,
+ *     another 100 px, then `BLOCKS` and `FILES` against the right edge.
  *
- * The resting ink is untouched by construction, which is the requirement this had to meet: a
- * division is placed between two columns' ink and never through it, so `padsOf` recovers each
- * column's anchor as its own flush edge and a reader's hand-tuned default layout is re-spaced by
- * nothing. `selfTest` asserts that over every real table.
+ * All three are one defect: a position declared independently of the content it holds. A box sized
+ * from its content cannot be too wide for it, and a gutter that is one quantity cannot be wide in
+ * one place and absent in another.
  *
- * The last pass is a monotonic floor and not a correction to a view's table. A table whose anchors
- * cross -- `debugfs`' prose tables put `says` to the left of `value` on purpose -- would otherwise
- * publish a negative width, and a negative width is a box whose ink is drawn outside it.
+ * `left` is the table's own inset and `right` its own edge -- the views disagree about both, so
+ * neither is derived here. `div[n]` is `right` and not the content's end, because it is the bound a
+ * drag runs into: the last column's box reaches the table edge and its cell, being left-justified
+ * like every other, is drawn at the box's left.
+ *
+ * The last pass is a monotonic floor, which under this rule can only fire where `right` is left of
+ * the content. A negative width is a box whose ink is drawn outside it.
  */
-function restDivisions(columns, right, size) {
+function restDivisions(columns, right, size, left = 0) {
   const n = columns.length;
   const div = new Array(n + 1);
-  div[0] = inkLoOf(columns[0], right, size);
-  for (let i = 1; i < n; i += 1) {
-    const prev = columns[i - 1];
-    const here = columns[i];
-    const mid = (inkHiOf(prev, right, size) + inkLoOf(here, right, size)) / 2;
-    /* The midpoint, held off whichever FLUSH edges the pair actually has. A column's flush edge is
-       the side its ink is pinned to, and `padsOf` recovers it as the distance from the box edge --
-       so a division placed PAST a flush edge clamps that pad to zero and the column's resting ink
-       moves. That is the one outcome this derivation may not produce, and the midpoint alone
-       produces it wherever the two columns' declared ink OVERLAPS: measured on xray, `STEP` ends at
-       52 and `SEQ`'s ten declared characters begin at 41.7, so the midpoint fell 5.2 px inside
-       `STEP`'s own figures and moved the column at every width. `RESULT` moved 61.9 px the other
-       way at 760 px, for the mirror reason.
-       Only two of the four adjacencies constrain anything, which is why this is a pair of bounds
-       and not a second case analysis: a left-aligned column's flush edge is its own LEFT, so it is
-       threatened by the division before it and not the one after, and a right-aligned column's is
-       its RIGHT. Where neither is in the way -- a left-aligned column followed by a right-aligned
-       one, which is every boundary the owner called a phantom -- both bounds are absent and the
-       midpoint stands.
-       Where both are in the way the table is over-subscribed and one column must lose. `atMost`
-       wins, which is what the anchor rule did in the same position, so no table is re-spaced by
-       this change: `FOUND` keeps its 238 and `SIZE` goes on drawing the 10 characters of its
-       declared 12 that the table has ever had room for. */
-    const atLeast = prev.right ? inkHiOf(prev, right, size) : -Infinity;
-    const atMost = here.right ? Infinity : inkLoOf(here, right, size);
-    const want = Math.min(atMost, Math.max(mid, atLeast));
-    /* ...and then held off the ink it came to rest against, by the mark's OWN reach, wherever the
-       other bound leaves room for it. A bound is a limit and not a resting place: where a flush
-       edge wins, the division lands exactly ON it and the hairline is drawn through the first or
-       last glyph of that column, which is the "these two columns are together" this derivation
-       exists to remove -- just moved to the one pair where the bound bites. Measured in Chrome on
-       the `names` table: `FOUND` is right-flush at 238 and `SIZE`'s declared twelve characters
-       begin at 230.4, so the midpoint falls inside `FOUND` and `atLeast` wins; the mark then rests
-       0.2 px off `FOUND`'s last digit at every width, with nothing in the arithmetic to say so.
-       `COL_GRAB_MIN` and not a new constant: it is `SEAM_W` plus one pixel of reach on each side,
-       so this is the ink staying out of the zone the mark is grabbed in, and the two numbers
-       cannot drift apart.
-       Clamped INSIDE both bounds and skipped when they cannot both be honoured, so a doubly
-       over-subscribed pair keeps the answer above rather than being pushed through a flush edge --
-       pushing left off `atMost` takes the room out of the previous column's own ink, which is the
-       one outcome this derivation may not produce. */
-    const safeLo = atLeast + COL_GRAB_MIN;
-    const safeHi = atMost - COL_GRAB_MIN;
-    div[i] = safeLo <= safeHi ? Math.min(safeHi, Math.max(want, safeLo)) : want;
-  }
+  const gutter = colGutter(size);
+  div[0] = left;
+  for (let i = 1; i < n; i += 1) div[i] = div[i - 1] + needOf(columns[i - 1], size) + gutter;
   div[n] = right;
   for (let i = 1; i <= n; i += 1) if (div[i] < div[i - 1]) div[i] = div[i - 1];
   return div;
 }
 
-/** Each column's pad: the distance from its box edge to its ink, on the side the ink is flush to.
- *  Clamped into the box, because an over-subscribed gap can put an anchor outside the box derived
- *  for it and a pad wider than its own box would draw the cell past the next division. */
-const padsOf = (columns, div, right) => columns.map((c, i) => {
-  const at = anchorOf(c, right);
-  return Math.max(0, Math.min(c.right ? div[i + 1] - at : at - div[i], div[i + 1] - div[i]));
-});
+/**
+ * Each column's pad: the distance from its box edge to its ink, on the flush side.
+ *
+ * HALF a gutter, for every column, which is what centres the boundary in the paper between two
+ * columns. The box is `needOf + colGutter`, so a pad of zero would put the division exactly on the
+ * next column's first glyph and the hairline would be drawn through it -- the "INO and T are
+ * together" the owner reported, reproduced by the model that replaced the anchors. Half at each
+ * end of the box means each boundary clears both its neighbours' ink by the same amount, and the
+ * grip's own reach is derived from that clearance rather than from the gutter.
+ *
+ * It is `colGutter(size) / 2` and not a second constant, so the clearance either side of a mark and
+ * the paper between two columns cannot drift apart.
+ */
+const padsOf = (columns, size) => columns.map(() => colGutter(size) / 2);
 
 /**
  * The least each column's box may be dragged to, in CSS px.
@@ -426,9 +307,9 @@ const padsOf = (columns, div, right) => columns.map((c, i) => {
  * Capped at the resting width, which is what keeps a drag from relocating a column nobody touched:
  * a table whose resting box is already narrower than the floor has a boundary that may be dragged
  * one way and not the other, and that is a true statement about that table rather than a correction
- * applied to it. Measured on `wchan`, whose anchors are legitimately close together because
- * adjacent columns are aligned in opposite directions -- a flat floor between anchors moved four of
- * its six columns at rest, with no drag and nothing reporting it.
+ * applied to it. `debugfs`' `T` declares `max: 2`, so its box is three characters wide where
+ * `colMinBox` is four: a flat floor would widen it at rest, with no drag and nothing reporting
+ * it.
  */
 const floorsOf = (columns, div, pad, size) => columns.map((c, i) => Math.min(
   div[i + 1] - div[i], pad[i] + colMinBox(size),
@@ -452,35 +333,21 @@ const NO_OFFSETS = Object.freeze({});
  * `seamFrame` applies exactly this clamp to `of(box) + off[id]`, so the frame it publishes and the
  * `at` here are the same number by construction rather than by agreement.
  *
- * `declared` is the table the VIEW declared, where `columns` is the subset it drew, and the two
- * differ wherever a view withholds a column: `syscount` drops its four `timedOnly` columns on a
- * quiet desktop and `debugfs` a `dropWhenUniform` one. Only `colPack` reads it, and it must:
+ * `left` is the table's own inset, which the views disagree about; it reaches `restDivisions`
+ * unchanged.
  *
- *   - The seam ROWS are built once, at module scope, over the whole table (`colSeams`' own
- *     docstring carries why the grab zones may not be re-resolved per drag), so a row's position is
- *     resolved at the declared table's pack. A budget packing the drawn subset instead puts the
- *     frame and the budget on two different tables. Measured on `wchan` with `ON` withheld, which
- *     `columnsFor` calls the usual state: the reduced pack is 246.9 px at a 700 px window against
- *     the declared table's 67.0, so the frame published `col:WAITED/ms` at 613.6 where the reduced
- *     `div[n]` was 505.1, and the re-floor pinned the figure column to `colMinBox` -- 27 px and
- *     4 of its 10 characters, at every width, head and cells both. `1234.5` read `1...`.
- *   - A column appearing or leaving must not re-space the table under a reader's hand. It is the
- *     reason the offsets are keyed by head and not by index, one quantity over.
- *
- * It defaults to `columns`, because a view with a fixed table has one table and restating it at
- * every call site is a second copy that can disagree.
+ * `columns` is the subset the view DREW and never its whole table, and the distinction is
+ * load-bearing wherever a view withholds a column: `syscount` drops its four `timedOnly` columns on
+ * a quiet desktop and `debugfs` a `dropWhenUniform` one. Under a content-sized table a withheld
+ * column's room is not a hole -- the columns after it close up -- so every resolution of one table
+ * MUST be over the same subset, or the frame and the budget are two tables. `colSeams` reads the
+ * drawn set off the box for exactly this reason; its own docstring carries the measurement.
  */
-export function colLayout(columns, right, size, offsets, declared) {
+export function colLayout(columns, right, size, offsets, left = 0) {
   const off = offsets || NO_OFFSETS;
   const n = columns.length;
-  /* The table ends where its CONTENT ends, which is `colPack`'s whole effect: one reduced edge,
-     resolving the `fromRight` anchors and standing as `div[n]`. The two cannot come apart, and that
-     is why this is one quantity rather than a translation applied to a group -- a reduced anchor
-     with `div[n]` left at the window's edge gives the last column the packed gutter back as dead
-     room of its own, which is the boundary this repairs, moved one column over. */
-  const edge = right - colPack(declared || columns, right, size);
-  const div = restDivisions(columns, edge, size);
-  const pad = padsOf(columns, div, edge);
+  const div = restDivisions(columns, right, size, left);
+  const pad = padsOf(columns, size);
   const floor = floorsOf(columns, div, pad, size);
   const want = (i) => {
     if (i >= n) return div[n];
@@ -513,19 +380,11 @@ export function colLayout(columns, right, size, offsets, declared) {
   return { div, pad, floor, at, want, tailFloor, headFloor };
 }
 
-/* A column at the table's own right edge USED to be excluded here, and under the width model that
-   exclusion was wrong: it left one column per table -- `TIMED`, `WAITED/ms`, `us`, `FILES`, the
-   figure column in each -- with no grip at all, which is the complaint the cascade was fixing.
-   The exclusion's reason was real and is now spent. Under the ANCHOR model such a column's
-   boundary WAS the table's right edge, which is the section seam's line: `syscount`'s `col:TIMED`
-   resolved 5 px from its `pane` seam, section seams are declared first, and `seamAt` answers the
-   first zone holding the point -- so the hairline was drawn and grabbable nowhere. Under the width
-   model the boundary is that column's own LEFT division, which is nowhere near the edge: measured
-   at 900 px, `col:TIMED` rests 73 px clear of the nearest section seam and `col:us` 58 px, against
-   the 17 px two grab zones need. The probe's own clauses agree -- no section seam swallows a
-   column boundary in any of the three views, at four widths, with the exclusion gone.
-   Kept as a note and not as code, because the condition it tested is now a boundary like any
-   other. Restoring it is how one column per view loses its grip again. */
+/* Every column after the first gets a boundary, the last one included. A column's boundary is its
+   own LEFT division, which under a content-sized table is nowhere near the table's right edge:
+   measured at 900 px, `col:TIMED` rests 73 px clear of the nearest section seam and `col:us` 58 px,
+   against the 17 px two grab zones need. Excluding the last column instead leaves one per table --
+   `TIMED`, `WAITED/ms`, `us`, `FILES`, the figure column in each -- with no grip at all. */
 
 /**
  * `columns` as seam rows, in the order their divisions resolve, left to right.
@@ -546,15 +405,16 @@ export function colLayout(columns, right, size, offsets, declared) {
  * The first column has no boundary. Its division is the table's left edge and a line there divides
  * the table from the window, which is not a column width.
  *
- * Neither does a column anchored at the table's own right edge, and leaving it out is a repair.
- * That column's anchor is the edge, and the edge is the section seam's -- `syscount`'s `col:TIMED`
- * came out 5 px from its `pane` seam and `xray`'s `col:us` likewise. Section seams are declared
- * first, so `seamAt` answered `pane` for every press in those zones: the hairline was drawn and
- * grabbable nowhere, which is exactly what `COL_MIN_GAP` exists to prevent. That division still
- * moves when a neighbour is dragged into it, down to its own column's floor; what it does not have
- * is a grip of its own.
+ * `box.colHeads` is the second channel, beside `colOff`, and it carries which columns the view
+ * actually DREW. The rows are built once at module scope over the whole table -- they must be, or
+ * the grab zones move under a reader's hand -- but a content-sized table closes up over a withheld
+ * column, so a row resolved against the whole table publishes a position the budget does not agree
+ * with. Measured on `names`, where `NAMEMAX` is withheld on every mount this tree has: resolved
+ * over the declared table the three columns after it sit 176 px right of where their cells are
+ * drawn, with a hairline over `NAMES`' text and 176 px of empty paper where `NAMEMAX` is not. A
+ * view that withholds nothing may omit it; an absent set means the whole table.
  */
-export function colSeams(columns, rightOf, band, size) {
+export function colSeams(columns, rightOf, band, size, left = 0) {
   const ordered = [...columns];
   /* Each boundary's own grab zone: half the distance to the nearer neighbouring boundary, capped at
      `SEAM_GRAB` and floored at `COL_GRAB_MIN`. Half, so two adjacent zones meet and never overlap:
@@ -562,13 +422,13 @@ export function colSeams(columns, rightOf, band, size) {
      walk can no longer hide the later row.
      It is a property of the table's design, so it is read once off the resting divisions and never
      resolved per drag -- a zone that moved under a reader would change their target while they were
-     aiming at it. Read at a zero right edge, which resolves an `x`-anchored table exactly and
-     collapses a `fromRight` one onto the monotonic floor: a collapsed pair reports no distance and
-     falls back to the full zone, which is correct here because the box floor is wider than two
-     zones. What the real tables are actually spaced at, at two real widths, is
+     aiming at it, and under a content-sized table it is one: every box is its own content at every
+     width. Read at a zero right edge, which leaves the LAST division on the monotonic floor and so
+     reports no distance for the final boundary; that one falls back to the full zone, which is
+     correct because the box floor is wider than two zones. What the real tables are actually spaced at, at two real widths, is
      `bench/columns/probe.mjs`' own clause, and it has to be -- a spacing checked against the
      arithmetic that produced it is checked against nothing. */
-  const resting = restDivisions(ordered, 0, size);
+  const resting = restDivisions(ordered, 0, size, left);
   const zoneOf = (i) => {
     const near = [resting[i], resting[i + 2]]
       .filter((v) => Number.isFinite(v))
@@ -577,11 +437,28 @@ export function colSeams(columns, rightOf, band, size) {
     const half = near.length ? Math.min(...near) / 2 : SEAM_GRAB;
     return Math.max(COL_GRAB_MIN, Math.min(SEAM_GRAB, Math.floor(half)));
   };
-  const resolve = (box) => colLayout(ordered, rightOf(box), size, box.colOff);
+  /* Resolved over the columns the view drew, with each row finding its OWN division by head rather
+     than by its position in the declared table. Two different indices once a column is withheld,
+     and the header carries what reading the declared one publishes. A row whose column is not drawn
+     has no division at all and answers its resting one; the views filter such a row out of the
+     frame before it is resolved, so this is the belt and not the braces. */
+  const resolve = (box, head) => {
+    const heads = box.colHeads ? new Set(box.colHeads) : null;
+    const live = heads ? ordered.filter((col) => heads.has(col.head)) : ordered;
+    return {
+      r: colLayout(live, rightOf(box), size, box.colOff, left),
+      j: live.findIndex((col) => col.head === head),
+    };
+  };
   return Object.freeze(ordered.slice(1).map((c, i) => (Object.freeze({
     grab: zoneOf(i),
     id: `col:${c.head}`,
     axis: "x",
+    /* No grip, which is a property of a COLUMN boundary and not of this table: the marks reach
+       across the seam into the heads either side, where a section divider has nothing beside it.
+       `src/views/seams.mjs`' `seamOps` carries the measurement and what carries the affordance
+       instead. */
+    grip: false,
     /* The JOINTLY resolved division, less this seam's own displacement, because `seamFrame` adds
        that displacement back: `pos = clamp(of(box) + off[id], lo, hi)`. Net of it here, so the
        published position is `at[i + 1]` exactly and the frame every view draws, hit-tests and
@@ -591,9 +468,9 @@ export function colSeams(columns, rightOf, band, size) {
        per-seam bounds cannot hold: each boundary satisfies its own bound and a pair still
        crosses, measured at 331 px on `syscount`, 649.8 on `wchan` and 409.4 on `xray`. */
     of: (box) => {
-      const r = resolve(box);
+      const { r, j } = resolve(box, c.head);
       const d = (box.colOff || NO_OFFSETS)[`col:${c.head}`];
-      return r.at[i + 1] - (Number.isFinite(d) ? d : 0);
+      return (j < 0 ? resting[i + 1] : r.at[j]) - (Number.isFinite(d) ? d : 0);
     },
     /* The near bound keeps the column before this boundary at its floor. The far bound is the
        table's right edge less the room every column from here rightward needs at its own floor --
@@ -608,12 +485,12 @@ export function colSeams(columns, rightOf, band, size) {
        Both are resolved against the live box, so a narrower window tightens both rather than
        letting a boundary sit outside the table. */
     lo: (box) => {
-      const r = resolve(box);
-      return r.div[0] + r.headFloor[i + 1];
+      const { r, j } = resolve(box, c.head);
+      return r.div[0] + r.headFloor[j < 0 ? i + 1 : j];
     },
     hi: (box) => {
-      const r = resolve(box);
-      return r.div[r.div.length - 1] - r.tailFloor[i + 1];
+      const { r, j } = resolve(box, c.head);
+      return r.div[r.div.length - 1] - r.tailFloor[j < 0 ? i + 1 : j];
     },
     span: band,
   }))).filter(Boolean));
@@ -630,9 +507,8 @@ export function colSeams(columns, rightOf, band, size) {
  * falls back to its resting position, which is where it sits when no neighbour has been dragged
  * into it.
  *
- * `at` is the ink's flush edge and is what a view draws the run at: the box edge on the side the
- * text runs from, less the column's pad. At rest it is the anchor the view declared, for every
- * column of every table here.
+ * `at` is the ink's flush edge and is what a view draws the run at: the box's left edge plus the
+ * column's pad, which is zero. One justification, so there is one such edge.
  *
  * `width` is the box and `room` is the box less the pad, which is what the characters are fitted
  * into. The two are published separately because a drag is about the width and a clip is about the
@@ -642,36 +518,28 @@ export function colSeams(columns, rightOf, band, size) {
  * No pass over the alignment, and no second pass at all. Two columns cannot reach one pixel here
  * because each one's ink is placed inside its own box and the boxes are a prefix sum of
  * non-negative widths -- the property the header's reading 3 states. The two-pass budget this
- * replaced derived each column's room from the anchor beside it, which handed one gap to both of
+ * replaced derived each column's room from the position beside it, which handed one gap to both of
  * its columns and needed a second pass to take it back.
  *
- * `declared` is the view's whole table where `columns` is the subset it drew, and a view that
- * withholds a column MUST pass it: the frame it hands in was resolved over the whole table, and
- * `colLayout` carries what the two disagreeing about the pack did to `wchan`'s figure column.
+ * `columns` is the subset the view drew, and the frame MUST have been resolved over that same
+ * subset -- `colSeams` reads it off `box.colHeads` for this reason.
  */
-export function colFrame(columns, frame, right, size, declared) {
+export function colFrame(columns, frame, right, size, left = 0) {
   const ordered = [...columns];
   const n = ordered.length;
-  const { div, pad, floor } = colLayout(ordered, right, size, NO_OFFSETS,
-    declared || columns);
+  const { div, pad } = colLayout(ordered, right, size, NO_OFFSETS, left);
+  /* No floor pass over the frame's own numbers, and that is a property of the frame rather than an
+     omission. `colSeams`' `of` resolves the WHOLE table against the live offsets and returns
+     `at[j]` net of this boundary's own displacement, so `seamFrame`'s `pos` IS `colLayout`'s
+     cascaded division -- every floor already applied, by the one derivation. A second pass here
+     would be a second answer to what a floor is, and measured over every drag the three views
+     admit it changed no division: `--control frame-unfloored` reported 92 of 92 clauses intact,
+     which is what a dead lever looks like.
+     A division the frame names no row for falls back to its resting one, which is floored too. */
   const at = div.slice();
   for (let i = 1; i < n; i += 1) {
     const row = frame.find((s) => s.id === `col:${ordered[i].head}`);
     if (row && Number.isFinite(row.pos)) at[i] = row.pos;
-  }
-  /* Then the floors again, over the frame's own numbers. Not a second resolution and not a
-     correction to the frame: it is how a division the frame does not carry learns that a drag
-     cascaded into it. A column at the table's right edge has no boundary of its own, so no frame
-     row names it, so the fallback above leaves it at its RESTING position -- and a neighbour
-     dragged into it is then measured against a division that has actually moved. Measured on
-     `xray` at 1600 px: `col:RESULT` at its own far bound left RESULT one pixel wide and ZERO
-     characters, the whole column gone, while the resolution that set the bound had it at its
-     25 px floor. 764 such states across the three views, every one of them reachable.
-     A floor is the same constraint `colLayout` applies, so this re-derives nothing; monotonicity
-     alone was the weaker test that let a zero-width column through. */
-  for (let i = 1; i <= n; i += 1) {
-    const least = at[i - 1] + (i <= n ? floor[i - 1] : 0);
-    if (at[i] < least) at[i] = least;
   }
   return Object.freeze(ordered.map((c, i) => {
     const width = at[i + 1] - at[i];
@@ -679,8 +547,7 @@ export function colFrame(columns, frame, right, size, declared) {
     const fit = colChars(room, size);
     return Object.freeze({
       head: c.head,
-      at: c.right ? at[i + 1] - pad[i] : at[i] + pad[i],
-      right: Boolean(c.right),
+      at: at[i] + pad[i],
       width,
       pad: pad[i],
       room,
@@ -711,22 +578,21 @@ export function colFrame(columns, frame, right, size, declared) {
  * `at`, which is where a run is actually drawn.
  *
  * It resolves the RESTING budget -- an empty frame -- so it answers for an undragged table and not
- * for whatever a reader has since done to it. That is the contract the four views published before
- * this existed: each spelled `COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5)`, and
- * `colX` ignores the offsets too.
+ * for whatever a reader has since done to it.
  *
- * It is here, and reads the budget, because `colX` stopped being an address the moment `colPack`
- * existed: a `fromRight` column's ink is at the CONTENT's edge less its `fromRight`, not the
- * table's, so the match missed every right-anchored column -- `wchan`'s `WAITED/ms` by 315 px at a
- * 1000 px window -- and the three copies answered `null` while still claiming to be an inverse. A
- * published lookup that silently answers nothing is the live-looking control this project treats as
- * the defect, and three copies of a wrong one is why this is a function rather than three repairs.
+ * It reads the budget rather than a column's own declaration, because a column declares no position
+ * at all: the box is a prefix sum over the whole table, so only a resolution can say where one
+ * begins. Each of the four views spelled its own `COLUMNS.find((c) => Math.abs(colX(c, right) -
+ * xCss) < 0.5)` against the anchors, and once the anchors stopped being addresses all three copies
+ * answered `null` while still claiming to be an inverse. A published lookup that silently answers
+ * nothing is the live-looking control this project treats as the defect, and three copies of a
+ * wrong one is why this is a function rather than three repairs.
  *
  * `src/bin/top.mjs` keeps its own, and that is not this copy: `top` declares its own columns and
- * reaches no part of this module, so there is no pack to be wrong about.
+ * reaches no part of this module.
  */
-export const colOfX = (columns, right, size, xCss) => {
-  const i = colFrame(columns, [], right, size)
+export const colOfX = (columns, right, size, xCss, left = 0) => {
+  const i = colFrame(columns, [], right, size, left)
     .findIndex((b) => Math.abs(b.at - xCss) < 0.5);
   return i < 0 ? null : columns[i];
 };
@@ -758,34 +624,31 @@ export function colCell(text, col) {
  * The narrowest the table region may be and still have every column above its floor, in CSS px.
  *
  * A section seam's own floor is about the section, not about what is in it, so a pane divider
- * dragged left shrinks the table's right edge and takes every `fromRight` anchor with it --
- * including past the table's left edge. Measured before this existed: `syscount`'s pane seam has
- * `lo: PAD + SEAM_FLOOR`, so a reader may drag it about 325 px left, and at only 200
- * `colBudgetFor` reported `CALL:0 CALLS:0` -- the syscall name and its count drawing nothing while
- * every later column kept its figure. A table with its subject missing and its figures intact is
- * the clean picture of a wrong reading, and no column boundary's own bound can prevent it: the
- * drag is on a different seam.
+ * dragged left shrinks the table's right edge without regard for what is in the table. Measured
+ * before this existed: `syscount`'s pane seam has `lo: PAD + SEAM_FLOOR`, so a reader may drag it
+ * about 325 px left, and at only 200 `colBudgetFor` reported `CALL:0 CALLS:0` -- the syscall name
+ * and its count drawing nothing while every later column kept its figure. A table with its subject
+ * missing and its figures intact is the clean picture of a wrong reading, and no column boundary's
+ * own bound can prevent it: the drag is on a different seam.
  */
 const MIN_WIDTH_CACHE = new Map();
 
-export const colMinWidth = (columns, size) => {
+export const colMinWidth = (columns, size, left = 0) => {
   if (!columns.length) return 0;
-  const key = `${size}|${columns.map((c) => `${c.head}:${c.x}:${c.fromRight}:${c.max}`).join(",")}`;
+  const key = `${size}|${left}|${columns.map((c) => `${c.head}:${c.max}`).join(",")}`;
   const seen = MIN_WIDTH_CACHE.get(key);
   if (seen !== undefined) return seen;
-  /* Searched through `colFrame` itself rather than derived in closed form, and the closed forms are
-     why. "Deepest `fromRight` plus the first column's floor" answered 425 and still drew `CALL:0`,
-     because a column's budget is its box less its own pad and the pad of an `x` column facing a
-     `fromRight` one grows with the window -- so the reserve owes a figure that is not a property of
-     the table alone. A closed form has to restate the budget's own rule and the two then drift;
-     this asks it.
-     The result is memoised on the table and the size, because `SEAM_PANE.lo` reads it per frame
-     resolution and the answer is a property of the table rather than of the box. */
+  /* Searched through `colFrame` itself rather than derived in closed form. A closed form has to
+     restate the budget's own rule -- the monotonic floor, the per-column cap and the cascade -- and
+     the two then drift; this asks it. An earlier closed form answered 425 for `syscount` and still
+     drew `CALL:0`.
+     The result is memoised on the table, the size and the inset, because `SEAM_PANE.lo` reads it
+     per frame resolution and the answer is a property of the table rather than of the box. */
   const frameFor = (w) => {
-    const { div } = colLayout(columns, w, size, NO_OFFSETS);
+    const { div } = colLayout(columns, w, size, NO_OFFSETS, left);
     return columns.slice(1).map((c, i) => ({ id: `col:${c.head}`, pos: div[i + 1] }));
   };
-  const fits = (w) => colFrame(columns, frameFor(w), w, size)
+  const fits = (w) => colFrame(columns, frameFor(w), w, size, left)
     .every((b2, i) => b2.chars >= legibleCharsOf(columns[i]));
   let lo = 1;
   let hi = 64;
@@ -842,15 +705,14 @@ export function selfTest() {
     }
   }
   /* The boxes are a partition of the table, which is what makes an overlap inexpressible. Asserted
-     over a table carrying all four adjacencies -- right beside right, right beside left, left
-     beside left and left beside right -- because the resting division is derived per adjacency and
-     a rule that got one of them wrong would publish a box whose ink falls outside it. */
+     over a table whose declared widths differ, because the box is derived from each column's own
+     content and a rule that shared one width across a pair would publish ink outside its box. */
   const mixed = [
-    { head: "A", x: 40, right: true, max: 4 },
-    { head: "B", x: 60, right: true, max: 4 },
-    { head: "C", x: 90, right: false, max: 6 },
-    { head: "D", x: 160, right: false, max: 6 },
-    { head: "E", fromRight: 0, right: true, max: 5 },
+    { head: "A", max: 4 },
+    { head: "B", max: 4 },
+    { head: "C", max: 6 },
+    { head: "D", max: 6 },
+    { head: "E", max: 5 },
   ];
   for (const size of [10, 11, 12, 13]) {
     const { div, pad } = colLayout(mixed, 400, size, NO_OFFSETS);
@@ -863,7 +725,7 @@ export function selfTest() {
     }
     const b = colFrame(mixed, [], 400, size);
     for (let i = 0; i < b.length; i += 1) {
-      const lo = b[i].right ? b[i].at - colInk(b[i].chars, size) : b[i].at;
+      const lo = b[i].at;
       const hiEdge = lo + colInk(b[i].chars, size);
       if (lo < div[i] - 1e-9 || hiEdge > div[i + 1] + 1e-9) {
         fail(`at size ${size} column ${mixed[i].head} draws ${lo.toFixed(1)}..`
@@ -890,15 +752,13 @@ export function selfTest() {
      directions, because a budget that ignored `max` would overrun the op count the row was priced
      for and one that ignored the room would overlap its neighbour. */
   const cols = [
-    { head: "A", x: 0, right: false, max: 4 },
-    { head: "B", x: 300, right: false },
+    { head: "A", max: 4 },
+    { head: "B" },
   ];
   /* The RESTING frame, which an empty row list is: `colFrame` falls back to the resting division
-     for any boundary the frame does not carry. It used to spell `[{ id: "col:B", pos: 300 }]`,
-     and that literal was the old anchor derivation written out by hand -- B's anchor doubling as
-     its box edge, which is true only while a division IS an anchor. Asserting the room against it
-     tested that one derivation rather than the invariant, and the invariant is what is wanted here:
-     a column with no `max` takes whatever room its box has, wherever the box turns out to be. */
+     for any boundary the frame does not carry. A literal row here would be this module's own
+     derivation written out by hand, and the invariant is what is wanted: a column with no `max`
+     takes whatever room its box has, wherever the box turns out to be. */
   const got = colFrame(cols, [], 600, 11);
   if (got[0].chars !== 4) fail(`a capped column took ${got[0].chars} characters, not its max of 4`);
   if (got[1].chars !== colChars(got[1].room, 11)) {
