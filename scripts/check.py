@@ -8005,7 +8005,7 @@ M22_SHAPE = {
 #: button) and the tray icon's click. None of M22's three worlds stops the drive early, so one
 #: constant serves all four phases.
 #:
-#: It was 19 and the right-click is the twentieth (constraint 456). A pin used to be one gesture on
+#: It was 19 and the right-click is the twentieth (constraint 460). A pin used to be one gesture on
 #: a flat `Pin <program>` row; it is now two, because the toggle is an action ON the program's row
 #: and the program has to be right-clicked to offer it.
 M22_GESTURES = 20

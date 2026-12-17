@@ -149,7 +149,18 @@ def check_anchors(authored, override=None):
 #: A citation whose target line has been rewritten since the sentence was written, recorded with
 #: the address it should name. Each row is GUARDED the same way `NOT_AUTHORED` is: if it stops
 #: being suspect the entry refuses itself, so a fixed anchor cannot keep a stale excuse.
-SUSPECT_ANCHORS = {}
+#: Anchors whose cited line is newer than the sentence citing it AND which are right anyway, each
+#: with the reason. A row here is an expiry: `fixed_excuses` reports one that has stopped being
+#: suspect, so an excuse cannot outlive its cause.
+SUSPECT_ANCHORS = {
+    # P18's own evidence list, which QUOTES stale citations found in other documents as examples of
+    # the defect it is about — so the line it names is deliberately the wrong one, and the freshness
+    # arm is reading a quotation rather than a claim. `src/kernel/providerfs.mjs:180` became newer
+    # than the sentence when `bin/xray` was renamed to `bin/strace` (460's slice) and the manifest
+    # rows below it shifted; the sentence is still true about what `docs/DECISIONS.md` says.
+    "docs/PRACTICES.md:476":
+        "P18 quotes a stale anchor as its own evidence, so the cited line is wrong on purpose",
+}
 
 
 def blame_times(path, lines, unreadable):

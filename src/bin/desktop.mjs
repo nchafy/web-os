@@ -133,11 +133,16 @@ const SKEL_LINKS = Object.freeze([
  * A MENU CLICK OPENS A WINDOW PROMPTLY. A saver's whole design is that it does not — it waits out
  * X11's own 600 s first — so it cannot satisfy that contract and must not claim to.
  *
- * What a menu click does instead is run it as `term --run screensaver`, which is the default for
- * everything outside this set. That is also the better answer for a reader: a terminal is a visible
- * receipt that something started, where a silent launch of a program that shows nothing for ten
- * minutes is indistinguishable from a launch that failed. `screensaver -n` at a prompt is the way
- * to see it at once, and `/usr/doc/screensaver.txt` leads with that.
+ * SO IT HAS NO MENU ROW AT ALL, which is a change from what this paragraph said when it was
+ * written: being outside the set used to mean a row reading `screensaver (in a terminal)`, and
+ * constraint 290 now means no row (460 is the slice). The two reasons agree rather than conflict —
+ * a program that cannot promise a window on a click is not an application, and a menu lists
+ * applications — but the consequence moved, so the sentence about `term --run screensaver` is gone
+ * rather than left to read as current.
+ *
+ * NOTHING IS LOST, because a click was never how a reader meets this one. It arms itself on an
+ * idle timer, so the route a reader actually has is the one that matters: `screensaver -n` at a
+ * prompt shows it at once, and `/usr/doc/screensaver.txt` leads with that.
  *
  * TWO SEPARATE BREAKAGES CAME OUT OF ONE ADDITION, and both were named precisely by the gate rather
  * than guessed at. The first was a comment written BETWEEN the elements of the literal below:
