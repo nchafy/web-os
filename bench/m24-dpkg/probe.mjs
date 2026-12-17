@@ -120,7 +120,8 @@ if (control) {
    * refusal clauses MUST hold — that is what shows the positive run is reading the MODE and not a
    * filesystem that accepts everything. */
   const execClause = clauses.find((c) => c.tag === "the exec check accepts it");
-  const userClause = clauses.find((c) => c.tag === "a non-root user can execute the installed file");
+  const userClause = clauses.find(
+    (c) => c.tag === "a non-root user can execute the installed file");
   if (execClause.ok) {
     console.error("CONTROL FAILED: a 0o644 payload was still executable, so the positive run "
       + "proves nothing about the mode");

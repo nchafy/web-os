@@ -3,8 +3,8 @@
 //
 // EVERY CLAUSE GOES THROUGH `sh`, the prompt a reader types at, and not through the installer's
 // own return value. That is the difference between "the installer works" and "a reader can install
-// something": `dpkg` could unpack perfectly into a directory no PATH names, and every clause written
-// against its own account would pass.
+// something": `dpkg` could unpack perfectly into a directory no PATH names, and every clause
+// written against its own account would pass.
 //
 // THE ORDER IS THE PROOF, AND THE CLAUSE BEFORE THE INSTALL IS THE ONE THAT MAKES THE REST MEAN
 // ANYTHING. `usr/bin/hello` is not in `USR_ENTRIES`, so a fresh volume CANNOT run it — and if it

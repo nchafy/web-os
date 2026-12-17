@@ -12,10 +12,11 @@
 // one D40 seeds for the session, so that is the install root, and `dpkg --root=DIR` is the
 // precedent rather than an excuse: installing somewhere other than `/` is a thing dpkg does.
 //
-// THE MODE IS THE PACKAGE'S AND NEVER THIS PROGRAM'S GUESS. `bench/m24-dpkg/probe.mjs` measured that
-// the filesystem needs an execute bit even for root — a 0o600 file is refused exec for uid 0 — so a
-// program's mode is load-bearing, not advisory. Every payload file is chmod'ed to what the archive
-// declared, including on a re-install, because `open`'s mode argument applies only on CREATE.
+// THE MODE IS THE PACKAGE'S AND NEVER THIS PROGRAM'S GUESS. `bench/m24-dpkg/probe.mjs` measured
+// that the filesystem needs an execute bit even for root — a 0o600 file is refused exec for uid 0 —
+// so a program's mode is load-bearing, not advisory. Every payload file is chmod'ed to what the
+// archive declared, including on a re-install, because `open`'s mode argument applies only on
+// CREATE.
 
 import { O_WRONLY, O_CREAT, O_TRUNC, EEXIST, ENOENT } from "/src/abi.mjs";
 
@@ -91,7 +92,8 @@ function readStatus(env, root) {
     // A CORRUPT DATABASE IS NAMED AND NEVER REBUILT. Silently starting a fresh one would forget
     // every installed package's file list, which is exactly what `remove` needs — constraint 28's
     // rule (a bad superblock mounts read-only and reports) at a smaller scale.
-    return { errno: 0, path, why: `${path}: ${e instanceof env.deb.DebError ? e.code : e.message}` };
+    const code = e instanceof env.deb.DebError ? e.code : e.message;
+    return { errno: 0, path, why: `${path}: ${code}` };
   }
 }
 
@@ -194,7 +196,8 @@ function doRemove(env, root, name) {
     const r = env.fs.unlink(`${root}/${rel}`);
     /* A FILE A READER ALREADY DELETED IS NOT AN ERROR, and anything else is KEPT IN THE RECORD.
      * A remove that forgot a path it could not unlink would leave a file nothing owns and nothing
-     * can find again — so the stanza survives with the paths that refused, and the reader is told. */
+     * can find again — so the stanza survives with the paths that refused, and the reader is
+     * told. */
     if (r === -ENOENT) { gone += 1; continue; }
     if (r < 0) { std.complainErrno(env, NAME, `${root}/${rel}`, r); kept.push(rel); continue; }
     gone += 1;
@@ -206,7 +209,8 @@ function doRemove(env, root, name) {
   const wrote = writeStatus(env, root, stanzas);
   if (wrote < 0) return std.complainErrno(env, NAME, db.path, wrote);
   std.say(env, kept.length
-    ? `removed ${gone} file(s) of ${name}; ${kept.length} could not be removed and are still recorded\n`
+    ? `removed ${gone} file(s) of ${name}; ${kept.length} could not be removed `
+      + "and are still recorded\n"
     : `removed ${name} (${gone} file(s))\n`);
   return kept.length ? 1 : 0;
 }
