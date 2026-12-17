@@ -9,7 +9,9 @@
 // (constraint 41); this file refuses to be the indirect one. Outbound only — nothing here listens.
 
 import { FsError } from "../fs/vfs.mjs";
-import { BUILD_MANIFEST, NAME_MAX, parseBuildManifest, statusMeansNoManifest } from "../abi.mjs";
+import {
+  BUILD_MANIFEST, EDIT_PREFIX, NAME_MAX, parseBuildManifest, statusMeansNoManifest,
+} from "../abi.mjs";
 
 /**
  * The committed provider table: id, URL template, range strategy, maximum object size, auth mode
@@ -668,6 +670,112 @@ export const BUILD = Object.freeze({
  * one a reader was told about. `selfTestProviders` asserts the inequality at module load.
  */
 export const READ_CEILING = 8 * 1024 * 1024;
+
+/* `EDIT_PREFIX` is `src/abi.mjs`'s, re-exported so this module stays the one import for everything
+ * about talking to a provider. Its home is the ABI because `scripts/serve.py` parses it too. */
+export { EDIT_PREFIX };
+
+/**
+ * THE ONE PROVIDER EDIT MODE MAY WRITE TO, and it is not a preference.
+ *
+ * `local` is the page's own origin and its template is RELATIVE, so a PUT cannot name another host
+ * (`urlFor`'s `checkPath` refuses a scheme and an authority, and the template has no `{host}`). A
+ * remote row is a public CDN: a write aimed at one either 405s or, far worse, is a request this
+ * project had no business sending. Enforced by `editUrlFor`, not by its callers.
+ */
+export const EDIT_PROVIDER = "local";
+
+/** The URL a row's bytes are written to, through the SAME path guard as a read.
+ *
+ *  `checkPath` already refuses a scheme, an authority, `%`, `\`, a query and every spelling of
+ *  `..` — so the write URL cannot be steered off the origin or out of the tree, and edit mode adds
+ *  no second path parser to keep in agreement with that one. */
+export function editUrlFor(id, path) {
+  if (id !== EDIT_PROVIDER) {
+    throw new FsError("EACCES", path,
+      `edit mode writes only to ${EDIT_PROVIDER}, never to ${JSON.stringify(id)}`);
+  }
+  // `urlFor` validates and strips the leading slash; the prefix goes in front of what it returns.
+  return EDIT_PREFIX.replace(/\/$/, "") + urlFor(id, path);
+}
+
+/**
+ * Ask the origin whether edit mode exists. `null` when it does not, and that is the ONLY other
+ * answer: a published bundle has no such handler and 404s, which is the deployed origin's free and
+ * correct refusal (`bench/m30-endpoint/probe.py` asserts it stays one).
+ *
+ * THE ORIGIN'S ANSWER AND NEVER THE READER'S CHOICE. `check_landing` asserts the landing page
+ * carries no query parameter, so a mode cannot be selected by URL; discovering the capability from
+ * the server is what lets edit mode exist at all without adding the one thing that check forbids.
+ *
+ * REFUSES ANYTHING IT CANNOT READ, rather than defaulting to "on": a 200 whose body is not the
+ * document this names is a host answering a fallback page for an unmatched path, which `local`'s
+ * own row records as the case its capability probe can no longer detect.
+ */
+export async function probeEdit({ id = EDIT_PROVIDER, fetchImpl = fetch } = {}) {
+  if (id !== EDIT_PROVIDER) return null;
+  let res;
+  try {
+    res = await fetchImpl(EDIT_PREFIX, { method: "GET", cache: "no-store" });
+  } catch {
+    // Unreachable is NOT an error here. The probe's whole job is to answer "is there a write
+    // endpoint", and "the request failed" and "there is none" lead to the same read-only mount.
+    return null;
+  }
+  if (!res || res.status !== 200) return null;
+  let doc;
+  try {
+    doc = await res.json();
+  } catch {
+    return null;
+  }
+  if (!doc || doc.edit !== true || doc.prefix !== EDIT_PREFIX || !Array.isArray(doc.paths)) {
+    return null;
+  }
+  // The set the SERVER will accept, so a row the manifest holds and the server refuses is known
+  // before a reader edits it rather than at the save that fails.
+  return Object.freeze({ prefix: doc.prefix, paths: Object.freeze(new Set(doc.paths)) });
+}
+
+/**
+ * Write one object's whole bytes back to the origin. Resolves `{ ok: true }`, or `{ ok: false,
+ * why }` naming what refused — NEVER a bare throw and never a silent success.
+ *
+ * WHOLE-OBJECT AND NOT A RANGE. A ranged write would need the server to hold a partial file and
+ * the mount to know which bytes are dirty; the tree already holds every object whole in memory
+ * (`/usr` costs its whole size, per this module's header), so the whole object IS the smallest
+ * honest unit and `READ_CEILING` already bounds it.
+ */
+export async function writeObject({ id = EDIT_PROVIDER, path, bytes, fetchImpl = fetch } = {}) {
+  if (bytes.length > READ_CEILING) {
+    // Refused HERE and not at the origin, so the message names the ceiling the next MOUNT will
+    // apply. A file accepted now and truncated at the next boot is the save that disappears.
+    return { ok: false, why: `${bytes.length} B is over READ_CEILING (${READ_CEILING} B)` };
+  }
+  let url;
+  try {
+    url = editUrlFor(id, path);
+  } catch (error) {
+    return { ok: false, why: (error && error.message) || String(error) };
+  }
+  let res;
+  try {
+    res = await fetchImpl(url, {
+      method: "PUT",
+      // `bytes` is a view on the tree's own buffer, so a slice is taken: `fetch` may read the body
+      // asynchronously and a later write to the same row would otherwise change it mid-flight.
+      body: bytes.slice(),
+      headers: { "Content-Type": "application/octet-stream" },
+      cache: "no-store",
+    });
+  } catch (error) {
+    return { ok: false, why: `PUT ${url} did not complete: ${(error && error.message) || error}` };
+  }
+  if (res.status !== 204) {
+    return { ok: false, why: `PUT ${url} answered ${res.status}` };
+  }
+  return { ok: true };
+}
 
 /* `READ_CEILING` is the bytes a mount keeps from one object and `maxObject` the request a provider
  * will be asked for, so the first must be reachable through every one of the second. A ceiling at

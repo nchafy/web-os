@@ -44,11 +44,6 @@ ISOLATION_HEADERS = (
 #: named the file would be a second copy of a constant the kernel owns.
 PROCESS_REALM_PREFIX = "/src/libos/"
 
-#: Where edit mode answers. `GET` is the capability probe the kernel reads at boot and `PUT` is the
-#: write; nothing else is served from under it. A PREFIX THAT IS NOT A REAL DIRECTORY, so no tree
-#: this server might be pointed at can shadow it and no file lands under it by accident.
-EDIT_PREFIX = "/edit/"
-
 #: The ONE answer to "which files may edit mode write". Derived from `publish.py`'s `provider_rows`,
 #: which parses every `path:` row out of `src/kernel/providerfs.mjs` and REFUSES an empty parse —
 #: so this is the same list the published manifest is built from, and a file that is not part of
@@ -131,6 +126,12 @@ def abi_const(name: str) -> str:
 #: across two launches — constraint 359's mixed read with every clause green. Spelled relative, as
 #: a request path arrives.
 BUILD_MANIFEST_PATH = abi_const("BUILD_MANIFEST").lstrip("/")
+
+#: Where edit mode answers: `GET` is the kernel's capability probe and `PUT <prefix><provider path>`
+#: is the write. DERIVED through `abi_const` for `BUILD_MANIFEST_PATH`'s reason, and this pair goes
+#: stale in the worst direction of all of them — a server answering a prefix the kernel does not
+#: probe mounts `/usr` read-only and loses every save, with no error on either side.
+EDIT_PREFIX = abi_const("EDIT_PREFIX")
 
 #: WHERE THE STORAGE FLAG LIVES IN A PUBLISHED BUNDLE, and the one definition of that path.
 #:
