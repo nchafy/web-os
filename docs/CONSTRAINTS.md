@@ -7367,37 +7367,6 @@ and
     beside `doom` at `100%` / `1 1 auto`. A rule that pinned everything or nothing satisfies the
     first two and fails the third. `--control no-pin` is the tree as it shipped and moves exactly
     those three.
-454. **A flat list of "Pin cat", "Pin editor", "Pin files" … is fourteen verbs about other rows, and
-    the row they are about is the one a reader right-clicks.** The pin toggles were published flat
-    into the start menu, one per pinnable program, and the reason recorded in `src/bin/desktop.mjs`
-    was real: `win_menu` has no submenu, and nothing in this ABI lets a PROCESS raise a menu over a
-    start-menu row — that row is the shell's DOM and a program never hears it was hovered (D39).
-    **What that argument missed is that the process does not have to raise it.** The rows are
-    already published and the page already holds them, so the page can draw them on a right-click
-    without learning anything new. `WIT_OWNER` is the field that says which row an action belongs
-    to: the toggle keeps `WITEM_MENU`, so its index still validates against the published list, and
-    the owner moves only WHERE the shell draws it. The activation is the same `WITEM_MENU` index an
-    inline row would have sent, so no second way to start a program was added and D39's seam did not
-    move — the rows are still the process's and the drawing is still the page's.
-    **The flag was NOT reused, and that is the load-bearing half.** `WEV_ITEM`'s `where` of
-    `WITEM_CONTEXT` indexes the rows of an OPEN `win_menu` and not the published list — two lists in
-    the kernel, which `src/wm/taskbar.mjs`'s `openContextMenu` says in as many words — so an owned
-    row reporting `WITEM_CONTEXT` would be an index into the wrong one, which is a row that launches
-    whatever happens to sit at that index.
-    **`openRowActions` MUST NOT be merged with `openContextMenu`**: one draws `items` and answers
-    `WITEM_MENU`, the other draws a menu's own rows and answers `WITEM_CONTEXT`, and one renderer
-    over both needs a parameter telling the cases apart. The gesture has the four spellings every
-    context gesture in this shell already has — the right button's PRESS (Windows 7's timing),
-    `contextmenu` refused so that one gesture does not open two menus (279), Shift+F10 and the Menu
-    key, and a long press (373).
-    **It replaces the start menu rather than nesting inside it**, which is where this departs from
-    Windows 7, and the reason is this shell's own: there is ONE popup element, reused by the jump
-    list, the window list and the start menu, and a second would be a second dismissal path to keep
-    in step.
-    **Measured** by `www/m22.html`'s pin proof, which right-clicks the program row and asserts the
-    popup it opened is `row-actions` and that the pin row's index is NOT the program row's — a
-    clause that would pass over a shell drawing the owner instead of the action.
-
 454. **A program whose only interface is its manual page has controls a reader cannot check, and a
     pause menu for it MUST pause — which vanilla Doom's does not — because the page that reads the
     keys is the page that takes them.** `src/bin/doom.mjs` carried every binding in
@@ -7641,3 +7610,34 @@ and
     really had nothing to show on the reader's own machine, and `report.splash.phases` is the order
     it went through — so a boot that hung is a splash stopped at a named phase rather than a timeout
     with no reason, which is `CLAUDE.md`'s harness-honesty rule applied to the product's own screen.
+460. **A flat list of "Pin cat", "Pin editor", "Pin files" … is fourteen verbs about other rows, and
+    the row they are about is the one a reader right-clicks.** The pin toggles were published flat
+    into the start menu, one per pinnable program, and the reason recorded in `src/bin/desktop.mjs`
+    was real: `win_menu` has no submenu, and nothing in this ABI lets a PROCESS raise a menu over a
+    start-menu row — that row is the shell's DOM and a program never hears it was hovered (D39).
+    **What that argument missed is that the process does not have to raise it.** The rows are
+    already published and the page already holds them, so the page can draw them on a right-click
+    without learning anything new. `WIT_OWNER` is the field that says which row an action belongs
+    to: the toggle keeps `WITEM_MENU`, so its index still validates against the published list, and
+    the owner moves only WHERE the shell draws it. The activation is the same `WITEM_MENU` index an
+    inline row would have sent, so no second way to start a program was added and D39's seam did not
+    move — the rows are still the process's and the drawing is still the page's.
+    **The flag was NOT reused, and that is the load-bearing half.** `WEV_ITEM`'s `where` of
+    `WITEM_CONTEXT` indexes the rows of an OPEN `win_menu` and not the published list — two lists in
+    the kernel, which `src/wm/taskbar.mjs`'s `openContextMenu` says in as many words — so an owned
+    row reporting `WITEM_CONTEXT` would be an index into the wrong one, which is a row that launches
+    whatever happens to sit at that index.
+    **`openRowActions` MUST NOT be merged with `openContextMenu`**: one draws `items` and answers
+    `WITEM_MENU`, the other draws a menu's own rows and answers `WITEM_CONTEXT`, and one renderer
+    over both needs a parameter telling the cases apart. The gesture has the four spellings every
+    context gesture in this shell already has — the right button's PRESS (Windows 7's timing),
+    `contextmenu` refused so that one gesture does not open two menus (279), Shift+F10 and the Menu
+    key, and a long press (373).
+    **It replaces the start menu rather than nesting inside it**, which is where this departs from
+    Windows 7, and the reason is this shell's own: there is ONE popup element, reused by the jump
+    list, the window list and the start menu, and a second would be a second dismissal path to keep
+    in step.
+    **Measured** by `www/m22.html`'s pin proof, which right-clicks the program row and asserts the
+    popup it opened is `row-actions` and that the pin row's index is NOT the program row's — a
+    clause that would pass over a shell drawing the owner instead of the action.
+

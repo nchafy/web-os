@@ -5888,7 +5888,7 @@ def _landing_launcher_stale(source: pathlib.Path) -> pathlib.Path:
 #: puts all 45 programs in `/usr/bin` back in the start menu, 30 of which own no window.
 #:
 #: IT IS A Single line because A Longer needle went stale and the fixture caught it. The first
-#: version spanned the guard and the whole `rows.push`, and the pin-toggle slice (454) inserted a
+#: version spanned the guard and the whole `rows.push`, and the pin-toggle slice (460) inserted a
 #: comment and a `menuRowOf.set` between them — so it matched 0 and `--negative menu-cluttered`
 #: exited 4 with "it would have patched the wrong thing or nothing at all" rather than scoring a
 #: world it had not built. A one-line anchor has nothing to drift around.
@@ -8005,7 +8005,7 @@ M22_SHAPE = {
 #: button) and the tray icon's click. None of M22's three worlds stops the drive early, so one
 #: constant serves all four phases.
 #:
-#: IT WAS 19 AND THE RIGHT-CLICK IS THE TWENTIETH (constraint 454). A pin used to be one gesture on
+#: IT WAS 19 AND THE RIGHT-CLICK IS THE TWENTIETH (constraint 456). A pin used to be one gesture on
 #: a flat `Pin <program>` row; it is now two, because the toggle is an action ON the program's row
 #: and the program has to be right-clicked to offer it.
 M22_GESTURES = 20
