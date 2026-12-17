@@ -89,6 +89,10 @@ scripts/
   mkicons.py      the icon artwork; the PNGs are its output. --check is the drift gate, AND
                   `art_coverage` — the id-to-PNG gate, since the drift half is keyed by NAME
                   and so cannot see a renumber (452)
+  mkpdf.py        the shipped sample document; src/share/sample.pdf is its output and `--check` is
+                  the drift gate. What the document CONTAINS is part of the measurement, so the
+                  figures `bench/pdf/probe.mjs` asserts come from this script and never from a
+                  reading taken off the parse
   trimwad.mjs     the shipped Doom WAD; it DERIVES src/share/doom/doom1.wad from Freedoom's
                   IWAD of 27.46 MB, keeping episode one. `--check` is the byte drift gate. `.mjs`
                   in an otherwise all-Python scripts/ because it must agree with the engine
@@ -132,6 +136,12 @@ src/
   bin/            the programs in /usr/bin, one file each. `true.mjs` states the program contract
     desktop.mjs   the shell's contents as a process: it publishes the `WITEM_*` rows
     files.mjs     the file manager, and the one icon-grid arithmetic (`FILES_METRICS`)
+    pdfview.mjs   a window over `src/views/pdf.mjs`: the page shown, the zoom, the scroll, the
+                  rotation, and a status band that COUNTS what the page holds and this program
+                  could not draw. The glyphs are the shell's two typefaces and never the
+                  document's, there being no path op and no rasterizer — so the band naming what
+                  is missing is the feature, not a caveat. `--text` writes the words to stdout,
+                  which is the reading no surface is involved in
     color-scheme.mjs  the ONE writer of the appearance setting, and the one broadcaster of it: it
                   writes `~/.config/color-scheme` and then walks `/proc` raising `SIGUSR1`, there
                   being no `kill(-1)` here. Every switch spawns it (449)
@@ -208,6 +218,16 @@ src/
                   definition for four views: the line, the grab zone wider than the line, a floor
                   under each section, and the stored displacement. `debugfs` declares none — it is
                   one table, and a grip on a one-section window would be a control that does nothing
+    pdf.mjs       a PDF, read far enough to put a page on a screen with no glyph outlines: the
+                  object model, the filters including its own inflate, the cross-reference table
+                  and stream, object streams, the page tree, the fonts and their encodings, the
+                  content-stream interpreter, and the layout from points to surface pixels. The
+                  one view that is not an observability window, and it is a view for this
+                  directory's other property: it holds no capability, so `bench/pdf/probe.mjs`
+                  drives all of it under plain node. A parse this size inside `src/bin/pdfview.mjs`
+                  would be unreachable from any probe. Its module scope is tables and function
+                  declarations only — the Huffman tables are built on first use, in `fixedTables`,
+                  and not at load
     columns.mjs   a column boundary, which IS a seam: it declares no drag machinery of its own and
                   builds `seams.mjs`' rows instead. One definition for three views of the boundary,
                   its own grab zone, the character budget a drag leaves a column, and the clip
@@ -435,6 +455,7 @@ time says nothing about a reader who later docks a keyboard (370) |
 | What `/proc/idle` says, and its grammar | `formatIdleText`/`parseIdleText` + `IDLE_PATH` in `src/abi.mjs`, declared inverses asserted at module load, with `idleText` in `src/kernel/procfs.mjs` as the writer and `src/bin/screensaver.mjs` as the reader. **In the ABI for `parseSchemeText`'s reason** — two readers on two sides of the boundary, and this is the one module both may import; `src/bin/debugfs.mjs` carries a `parseKeyed` of its own for `/proc/fsstat`, which is the copy this avoids being a third of. **A missing key is a refusal and never a zero**: a reader that defaulted `idlems` to 0 would hold a desktop awake for ever over bytes it failed to parse, and the screen simply never blanks. `ctx.wins ?` and not `ctx.wins()` — `SynthFS.listRel` calls `lookup` on every child, so a bare `ls /proc` renders this file and `bench/fs-observe/probe.mjs` builds a ctx with no window manager at all |
 | What the screen-saver role means, and who enforces it | `WROLE_SCREENSAVER` in `src/abi.mjs`; the kernel's half is `setRole`, `setState`, `screensaver()` and `#pinScreensaver` in `src/kernel/wins.mjs`; the geometry is **one word** in `Win.boxForState` (`src/wm/window.mjs`) — `this.surface()` and not the work area, which is the whole difference from `WST_MAX` (458); the z-index over the taskbar and an open start menu is `.is-screensaver` in `src/wm/aero.mjs`, because that chrome is the page's and the kernel does not order it. **Unique, un-owned, un-minimizable, pinned to the end of the stack.** Two savers would not LOOK like a defect, which is why -EBUSY matters more here than for the desktop: both are full-screen opaque frames and the lower one would repaint a surface nobody sees. **The pin is reachable without a reader** — `win_raise` and `win_create` are syscalls — and the raise is GRANTED rather than refused. **Nothing was added to the taskbar, Alt+Tab or `appFrames`**: `inWindowList` is an inclusion list (`role === WROLE_NORMAL`), so the new role is excluded by construction |
 | What covers the boot's blank gap, and what it must never cover | `#splash` + `splashOn`/`splashPhase`/`splashOff` and `report.splash` in `www/index.html`. Raised only AFTER `requireIsolation` returns true and taken down by three paths — after `stageDesktop`, by the `catch` before the panel reopens, and by `alertReader` (459). `hidden` is in the MARKUP, so a page whose module fails to parse shows the preflight table instead. `position: fixed` and not a flex item, or it would take height from `#desktop`, which the taskbar reserves out of. The duration is `report.splash.ms`, measured per load, and is deliberately not a figure in any document |
+| What a PDF says, and what this system cannot read in one | `src/views/pdf.mjs`, with `src/bin/pdfview.mjs` the only window over it. The parse is one place: the filters (`flateDecode`, `lzwDecode`, `asciiHexDecode`, `ascii85Decode`, `runLengthDecode`, `unpredict`), the object model (`Parser`, `Name`, `Ref`, `PdfStream`), the file (`parseDocument`, `PdfDocument.resolve`/`object`/`scan`), the page (`readPage`, `mediaBoxOf`, `contentOf`, `runContent`) and the layout (`fitPage`, `layoutPage`, `textLines`). **The glyphs drawn are this system's and never the document's**, the outlines being in embedded font programs the display list has no op for, so what the parse owes a reader is a COUNT of everything it could not draw: `dropped` per cause, `substituted`, `unmapped`, `invisible`, and `culled` on a layout. **A composite font with no `ToUnicode` names no characters at all** — `blind` — so its runs are drawn as bars of exactly the width its own `/W` gives and never as letters inferred from a glyph index; the invented-letter world is `--control blind-font-invents-letters` and it put 484 plausible characters on one real page. **The ceiling on `inflateRaw` is not a precaution**: encrypted bytes are noise a deflate decoder accepts and expands without end, measured at a 4,831,838,208 byte allocation on a real file, so `decodeStream` refuses an encrypted document before a filter sees it AND the decoder is bounded, two guards neither of which implies the other. `route` says whether the cross-reference table was read or the file was scanned, and a probe asserts `scanned !== true` rather than the route alone, because `object` falls back to the scan and a broken table otherwise opens a document that looks correct. `bench/pdf/probe.mjs` is the gate, with seven controls each declaring the clause subset it moves, and `scripts/mkpdf.py` owns every figure it asserts about the shipped document |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Addresses, not arguments. Re-grep before trusting any
@@ -1207,6 +1228,7 @@ scripts/check_practices.py --prove-failure   # ...and it MUST catch the five bad
                                      # whether the linter said anything at all (P16)
 scripts/fsfuzz.py                    # the fs codecs under node + 10k torn journals. No browser
 scripts/mkicons.py                   # write the icons; --check is the drift gate
+scripts/mkpdf.py                     # write the sample document; --check is the drift gate
 scripts/bidi.py                      # Firefox with real trusted input, and its own self-test
 
 node bench/m7-win/probe.mjs          # the window table and one window, under node
@@ -1396,6 +1418,29 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/wchan/probe.mjs --
                                      # a pipe, and nothing saying which or who holds the other end.
                                      # `gentle-double`, `assume-enter` and `scan-truncated` are the
                                      # other three, each declaring the clause subset it moves
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/probe.mjs
+                                     # can a PDF be read with no font rasterizer, and does it say
+                                     # what it could not read? 47 clauses over the real
+                                     # `src/views/pdf.mjs` under plain node. Two corpora: the
+                                     # shipped `src/share/sample.pdf`, whose every figure is
+                                     # `scripts/mkpdf.py`'s, and in-memory fixtures for the three
+                                     # structures that cannot be written legibly by hand -- a
+                                     # cross-reference STREAM with a PNG predictor, an OBJECT
+                                     # stream, and a subset font with a `ToUnicode` CMap. The
+                                     # inflate is scored by round-tripping what `node:zlib`
+                                     # compressed, an INDEPENDENT encoder being the strongest
+                                     # check available on a decoder
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/probe.mjs --controls
+                                     # ...the seven controls and the clause subset each declares.
+                                     # Four are defects this tree really shipped, found by reading
+                                     # real documents and not by inspection. `no-png-predictor` is
+                                     # the sharpest: it made the table clause fail only once that
+                                     # clause asserted the SCAN was never needed, `object` having
+                                     # a scan fallback that opens a document over a table pointing
+                                     # nowhere. `no-inflate-ceiling` RAISES the limit rather than
+                                     # deleting the guard, because deleting it alone spins forever
+                                     # at the allocation cap and a control that hangs reports
+                                     # nothing
 node bench/m3-provider/probe.mjs     # the provider mount: reads six at a time, names the
                                      # lowest-indexed failure (350), and retries a transport
                                      # blip without masking a row the provider lacks (357)

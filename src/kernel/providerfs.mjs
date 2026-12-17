@@ -119,6 +119,11 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/control", path: "src/bin/control.mjs" }),
   Object.freeze({ name: "bin/files", path: "src/bin/files.mjs" }),
   Object.freeze({ name: "bin/imgview", path: "src/bin/imgview.mjs" }),
+  /* The PDF reader. Beside `imgview` because it is the same shape -- a window over a file the
+   * shell's association opens (`OPENS_FILES` in `src/libos/std.mjs`) -- and the parse it draws is
+   * `src/views/pdf.mjs`, named in `src/kernel/exec.mjs`'s allowlist rather than carried inside the
+   * program, so `bench/pdf/probe.mjs` can score it under plain node. */
+  Object.freeze({ name: "bin/pdfview", path: "src/bin/pdfview.mjs" }),
   Object.freeze({ name: "bin/desktop", path: "src/bin/desktop.mjs" }),
   Object.freeze({ name: "bin/fbtest", path: "src/bin/fbtest.mjs" }),
   Object.freeze({ name: "bin/man", path: "src/bin/man.mjs" }),
@@ -131,6 +136,21 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
+  /* The one PDF this tree ships, and the document `pdfview` opens when it is given no operand.
+   *
+   * A FILE UNDER `share/` AND NOT A NEW TOP-LEVEL DIRECTORY, which is a departure from this
+   * block's own rule above and is argued rather than assumed. The rule exists because a row added
+   * under `/usr/share` SHIFTS that directory's listing, and two checks sample it by position --
+   * `www/m10.html` drags a file out by NAME and `www/m23.html` reads a thumbnail by CELL INDEX.
+   * Directories sort first and then files sort by name, so the four directories and `logo.png`,
+   * `logo.rgba` and `readme.txt` all sort BEFORE `sample.pdf`: this row lands last and moves no
+   * existing index. A new DIRECTORY would have sorted above all three files and moved every one of
+   * them, which is exactly what `/usr/share/doom` did to `logo.rgba` (index 2 to 3, D44).
+   *
+   * `scripts/mkpdf.py` derives it and `--check` is the drift gate, for the reason the icons and
+   * the WAD have one: a committed binary has no diff, and what this document CONTAINS is part of
+   * what `bench/pdf/probe.mjs` asserts. */
+  Object.freeze({ name: "share/sample.pdf", path: "src/share/sample.pdf", mode: DATA_MODE }),
   /* Maps, not pictures, so it is `share/` and not `icons/`: `scripts/trimwad.mjs` derives it from
    * the full Freedoom IWAD and `src/bin/doom.mjs` is its one reader. Freedoom and not id's data,
    * which was never freely licensed (386); `src/share/doom/PROVENANCE.txt` carries the sha256 of
@@ -277,6 +297,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/fbtest.txt", path: "src/doc/fbtest.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/doom.txt", path: "src/doc/doom.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/imgview.txt", path: "src/doc/imgview.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/pdfview.txt", path: "src/doc/pdfview.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/paint.txt", path: "src/doc/paint.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/dpkg.txt", path: "src/doc/dpkg.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/sh.txt", path: "src/doc/sh.txt", mode: DATA_MODE }),

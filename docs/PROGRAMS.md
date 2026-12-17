@@ -18,9 +18,16 @@ the smallest file that has it.
 
 ## 2. One import, and what that costs (41, M6)
 
-`PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is `["/src/abi.mjs"]`. A specifier outside that list is
-refused with `-ENOEXEC`, so **a program is one file**. There is no library layer available to it and
-no second program's exported table, however tempting the row.
+`PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is `/src/abi.mjs` plus the named view modules under
+`/src/views/`. A specifier outside that list is refused with `-ENOEXEC`, so **a program is one file
+plus whatever that list names**. There is no library layer available to it and no second program's
+exported table, however tempting the row.
+
+**The list is read by equality on the exact specifier, and `/src/views/` is not a prefix in it.**
+One entry per file, each a reviewed decision; "a view may be named there" does not make
+`src/views/` a directory a program may import from. A view qualifies by holding no capability — it
+imports `/src/abi.mjs` and other views, performs no I/O and closes over nothing — which is a
+property of a reviewable file and not of a path.
 
 Three consequences a large program meets in order:
 
