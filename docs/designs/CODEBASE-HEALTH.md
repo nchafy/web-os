@@ -610,6 +610,63 @@ ls-config`, and `jscpd`.
 
 ---
 
+## Owed: a plan for a health dashboard inside the operating system
+
+**This is a task to produce a plan, not a plan.** Nothing below is scheduled, and no move above
+depends on it. It is written down because the moment the eight moves land, every number in the
+scoreboard is produced by a command and nothing keeps a history of them — so the question "is this
+getting better or worse" has no answer on any particular day.
+
+The ask: the status of the codebase over time, as a dashboard a reader opens in the operating
+system itself, beside `top` and `xray`.
+
+### What the plan must resolve
+
+1. **Where the history comes from.** A browser has no git. A time series therefore has to be a file
+   somebody generated, and the only honest generator is the harness that already prints each
+   number. One line per commit is the obvious shape. **This is the one place in this document where
+   append-only is right**, and the reason Move 4 rejects it for prose does not transfer: a metrics
+   row has a schema, is never re-read as an explanation of how something works, and cannot be
+   matched by an agent searching for behaviour.
+2. **How the file reaches `/usr`.** `USR_ENTRIES` in `src/kernel/providerfs.mjs` takes a
+   `{ name, path }` row and mounts a repository file into the filesystem, which is the mechanism and
+   needs no new capability. The alternative precedent is `buildconf_text()` in `scripts/publish.py`,
+   which generates a file at assembly time that the repository does not contain. **The plan must
+   choose, and the choice is about whether a developer's tree shows history or only a published
+   build does.**
+3. **Whether it is one program or a page.** A program in `src/bin/` is one file that may import
+   only `/src/abi.mjs`, reaches the system only by syscall, and draws by sending a display list. A
+   proof page under `www/` has none of those limits and is also not the product. The ask says
+   inside the operating system, so it is a program, and the plan inherits every constraint in
+   `docs/PROGRAMS.md`.
+4. **What it draws.** `DL_LINE` exists — `a0..a3` are two endpoints, `a4` the colour, `a5` the
+   width — so a time series is drawable as a run of segments and the dashboard is not forced into
+   bars. `DL_TEXT`, `DL_FILL_RECT`, `DL_STROKE_RECT` and `DL_CLIP` cover the rest. What the plan must price is the op
+   budget: a batch is bounded by `DL_MAX_OPS`, derived from `MAX_INLINE`, so the number of points
+   on screen has a ceiling that must be measured rather than assumed. `src/bin/top.mjs` already
+   prices a live sampler and `src/bin/xray.mjs` a frozen history stepped one record at a time;
+   **this is shaped like `xray`, not like `top`** — the subject is a past that does not change, not
+   a present that does.
+5. **How it avoids becoming a second source of truth.** The scoreboard in this document and the
+   dashboard would otherwise be two renderers of one fact, which is the failure this repository
+   names first. The dashboard reads the generated file; so does anything quoting a number. Neither
+   derives from the other.
+
+### What would make the resulting plan acceptable
+
+The same bar as the eight moves: steps, a **done when**, and a negative control. The control is the
+hard part and the plan must name it, because a dashboard is the exact artifact that cannot be
+checked by looking at it — an inert chart and a live one are the same picture, which is the rule
+`CLAUDE.md` already states about a window manager. A plausible shape is a fixture history with a
+known inflection, asserted through `Surface.report()`'s own record of what was drawn rather than
+through a screenshot.
+
+**Not in scope for that plan:** making any of these numbers a gate. A gate blocks a commit; this
+answers a question about a trend. Conflating them turns a trend line into a limit, and a limit that
+can be raised is the artifact Move 2 deletes.
+
+---
+
 ## Next action
 
 Install the runner and watch it reject something on purpose:
