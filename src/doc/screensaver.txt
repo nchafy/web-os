@@ -146,10 +146,10 @@ it.
 
 KEYS
 
-  any key          dismisses it, wherever the keyboard focus is
-  any click        dismisses it
-  any wheel        dismisses it
-  moving the mouse dismisses it, if it actually moves
+  any key            dismisses it, wherever the keyboard focus is
+  any click          dismisses it
+  any wheel          dismisses it
+  moving the mouse   dismisses it, if it actually moves
 
 
 OPTIONS

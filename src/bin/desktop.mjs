@@ -119,16 +119,30 @@ const SKEL_LINKS = Object.freeze([
  * reader came for. `doom` is listed because its window is the whole of it — its stdout is an
  * account written at exit, and a terminal in front of the frame is in the way.
  */
+/* `screensaver` is deliberately NOT in the set below, and the check is what settled it.
+ *
+ * The membership reads like "does this program draw its own window", and a screen saver does — so
+ * it was added. `scripts/check.py`'s `landing` then clicked its menu row and waited, and the row
+ * came back `opened: false`: the set's real contract is the one that check enforces, which is that
+ * A MENU CLICK OPENS A WINDOW PROMPTLY. A saver's whole design is that it does not — it waits out
+ * X11's own 600 s first — so it cannot satisfy that contract and must not claim to.
+ *
+ * What a menu click does instead is run it as `term --run screensaver`, which is the default for
+ * everything outside this set. That is also the better answer for a reader: a terminal is a visible
+ * receipt that something started, where a silent launch of a program that shows nothing for ten
+ * minutes is indistinguishable from a launch that failed. `screensaver -n` at a prompt is the way
+ * to see it at once, and `/usr/doc/screensaver.txt` leads with that.
+ *
+ * TWO SEPARATE BREAKAGES CAME OUT OF ONE ADDITION, and both were named precisely by the gate rather
+ * than guessed at. The first was a comment written BETWEEN the elements of the literal below:
+ * `landing` parses it to derive the program set and resolves string literals and a short list of
+ * named constants and nothing else, so it reported `which is neither a string literal nor one of
+ * the constants this parser resolves` and turned the whole check BROKEN — refusing rather than
+ * quietly dropping the element it could not read.
+ */
 const OPENS_OWN_WINDOW = new Set([
   "term", "winopen", "files", "imgview", "paint", "editor", "top", "xray",
   "doom", "syscount", "debugfs", "wchan", "arena", CONTROL_PROG, NAME,
-  /* `screensaver` IS HERE EVEN THOUGH IT USUALLY HAS NO WINDOW, and the membership is about where
-   * its OUTPUT goes rather than about whether a frame exists now. Run inside a terminal it would
-   * hold that terminal in the foreground for ten minutes printing nothing, and then draw over it;
-   * run as its own process it sits silent until it is needed, which is what a daemon does. It takes
-   * a window LATER and the kernel gives it the role then — `OPENS_OWN_WINDOW` is the shell's
-   * question, not the kernel's. */
-  "screensaver",
 ]);
 
 /** Programs the menu does not list. ONE ENTRY AND A REASON: a second `desktop` is refused by the
