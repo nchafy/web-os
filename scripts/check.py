@@ -5874,7 +5874,7 @@ def _landing_launcher_stale(source: pathlib.Path) -> pathlib.Path:
 #: about the desktop being up and usable holds. A check carrying a hand-written list of programs
 #: would pass this world, because the list and the page would be wrong together.
 _LAUNCHER_STALE_FAILS = (
-    "the start menu lists every program /usr carries",
+    "the start menu lists every program that draws its own window",
     "every program that draws its own window has a row of its own",
     "and a real click on each one opened its own window",
 )
@@ -6028,7 +6028,8 @@ LANDING_LABELS = (
     # be green over a doc nobody can reach.
     "every program's help file is readable at a real prompt, keys and all",
     "and every help file the tree carries is installed, and names a program",
-    "the start menu lists every program /usr carries",
+    "the start menu lists every program that draws its own window",
+    "and no row for a program that owns no window",
     "every program that draws its own window has a row of its own",
     "and a real click on each one opened its own window",
     "document COOP",

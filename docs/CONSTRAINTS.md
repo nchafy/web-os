@@ -2311,17 +2311,30 @@ are quoted only as ratios at equal area — see 266.
     asserted**: what decides where a double-click lands is the hit test.
     `WIN_ORIGIN_X`/`WIN_ORIGIN_Y` in `src/libos/std.mjs` is the one definition of a corner clear of
     the column — userland's, because the kernel knows nothing about icons (D39).
-290. **A menu row that launches a program with no window does nothing, visibly.** Most of
-    `/usr/bin` writes to stdout and owns nothing, and the start menu lists every program in the
-    directory on purpose, because a menu that hid what a reader can run would disagree with the
-    filesystem. Spawned bare, those rows started a process that wrote to a stdout nobody was
-    showing and exited: 20 of 26 rows appeared broken. So the default is inverted — a row for a
-    program not in `OPENS_OWN_WINDOW` runs it inside a terminal (`term --run <name>`). **It is an
-    allowlist and not a denylist**: a new program gets a terminal until someone says it draws its
-    own window, and the cost of that default being wrong is a spare terminal rather than a row that
-    silently does nothing. `--run` writes to the pty master after the first output, never an exec:
-    the master is the input side, so the line discipline echoes the command and the reader is left
-    at a live prompt.
+290. **A program with no window is not an application, and the start menu lists applications.**
+    Most of `/usr/bin` writes to stdout and owns nothing. Spawned bare from a row, those programs
+    started a process that wrote to a stdout nobody was showing and exited: 20 of 26 rows appeared
+    broken. The first correction inverted the default — a row for a program not in
+    `OPENS_OWN_WINDOW` ran it inside a terminal (`term --run <name>`) — on the argument that a menu
+    hiding what a reader can run would disagree with the filesystem.
+    **That argument is withdrawn, by instruction, 2026-12-16.** It was wrong twice over. It is not
+    what Linux does: a menu is built from desktop entries, *"Information about each application
+    (menu item) is stored in a desktop entry"*
+    (<http://specifications.freedesktop.org/menu/latest/>), and coreutils ships none — which is
+    exactly why no Linux menu carries a row for `ls`. And a row reading `cat (in a terminal)` is not
+    a program a reader was looking for; it is a prompt they could have opened from the one row that
+    is an application. Measured on this tree by `scripts/check.py --only landing`: 30 of the 45
+    programs in `/usr/bin` own no window, so the menu was **44 rows to reach 14 applications**.
+    So the set is the menu's membership test and not a launch strategy: a program outside
+    `OPENS_OWN_WINDOW` gets **no row at all**. **It is still an allowlist and not a denylist**: a
+    new program is absent from the menu until someone says it draws its own window
+    (`docs/PROCEDURES.md` §5 step 4), and the cost of that default being wrong is a missing row
+    rather than a row that silently does nothing. A reader reaches every other program the way
+    Linux intends — from a prompt, and `term` is in the menu.
+    `term --run <name>` survives and is NOT dead: it is what an installed package's desktop entry
+    is launched with, which is the spec's own `Terminal=true`. `--run` writes to the pty master
+    after the first output, never an exec: the master is the input side, so the line discipline
+    echoes the command and the reader is left at a live prompt.
 291. **Two windows on the same corner are one window a reader cannot see.** Programs name their own
     geometry and several name a CONSTANT, so a second `files` landed exactly on the first —
     reported as "a double-click on a folder does nothing". `WinMgr.#cascade` steps a new window

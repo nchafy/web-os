@@ -318,12 +318,16 @@ practice is caught by nothing.
    does.** Mode defaults to `0o555` and the X bit is what makes it runnable; `DATA_MODE` (`0o444`)
    makes `spawn` answer -EACCES.
 4. If it draws its own window, add the name to `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs`. If it
-   does not, add nothing — the default runs it as `term --run <name>`.
+   does not, add nothing — **it gets no start-menu row**, and a reader runs it from a prompt, which
+   is what a Linux menu does with a program that ships no desktop entry (290). This step is
+   load-bearing rather than cosmetic: skip it for a windowed program and the program is in
+   `/usr/bin`, runnable at a prompt, and absent from the menu.
 5. If a double-click on a file should open it, add a row to `OPENS_FILES` in `src/libos/std.mjs`.
    The argv is part of the association, not the caller's business.
-6. `python3 scripts/check.py --only landing`. That check derives the program set from the `bin/`
-   rows of `USR_ENTRIES` and asserts the start menu lists every program `/usr` carries, so a
-   manifest row with no menu row fails it **by name**.
+6. `python3 scripts/check.py --only landing`. That check derives both sets from the repository —
+   the program list from the `bin/` rows of `USR_ENTRIES`, the application list from
+   `OPENS_OWN_WINDOW` — and asserts the menu lists every application **and no row for anything
+   else**, so a windowed program missing from step 4 fails it **by name**.
 7. `python3 bench/m31-bin/probe.py` — runs every program at a real prompt and scores **the page's
    latency**, never a returned prompt, because windowed programs legitimately hold the foreground.
    Its program set is a glob over `src/bin/*.mjs`, so a new file needs no edit here.

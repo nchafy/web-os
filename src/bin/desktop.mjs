@@ -57,8 +57,10 @@ const CONTROL_PROG = "control";
  */
 const DESK_ENTRY_MODE = 0o644;
 
-/** Where the programs are. The start menu is a listing of this directory, so a program added to
- *  `src/kernel/providerfs.mjs`'s manifest appears in the menu with no change here. */
+/** Where the programs are. The start menu is this directory FILTERED BY `OPENS_OWN_WINDOW`, so a
+ *  program added to `src/kernel/providerfs.mjs`'s manifest reaches the menu only once that set
+ *  names it — which is `docs/PROCEDURES.md` §5 step 4, and is now load-bearing rather than
+ *  cosmetic. A manifest row alone puts the program in `/usr/bin` and on a prompt, nowhere else. */
 const BIN_DIR = "/usr/bin";
 
 /**
@@ -105,19 +107,23 @@ const SKEL_LINKS = Object.freeze([
 ]);
 
 /**
- * THE PROGRAMS THAT OPEN A WINDOW OF THEIR OWN. Everything else in `/usr/bin` writes to stdout and
- * owns nothing, so a menu row that spawned one bare would start a process writing to a stdout
- * nobody is showing and then exit: clicking `cat`, `ls`, `grep` or `wc` in the start menu would do
- * NOTHING VISIBLE, which is most of the menu.
+ * THE PROGRAMS THAT OPEN A WINDOW OF THEIR OWN, WHICH IS THE SAME QUESTION AS WHICH ONES THE START
+ * MENU LISTS. Everything else in `/usr/bin` writes to stdout and owns nothing, and a row for one of
+ * those is a row with nothing behind it: spawned bare it writes to a stdout nobody is showing and
+ * exits, and wrapped in a terminal it is a prompt a reader could have opened themselves. Either way
+ * `cat`, `ls`, `grep` and `wc` are not applications, and 30 of this directory's 45 programs are
+ * exactly that — the menu was 44 rows and is 14 (constraint 290).
  *
- * So the default is inverted. A row for a program not listed here runs it INSIDE a terminal —
- * `term --run <name>` — which is what Windows 7 does with a console program and what makes every
- * row in the menu open something a reader can see.
+ * SO THE SET IS THE MENU'S MEMBERSHIP TEST, which is what a Linux menu does by reading desktop
+ * entries off disk: coreutils ships none, so no menu carries a row for `ls`
+ * (<http://specifications.freedesktop.org/menu/latest/>). It stays an ALLOWLIST — a new program is
+ * absent until someone says it draws a window, and the cost of that default being wrong is a
+ * missing row rather than a row that silently does nothing.
  *
- * Opening a window is necessary and not sufficient. `fbtest` opens one and is deliberately absent:
- * what it is for is the report it writes to stdout, so a terminal beside its window is the half a
- * reader came for. `doom` is listed because its window is the whole of it — its stdout is an
- * account written at exit, and a terminal in front of the frame is in the way.
+ * Opening a window is necessary and not sufficient. `fbtest` opens one and is deliberately absent,
+ * because what it is for is the report it writes to stdout — it is a benchmark run from a prompt,
+ * and `fb-test` ships no desktop entry on a real system either. `doom` is listed because its window
+ * is the whole of it: its stdout is an account written at exit.
  */
 /* `screensaver` is deliberately NOT in the set below, and the check is what settled it.
  *
@@ -145,11 +151,14 @@ const OPENS_OWN_WINDOW = new Set([
   "doom", "syscount", "debugfs", "wchan", "arena", CONTROL_PROG, NAME,
 ]);
 
-/** Programs the menu does not list. ONE ENTRY AND A REASON: a second `desktop` is refused by the
- *  kernel with -EBUSY (there is one desktop, and `WinMgr.setRole` enforces it), so a row for it
- *  would be a row that always fails. Everything else in `/usr/bin` is listed, including the ones
- *  that do their work without a window — a menu that hid programs a reader can run would be a
- *  menu that disagreed with the filesystem. */
+/** Programs the menu does not list EVEN THOUGH THEY DRAW A WINDOW. ONE ENTRY AND A REASON: a second
+ *  `desktop` is refused by the kernel with -EBUSY (there is one desktop, and `WinMgr.setRole`
+ *  enforces it), so a row for it would be a row that always fails.
+ *
+ *  It is the spec's `NoDisplay` — *"this application exists, but don't display it in the menus"*
+ *  (<http://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>) — and so it
+ *  subtracts from `OPENS_OWN_WINDOW` rather than from `/usr/bin`. A program that owns no window is
+ *  not hidden, it simply has no entry to display; that test is `OPENS_OWN_WINDOW`'s. */
 const HIDDEN_FROM_MENU = new Set([NAME]);
 
 /**
@@ -765,20 +774,26 @@ export function run(env) {
         }
       }
 
+      /* ONLY THE PROGRAMS THAT DRAW A WINDOW, WHICH IS WHAT A LINUX MENU LISTS (constraint 290).
+       *
+       * A menu is built from desktop entries — "Information about each application (menu item) is
+       * stored in a desktop entry" (<http://specifications.freedesktop.org/menu/latest/>) — and
+       * coreutils ships none, which is exactly why no Linux menu carries a row for `ls`. A reader
+       * reaches those through the terminal, and `term` is in this menu.
+       *
+       * `OPENS_OWN_WINDOW` IS THE STANDING ANSWER TO "DOES THIS CARRY AN ENTRY" and is not a second
+       * list: the set already names every program whose window is the whole of it, so a program
+       * that owns nothing is a program with no entry. The allowlist's polarity is unchanged — a new
+       * program is absent from the menu until someone says it draws a window, and the cost of that
+       * default being wrong is an absent row rather than a row that does nothing visible. */
       for (const name of names) {
         if (HIDDEN_FROM_MENU.has(name)) continue;
-        const ownWindow = OPENS_OWN_WINDOW.has(name);
+        if (!OPENS_OWN_WINDOW.has(name)) continue;
         rows.push({
           icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
           flags: WITEM_MENU | (pinned.has(name) ? WITEM_TRAY : 0),
-          label: ownWindow ? name : `${name} (in a terminal)`,
-          /* `sh` IS THE ONE PROGRAM A TERMINAL RUNS BY DEFAULT, so a row for it needs no --run:
-           * asking the shell to run `sh` would nest a second one inside the first for nothing. */
-          run: () => (ownWindow
-            ? [name]
-            : name === "sh"
-              ? ["term", "--ceiling", String(ceiling)]
-              : ["term", "--ceiling", String(ceiling), "--run", name]),
+          label: name,
+          run: () => [name],
         });
       }
     }

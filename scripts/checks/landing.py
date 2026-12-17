@@ -876,18 +876,30 @@ def check_landing(env: Env) -> None:
                     {"orb": got["orb"], "bar": got["bar"], "popup": menu["kind"],
                      "rows": len(menu["labels"])})
 
-    # EVERY PROGRAM, AND THE RIGHT LABEL FOR EACH. A row reading `<name> (in a terminal)` is the
-    # default for a program that owns no window (src/bin/desktop.mjs:50), so asserting the label
-    # tells a menu that lists everything from one that lists everything twice over.
+    # EVERY APPLICATION, AND NOTHING THAT IS NOT ONE (constraint 290). The menu lists `/usr/bin`
+    # FILTERED by `OPENS_OWN_WINDOW`, so this is two clauses and not one: the positive half alone
+    # passes over a menu that also carries 30 rows for `cat`, `ls` and `grep`, which is the state
+    # this replaced.
     hidden = set(want["hidden"])
     owns = set(want["launchers"])
-    wanted_rows = {prog: (prog if prog in owns else "%s (in a terminal)" % prog)
-                   for prog in want["programs"] if prog not in hidden}
+    wanted_rows = {prog for prog in owns if prog not in hidden}
     shown = set(menu["labels"])
-    absent = sorted(label for label in wanted_rows.values() if label not in shown)
-    env.expect_that("the start menu lists every program /usr carries", not absent,
+    absent = sorted(prog for prog in wanted_rows if prog not in shown)
+    env.expect_that("the start menu lists every program that draws its own window", not absent,
                     {"absent": absent, "wanted": len(wanted_rows), "shown": len(menu["labels"]),
                      "published": got["menuRows"], "hidden": sorted(hidden)})
+
+    # THE NEGATIVE HALF, AND IT IS THE ONE THAT HOLDS THE DECLUTTER. Two shapes a row can take: the
+    # bare name a launcher row would carry, and the `<name> (in a terminal)` wrapper that was the
+    # old default. Both are asserted, because reverting either half of src/bin/desktop.mjs brings
+    # back a different one of them.
+    not_apps = {prog for prog in want["programs"] if prog not in owns}
+    intruders = sorted(label for label in shown
+                       if label in not_apps or any(
+                           label == "%s (in a terminal)" % prog for prog in want["programs"]))
+    env.expect_that("and no row for a program that owns no window", not intruders,
+                    {"intruders": intruders, "notApplications": len(not_apps),
+                     "shown": len(menu["labels"]), "rowsForApplications": len(wanted_rows)})
 
     # ---- every program that draws its own window, reached with a REAL CLICK --------------------
     launchable = [prog for prog in want["launchers"] if prog not in hidden]
