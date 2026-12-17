@@ -265,7 +265,7 @@ screen. This is the same subset rule `colSeams` already holds (`src/views/column
   WKEY_F1]` into `KEYSYM_BY_KEY`, and `keysymForKey` (`src/wm/winhost.mjs:92`) is exported so a
   check can assert the mapping without dispatching a key. No program binds the verb, so the work is
   a `KEYS` row and not a transport. What is **unmeasured** is whether the browser delivers the press
-  or claims it for its own help; §7.2 clause 5 settles that, and if it does not arrive the binding
+  or claims it for its own help; §7.2 clause 6 settles that, and if it does not arrive the binding
   is dropped rather than shipped dead.
 - **A `?` button on the title row**, hit-tested beside the existing live/paused box. The button is
   what makes the key discoverable; without it, `?` is a feature nobody is told about. It follows
@@ -459,19 +459,21 @@ Four clauses, each with the lever that makes it fail. Every control below was ru
 
 ### 7.2 The screen
 
-4. `?` on every tab and in every standalone command draws the screen, and the batch carries one text
+5. `?` on every tab and in every standalone command draws the screen, and the batch carries one text
    run per drawn column — read off `Surface.runs`, which proves it is in the last batch (C2).
    **Negative control:** draw it as a second batch; the run count falls to the screen's alone.
-5. `F1` either arrives or the binding is dropped. The clause must report which keysym the browser
-   delivered, so a dead binding cannot ship green.
-6. The screen lists exactly `columnsFor(v, list)` and not the whole table. **Negative control:**
+6. `F1` either arrives at the process or the binding is dropped. `keysymForKey`
+   (`src/wm/winhost.mjs:92`) already maps it and is exported so the mapping can be asserted without
+   dispatching a key, so the clause is about the browser and not the transport: it must report which
+   keysym was delivered, so a dead binding cannot ship green.
+7. The screen lists exactly `columnsFor(v, list)` and not the whole table. **Negative control:**
    pass the full table on a uniform `NAMEMAX`; a row appears for a column no grid drew.
-7. With the screen open the rows band is not drawn and the op count is under the cap with
+8. With the screen open the rows band is not drawn and the op count is under the cap with
    `rowsCapWith`'s reserve honoured. **Negative control:** draw the rows as well.
-8. The screen is checked at `MIN_W` = 220 and at 1600 px, both edges, per the layout rule.
-9. The `?` button's draw and its hit test are one declared pair, asserted by pressing the drawn box;
-   `wchan`'s `transportBoxFor` / `inTransport` clause is the model. **Negative control:** move the
-   box and leave the test.
+9. The screen is checked at `MIN_W` = 220 and at 1600 px, both edges, per the layout rule.
+10. The `?` button's draw and its hit test are one declared pair, asserted by pressing the drawn
+    box; `wchan`'s `transportBoxFor` / `inTransport` clause is the model. **Negative control:** move
+    the box and leave the test.
 
 ### 7.3 The ratchet
 
