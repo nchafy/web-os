@@ -54,8 +54,15 @@ body.live #desktop { flex:1 1 auto; height:auto }
  *
  *   PROOF `blanked`   — a window exists, the kernel gave it the saver role, and it has a surface.
  *   PROOF `covers`    — its box is the WHOLE desktop and not the work area, and it paints above the
- *                       taskbar and above an OPEN START MENU. The strip is still in the DOM
- *                       underneath, which is what separates "covered" from "removed".
+ *                       taskbar. The strip is still in the DOM underneath, which is what separates
+ *                       "covered" from "removed".
+ *                       IT DOES NOT ASSERT THE START MENU, and the claim was here before the
+ *                       clause was looked for: this page never opens the menu, so
+ *                       `.shell-popup` is null at read time and `readings.z.popup` is recorded as
+ *                       `-1` with no expectation reading it. `SCREENSAVER_Z > POPUP_Z` is asserted
+ *                       at module load in `src/wm/aero.mjs` instead, which is a statement about
+ *                       the ladder and not about a live menu. A clause here would have to open
+ *                       one.
  *   PROOF `drawn`     — the surface carries LINES. Not a count of ops: an inert frame drawing 97
  *                       `DL_CLEAR`s has the same op count as Mystify, and `CLAUDE.md` is explicit
  *                       that an inert frame and a working one are the same picture. `Surface.lines`

@@ -462,6 +462,12 @@ count here; three successive hand-kept figures in this section were wrong
   (`www/shell.mjs`'s `newReport` docstring).
 - `out`/`say` across `www/*.html` are not one function and so are not a closable copy: five newer
   pages carry a scroll-to-bottom variant and the rest do not.
+- `SPLASH_Z` in `src/wm/aero.mjs` against the `z-index` in `www/index.html`'s own `<style>`.
+  **Unclosable by construction, not a "not yet"**: `scripts/publish.py` copies that document byte for
+  byte — asserted by `theServedBytesAreTheRepoBytes` in `bench/m30-endpoint/probe.py` — and a static
+  document's inline CSS cannot import a constant. What IS closed is the ORDER: `src/wm/aero.mjs`
+  asserts the five-rung ladder at module load, so the relation the number exists for cannot drift
+  even though the digits can.
 - `docs/designs/REVIEW-CODE-2026-11.md` carries the addresses.
 
 **One hazard that is live.** `FILES_METRICS` is frozen at module load, so its
@@ -500,7 +506,8 @@ These are the ones a plausible-looking change breaks. Each has a constraint numb
   no window enumeration. The grid's arithmetic is `FILES_METRICS`' (320, **D43**).
   **The taskbar exception above is unchanged and MUST NOT be collapsed into this.**
 - **A screen saver is a process, and the idle count is the kernel's.** The kernel counts idle time
-  because `WinMgr.feed` is the one place input arrives, publishes it on `/proc/idle`, and knows
+  because `WinMgr.feed` is the one place a WINDOW'S input arrives, publishes it on `/proc/idle`,
+  and knows
   nothing about screen savers; `/usr/bin/screensaver` polls that count and takes a
   `WROLE_SCREENSAVER` window. The division is X11's — the server counts and MIT-SCREEN-SAVER
   publishes, so xscreensaver is a client — and it is kept because the taskbar's stated exception

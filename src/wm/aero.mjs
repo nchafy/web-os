@@ -211,14 +211,29 @@ export const TASKBAR_Z = 2147482000;
 export const POPUP_Z = 2147482500;
 export const SNAP_PREVIEW_Z = 2147483000;
 export const SCREENSAVER_Z = 2147483500;
+/**
+ * THE BOOT SPLASH, WHICH IS THE ONE RUNG THIS MODULE DOES NOT WRITE.
+ *
+ * `www/index.html` spells this number in its own inline `<style>`, and it HAS to: the landing page
+ * is a static document copied byte for byte by `scripts/publish.py`, so nothing in it can import a
+ * constant and nothing may rewrite it. The number is therefore a second copy by construction, and
+ * `CLAUDE.md`'s known-second-copies list carries it as one.
+ *
+ * WHAT IS CLOSED BY DECLARING IT HERE ANYWAY is the ORDER. It must sit above `SCREENSAVER_Z` — the
+ * splash covers the boot, and a saver cannot exist before the kernel it is waiting on does, so a
+ * saver over the splash would be a picture of an impossible state — and the assertion below now
+ * spans all five. Without the rung, raising `SCREENSAVER_Z` by 101 would quietly put a saver over
+ * the splash with nothing failing.
+ */
+export const SPLASH_Z = 2147483600;
 
 /* THE LADDER IS ASSERTED AT MODULE LOAD, because its correctness is entirely in the ORDER and
  * nothing else checks it. A saver below a popup is a start menu showing through a blank screen, and
  * a taskbar above a saver is a lit strip under one — both draw, neither throws, and both read as a
  * rendering defect rather than as a layering mistake. */
 for (const [lower, upper] of [["TASKBAR_Z", "POPUP_Z"], ["POPUP_Z", "SNAP_PREVIEW_Z"],
-  ["SNAP_PREVIEW_Z", "SCREENSAVER_Z"]]) {
-  const pairs = { TASKBAR_Z, POPUP_Z, SNAP_PREVIEW_Z, SCREENSAVER_Z };
+  ["SNAP_PREVIEW_Z", "SCREENSAVER_Z"], ["SCREENSAVER_Z", "SPLASH_Z"]]) {
+  const pairs = { TASKBAR_Z, POPUP_Z, SNAP_PREVIEW_Z, SCREENSAVER_Z, SPLASH_Z };
   if (!(pairs[lower] < pairs[upper])) {
     throw new Error(`aero.mjs: the chrome ladder is out of order — ${lower} (${pairs[lower]}) `
       + `must be below ${upper} (${pairs[upper]})`);
@@ -870,6 +885,12 @@ export function styleSheet() {
    start menu left open when a reader walked away would otherwise read straight through the saver,
    which looks like a rendering defect rather than a screen saver. Above '.snap-preview' too, for the
    same reason one may be live when the clock runs out.
+
+   THOSE TWO ARE ASSERTED AS A LADDER AND NOT AS A PICTURE. The module-load check below compares the
+   four constants; no rig opens a start menu under a live saver and photographs the result, and
+   www/m38.html says so where it used to claim otherwise. What the ladder cannot catch is a rule
+   that stopped matching -- that half is the taskbar comparison in
+   bench/m38-screensaver/firefox-saver.py, which reads two LIVE elements' computed z-index.
 
    THE INLINE Z-INDEX IS WHAT ACTUALLY WINS, AND THIS RULE IS STILL NEEDED. 'WinHost.#stack' writes
    'style.zIndex' on every frame from its position in the kernel's order, and an inline style

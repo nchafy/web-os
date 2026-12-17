@@ -256,7 +256,7 @@ export function run(env) {
      * `--only m38`'s labels read the same shape over a run that never blanked as over one that did.
      * An absent key and a zero are different claims (constraints 353, 354) and a harness comparing
      * `account.idleMs` to a bound cannot tell `undefined` from "nobody has touched it". */
-    idleMs: 0, lastInputs: 0,
+    idleMs: 0, lastInputs: 0, surfaceRefusals: 0, holds: 0, heldFrames: 0,
     win: 0, fd: -1, why: "",
   };
 
@@ -282,12 +282,40 @@ export function run(env) {
    *  a reader who did something, with no threshold to be near the edge of. */
   let inputsAtBlank = 0;
 
-  const unblank = (why) => {
+  /**
+   * The input count at which blanking is held off, or -1 for no hold.
+   *
+   * It exists because coming down does not reset the idle clock. The clock is the KERNEL's and only
+   * a reader moves it, so a saver that took itself down while the desktop was still idle meets the
+   * same `idleMs >= blankAfter` on the very next iteration and blanks again — a `win_create`,
+   * `win_set`, `win_surface` and `win_destroy` every frame interval, for ever, with one line of
+   * stderr behind it. The reachable cause is a refused surface: `win_surface` answers -ENOMEM
+   * against the budget or -EINVAL for a box no window may have, and both are permanent for that box
+   * rather than for the session — a window closing elsewhere frees the budget.
+   *
+   * So the hold is keyed on the count and not on A TIMER. "Wait until a reader does something" is
+   * exactly the condition under which the desktop may have changed shape, and it is the same
+   * monotonic reading the dismissal test uses rather than a second mechanism. A timer would be a
+   * number to justify; this one needs none.
+   */
+  let holdUntilInputs = -1;
+
+  /** The exit code a failure settles on. 0 for a session that ran and ended, non-zero for one
+   *  that could not do the one thing it exists for. Declared here so every `break` in the loop
+   *  below settles ONE code rather than each path inventing its own — which is how the `-n`
+   *  failure exited 4 and the identical in-loop failure exited 0. */
+  let failed = 0;
+
+  const unblank = (why, { hold = false } = {}) => {
     if (!live) return;
     env.win.destroy(live.fd);
     live = null;
     account.wakes += 1;
     account.why = why;
+    if (hold) {
+      holdUntilInputs = account.lastInputs | 0;
+      account.holds = (account.holds | 0) + 1;
+    }
   };
 
   const blank = () => {
@@ -316,7 +344,25 @@ export function run(env) {
     account.win = made.win;
     account.fd = made.fd;
     account.blanks += 1;
-    inputsAtBlank = account.lastInputs | 0;
+    /* The mark is re-read here and never carried in from the reading that decided to blank, and the
+     * gap between those two is a real dismissal. `-n` is the measured case: a reader types
+     * `screensaver -n`, the program reads `/proc/idle` once at startup and blanks at once — and the
+     * Enter key release of that very command lands at the kernel some tens of milliseconds later,
+     * after the startup read and before the loop's first. Carried in, `inputsAtBlank` is then one
+     * behind, the first loop iteration sees the count move and unblanks with "a reader came back",
+     * and nothing blanks again for the full timeout. Neither harness could see it: `www/m38.html`
+     * spawns programmatically and `bench/m38-screensaver/firefox-saver.py` presses through
+     * `input.performActions`, whose down and up land inside a millisecond of each other — a human's
+     * release is the slow one. */
+    const mark = readIdle(env);
+    account.idleReads += 1;
+    if (mark.why) {
+      account.idleRefusals += 1;
+      inputsAtBlank = account.lastInputs | 0;
+    } else {
+      inputsAtBlank = mark.inputs;
+      account.lastInputs = mark.inputs;
+    }
     return true;
   };
 
@@ -366,11 +412,20 @@ export function run(env) {
         if (!got.ok) {
           /* A refused surface is the end of this blank and not of this program. -ENOMEM is the
            * surface budget and -EINVAL a box no window may have; both are permanent for this box,
-           * so retrying every frame would spend a syscall a frame to be refused again. The saver
-           * comes down, the desktop is back, and the next timeout tries afresh at whatever size the
-           * desktop is then. */
-          std.warn(env, `${NAME}: win_surface ${got.w}x${got.h}: ${std.errnoName(got.errno)}\n`);
-          unblank(`win_surface: ${std.errnoName(got.errno)}`);
+           * so retrying every frame would spend a syscall a frame to be refused again.
+           *
+           * And the blank is held off until A reader moves, which is the half the first version of
+           * this branch got wrong. It said "the next timeout tries afresh" — but coming down does
+           * not reset the idle clock, so there IS no next timeout: the very next iteration meets
+           * the same `idleMs >= blankAfter` and blanks again, forever, at one create/destroy pair
+           * and one line of stderr per frame interval. `holdUntilInputs` carries the reason it is
+           * keyed on the count. The warning is said ONCE for the same reason. */
+          if ((account.surfaceRefusals | 0) === 0) {
+            std.warn(env, `${NAME}: win_surface ${got.w}x${got.h}: `
+              + `${std.errnoName(got.errno)}\n`);
+          }
+          account.surfaceRefusals = (account.surfaceRefusals | 0) + 1;
+          unblank(`win_surface: ${std.errnoName(got.errno)}`, { hold: true });
           return false;
         }
         account.surfaces += 1;
@@ -431,12 +486,24 @@ export function run(env) {
          * reading sits near by construction -- the saver came up the moment it was crossed. The
          * clock is still read, because `inputs` alone cannot say how long. */
         if (idle.inputs !== inputsAtBlank) unblank("a reader came back");
+      } else if (holdUntilInputs >= 0 && idle.inputs === holdUntilInputs) {
+        /* held off until A reader moves. See `holdUntilInputs`: a blank that ended for a reason
+         * other than a reader leaves the idle clock where it was, so without this the next
+         * iteration blanks again on the same reading. */
+        account.heldFrames = (account.heldFrames | 0) + 1;
       } else if (idle.idleMs >= blankAfter) {
+        holdUntilInputs = -1;
         if (!blank()) {
           /* A failed blank is fatal and not A RETRY. Both reachable refusals are permanent --
            * -EMFILE on the window table, -EBUSY for a second saver -- so a loop would ask once a
-           * second for ever and nothing would ever appear. */
+           * second for ever and nothing would ever appear.
+           *
+           * And it exits non-ZERO, by the same `exit` the `-n` path uses. The first version broke
+           * into the normal epilogue and returned `{exit: 0, why: "could not blank"}`, so a caller
+           * reading `$?` after a saver that never appeared — -EMFILE on the window table, -EBUSY
+           * for a second one — was told it had succeeded. */
           account.why = account.why || "could not blank";
+          failed = 4;
           break;
         }
       }
@@ -472,5 +539,5 @@ export function run(env) {
   account.ms = Math.round(performance.now() - t0);
   std.say(env, `${NAME}: ${account.why || "done"}. ${account.blanks} blank(s), `
     + `${account.frames} frame(s), ${account.wakes} wake(s)\n`);
-  return { exit: 0, ...account };
+  return { exit: failed, ...account };
 }

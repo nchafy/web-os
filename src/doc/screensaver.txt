@@ -58,6 +58,21 @@ A key suppressed by a modal DOES count. Someone typing into a window that
 happens to sit behind a save dialog is someone. Whether a program may act on an
 event and whether a person is there are different questions over one record.
 
+AND A GESTURE ON THE SHELL'S OWN CHROME DOES NOT COUNT, WHICH IS A LIMITATION.
+The kernel sees what is routed to a WINDOW. Dragging a caption, pulling a resize
+grip, pressing a taskbar button and opening the start menu are all page-side from
+end to end, and reach the kernel as win-raise, win-geom or win-show rather than
+as input -- so none of them is counted. Spend the whole timeout dragging one
+window by its title bar and the screen blanks under your hand. At the 600 s
+default that takes ten minutes of dragging; at -t 20 it does not.
+
+X11 has no such hole, because an X server really does see every event on the
+display. Closing it here is a decision about which page messages count as a
+reader -- win-geom is also posted after a PROGRAM moves a window, so counting it
+would hand a program the power to hold the desktop awake, which is the thing the
+still-pointer rule above exists to refuse. It is recorded as owed in
+MILESTONES.md rather than guessed at.
+
 
 WHAT DISMISSES IT
 
