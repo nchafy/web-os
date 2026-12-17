@@ -394,14 +394,31 @@ function pBuiltins(env) {
     ok: twice.includes("pwd"),
   });
 
-  // An operand is refused rather than discarded: `help cd` has no page to show, so a command that
-  // reprinted the whole list would look like it had answered the question that was asked.
+  /* An operand is refused rather than discarded: `help cd` has no page to show, so a command that
+   * reprinted the whole list would look like it had answered the question that was asked.
+   *
+   * The refusal names the page that CAN answer for the word it was handed, and for a builtin that
+   * is `man sh` rather than `man NAME`: there is no `/usr/doc/cd.txt`, so naming `man NAME` would
+   * send a reader from one refusal to another.
+   *
+   * That second refusal is NOT asserted here, deliberately. `man cd` would spawn a program, and
+   * every row in this section is program-free so that `spawn_self` stays specific — a row reaching
+   * for `man` would go red along with the pipelines and satisfy the control by accident.
+   * `bench/m34-man/probe.mjs` is where an absent page's ENOENT is asserted. */
   const operand = runSh(env, "help cd");
   rows.push({
-    name: "help with an operand is refused and says where a page lives",
+    name: "help with a builtin operand is refused and names `man sh`",
     got: { output: operand.output.trim(), status: operand.status },
-    want: "a non-zero status naming `man`",
-    ok: operand.status !== 0 && /man NAME/.test(operand.output),
+    want: "a non-zero status naming `man sh`",
+    ok: operand.status !== 0 && /man sh/.test(operand.output),
+  });
+  const program = runSh(env, "help ls");
+  rows.push({
+    name: "and a program operand is refused naming `man NAME` instead",
+    got: { output: program.output.trim(), status: program.status },
+    want: "`man NAME` and not `man sh`",
+    ok: program.status !== 0 && /man NAME/.test(program.output)
+      && !/man sh/.test(program.output),
   });
 
   const failed = rows.filter((r) => !r.ok);

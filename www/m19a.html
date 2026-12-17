@@ -129,7 +129,7 @@ const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lessons', 'l
  * `MAX_INLINE`. The figure that stood here was 118 against a constant of 119 and is now spelled as
  * the constant, a count written twice being the drift this whole block is about.
  */
-const BASE_FILES = 124
+const BASE_FILES = 126
 /**
  * HOW MANY ENTRIES THOSE TOP DIRECTORIES HOLD ONE LEVEL DEEP, which is a DIFFERENT NUMBER from
  * `BASE_FILES` even while the two coincide.
@@ -143,7 +143,7 @@ const BASE_FILES = 124
  *
  * Measured over `USR_ENTRIES` with
  * `node -e "import('./src/kernel/providerfs.mjs').then(…)"`:
- * bin 45, doc 44, icons 14, include 1, lessons 13, lib 2, share 5.
+ * bin 46, doc 45, icons 14, include 1, lessons 13, lib 2, share 5.
  *
  * THAT BREAKDOWN HAD GONE STALE WITHOUT THE TOTAL GOING STALE, and the two figures are maintained
  * by different hands: the previous reading summed to 118 beside a correct constant of 119, so a
@@ -172,7 +172,7 @@ const BASE_FILES = 124
  * there and the term that disagrees with it is not. Four clauses rather than six because
  * `counts` and `topLevel` do not read either figure.
  */
-const BASE_TOP_ENTRIES = 124
+const BASE_TOP_ENTRIES = 126
 /** HOW MANY DIRECTORIES THE SEED MAKES: `/home` and the staging root the rename publishes from,
  *  and nothing of the base — `BASE_IN_HOME` in `src/kernel/seed.mjs` is an empty allowlist. The
  *  seed never creates `SEED_DEST` itself; the rename makes it, which is what makes its appearance

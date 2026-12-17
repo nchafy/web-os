@@ -223,11 +223,18 @@ const BUILTIN_LABEL = "builtins";
  * printing a short list and `help` printing a complete one are the same picture (docs/STYLE.md S5).
  * `commandNames` reads `names` alone, so the field costs completion nothing.
  *
- * ENOENT is the one errno that is silent, which is `readSchemeSetting`'s rule in
- * `src/kernel/seed.mjs`. `defaultPath` above names `<session>/usr/bin` for `pkg` to install in, so
- * on a session where nothing has been installed that directory is absent — and a row saying
- * so on every `help` would teach a reader to read past the one row that means something. A
- * directory that exists and refuses is a different fact and keeps its name.
+ * ENOENT is silent for the install prefix alone, which is `readSchemeSetting`'s rule in
+ * `src/kernel/seed.mjs` narrowed to the one path it is true of. `defaultPath` above names
+ * `<session>/usr/bin` for `pkg` to install in, so on a session that has installed nothing that
+ * directory is absent — and a row saying so on every `help` would teach a reader to read past the
+ * one row that means something.
+ *
+ * Every other absent directory keeps its row, and the narrowing is the point: suppressing it for
+ * any entry means a reader whose `/usr/bin` is gone, or who has mistyped an `export PATH`, gets the
+ * builtins and the footer with no row and no reason — no commands, and nothing said about why.
+ * Constraint 238 is that failure one level down, where a missing `/usr` mountpoint made `ls /`
+ * empty while every other path call reached `/usr`. A directory that exists and refuses keeps its
+ * name too.
  *
  * The names are in the order they were found, not sorted. Sorting is a display decision and belongs
  * at the one place that displays — `shlex.complete` sorts its own matches, so a sort here is a
@@ -237,13 +244,25 @@ const BUILTIN_LABEL = "builtins";
  * what completion offers (docs/PROGRAMS.md §11). A probe that rebuilt the union itself would agree
  * with a shell that had stopped calling this.
  */
+/**
+ * Whether `dir` is this session's own install prefix — the directory `pkg` installs into, which is
+ * absent until it has.
+ *
+ * It reads `sh.home`, which `defaultPath` above builds the prefix out of, so the test costs no
+ * syscall and cannot disagree with the path it is about. A reader who has exported a different
+ * `$HOME` fails the test and gets the row, which is the safe direction: more is said, not less.
+ */
+function isInstallPrefix(sh, dir) {
+  return sh.home !== "" && dir.startsWith(`${sh.home}/`);
+}
+
 export function commandGroups(sh) {
   const groups = [{ label: BUILTIN_LABEL, names: Object.keys(BUILTINS), why: "" }];
   for (const dir of sh.path.split(":")) {
     if (!dir) continue;
     const entries = sh.env.std.listDir(sh.env, dir);
     if (typeof entries === "number") {
-      if (-entries !== ENOENT) {
+      if (!(-entries === ENOENT && isInstallPrefix(sh, dir))) {
         groups.push({ label: dir, names: [], why: sh.env.std.errnoName(entries) });
       }
       continue;
@@ -264,9 +283,16 @@ export function commandNames(sh) {
   return [...names];
 }
 
-/** Where a reader is sent for one command's detail. `man` is the discovery mechanism for a page
- *  (src/bin/man.mjs), so naming it is the whole of what this program owes about one command. */
-const HELP_FOOTER = "man NAME shows one command's page.\n";
+/**
+ * Where a reader is sent for one command's detail, and it is TWO places because a builtin has no
+ * page of its own.
+ *
+ * `/usr/doc` holds one page per program (`man` is the reader, src/bin/man.mjs) and the builtins are
+ * documented inside `man sh`, under its BUILTINS table. A footer naming only `man NAME` sits
+ * directly under a group of 15 names it cannot answer for: `man cd` is `no manual entry (ENOENT)`,
+ * measured, and sending a reader there is the live-looking button this tree treats as a defect.
+ */
+const HELP_FOOTER = "man NAME for a program's page, man sh for a builtin.\n";
 
 /**
  * What `help` prints for a set of groups: a label per group, its names indented two spaces and
@@ -472,11 +498,18 @@ const BUILTINS = {
    * An operand is refused rather than discarded. `help cd` has nothing to show — a builtin has no
    * page, `/usr/doc` holds one per program, and `cd` is documented inside `man sh` — so accepting
    * the word and printing the whole list again would be a command that looks like it answered.
+   *
+   * The refusal names the page that CAN answer for the word it was given, which is not one page for
+   * both cases: `man cd` is `no manual entry (ENOENT)`, measured, so pointing a reader there for a
+   * builtin is a refusal that sends them to a second refusal.
    */
   help(sh, args) {
     if (args.length) {
+      const where = Object.hasOwn(BUILTINS, args[0])
+        ? `\`man sh\` documents ${args[0]}, which is a builtin`
+        : "`man NAME` is one command's page";
       return sh.env.std.complain(sh.env, "help", args[0],
-        "help takes no operand; `man NAME` is one command's page", sh.env.std.EXIT_USAGE);
+        `help takes no operand; ${where}`, sh.env.std.EXIT_USAGE);
     }
     sh.env.std.say(sh.env, helpText(commandGroups(sh)));
     return 0;

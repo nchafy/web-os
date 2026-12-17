@@ -95,7 +95,11 @@ the same reason: without `fork` there is no second process to run it in, and
 session's `$PATH`, and a program can read neither: a program may import nothing
 but `/src/abi.mjs`, so a `help` in `/usr/bin` could list the directory and
 could not list a builtin. The cost is that `help` cannot be piped: a reader who
-wants to filter has `ls /usr/bin`, and `man NAME` is one command's page.
+wants to filter has `ls /usr/bin`.
+
+`help` names where one command's detail is, and it is two places: `man NAME` for
+a program, and this page for a builtin. There is no `/usr/doc/cd.txt` — a
+builtin has no page of its own — so `man cd` answers `no manual entry`.
 
 
 CAVEATS

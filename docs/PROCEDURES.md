@@ -361,8 +361,10 @@ asserts that `src/bin/*.mjs` and the manifest's `bin/` rows are the same set.
 **A `docPathFor(` call in the program is not a third edit and nothing asserts it.** `man` is the
 discovery mechanism (`src/bin/man.mjs`), so `_landing_docs` globs `src/doc/*.txt` and pairs it
 against the manifest's `doc/` and `bin/` rows. The clause this replaced keyed its expected set on
-that literal, which coupled 33 programs to a harness string; five programs still print their own
-path as a courtesy. `docs/STYLE.md` S7 carries why.
+that literal, which coupled every documented program to a harness string. Some programs still print
+their own path as a courtesy, and the set is `grep -rl "docPathFor(" src/bin/` rather than a figure
+written here — a count of them has already gone stale twice, in `scripts/checks/landing.py`'s
+`_landing_docs` docstring and in the first draft of this paragraph. `docs/STYLE.md` S7 carries why.
 
 A `.txt` file that is not a program's help text MUST NOT go under `doc/`. Twelve lesson files placed
 there made this clause unmeasurable, measured on the first run after the rows were added; they live

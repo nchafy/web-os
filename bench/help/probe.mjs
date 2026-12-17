@@ -79,12 +79,18 @@ const T_DIR = "dir";
 const T_FILE = "file";
 
 const BIN = "/usr/bin";
-const LOCAL_BIN = "/home/nchafy/usr/bin";
-/** A `$PATH` entry that is not there. The install prefix above is this on every session where `pkg`
- * has installed nothing, so it is the common case and not an exotic one. */
+/** The session tree, which is what `defaultPath` builds the install prefix out of and what
+ *  `isInstallPrefix` tests a directory against. */
+const HOME = "/home/nchafy";
+const LOCAL_BIN = `${HOME}/usr/bin`;
+/** An absent install prefix — under the session tree, so `isInstallPrefix` holds for it. This is
+ * the common case on every session where `pkg` has installed nothing, and the one absent directory
+ * `help` says nothing about. */
+const LOCAL_BIN_GONE = `${HOME}/usr/local/bin`;
+/** An absent directory that is NOT under the session tree, so the suppression must not reach it. A
+ * mistyped `export PATH`, and a `/usr/bin` that has gone, are both this. */
 const GONE_BIN = "/opt/bin";
-/** A `$PATH` entry that is there and refuses. A different fact from the one above, and the only one
- * of the two worth a row. */
+/** A `$PATH` entry that is there and refuses. A third fact, and it keeps its row wherever it is. */
 const SHUT_BIN = "/srv/bin";
 
 /**
@@ -185,7 +191,7 @@ const freshFs = (opts) => new BinFs(opts)
 /** A shell-shaped object carrying only what `commandGroups` reads: a `$PATH` and an `env`. */
 function shellOn(path, opts = {}) {
   const fs = freshFs(opts);
-  return { path, env: { fs, std, write: () => 0 } };
+  return { path, home: HOME, env: { fs, std, write: () => 0 } };
 }
 
 const BREAK = PROVE ? { allDirs: true } : {};
@@ -193,7 +199,7 @@ const shell = (path) => shellOn(path, BREAK);
 
 /** The one shell every clause below is about: the default two-directory path, plus one gone.
  * `defaultPath` in `src/bin/sh.mjs` is where the first two come from. */
-const PATH = `${LOCAL_BIN}:${BIN}:${GONE_BIN}:${SHUT_BIN}`;
+const PATH = `${LOCAL_BIN}:${LOCAL_BIN_GONE}:${BIN}:${GONE_BIN}:${SHUT_BIN}`;
 
 // ---- the groups, and where each comes from ------------------------------------------------------
 {
@@ -209,7 +215,7 @@ const PATH = `${LOCAL_BIN}:${BIN}:${GONE_BIN}:${SHUT_BIN}`;
     [groups[0].names.includes("help"), groups[0].names.includes("complete")], [true, true]);
 
   check("a second `$PATH` directory is its own group, in the path's order",
-    groups.slice(1).map((g) => g.label), [LOCAL_BIN, BIN, SHUT_BIN]);
+    groups.slice(1).map((g) => g.label), [LOCAL_BIN, BIN, GONE_BIN, SHUT_BIN]);
 
   // The directory entry and the two dot entries are all refused, and the four programs are not.
   const bin = groups.find((g) => g.label === BIN);
@@ -225,11 +231,19 @@ const PATH = `${LOCAL_BIN}:${BIN}:${GONE_BIN}:${SHUT_BIN}`;
   check("a `$PATH` directory that refuses carries its errno",
     [shut.names, shut.why], [[], "EACCES"]);
 
-  // And a `$PATH` entry that is not there at all is silent, which is `readSchemeSetting`'s rule in
-  // `src/kernel/seed.mjs`. The install prefix is this on every session that has installed nothing,
-  // so a row for it would be a line on every `help` that means only "pkg has not run".
-  check("and one that is not there at all is no row",
-    groups.some((g) => g.label === GONE_BIN), false);
+  // The install prefix is the one absent directory that is silent, which is `readSchemeSetting`'s
+  // rule in `src/kernel/seed.mjs` narrowed to the one path it is true of: it is absent on every
+  // session that has installed nothing, so a row for it would be a line on every `help` that means
+  // only "pkg has not run".
+  check("the install prefix, absent, is no row",
+    groups.some((g) => g.label === LOCAL_BIN_GONE), false);
+
+  // ...and any OTHER absent directory keeps its row. These two clauses are a pair and the pair is
+  // the finding: suppressing ENOENT for every entry means a reader whose `/usr/bin` is gone, or who
+  // mistyped an `export PATH`, gets the builtins and the footer with no row and no reason.
+  const gone = groups.find((g) => g.label === GONE_BIN);
+  check("and an absent directory that is NOT the install prefix carries its errno",
+    [gone.names, gone.why], [[], "ENOENT"]);
 
   // One walk, one answer: what `help` PRINTS is what the Tab key offers. The comparison is against
   // the rendered text and not against the groups, because the groups are what both sides already
@@ -279,7 +293,8 @@ const PATH = `${LOCAL_BIN}:${BIN}:${GONE_BIN}:${SHUT_BIN}`;
 
   check("help prints every group's label and every name under it",
     lines.filter((l) => !l.startsWith("  ")),
-    ["builtins", LOCAL_BIN, BIN, `${SHUT_BIN}: EACCES`, "man NAME shows one command's page."]);
+    ["builtins", LOCAL_BIN, BIN, `${GONE_BIN}: ENOENT`, `${SHUT_BIN}: EACCES`,
+      "man NAME for a program's page, man sh for a builtin."]);
 
   // Two spaces of indent under the label, so a name cannot be read as a label of its own.
   const under = (label) => {
@@ -302,7 +317,7 @@ const PATH = `${LOCAL_BIN}:${BIN}:${GONE_BIN}:${SHUT_BIN}`;
 
   // The last line is where detail lives, and it is a command rather than a sentence about one.
   check("the last line names `man`", lines[lines.length - 1],
-    "man NAME shows one command's page.");
+    "man NAME for a program's page, man sh for a builtin.");
 
   // A group with no names keeps its label, with the reason beside it. Omitting the row is what
   // makes a missing directory look like a missing command.
@@ -315,13 +330,13 @@ const PATH = `${LOCAL_BIN}:${BIN}:${GONE_BIN}:${SHUT_BIN}`;
   // `helpText` is a total function over its argument, so the edges are reachable with no
   // filesystem.
   check("an empty group list is still the footer and nothing else",
-    helpText([]), "man NAME shows one command's page.\n");
+    helpText([]), "man NAME for a program's page, man sh for a builtin.\n");
   check("a group with no names and no reason is its bare label",
     helpText([{ label: "builtins", names: [], why: "" }]),
-    "builtins\nman NAME shows one command's page.\n");
+    "builtins\nman NAME for a program's page, man sh for a builtin.\n");
   check("and the reason is drawn beside the label when there is one",
     helpText([{ label: "/opt/bin", names: [], why: "EACCES" }]),
-    "/opt/bin: EACCES\nman NAME shows one command's page.\n");
+    "/opt/bin: EACCES\nman NAME for a program's page, man sh for a builtin.\n");
 }
 
 // ---- the report ---------------------------------------------------------------------------------
