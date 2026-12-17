@@ -49,19 +49,23 @@ gloss could not. From `src/doc/top.txt` and `src/doc/strace.txt`:
 **The authoring problem is mostly solved. The reachability problem is not.** Two gaps, both
 measured:
 
-1. **`src/doc/debugfs.txt` has no columns section, and 10 of its 17 distinct heads are never named
-   in it at all** — `TYPE`, `TARGET`, `JOURNAL`, `BSIZE`, `NAMEMAX`, `BLOCKS`, `FILES`, `T`, `GEN`,
-   `BLOB`. Counted with a word-bounded match (`(?<![A-Za-z0-9_/])HEAD(?![A-Za-z0-9_/])`); a bare
-   substring test reports `T` as present, because `T` occurs inside other words, and that false
-   negative is why §7.1's clause must be word-bounded.
+1. **`src/doc/debugfs.txt` has no columns section at all**, so **all 21 of its column cells are
+   undocumented** on the test that matters — can a reader look this head up where the heads are
+   listed. On the weaker whole-page test, 10 of its 17 distinct heads are named *nowhere in the
+   page*: `TYPE`, `TARGET`, `JOURNAL`, `BSIZE`, `NAMEMAX`, `BLOCKS`, `FILES`, `T`, `GEN`, `BLOB`.
+   Both figures come from `scripts/head_inventory.py`, the second under its `--whole-page` flag.
+   The match is word-bounded (`(?<![A-Za-z0-9_/])HEAD(?![A-Za-z0-9_/])`); a bare substring test
+   reports `T` as present, because `T` occurs inside other words, and that false negative is why
+   §7.1's clause must be word-bounded.
 2. **`src/doc/inspect.txt` has no columns section either.** It documents the tabs and says which
    program each one is, so a reader is one hop from the right page — but the unified window is the
    front door the owner asked for, and its own man page answers nothing about its own columns.
 
 ### 1.3 The pointer is printed where a GUI reader cannot see it
 
-Each program says its page on stdout at startup — `top.mjs:990`, `syscount.mjs:347`,
-`debugfs.mjs:310`, `wchan.mjs:304`, `strace.mjs:571`. A reader who typed `top` at a prompt sees it.
+Each program says its page on stdout at startup — `src/bin/top.mjs:990`,
+`src/bin/syscount.mjs:347`, `src/bin/debugfs.mjs:310`, `src/bin/wchan.mjs:304`,
+`src/bin/strace.mjs:571`. A reader who typed `top` at a prompt sees it.
 A reader who opened `inspect` from its Desktop icon (`src/skel/Desktop/inspect.desktop`) never does.
 
 **So the headers are not undocumented. They are unreachable from the surface a reader is looking
@@ -76,8 +80,8 @@ and a batch one op over the limit draws **nothing at all** rather than clipping 
 said where it bites at `src/views/syscount.mjs:677`, with the near-miss recorded at
 `src/views/syscount.mjs:975` — a table at `ROWS_CAP + 1` came to 2077 ops against 2043). Every view
 sizes its table to spend the whole budget. `inspect`'s tab strip is only affordable because it
-declares its cost — `STRIP_OPS` = 14, `src/bin/inspect.mjs:70`, 195 — and each view is asked for
-`rowsCapWith(14)`.
+declares its cost — `STRIP_OPS` = 14, `src/bin/inspect.mjs:169`, re-exported at 195 — and each view
+is asked for `rowsCapWith(14)`.
 
 **C2 — one draw batch, or the checks go blind.** `Surface.replay` sets `this.runs = []` near the top
 of every batch (`src/wm/surface.mjs:236`, inside `replay` at 229), so only the last batch's text is
@@ -149,7 +153,9 @@ exactly the shape `src/bin/top.mjs:930` refused: writable only when terse, and w
 ### C. A gloss for the header under the pointer, in the status line — **rejected**
 
 Attractive because `top` already tracks a hover (`HOVER_INSET`, `src/bin/top.mjs:110`) and because
-every view with a grid already publishes `columnOfX`.
+four programs publish a `columnOfX` — `src/bin/top.mjs:309`, `src/views/strace.mjs:1099`,
+`src/views/syscount.mjs:1767`, `src/views/wchan.mjs:1033`. Not `src/views/debugfs.mjs`, which owns
+three of the seven grids and publishes no such lookup at all.
 
 **The published lookup answers a different question.** `colOfX` matches a column whose *anchor* is
 within 0.5 px of the x (`src/views/columns.mjs:594`); it is the driver's inverse for finding a
@@ -255,10 +261,12 @@ screen. This is the same subset rule `colSeams` already holds (`src/views/column
 
 - **`?`** on every view. Free: no `KEYS` table in `src/views/*.mjs` or `src/bin/top.mjs` binds it.
 - **`F1`** as a second binding, which is htop's. `WKEY_F1` is specified in the ABI
-  (`src/abi.mjs:542`) and **bound by nothing** — `git grep WKEY_F1 -- src www` answers only the
-  declaration. Whether the browser delivers it rather than claiming it for its own help is
-  **unmeasured**; the check in §7.2 must establish which of the two keysyms arrives, and if `F1`
-  does not arrive the binding is dropped rather than shipped dead.
+  (`src/abi.mjs:542`) and **already carried end to end**: `src/wm/winhost.mjs:85` maps `["F1",
+  WKEY_F1]` into `KEYSYM_BY_KEY`, and `keysymForKey` (`src/wm/winhost.mjs:92`) is exported so a
+  check can assert the mapping without dispatching a key. No program binds the verb, so the work is
+  a `KEYS` row and not a transport. What is **unmeasured** is whether the browser delivers the press
+  or claims it for its own help; §7.2 clause 5 settles that, and if it does not arrive the binding
+  is dropped rather than shipped dead.
 - **A `?` button on the title row**, hit-tested beside the existing live/paused box. The button is
   what makes the key discoverable; without it, `?` is a feature nobody is told about. It follows
   `wchan`'s declared pair exactly — `transportBoxFor` and `inTransport`
@@ -327,27 +335,39 @@ from the code, cited per row; those are the ones to check hardest.
 | `RESULT` | what came back; a refusal is by errno name |
 | `us` | microseconds between enter and return |
 
-`debugfs` — every row new, derived from the code at the line cited:
+`debugfs` — every row new, derived from the code at the line cited. **One row per drawn column,
+not per distinct head**, because four heads appear in two grids and mean different things in each:
 
 | Grid | Head | `says` | From |
 | --- | --- | --- | --- |
-| mounts | `DEV` | the device number this mount answers to | `debugfs.mjs:1247` |
-| mounts | `TYPE` | what is mounted: opfs, tmpfs, proc, dev, provider | `debugfs.mjs:1247` |
-| mounts | `TARGET` | the path it is mounted at | `debugfs.mjs:1247` |
-| mounts | `MODE` | rw or ro | `debugfs.mjs:1247` |
-| mounts | `JOURNAL` | whether this mount is the journalled volume | `debugfs.mjs:1274` |
-| mounts | `BSIZE` | the block size statfs publishes | `debugfs.mjs:1275` |
-| mounts | `NAMEMAX` | the longest name allowed; drawn only when mounts disagree | `debugfs.mjs:274` |
-| mounts | `BLOCKS` | blocks the filesystem reports | `debugfs.mjs:1277` |
-| mounts | `FILES` | files the filesystem reports | `debugfs.mjs:1278` |
-| names | `INO` | the inode number | `debugfs.mjs:1220` |
-| names | `T` | the type letter: d, f or l | `typeLetter`, `debugfs.mjs:1106` |
+| mounts | `DEV` | the device number this mount answers to | `src/views/debugfs.mjs:1247` |
+| mounts | `TYPE` | what is mounted: opfs, tmpfs, proc, dev, provider | `src/views/debugfs.mjs:1247` |
+| mounts | `TARGET` | the path it is mounted at | `src/views/debugfs.mjs:1247` |
+| mounts | `MODE` | rw or ro | `src/views/debugfs.mjs:1247` |
+| mounts | `JOURNAL` | whether this mount is the journalled volume | `src/views/debugfs.mjs:1274` |
+| mounts | `BSIZE` | the block size statfs publishes | `src/views/debugfs.mjs:1275` |
+| mounts | `NAMEMAX` | the longest name allowed; shown when mounts disagree | `src/views/debugfs.mjs:274` |
+| mounts | `BLOCKS` | blocks the filesystem reports | `src/views/debugfs.mjs:1277` |
+| mounts | `FILES` | files the filesystem reports | `src/views/debugfs.mjs:1278` |
+| names | `DEV` | the device the inode lives on | `src/views/debugfs.mjs:1219` |
+| names | `INO` | the inode number | `src/views/debugfs.mjs:1220` |
+| names | `T` | the type letter: d, f or l | `typeLetter`, `src/views/debugfs.mjs:1106` |
 | names | `LINKS` | names the filesystem says reach this inode | `src/doc/debugfs.txt:185` |
 | names | `FOUND` | names this walk saw; a lower bound, marked `<` | `src/doc/debugfs.txt:186` |
-| names | `SIZE` | the inode's size in bytes | `debugfs.mjs:1228` |
-| names | `NAMES` | the paths that reach it | `debugfs.mjs:1306` |
-| blobs | `GEN` | the blob's generation | `debugfs.mjs:1302` |
-| blobs | `BLOB` | the file its bytes live in, named by inode | `debugfs.mjs:1304` |
+| names | `SIZE` | the inode's size in bytes | `src/views/debugfs.mjs:1228` |
+| names | `NAMES` | the paths that reach it | `src/views/debugfs.mjs:1306` |
+| blobs | `INO` | the inode these bytes belong to | `src/views/debugfs.mjs:1301` |
+| blobs | `GEN` | the blob's generation | `src/views/debugfs.mjs:1302` |
+| blobs | `BLOB` | the file its bytes live in, named by inode | `src/views/debugfs.mjs:1304` |
+| blobs | `SIZE` | the blob's own size on the volume | `src/views/debugfs.mjs:1305` |
+| blobs | `NAMES` | the paths reaching that inode, or a dash if the walk missed it | `src/views/debugfs.mjs:1306` |
+
+**The four repeats are the argument for §4.2, not an inconvenience.** `DEV` in the mount table is
+the device a mount answers to (`src/views/debugfs.mjs:1247`); in the directory listing it is the
+device the inode lives on (`:1219`). `SIZE` is the inode's in one grid (`:1228`) and the blob's own
+in the other (`:1305`). A gloss keyed by head string would have to pick one and be wrong in the
+other grid — which is exactly why §4.2 puts `says` on the **column entry**. Counting that way, the
+work is **51 glosses, one per drawn column**, not 45 per distinct head.
 
 `LINKS` and `FOUND` are the two that already have prose, and it is load-bearing:
 `src/doc/debugfs.txt:183` heads three paragraphs with
@@ -376,15 +396,23 @@ assumes. Longer if the `MIN_W` reading forces a layout other than stacked pairs.
 Neither is written down above as if it had been taken.
 
 1. **The stacked screen at `MIN_W`.** At 220 px the client box is 220 less two pads. The longest
-   `says` in §4.5 is `ON`'s at 52 characters; at size 11 the monospace advance is about 6.63 px
-   (derived from `colInk(8, 10) = 48.24`, `src/views/columns.mjs:190`), so that clause wants about
-   345 px and must clip. What is owed is the measurement of how many characters survive at 220 px
-   and whether a clipped `says` is still a reading or is noise — and, if it is noise, whether the
-   screen refuses to draw below a width rather than drawing a wrong one.
-2. **The op count with the screen open.** Asserted to be far under `DL_MAX_OPS` because the rows are
-   not drawn, but a text run packs 20 code points per record (`src/bin/inspect.mjs:91`), so a
-   52-character `says` is 3 records and nine stacked entries are not free. Measure before the
-   `rowsCapWith` reserve is assumed untouched.
+   `says` in §4.5 is `NAMEMAX`'s at 57 characters, with `ON`'s at 56 behind it; at size 11 the
+   monospace advance is about 6.63 px (derived from `colInk(8, 10) = 48.24`,
+   `src/views/columns.mjs:190`), so that clause wants about 378 px and must clip at any width this
+   screen will see. What is owed is the measurement of how many characters survive at 220 px and
+   whether a clipped `says` is still a reading or is noise — and, if it is noise, whether the screen
+   refuses to draw below a width rather than drawing a wrong one.
+2. **The op count with the screen open.** Asserted to be far under `DL_MAX_OPS` because the rows
+   are not drawn, but a run is not one op. `textOpCount(len) = 1 + Math.ceil(len /
+   DL_TEXT_BYTES_PER_OP)` with `DL_TEXT_BYTES_PER_OP = 24` (`src/abi.mjs:1993`, 1997) — a header
+   record plus data records — so the 57-character `says` is **4 records**, not 3, and a stacked
+   entry is its head run plus that. Nine entries are not free. Measure before the `rowsCapWith`
+   reserve is assumed untouched.
+
+**`src/bin/inspect.mjs:91` says "a text run packs 20 code points per record" and the ABI says 24.**
+The ABI is what `textOpCount` divides by and what `STRIP_OPS` = 14 reconciles against (`2 + 4 * (1 +
+textOpCount(19))` with `LABEL_MAX` = 19), so the comment is the stale one. It is out of this
+design's scope and is recorded here rather than left for the next reader to re-derive.
 
 ## 7. The gates
 
@@ -396,24 +424,38 @@ clause below names how it is made to fail.
 `scripts/head_inventory.py` ships with this design. It scans every `*COLUMNS` grid in
 `src/bin/top.mjs` and `src/views/*.mjs` and checks each head against its program's man page.
 
-**It exits 0 as a report and 1 under `--strict`, and `--strict` is red at `371445f`** — 10 `debugfs`
-heads undocumented and no `says` field anywhere. It ships as a report, not yet registered in
-`scripts/check.py`, because a script that failed the tree on arrival is pressure to weaken the
-script rather than to write the missing section. Registering it is the last step of the work, not
-the first, and this design is what commits to it.
+**It exits 0 as a report and 1 under `--strict`, and `--strict` is red at `371445f`** — all 21
+`debugfs` column cells outside any columns section, and no `says` field on any of the 51. It ships
+as a report, not yet registered in `scripts/check.py`, because a script that failed the tree on
+arrival is pressure to weaken the script rather than to write the missing section. Registering it is
+the last step of the work, not the first, and this design is what commits to it.
 
-Three clauses, each with the lever that makes it fail:
+Four clauses, each with the lever that makes it fail. Every control below was run.
 
-1. Every column entry has a non-empty `says`. Red now for all seven grids. **Negative control:**
-   delete one `says` once they exist.
-2. Every head appears in its program's man page, matched **word-bounded** —
-   `(?<![A-Za-z0-9_/])HEAD(?![A-Za-z0-9_/])`. **Negative control, run:** replacing `documented` with
-   a plain `head in text` makes `T` report as documented and changes **only** `T` — word-bounded
-   false against substring true, while `LINKS` stays true under both. So the boundary is
-   load-bearing and the clause is not vacuous: it does find the pages that do document their heads.
-3. That man page names no head its grid does not draw, so a section cannot outlive the column it
-   describes. **Negative control:** keep a row for a column that was deleted. Not yet written — it
-   needs the columns sections to parse against, which §4.1 layer 2 supplies.
+1. **Every column entry has a non-empty `says`** — per column, not per grid. Red now for all 51.
+   **Control:** glossing exactly one of `top`'s nine leaves 8 reported; a per-grid test reports 0,
+   which is the first version of this script and the reason the clause is spelled per entry. An
+   empty `says: ""` does not count as glossed.
+2. **Every head appears in its program's columns section**, matched **word-bounded** —
+   `(?<![A-Za-z0-9_/])HEAD(?![A-Za-z0-9_/])`, and scoped to the indented run under the heading
+   rather than to the whole page. Two controls, both run:
+   - Replacing `documented` with a plain `head in text` makes `T` report as documented and changes
+     **only** `T`, while `LINKS` stays true under both. The boundary is load-bearing and the clause
+     is not vacuous.
+   - Deleting each page's columns section turns **every** head of that program red under the scoped
+     test — 9/9 for `top`, 8/8 `syscount`, 7/7 `wchan`, 6/6 `strace` — against 5/9, 1/8, 4/7 and 2/6
+     under a whole-page match. A whole-page clause would have survived the exact deletion it exists
+     to catch, which is why the scoping is the correctness of this check and not a refinement.
+3. **A grid the scanner cannot read refuses rather than passing.** `GRIDS` is hand-kept and
+   `GRID_RE` is anchored, so a new module or an `export const` would otherwise yield no grids and
+   every clause over them would pass by never running. **Controls:** rewriting one declaration to
+   `export const` is refused by name; a grid parsing to zero headed entries is refused; a partial
+   parse is refused by reconciling the entry count against the head count. That last one is not
+   hypothetical — a `\{[^{}]*\}` entry scanner silently lost `wchan`'s and `strace`'s `PROCESS`
+   columns, the two whose `of` holds a template literal, and reported 49 cells of 51 with no error.
+4. That man page names no head its grid does not draw, so a section cannot outlive the column it
+   describes. **Not yet written** — it needs the columns sections to parse against, which §4.1
+   layer 2 supplies.
 
 ### 7.2 The screen
 
@@ -433,8 +475,9 @@ Three clauses, each with the lever that makes it fail:
 
 ### 7.3 The ratchet
 
-`scripts/check_floors.json` carries committed `min_expectations`. The clause counts above are
-additions; lowering a floor is a reviewable diff and none is needed here.
+`scripts/check_floors.json` is a flat map of page name to a minimum expectation count — `"m18": 38`
+and so on — read by `floors()` at `scripts/check.py:1311`. The clause counts above are additions to
+whichever page gates the screen; lowering a floor is a reviewable diff and none is needed here.
 
 ## 8. What must not be redone
 
