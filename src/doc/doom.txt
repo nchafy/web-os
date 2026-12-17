@@ -59,14 +59,14 @@ KEYS
   alt          strafe: held, the turn keys step sideways instead
   space        open a door, work a switch, use what is in front of you
   1 - 7        select a weapon by slot
-  tab          the automap
   f            fire
   escape       the menu, which pauses
   x            quit
 
-These are the DEFAULTS. Eight of them can be changed from the menu, and the
-menu prints whichever eight are in force -- so this list is where a reader
-starts and not where they look.
+These are the DEFAULTS. Every one of them can be changed from the menu, which
+prints whichever bindings are in force -- so this list is where a reader starts
+and not where they look. Only `escape` is fixed, because it is the key that
+reaches the page the others are on.
 
 
 MENU
@@ -76,8 +76,15 @@ chooses, backspace goes back a page, escape closes.
 
   New Game     choose a skill, and start this map again at it
   Options      messages on or off, and the mouse sensitivity
-  Controls     what every key does, and a way to change eight of them
+  Controls     what every key does, and a way to change any of them
   Quit Game    the same thing `x` does
+
+Controls carries eleven rows and opens a second page for the seven weapon
+slots, which is where Crispy Doom puts them too -- eighteen rows fit above the
+status bar at no line height this font can be read at. The mouse is on it as a
+toggle rather than a key: off means every pointer sample is dropped, the button
+included, because a reader who turns the mouse off has usually turned it off
+for the firing.
 
 New Game is the restart. It is `M_ChooseSkill` into `G_DeferedInitNew`, so it
 rebuilds the level, its thinkers, its monsters and the player, at whichever
@@ -94,20 +101,27 @@ the table describing the keyboard. It also takes that key off every other
 action, because two actions sharing a key leaves one of them dead with the
 menu still showing it.
 
-A key that one of the rows below OWNS is refused rather than taken, and the
-page says which row has it. The steal is only honest between rows a reader can
-put back: binding forward to `tab` would empty the automap row the page prints
-as hardcoded, and `1` to `7` are read as weapon slots before the table is
-consulted at all, so a row bound to one would show on the page and select a
-weapon. The config file is held to the same rule -- a hand-edited `key_fire x`
-is refused whole and named, and the default stands.
+RUN AND STRAFE CARRY EITHER OF TWO SPELLINGS, and the page offers them through
+two gestures for a reason that is the ABI's. A bare modifier press reaches a
+process as nothing at all -- the keysym table has no row for one -- so no
+prompt could ever read Shift being pressed. The left and right arrows therefore
+CYCLE those rows through Shift, Ctrl, Alt and Meta, and they are read off the
+`mods` word of the event they modify, which is exact and needs no release.
+Enter on the same row opens the key prompt instead, and a run bound to an
+ordinary key is tracked as held, which is what `default.cfg` always meant by
+`key_speed`. Run is then sampled every tic rather than at the press, so a
+reader who starts walking and only then holds it speeds up mid-stride.
 
-The four that cannot be rebound each have a reason already in this file. Run
-and strafe are MODIFIERS: they ride the `mods` word of the event they modify
-and never arrive as a key of their own, so a page offering to rebind them
-could not read the press that was meant to be the new binding. The automap and
-quit are hardcoded in the original too -- `KEY_TAB` in `AM_Responder`, and
-neither is in `default.cfg` either. The weapon row is `1` to `7` and is Doom's.
+What that costs is one refusal in each direction: a modifier row will not take
+a letter, and an ordinary row will not take a modifier. Neither could work --
+the first would have the thrust asking the `mods` word for a bit no letter
+sets, the second would wait for a press that cannot arrive. Both are refused by
+name, in the menu and in the config file, and the default stands.
+
+Every other clash is a STEAL. Binding a key some other row holds takes it from
+that row and leaves it empty, which the page shows as `-`; two rows sharing one
+key is the one outcome that would leave a binding a reader can see and cannot
+use.
 
 Why it pauses, when the original's does not: in 1993 the menu left the game
 running and only the pause key stopped it. A rebind prompt swallows the next
@@ -116,7 +130,7 @@ reaching them in the meantime leaves them dead with no key that answers. The
 frame is still drawn while it is paused -- the world simply stops ticking, so
 a door that was opening stays where it was. Every later port does the same.
 
-The bindings and the two settings are written to `~/.config/doom.cfg` on the
+The bindings and the three settings are written to `~/.config/doom.cfg` on the
 way out, as `M_SaveDefaults` wrote `default.cfg`, and read at startup. The
 consequence is the original's too: a process that is ENDED rather than quit
 loses the change. A command line beats the file, and the file beats these
@@ -253,6 +267,12 @@ be stepped out of, and it hits a monster standing in the way.
 
 The status bar is a line of text over the bottom of the view, not Doom's
 32-pixel strip of artwork with its digit font and its face.
+
+There is no automap. `tab` carried an `automap` row for the whole of M37 and
+no code path ever answered it: the press fell through every branch and was
+swallowed, while this file said it showed one. The row is gone rather than left
+looking live. `am_map.c` is what it would be -- the level's linedefs drawn
+top-down, seen walls only, the player as an arrow, with zoom and pan.
 
 There is no sound.
 

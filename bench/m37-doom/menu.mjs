@@ -31,7 +31,8 @@ import path from "node:path";
 import process from "node:process";
 
 import {
-  WEV_KEY, WEV_POINTER, WMOD_RELEASE, WKEY_UP, WKEY_DOWN, WKEY_LEFT, WKEY_RIGHT,
+  WEV_KEY, WEV_POINTER, WMOD_RELEASE, WMOD_SHIFT, WMOD_CTRL, WMOD_ALT,
+  WKEY_UP, WKEY_DOWN, WKEY_LEFT, WKEY_RIGHT,
   DOBJ_BITMAP, POLLIN, O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC, E, S_IFDIR, S_IFREG,
 } from "../../src/abi.mjs";
 import * as std from "../../src/libos/std.mjs";
@@ -53,6 +54,15 @@ const ok = (name, cond, detail) => {
 };
 
 const raw = new Uint8Array(fs.readFileSync(WAD));
+
+/** The Mouse row's distance from the top of the controls page, read off the module's own table. */
+const probeMod = await import("../../src/bin/doom.mjs");
+const CONTROL_ROWS_BEFORE_MOUSE = probeMod.MENUS.controls
+  .items({ binds: probeMod.makeBinds() })
+  // The SELECTABLE rows, not the raw index: the cursor skips a spacer, so counting rows counts one
+  // too many and the script lands on whatever sits past the Mouse row.
+  .filter((row) => row.status !== probeMod.ITEM_SKIP)
+  .findIndex((row) => row.label === "Mouse");
 
 /** A key event as the kernel builds one: a keysym rides `c`, a byte count `a` and the bytes `b`. */
 const keyEv = (ch, mods = 0) => ({ type: WEV_KEY, a: 1, b: ch.charCodeAt(0), c: 0, mods });
@@ -276,32 +286,55 @@ function readingsOf(mod) {
     out.cancelLeftMenuOpen = m.active ? 1 : 0;
 
     // Reset puts every row back, including the two that were stolen from.
-    m.on.controls = mod.BINDABLE.length + 1;             // Reset to defaults
+    m.on.controls = mod.CONTROL_PAGE_ROWS.length + 3;    // Reset to defaults
     const reset = mod.menuResponder(m, ENTER(), ctx);
     out.resetSaid = reset.rebound ? 1 : 0;
     out.resetMatchesDefaults = mod.BINDABLE
       .every((a) => ctx.binds[a].join(",") === mod.DEFAULT_BINDS[a].join(",")) ? 1 : 0;
 
-    /* A KEY A FIXED ROW OWNS IS REFUSED, not stolen. `bindTo` takes a token off every other action,
-     * and `map`, `quit` and the weapon digits are not a reader's to lose: binding Tab to forward
-     * emptied the automap row and left the page printing `AUTOMAP` with nothing beside it, and `1`
-     * printed `USE 1` while `actionFor` went on answering `weapon`. Both are "a binding a
-     * reader can see and cannot use", which is the one thing the steal exists to stop. */
-    m.on.controls = 6;                                   // Use
+    /* EVERY ROW IS A READER'S NOW, so a clash is a STEAL and the only refusals left are the two
+     * that cannot WORK. `map`, `quit` and the weapon digits were refused because the first was
+     * bound to nothing, the second was hardcoded in a vanilla that quit on F10, and the third was
+     * a second table `actionFor` read first -- and none of those is an argument about this
+     * program, which is what a reader pointed out. */
+    const useAt = mod.CONTROL_PAGE_ROWS.indexOf("use");
+    m.on.controls = useAt;
     mod.menuResponder(m, ENTER(), ctx);
     const tab = mod.menuResponder(m, keyEv("\t"), ctx);
-    out.tabRefused = tab.rebound ? 0 : 1;
-    out.tabSaid = tab.said || "";
-    out.tabForced = tab.force ? 1 : 0;
-    out.automapKept = ctx.binds.map.join(",");
+    out.tabTaken = tab.rebound ? 1 : 0;
+    out.useIsTab = ctx.binds.use.join(",");
+    // A digit STEALS from its weapon row rather than being refused, and the row it left is empty --
+    // which the page shows as `-` and `parseConfigText` names, so nothing is lost silently.
     mod.menuResponder(m, ENTER(), ctx);
     const digit = mod.menuResponder(m, keyEv("1"), ctx);
-    out.digitRefused = digit.rebound ? 0 : 1;
-    out.useKept = ctx.binds.use.join(",");
+    out.digitTaken = digit.rebound ? 1 : 0;
+    out.weapon1Emptied = ctx.binds.weapon1.length;
+    out.useIsDigit = ctx.binds.use.join(",");
+    // ...and quit is an ordinary row: `x` moves onto `fire` and off `quit`.
+    const fireAt = mod.CONTROL_PAGE_ROWS.indexOf("fire");
+    m.on.controls = fireAt;
     mod.menuResponder(m, ENTER(), ctx);
     const exKey = mod.menuResponder(m, keyEv("x"), ctx);
-    out.quitKeyRefused = exKey.rebound ? 0 : 1;
-    out.quitKept = ctx.binds.quit.join(",");
+    out.quitKeyTaken = exKey.rebound ? 1 : 0;
+    out.fireIsX = ctx.binds.fire.join(",");
+    out.quitEmptied = ctx.binds.quit.length;
+
+    /* THE TWO REFUSALS THAT REMAIN, and both are about what the row can READ. A modifier row bound
+     * to a letter would have `thrustHeld` asking `mods` for a bit no letter sets; a key row bound
+     * to a modifier would wait for a press that cannot arrive (393). */
+    for (const [action, keys] of Object.entries(mod.DEFAULT_BINDS)) {
+      ctx.binds[action] = keys.slice();
+    }
+    const runAt = mod.CONTROL_PAGE_ROWS.indexOf("run");
+    m.on.controls = runAt;
+    mod.menuResponder(m, ENTER(), ctx);
+    const letterOnRun = mod.menuResponder(m, keyEv("k"), ctx);
+    out.runRefusedLetter = letterOnRun.rebound ? 0 : 1;
+    out.runRefusalSaid = letterOnRun.said || "";
+    out.runRefusalForced = letterOnRun.force ? 1 : 0;
+    out.runKept = ctx.binds.run.join(",");
+    out.keyRowRefusesMod = mod.bindRefusal(ctx.binds, "forward", "SHIFT") ? 1 : 0;
+    out.modRowTakesMod = mod.bindRefusal(ctx.binds, "run", "CTRL") === "" ? 1 : 0;
 
     // A release is swallowed and does nothing: every one carries its press's own bytes.
     m.on.controls = 0;
@@ -309,6 +342,78 @@ function readingsOf(mod) {
     const lift = mod.menuResponder(m, keyEv("k", WMOD_RELEASE), ctx);
     out.releaseTaken = lift.took ? 1 : 0;
     out.releaseBoundNothing = m.binding === "forward" ? 1 : 0;
+  }
+
+  /* ---- run and strafe, which carry either spelling ------------------------------------------ */
+
+  {
+    const binds = mod.makeBinds();
+    // The DEFAULT is a modifier, read off the `mods` word of the event it modifies.
+    out.runByMod = mod.modifierOn(binds, "run", WMOD_SHIFT) ? 1 : 0;
+    out.runNotByOther = mod.modifierOn(binds, "run", WMOD_CTRL) ? 1 : 0;
+    out.strafeByMod = mod.modifierOn(binds, "strafe", WMOD_ALT) ? 1 : 0;
+    // The arrows CYCLE the four, which is the only gesture that can reach a modifier: a bare one
+    // reaches a process as nothing at all, so no prompt could ever read the press.
+    mod.cycleModifier(binds, "run", 1);
+    out.runCycledTo = binds.run.join(",");
+    out.runCycledReads = mod.modifierOn(binds, "run", WMOD_CTRL) ? 1 : 0;
+    mod.cycleModifier(binds, "run", 0);
+    out.runCycledBack = binds.run.join(",");
+    // ...and it wraps rather than sticking at an end.
+    mod.cycleModifier(binds, "run", 0);
+    out.runWrapped = binds.run.join(",");
+
+    /* BOUND TO A KEY, it is an ordinary held row: `actionFor` answers it, `handleKey` notes the
+     * hold, and `thrustHeld` samples it LIVE -- which is `G_BuildTiccmd` reading
+     * `gamekeydown[key_speed]` every tic rather than at the press. */
+    const keyed = mod.makeBinds();
+    mod.bindTo(keyed, "run", "r");
+    out.runAsKeyNames = mod.actionFor(keyEv("r"), keyed) || "";
+    out.runAsKeyNotMod = mod.modifierOn(keyed, "run", WMOD_SHIFT) ? 1 : 0;
+    const holds = mod.makeHolds();
+    out.runKeyBeforeHold = mod.modifierOn(keyed, "run", 0, holds, 0) ? 1 : 0;
+    mod.noteHold(holds, "run", false, 0);
+    out.runKeyAfterHold = mod.modifierOn(keyed, "run", 0, holds, 0) ? 1 : 0;
+    mod.releaseHold(holds, "run");
+    out.runKeyAfterRelease = mod.modifierOn(keyed, "run", 0, holds, 0) ? 1 : 0;
+
+    /* THE LIVE SAMPLE IS THE CLAUSE THAT SEPARATES A PORT READING THE PRESS. A direction pressed
+     * BEFORE run goes down must still speed up, which `h.run` alone cannot say. Read as the
+     * distance one tic of thrust buys with the run key down against the same tic without it. */
+    const lvl2 = lvl;
+    const w1 = mod.makeWorld(lvl2);
+    const slow = mod.spawnPlayer(lvl2);
+    const h1 = mod.makeHolds();
+    mod.noteHold(h1, "forward", false, 0);
+    mod.thrustHeld(w1, slow, h1, 0, keyed);
+    const w2 = mod.makeWorld(lvl2);
+    const fast = mod.spawnPlayer(lvl2);
+    const h2 = mod.makeHolds();
+    mod.noteHold(h2, "forward", false, 0);       // pressed with NO run
+    mod.noteHold(h2, "run", false, 0);           // ...and only then is run held
+    mod.thrustHeld(w2, fast, h2, 0, keyed);
+    const momOf = (who) => Math.round(Math.hypot(who.momx, who.momy) * 1000);
+    out.walkMom = momOf(slow);
+    out.runMomRatio = Math.round((momOf(fast) / momOf(slow)) * 100);
+  }
+
+  /* ---- the weapon rows, which were a second table ------------------------------------------- */
+
+  {
+    const binds = mod.makeBinds();
+    out.weaponRows = mod.WEAPON_ACTIONS.length;
+    out.digitNamesRow = mod.actionFor(keyEv("3"), binds) || "";
+    out.digitIsSlot = mod.weaponSlotFor(keyEv("3"), binds);
+    // A REBOUND digit selects the slot its ROW names, not the character it used to be: the slot is
+    // the row's index, so `actionFor` and `weaponSlotFor` read one table.
+    mod.bindTo(binds, "weapon3", "v");
+    out.reboundNamesRow = mod.actionFor(keyEv("v"), binds) || "";
+    out.reboundIsSlot = mod.weaponSlotFor(keyEv("v"), binds);
+    out.oldDigitIsNothing = mod.weaponSlotFor(keyEv("3"), binds);
+    /* BOTH FUNCTIONS, because they are two readers of the one table and only one of them was ever
+     * the bug: `actionFor` had the digit special case and `weaponSlotFor` had the digit list, so a
+     * reading through one says nothing about the other. */
+    out.oldDigitNamesNothing = mod.actionFor(keyEv("3"), binds) || "";
   }
 
   /* ---- which message is up, which is where the flag outlived its message --------------------- */
@@ -348,7 +453,7 @@ function readingsOf(mod) {
 
   {
     const binds = mod.makeBinds();
-    const settings = { mouseSens: 31, messages: false };
+    const settings = { mouseSens: 31, messages: false, mouse: false };
     mod.bindTo(binds, "fire", "z");
     const text = mod.formatConfigText(binds, settings);
     const back = mod.parseConfigText(text);
@@ -358,6 +463,7 @@ function readingsOf(mod) {
       .every((a) => back.binds[a].join(",") === binds[a].join(",")) ? 1 : 0;
     out.roundTripsSens = back.settings.mouseSens;
     out.roundTripsMessages = back.settings.messages ? 1 : 0;
+    out.roundTripsMouse = back.settings.mouse ? 1 : 0;
     out.roundTripClean = back.why === "" ? 1 : 0;
     out.rowsWritten = text.trim().split("\n").filter((l) => !l.startsWith("#")).length;
 
@@ -380,10 +486,10 @@ function readingsOf(mod) {
      * would otherwise leave `x` on fire AND on quit, and `actionFor` answers whichever row comes
      * first -- a binding the page shows and the reader cannot use. The row is refused WHOLE and the
      * default stands, which is the only outcome that leaves the table describing the keyboard. */
-    const clash = mod.parseConfigText("key_fire x\nkey_use 3\n");
-    out.clashNamed = clash.why.includes("key_fire") && clash.why.includes("key_use") ? 1 : 0;
+    const clash = mod.parseConfigText("key_fire SHIFT\nkey_speed k\n");
+    out.clashNamed = clash.why.includes("key_fire") && clash.why.includes("key_speed") ? 1 : 0;
     out.clashKeptFire = clash.binds.fire.join(",");
-    out.clashKeptQuit = clash.binds.quit.join(",");
+    out.clashKeptRun = clash.binds.run.join(",");
   }
 
   /* ---- the drawing ------------------------------------------------------------------------- */
@@ -411,15 +517,22 @@ function readingsOf(mod) {
     out.skullMovedBy = mod.skullTop(mod.MENUS.main.y + 2 * mod.MENUS.main.lineHeight,
       mod.fontHeight(r), skull) - top;
 
-    /* THE CONTROLS PAGE FITS ABOVE THE STATUS BAR. Seventeen rows and a heading at
-     * `LINEHEIGHT_SMALL`; one row more and the last of them is drawn under `STBAR`, which looks
-     * like a page that has fewer controls than it has. */
+    /* EVERY PAGE FITS ABOVE THE STATUS BAR, and it is asked of all of them rather than of the one
+     * that was tight: a row added to any page is drawn under `STBAR`, which looks like a page with
+     * fewer controls than it has rather than like a layout that overflowed. This is what made the
+     * weapons their own page -- eighteen bindable rows fit nowhere. */
     m.at = "controls";
     const page = mod.MENUS.controls;
-    const nRows = page.items(ctx).length + page.fixed(ctx.binds).length;
-    out.controlRows = nRows;
-    out.controlBottom = page.y + nRows * page.lineHeight;
+    out.controlRows = page.items(ctx).length;
+    out.controlBottom = page.y + out.controlRows * page.lineHeight;
+    const bottomOf = (name) => {
+      const pg = mod.MENUS[name];
+      return pg.y + pg.items(ctx).length * pg.lineHeight;
+    };
+    out.pagesBelowBar = Object.keys(mod.MENUS)
+      .filter((name) => bottomOf(name) > mod.ST_Y).join(",");
     out.controlFitsAboveBar = out.controlBottom <= mod.ST_Y ? 1 : 0;
+    out.weaponRowsOnPage = mod.MENUS.weapons.items(ctx).length;
 
     r.frame.fill(0);
     r.coverage.fill(0);
@@ -633,6 +746,13 @@ async function driveRun(mod, script, argv, carried) {
   return { account, files, out: stdout.join(""), err: stderr.join("") };
 }
 
+/** How many Downs reach the Mouse row from the top of the controls page. Derived from the table
+ *  rather than counted by hand: a row added above it would silently point the script at the wrong
+ *  one, and the clause would then be asserting whatever that row does. */
+function mainModRows() {
+  return CONTROL_ROWS_BEFORE_MOUSE;
+}
+
 /** Keys spread one per frame, so the responder sees them in the order a reader pressed them. */
 const perFrame = (...evs) => evs.map((e) => (e === null ? [] : [e]));
 
@@ -723,6 +843,28 @@ async function drivenOf(mod) {
     out.mouseTurnsSeen = r.account.mouseTurns;
     out.mouseAngleAfter = r.account.camAng;
     out.mouseShots = r.account.fires;
+  }
+
+  /* ---- the mouse, as a setting rather than a key --------------------------------------------
+   *
+   * `use_mouse` is `m_misc.c`'s own row and a reader asked for it as a toggle. OFF must drop every
+   * sample and not merely the turn: a gate on the turn alone leaves the BUTTON firing, so a reader
+   * who switched the mouse off because it kept shooting would watch it go on shooting. `pointers`
+   * holds in both worlds, because the events still arrive and are still counted. */
+  {
+    const ptr = (x, y, buttons) => ({ type: WEV_POINTER, a: x, b: y, c: buttons, mods: 0 });
+    // Escape, Options is not where it lives -- Controls, then down to the Mouse row, then Enter.
+    const toMouse = [[ESC()], [keyEv("c")], [ENTER()]];
+    const downs = Array.from({ length: mainModRows() }, () => [symEv(WKEY_DOWN)]);
+    const script = [...toMouse, ...downs, [ENTER()], [ESC()],
+      [ptr(100, 100, 0)], [ptr(200, 100, 1)], [ptr(60, 140, 1)],
+      ...Array.from({ length: 8 }, () => [])];
+    const r = await driveRun(mod, script, ["-n", "30", "-f", "0"]);
+    out.mouseOffSetting = r.account.mouse;
+    out.mouseOffPointers = r.account.pointers;
+    out.mouseOffTurns = r.account.mouseTurns;
+    out.mouseOffShots = r.account.fires;
+    out.mouseOffWrote = r.account.configWrote;
   }
 
   /* ---- the counters a restart would have thrown away ------------------------------------------
@@ -823,12 +965,21 @@ const BREAKS = {
     mustMove: ["pausedFrames", "pauseTics", "ticsBelowFrames", "heldThrough"],
     mustHold: ["pauseFrames", "menuPixels", "pauseOpens", "pauseKeysTaken"],
   },
+  "mouse-off-still-fires": {
+    why: "`use_mouse` off gates the turn and not the sample, so the button goes on firing -- a "
+      + "reader who switched the mouse off BECAUSE it kept shooting watches it keep shooting, and "
+      + "every other mouse figure reads the same in both worlds",
+    find: "              if (menu.active || !settings.mouse) {",
+    with: "              if (menu.active) {",
+    mustMove: ["mouseOffTurns", "mouseOffShots"],
+    mustHold: ["mouseOffSetting", "mouseOffPointers", "mouseOffWrote", "mousePointers"],
+  },
   "mouse-reaches-a-paused-game": {
     why: "pointer motion is not gated on the open page, so a mouse turns a view the world has "
       + "stopped under and its button fires the shot the moment the page closes -- which the key "
       + "path's `took` says nothing about, `applyMotion` writing `player.angle` directly",
-    find: "              if (menu.active) { lastPointer = null; player.mouseFire = 0; continue; }",
-    with: "              if (false) { lastPointer = null; player.mouseFire = 0; continue; }",
+    find: "              if (menu.active || !settings.mouse) {",
+    with: "              if (false) {",
     mustMove: ["mouseTurnsSeen", "mouseAngleAfter", "mouseShots"],
     mustHold: ["mousePointers", "pauseTics", "pausedFrames"],
   },
@@ -852,19 +1003,55 @@ const BREAKS = {
     mustMove: ["backFromMainSaidClosed"],
     mustHold: ["backFromMainClosed", "backspaceWentTo", "stillOpenAfterBack", "escapeCloses"],
   },
-  "fixed-rows-can-be-stolen-from": {
-    why: "a key a fixed row owns is taken rather than refused, so binding Tab to a direction "
-      + "empties the automap row the page prints as hardcoded, and a weapon digit shows on the "
-      + "page while `actionFor` goes on answering `weapon`",
+  "a-modifier-row-takes-a-letter": {
+    why: "the two spellings are allowed to mix, so `run` lands on a letter -- and `thrustHeld` "
+      + "then "
+      + "asks the `mods` word for a bit no letter sets, leaving a run key the page shows and the "
+      + "player cannot run with",
     find: "    const why = bindRefusal(ctx.binds, action, token);\n"
       + "    if (why) return { took: true, said: why, force: true };",
     with: "    const why = \"\";\n    if (why) return { took: true, said: why, force: true };",
-    /* `tabForced` is in `mustHold` and that is not an oversight: `force` is set on the SUCCESS
-     * return too, so the flag is 1 whether the key was refused or taken -- which is the point,
-     * a reader with the messages off needing to be told either way. */
-    mustMove: ["tabRefused", "tabSaid", "automapKept",
-      "digitRefused", "useKept", "quitKeyRefused", "quitKept"],
-    mustHold: ["tabForced", "forwardNow", "backNow", "resetMatchesDefaults", "clashKeptFire"],
+    /* `runRefusalForced` is in `mustHold`: `force` is set on the SUCCESS return too, so the flag
+     * is 1 whether the key was refused or taken -- which is the point, a reader with the messages
+     * off needing to be told either way. */
+    mustMove: ["runRefusedLetter", "runRefusalSaid", "runKept"],
+    mustHold: ["runRefusalForced", "tabTaken", "useIsTab", "digitTaken", "quitKeyTaken",
+      "resetMatchesDefaults"],
+  },
+  "run-is-read-at-the-press": {
+    why: "run is taken from the flag recorded when the DIRECTION was pressed, which is all a "
+      + "modifier can give -- so a reader who starts walking and then holds a rebound run key "
+      + "never speeds up, `G_BuildTiccmd` reading `gamekeydown[key_speed]` every tic",
+    find: "    applyAction(world, player, action, run || running);",
+    with: "    applyAction(world, player, action, run);",
+    mustMove: ["runMomRatio"],
+    mustHold: ["walkMom", "runAsKeyNames", "runKeyAfterHold", "runByMod"],
+  },
+  "weapon-digits-are-a-second-table": {
+    why: "the digits are tested before the bind table again, so a rebound slot answers the "
+      + "character it used to be -- the page showing one binding and the gun selecting another",
+    find: "    if (keys.includes(token) && !isModToken(token)) return action;",
+    with: "    if (keys.includes(token) && !isModToken(token)) return action;\n"
+      + "    if (/^[1-7]$/.test(token)) return `weapon${token}`;",
+    /* `reboundNamesRow` CANNOT MOVE and is in `mustHold`: the mutation adds the digit test after
+     * the table walk, so `v` still resolves from the row. What moves is the OLD key -- `3` names
+     * `weapon3` again when the row no longer holds it, which is the binding a reader cannot use. */
+    mustMove: ["oldDigitNamesNothing"],
+    mustHold: ["oldDigitIsNothing", "reboundNamesRow", "digitNamesRow", "digitIsSlot",
+      "reboundIsSlot", "weaponRows"],
+  },
+  "the-config-cannot-read-what-it-wrote": {
+    why: "`validToken` does not carry the modifier tokens the writer puts in `key_speed`, so every "
+      + "run reports a config it could not read and the two rows fall back to their defaults -- a "
+      + "format whose parse is not its inverse",
+    find: "  if (isModToken(token)) return true;",
+    with: "  if (isModToken(token)) return false;",
+    /* `clashNamed` holds: both rows of that file are refused either way -- one for a token this
+     * mutation makes invalid, one for the mismatch -- and a `why` that names them is the same
+     * `why` in both worlds. */
+    mustMove: ["roundTripClean", "cfgSecondRunFire"],
+    mustHold: ["clashNamed", "roundTripsBinds", "roundTripsSens", "rowsWritten",
+      "clashKeptFire"],
   },
   "the-message-flag-outlives-its-message": {
     why: "`showMessages` is consulted without the forced flag, so the notice that says the "
@@ -916,8 +1103,8 @@ const BREAKS = {
   "holds-survive-the-menu": {
     why: "opening the menu leaves every held direction down, and `down` is cleared by nothing "
       + "else -- so a player who walks into the pause walks for the rest of the level",
-    find: "    for (const a of [...HELD_ACTIONS, ...BUTTON_ACTIONS]) releaseHold(holds, a);",
-    with: "    for (const a of []) releaseHold(holds, a);",
+    find: "    for (const a of [...HELD_ACTIONS, ...BUTTON_ACTIONS, ...MODIFIER_ACTIONS]) {",
+    with: "    for (const a of []) {",
     /* `backAtStart` is the second half and the louder one: `restartAt` drops the holds too, so
      * a restart under this control leaves the player walking away from the start the moment the
      * new level loads -- which reads as a restart that put them somewhere else. */
@@ -1030,9 +1217,10 @@ ok("an open menu swallows every key", BASE.openTakesLetters === 1, BASE.openTake
 ok("the cursor never lands on a spacer row", BASE.cursorLandedOnSkip === 0 && BASE.controlSkips > 0,
   { landed: BASE.cursorLandedOnSkip, spacers: BASE.controlSkips });
 ok("...and wraps back to the first row", BASE.cursorWrapped === 1, BASE.cursorWrapped);
-ok("the controls page has nine rows the cursor stops on: eight bindings and a reset",
-  BASE.cursorStops === mainMod.BINDABLE.length + 1,
-  { stops: BASE.cursorStops, want: mainMod.BINDABLE.length + 1 });
+ok("the cursor stops on every row the page can act on: eleven bindings, the mouse, the weapon "
+  + "page and the reset",
+  BASE.cursorStops === mainMod.CONTROL_PAGE_ROWS.length + 3,
+  { stops: BASE.cursorStops, want: mainMod.CONTROL_PAGE_ROWS.length + 3 });
 ok("backspace goes back a page and does not close", BASE.backspaceWentTo === "main"
   && BASE.stillOpenAfterBack === 1, BASE.backspaceWentTo);
 ok("backspace with no page behind it closes, and REPORTS the close",
@@ -1070,14 +1258,37 @@ ok("escape cancels a prompt, binds nothing and leaves the page up",
   BASE);
 ok("reset puts every binding back, the stolen ones included",
   BASE.resetMatchesDefaults === 1 && BASE.resetSaid === 1, BASE.resetMatchesDefaults);
-ok("a key a fixed row owns is refused by name, not stolen from it",
-  BASE.tabRefused === 1 && BASE.automapKept === "TAB"
-  && BASE.quitKeyRefused === 1 && BASE.quitKept === "x"
-  && BASE.tabSaid.includes("TAB"), BASE);
-ok("...a weapon digit too, which actionFor answers before the table",
-  BASE.digitRefused === 1 && BASE.useKept === "SPACE", BASE);
-ok("...and the answer is forced either way, so it is said with the messages off",
-  BASE.tabForced === 1, BASE.tabForced);
+ok("every row is a reader's: Tab, a weapon digit and the quit key are all TAKEN, not refused",
+  BASE.tabTaken === 1 && BASE.useIsTab === "TAB"
+  && BASE.digitTaken === 1 && BASE.useIsDigit === "1"
+  && BASE.quitKeyTaken === 1 && BASE.fireIsX === "x", BASE);
+ok("...and the row a key was taken from is left EMPTY rather than quietly keeping it",
+  BASE.weapon1Emptied === 0 && BASE.quitEmptied === 0,
+  { weapon1: BASE.weapon1Emptied, quit: BASE.quitEmptied });
+ok("the two refusals left are the two that cannot work: a modifier row needs a modifier",
+  BASE.runRefusedLetter === 1 && BASE.runKept === "SHIFT"
+  && BASE.keyRowRefusesMod === 1 && BASE.modRowTakesMod === 1
+  && BASE.runRefusalSaid.includes("modifier"), BASE);
+ok("...and that refusal is forced, so it is said with the messages off",
+  BASE.runRefusalForced === 1, BASE.runRefusalForced);
+
+ok("run and strafe read off the mods word by default, and only their own bit",
+  BASE.runByMod === 1 && BASE.runNotByOther === 0 && BASE.strafeByMod === 1, BASE);
+ok("the arrows cycle the four modifiers, wrap, and the new one reads",
+  BASE.runCycledTo === "CTRL" && BASE.runCycledReads === 1
+  && BASE.runCycledBack === "SHIFT" && BASE.runWrapped === "META", BASE);
+ok("bound to a key instead, run is an ordinary held row and the mods word no longer answers it",
+  BASE.runAsKeyNames === "run" && BASE.runAsKeyNotMod === 0
+  && BASE.runKeyBeforeHold === 0 && BASE.runKeyAfterHold === 1
+  && BASE.runKeyAfterRelease === 0, BASE);
+ok("...and it is sampled LIVE, so a direction pressed before it still speeds up",
+  BASE.runMomRatio === 200, { ratio: BASE.runMomRatio, walk: BASE.walkMom });
+
+ok("the seven weapon rows are the one table actionFor and weaponSlotFor read",
+  BASE.weaponRows === 7 && BASE.digitNamesRow === "weapon3" && BASE.digitIsSlot === 3, BASE);
+ok("...so a rebound digit selects the slot its ROW names, and the old key names nothing at all",
+  BASE.reboundNamesRow === "weapon3" && BASE.reboundIsSlot === 3
+  && BASE.oldDigitIsNothing === 0 && BASE.oldDigitNamesNothing === "", BASE);
 ok("enter on a slider row steps it UP, as `routine(1)` does, whatever row it is",
   BASE.enterOnSliderStep === 1 && BASE.sliderChoice === 1,
   { step: BASE.enterOnSliderStep, choice: BASE.sliderChoice });
@@ -1096,19 +1307,20 @@ ok("a key with no spelling is empty rather than some character",
   BASE.tokenF1 === "" && BASE.tokenPointer === "", BASE);
 ok("a label reads as the key", BASE.labelUp === "UP" && BASE.labelLetter === "W", BASE);
 
-ok("the config round-trips every binding and both settings",
+ok("the config round-trips every binding and all three settings",
   BASE.roundTripsBinds === 1 && BASE.roundTripsSens === 31 && BASE.roundTripsMessages === 0
-  && BASE.roundTripClean === 1, BASE);
-ok("it writes one row per bindable action plus the two settings",
-  BASE.rowsWritten === mainMod.BINDABLE.length + 2, BASE.rowsWritten);
+  && BASE.roundTripsMouse === 0 && BASE.roundTripClean === 1, BASE);
+ok("it writes one row per bindable action plus the three settings",
+  BASE.rowsWritten === mainMod.BINDABLE.length + 3,
+  { wrote: BASE.rowsWritten, want: mainMod.BINDABLE.length + 3 });
 ok("a row that does not parse is named and the default kept",
   BASE.badNamed === 1 && BASE.badKeptDefaults === 1, BASE);
 ok("an action a file left with no key is named rather than filled in",
   BASE.emptyRowNamed === 1 && BASE.emptyRowKept === 0, BASE);
 ok("an upper-case token is refused, not read as a key that can never match",
   BASE.upperTokenRefused === 1, BASE.upperTokenRefused);
-ok("a file asking for a key a fixed row owns is refused whole, by name",
-  BASE.clashNamed === 1 && BASE.clashKeptFire === "f" && BASE.clashKeptQuit === "x", BASE);
+ok("a file putting a modifier on a key row, or a key on a modifier row, is refused whole by name",
+  BASE.clashNamed === 1 && BASE.clashKeptFire === "f" && BASE.clashKeptRun === "SHIFT", BASE);
 
 ok("a closed menu draws nothing at all", BASE.closedDrawsNothing === 0, BASE.closedDrawsNothing);
 ok("the main page draws, title and all", BASE.mainPixels > 1000, BASE.mainPixels);
@@ -1116,8 +1328,9 @@ ok("the cursor straddles the row it points at", BASE.skullFound === 1
   && BASE.skullStraddlesRow === 1, BASE);
 ok("...and moves one line height per row", BASE.skullMovedBy === 2 * mainMod.LINEHEIGHT,
   BASE.skullMovedBy);
-ok("the controls page's last row clears the status bar",
-  BASE.controlFitsAboveBar === 1, { bottom: BASE.controlBottom, bar: mainMod.ST_Y });
+ok("every page's last row clears the status bar, the weapons' own page included",
+  BASE.controlFitsAboveBar === 1 && BASE.pagesBelowBar === "" && BASE.weaponRowsOnPage === 7,
+  { bottom: BASE.controlBottom, bar: mainMod.ST_Y, over: BASE.pagesBelowBar });
 ok("the key column is drawn, which is what the page is for", BASE.keyColumnPixels > 200,
   BASE.keyColumnPixels);
 ok("the page can be READ: the dim puts the font clearly above what is behind it",
@@ -1147,6 +1360,11 @@ ok("New Game puts the player back at the map's own start, in the same window",
   BASE.restarts === 1 && BASE.backAtStart === 1 && BASE.restartMovedFirst === 1, BASE);
 ok("...and the game runs on afterwards rather than staying paused",
   BASE.ranAfterRestart === 1, BASE.ranAfterRestart);
+ok("the mouse switches OFF, and off means every sample is dropped, button included",
+  BASE.mouseOffSetting === 0 && BASE.mouseOffPointers === 3 && BASE.mouseOffTurns === 0
+  && BASE.mouseOffShots === 0 && BASE.mouseOffWrote === 1,
+  { setting: BASE.mouseOffSetting, pointers: BASE.mouseOffPointers,
+    turns: BASE.mouseOffTurns, shots: BASE.mouseOffShots });
 ok("a mouse moved over an open page turns nothing and fires nothing, and still arrives",
   BASE.mousePointers === 5 && BASE.mouseTurnsSeen === 1 && BASE.mouseShots === 0,
   { pointers: BASE.mousePointers, turns: BASE.mouseTurnsSeen, shots: BASE.mouseShots });

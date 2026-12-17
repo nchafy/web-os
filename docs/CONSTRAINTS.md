@@ -7460,4 +7460,46 @@ and
     the whole canvas includes four bands of `STBAR` — which is deliberately not dimmed, so it read
     17 of 24 and looked like a partial dim.
 
+455. **A control the interface prints and refuses to change owes a reason that is about THIS
+    program, and three of the four did not have one — while the fourth was bound to nothing at
+    all.** 454's controls page printed six rows as fixed. A reader asked why, and the answers did
+    not survive: the weapon digits were fixed only because `actionFor` tested a `WEAPON_KEYS` list
+    BEFORE it walked the bind table, which is a defect and not a constraint; `quit` was fixed
+    because vanilla quits on `F10` through `M_Responder`, which says nothing about a port whose
+    quit is a byte key; and the mouse was not a key at all, so printing it among the bindings was a
+    category error — `m_misc.c` has `use_mouse` and a reader asked for exactly that, a toggle whose
+    OFF drops every pointer sample INCLUDING the button, because a reader who switches the mouse
+    off has usually switched it off for the firing.
+    **AND `map` WAS BOUND TO NOTHING, WHICH IS 393 REPEATED BY THE PAGE BUILT TO PREVENT IT.** It
+    carried `TAB` for the whole of M37; `applyAction` has no `map` case, so the press fell through
+    every branch and was swallowed, while `src/doc/doom.txt` and the controls page both advertised
+    an automap. Nothing raised, nothing measured it, and the reader found it by asking what the row
+    was for. The row is deleted rather than left looking live, and `am_map.c` is named as owed.
+    **THE ONE REAL CONSTRAINT IS THE ABI'S AND IT PRODUCES TWO SPELLINGS, NOT A REFUSAL.** A bare
+    modifier press reaches a process as nothing — the keysym table has no row for one — so no
+    prompt can read Shift going down. That does not make `run` unbindable; it makes it bindable two
+    ways. A modifier binding is read off the `mods` word of the event it modifies (exact, no
+    release needed) and is reached by the left and right arrows CYCLING the four; an ordinary-key
+    binding is tracked by `holds` like the trigger and is reached by Enter. `isModToken` is the one
+    test and `modifierOn` the one reader, so a caller cannot sample the wrong half. What is refused
+    is only the mismatch, in each direction, because neither could WORK — and refused by name, in
+    the menu and over the config file alike.
+    **RUN IS SAMPLED EVERY TIC AND NOT AT THE PRESS**, which a modifier cannot be: `h.run` is what
+    the `mods` word said when the DIRECTION was pressed, so a reader who starts walking and then
+    holds a rebound run key never speeds up. `G_BuildTiccmd` reads `gamekeydown[key_speed]` every
+    tic and this now ORs the live hold with the recorded flag.
+    **Strafe keeps the seam and it is stated rather than hidden**: run scales a step, where strafe
+    changes WHICH action is held, and `heldNow` returns rows by name — so a turn key already down
+    when strafe goes down keeps turning until it is released. `P_MovePlayer` rebuilds the whole
+    command each tic and has no such seam.
+    **The round trip is what caught the format lying.** `validToken` did not carry the modifier
+    tokens the writer puts in `key_speed`, so every run reported a config it could not read and
+    both rows fell back to their defaults — found by a clause comparing `formatConfigText` against
+    `parseConfigText` rather than either against a literal, which is the only reading that can see
+    an inverse that is not one.
+    **And `heldNow` threw for every caller that rolled its own `holds`.** `modifierOn` asks it about
+    `run`, which an object assembled from `HELD_ACTIONS` alone has no row for, so reading `h.at` off
+    `undefined` took `bench/m37-doom/specials.mjs` down. A row the caller did not build is NOT HELD;
+    `actions` and `holds` are both the caller's and are allowed to disagree.
+
 
