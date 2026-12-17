@@ -156,10 +156,26 @@ def main(argv: list[str] | None = None) -> int:
 
             kind = open_start(ff)
             print("menu     popup=%r" % kind)
-            row = ff.evaluate(ROW % ('"Pin %s"' % SUBJECT))
-            print("row      %s" % row)
+            # The pin is a right-click on the program. It is an action ON that row (`WIT_OWNER` in
+            # src/abi.mjs) rather than a row of the menu, so the program is right-clicked first and
+            # the toggle is drawn in a `row-actions` popup. Button 2 is WebDriver's right.
+            owner = ff.evaluate(ROW % ('"%s"' % SUBJECT))
+            print("program  %s" % owner)
+            # Named and not dereferenced, which is this file's rule for an unaimable row two
+            # paragraphs up: `ROW` answers `null` for a shut popup and `{clipped: true}` with no
+            # `x` for a row below the fold, so clicking either raises a TypeError or a KeyError
+            # where the run owes a reported failure.
+            row = None
+            if not owner or owner.get("clipped") or not owner.get("hits"):
+                bad.append("no hit-testable `%s` row in the start menu: %s" % (SUBJECT, owner))
+            else:
+                ff.click(owner["x"], owner["y"], button=2)
+                time.sleep(0.8)
+                row = ff.evaluate(ROW % ('"Pin %s"' % SUBJECT))
+                print("row      %s" % row)
             if not row or row.get("clipped") or not row.get("hits"):
-                bad.append("no hit-testable `Pin %s` row in the start menu: %s" % (SUBJECT, row))
+                bad.append("right-clicking `%s` offered no hit-testable `Pin %s` row: %s"
+                           % (SUBJECT, SUBJECT, row))
             elif args.prove_failure:
                 # THE CONTROL IS THE SAME PATH UP TO THE CLICK. Escape is a real key, so the two
                 # runs differ in the gesture and in nothing else.

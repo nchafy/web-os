@@ -75,8 +75,8 @@
  *
  *   - Where a column rests at its `max` the ceiling equals its resting width, so the boundary has
  *     no rightward travel at all. At rest every column of `syscount` and of `wchan` draws exactly
- *     its declared `max`, and four of `xray`'s six do, so that is 19 of 21 boundaries drawn, zoned
- *     and unable to move -- the live-looking control this project treats as the defect.
+ *     its declared `max`, and four of `strace`'s six do, so that is 19 of 21 boundaries drawn,
+ *     zoned and unable to move -- the live-looking control this project treats as the defect.
  *   - Where a column owns the slack between its own ink and its neighbour's -- `CALL` owns 38 px of
  *     it at a 900 px window -- its box is wider than `colInk(max)`, so the ceiling sits below the
  *     resting position and moves a boundary nobody touched.
@@ -189,7 +189,7 @@ export const COL_MIN_GAP = colMinBox(COL_SIZE_MAX);
  *  multiplication undone by a division, which binary floating point does not close exactly.
  *  Measured: `colInk(8, 10)` is 48.239999999999995, and 48.239999999999995 / 6.0299999999999994
  *  floors to 7. A column sized to hold exactly 8 characters reported 8 before this model derived
- *  its width from its ink and 7 after, so `xray`'s `us` lost a digit at 900 and 1280 px and
+ *  its width from its ink and 7 after, so `strace`'s `us` lost a digit at 900 and 1280 px and
  *  `wchan`'s `WAITED/ms` lost one at 1280 and 1600 -- both figure columns, both silently. The
  *  tolerance is a billionth of a character: it can only admit a glyph whose ink already fits to
  *  within a nanometre, and it cannot admit one that does not. */
@@ -358,7 +358,7 @@ export function colLayout(columns, right, size, offsets, left = 0) {
      table's right edge less this, and NOT the next boundary's request less one floor: the latter
      stops a drag at its undragged neighbour's resting position however much room the columns beyond
      that have, which is the inexplicable wall a reader meets. Measured at 900 px before this was
-     derived -- `syscount`'s `col:FAIL` had 36 px of travel, `wchan`'s `col:SID` 36 and `xray`'s
+     derived -- `syscount`'s `col:FAIL` had 36 px of travel, `wchan`'s `col:SID` 36 and `strace`'s
      `col:SEQ` 48, each stopping against one neighbour while the rest of the table was slack. */
   const tailFloor = new Float64Array(n + 1);
   for (let i = n - 1; i >= 0; i -= 1) tailFloor[i] = tailFloor[i + 1] + floor[i];
@@ -466,7 +466,7 @@ export function colSeams(columns, rightOf, band, size, left = 0) {
        to agree. Publishing the RESTING division here instead is what forced the ordering
        constraint into `lo`/`hi`, and an ordering constraint expressed as two independent
        per-seam bounds cannot hold: each boundary satisfies its own bound and a pair still
-       crosses, measured at 331 px on `syscount`, 649.8 on `wchan` and 409.4 on `xray`. */
+       crosses, measured at 331 px on `syscount`, 649.8 on `wchan` and 409.4 on `strace`. */
     of: (box) => {
       const { r, j } = resolve(box, c.head);
       const d = (box.colOff || NO_OFFSETS)[`col:${c.head}`];
@@ -561,7 +561,7 @@ export function colFrame(columns, frame, right, size, left = 0) {
          answers no every time, because `chars` is the budget that was already fitted to the box.
          `bench/columns/probe.mjs` exempts a pair whose declared cells abut, and read `chars` for it
          first -- which found no abutting pair in any table and demanded a line be drawn through
-         xray's `SEQ`. */
+         strace's `SEQ`. */
       max: c.max,
       /* The budget never exceeds what the column declares it can need. `max` prices the op budget
          (`textOpCount(c.max)` a cell), so a cell allowed to grow past it would cost ops the row

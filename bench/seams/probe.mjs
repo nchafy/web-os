@@ -422,7 +422,7 @@ const RENDER_STATE = {
       acct: { call: "read", kind: "parked", waited: 12, object: { means: "pipe", a0: 3 } },
     }],
   }),
-  xray: () => ({
+  strace: () => ({
     account: { spanMs: 10 }, anatomy: { path: "", lines: [], errno: 0 }, bandH: 48,
     bandTop: () => 400, filterPid: -1, intoPid: -1, learn: false, lessonAt: () => null,
     lessonScroll: 0, lessons: [], made: 0, maxRows: 10, mode: "steps", noCensus: false,
@@ -503,7 +503,7 @@ async function wiringClauses(swap, S = SEAMS) {
   const put = swap || {};
   const views = [];
   for (const [id, metrics] of [["syscount", "SYSCOUNT_METRICS"], ["wchan", "WCHAN_METRICS"],
-    ["xray", "XRAY_METRICS"]]) {
+    ["strace", "STRACE_METRICS"]]) {
     views.push({ id, metrics, mod: put[id] || await import(`/src/views/${id}.mjs`) });
   }
   const W = 900;
@@ -553,9 +553,9 @@ async function wiringClauses(swap, S = SEAMS) {
      * *"the icon signifying this is draggable is interfering with the column names"*. A column
      * boundary divides a band that is full of text, so a mark centred in that band crosses every
      * head -- measured through these three views' own `render` at dpr 1 before the gutter existed:
-     * 18 rectangles over six syscount heads, 18 over five wchan heads and 15 over four xray heads,
-     * the grip reaching 5 px into the words either side and the hairline landing on a left-aligned
-     * head's first glyph, the two sharing an x by construction.
+     * 18 rectangles over six syscount heads, 18 over five wchan heads and 15 over four strace
+     * heads, the grip reaching 5 px into the words either side and the hairline landing on a
+     * left-aligned head's first glyph, the two sharing an x by construction.
      *
      * Asked of the whole display list and not of the head row, because a cell is a text run too
      * and a band that reached one row down would collide with the figures rather than the names.
@@ -588,7 +588,7 @@ async function wiringClauses(swap, S = SEAMS) {
       /* Every seam in the frame now owns its own pixels, so the press must answer the seam it
          landed on and nothing else. This used to accept a SECTION seam instead where the two
          shared a line: a column anchored at `fromRight: 0` sits on the table's right edge, which
-         in syscount and xray IS the pane divider, and those presses went to the pane. That is no
+         in syscount and strace IS the pane divider, and those presses went to the pane. That is no
          longer a world `colSeams` can build -- it declares no boundary for a column anchored at
          the edge, because the edge is the section's line -- and `bench/columns/probe.mjs` asserts
          per view that no section seam is within a boundary's grab zone. So the acceptance is
@@ -634,8 +634,8 @@ async function wiringClauses(swap, S = SEAMS) {
    * The reader's words: *"live button is static, same with the timeline"*. A clause per geometry
    * rather than one over the shared helper, because the defect was that they did NOT share it.
    */
-  const xr = put.xray || await import("/src/views/xray.mjs");
-  const XM = xr.XRAY_METRICS;
+  const xr = put.strace || await import("/src/views/strace.mjs");
+  const XM = xr.STRACE_METRICS;
   const DX = -150;
   /* A WIDER box than the rest of this file's, and the reason is the content-sized table: the trace
    * table's columns are sized from their own widest cells, so `SEAM_PANE.lo` is the content's own
@@ -852,9 +852,9 @@ const CONTROLS = [
        `PANE_W` instead of the resolved pane. A view's wiring again, so it carries its own
        `swap`. */
     swap: {
-      xray: await patchedView(
-        "xray",
-        "  trackWidthFor: (wCss, off) => Math.max(1, XRAY_METRICS.tableRightFor(wCss, off) - PAD),",
+      strace: await patchedView(
+        "strace",
+        "  trackWidthFor: (wCss, off) => Math.max(1, STRACE_METRICS.tableRightFor(wCss, off) - PAD),",
         "  trackWidthFor: (wCss, off) => Math.max(1, 0 * (off ? 1 : 1)\n"
         + "    + Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD),",
       ),
@@ -878,10 +878,10 @@ const CONTROLS = [
   {
     name: "transport-ignores-the-seam",
     swap: {
-      xray: await patchedView(
-        "xray",
-        "    const right = XRAY_METRICS.tableRightFor(wCss, off);",
-        "    const right = XRAY_METRICS.tableRightFor(wCss) + 0 * (off ? 1 : 1);",
+      strace: await patchedView(
+        "strace",
+        "    const right = STRACE_METRICS.tableRightFor(wCss, off);",
+        "    const right = STRACE_METRICS.tableRightFor(wCss) + 0 * (off ? 1 : 1);",
       ),
     },
     why: "the pause/play box is positioned from the undragged pane, so the drawn button and the "
@@ -1091,7 +1091,7 @@ const CONTROLS = [
     moves: [
       "syscount marks a column boundary with its hairline and nothing else",
       "wchan marks a column boundary with its hairline and nothing else",
-      "xray marks a column boundary with its hairline and nothing else",
+      "strace marks a column boundary with its hairline and nothing else",
     ],
   },
   {

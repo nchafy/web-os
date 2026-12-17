@@ -1,0 +1,61 @@
+whoami -- print the account name of this process's credential.
+
+The name of the user id every path call this process makes is authorised
+against, on one line. It answers `nchafy`, the one account this system has,
+whose home is `/home/nchafy`.
+
+
+SYNOPSIS
+
+  whoami
+
+
+OPTIONS
+
+  none         there is nothing to select
+  --           end the options; the word after it is an operand, and refused
+
+
+NOTES
+
+It reads `uid:` from `/proc/<pid>/status`, because there is no `getuid`.
+`src/kernel/procfs.mjs` publishes that field from the process table, and `ps`
+reads the same row, so the number is the kernel's and this program renders it.
+One publisher, two readers.
+
+The uid is turned into a name by `USER_BY_UID` in `src/libos/std.mjs`, which is
+userland's convention. The kernel knows no names: it carries a uid on every
+path call and nothing else, so a table of names could not live there.
+
+There is one account, `nchafy`, and it is uid 0. Every process starts there and
+inherits its parent's, and the syscall table has no `setuid`, so nothing in a
+session can reach a second identity. There is no login, and `root` is not a
+separate user here: the owner's account is the privileged one.
+
+Being uid 0 is what the name does not say, so it is said here. The filesystem
+lets uid 0 ignore the read and write mode bits, which makes this account the
+superuser; the one check it does not skip is needing an execute bit to run a
+file, so `chmod 000 prog && prog` is still refused. A reader who expects
+`whoami` to name an unprivileged user is reading a name this system does not
+have.
+
+
+CAVEATS
+
+An operand is refused with exit 2 and not discarded, which is `ps`' rule here
+and coreutils' own. `whoami somebody` that printed `nchafy` and exited 0 would
+read as an answer about the name that was typed. `df` and `pwd` discard an
+operand they cannot use; this program will not.
+
+A uid no account claims is refused by number, as coreutils' own `whoami` does,
+rather than being printed as though it were a name. That path is unreachable
+from a prompt today and is kept because the table is what makes it unreachable,
+not the program.
+
+A status file that cannot be read is reported with its errno, and one that
+parses with no `uid:` row is reported as that. The two are different facts: a
+reader who sees ENOENT knows the process is gone, and one who sees the missing
+field knows the kernel stopped publishing it.
+
+There is no `-u` and no `id`. A uid wanted as a number is already drawn beside
+the thing that owns it, by `ps` for a process and by `stat` for a file.

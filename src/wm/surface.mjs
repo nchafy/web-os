@@ -90,7 +90,7 @@ export class Surface {
      *
      * `clip` IS THE RECTANGLE IN FORCE WHEN THAT RUN WAS DRAWN, or `null` for an unclipped one,
      * and it is part of the record because WITHOUT IT THIS LIST CANNOT ANSWER WHETHER A RUN WAS
-     * DRAWN. A pushed run is not a visible run: `src/bin/xray.mjs` paints one row MORE than fits
+     * DRAWN. A pushed run is not a visible run: `src/bin/strace.mjs` paints one row MORE than fits
      * inside a clip bounded to `maxRows * ROW_H`, deliberately, so a partial row is cut rather
      * than left as a gap. A layout pass reading x/y alone sees that row land on the band below it
      * and reports an overlap of pixels that were never on the canvas — measured, three runs on the
@@ -123,6 +123,21 @@ export class Surface {
      * `DL_STROKE_RECT`, in draw order, surface px.
      */
     this.rects = [];
+    /**
+     * THE SEGMENTS OF THE LAST BATCH: `{x0, y0, x1, y1, rgba, width}` per `DL_LINE`, in draw order,
+     * surface px.
+     *
+     * IT EXISTS BECAUSE `DL_LINE` WAS THE ONE OP THE RENDERER DREW AND DID NOT RECORD. `rects`,
+     * `runs`, `clips`, `blits` and `text` each carry what they drew; a line was counted only in
+     * `ops`, which cannot tell a picture made of lines from the same number of `DL_CLEAR`s. That
+     * made a line drawing unassertable from a page — and `CLAUDE.md` is explicit that an inert frame
+     * and a working one are the same picture, so a count is not evidence. `src/bin/screensaver.mjs`
+     * draws nothing BUT lines, which is how the gap was found.
+     *
+     * THE COORDINATES ARE THE OP'S and never the half-pixel offset the segment is rendered with,
+     * which is `#rect`'s rule: a reader compares them against what the program asked for.
+     */
+    this.lines = [];
     /* A BLIT DRAWN, and one ASKED FOR WITH NO PIXELS BEHIND IT. Two counters and not one for
        the reason `clips` and `clipResets` are two: the states differ and a reader has to tell them
        apart. */
@@ -221,6 +236,9 @@ export class Surface {
     this.runs = [];
     this.clip = null;
     this.rects = [];
+    // Per batch, like `rects` and `runs`: these three answer "what is on the canvas now", and a
+    // list that accumulated across batches would answer "what was ever on it".
+    this.lines = [];
     /* THE CLIP IS DROPPED HERE, AT THE TOP OF EVERY BATCH, AND THIS CALL IS LOAD-BEARING. A clip
      * left set by batch N makes batch N+1 draw NOTHING — a window that goes blank on its next
      * repaint, with no error anywhere to say why. A canvas `clip()` only ever intersects, so
@@ -262,6 +280,7 @@ export class Surface {
           this.g.moveTo(op.a0 + 0.5, op.a1 + 0.5);
           this.g.lineTo(op.a2 + 0.5, op.a3 + 0.5);
           this.g.stroke();
+          this.#line(op);
           break;
         case DL_TEXT: {
           /* THE ONE PLACE A STRING BECOMES PIXELS. `textOfOps` is the declared inverse of the
@@ -473,12 +492,23 @@ export class Surface {
     });
   }
 
+  /** `#rect`'s partner for `DL_LINE`. The width is `Math.max(1, …)` as the stroke is, so a reader
+   *  comparing it against the canvas sees the width that was USED and not the one asked for — a
+   *  program asking for 0 gets a hairline, and recording the 0 would describe a line nobody drew. */
+  #line(op) {
+    this.lines.push({
+      x0: op.a0 | 0, y0: op.a1 | 0, x1: op.a2 | 0, y1: op.a3 | 0,
+      rgba: op.a4 >>> 0, width: Math.max(1, op.a5 | 0),
+    });
+  }
+
   report() {
     return {
       w: this.w, h: this.h, ops: this.ops, batches: this.batches, unknown: this.unknown,
       text: this.text, runs: this.runs.map((r) => ({ ...r })), clips: this.clips,
       clipResets: this.clipResets, clip: this.clip ? { ...this.clip } : null,
       rects: this.rects.map((r) => ({ ...r })),
+      lines: this.lines.map((l) => ({ ...l })),
       blits: this.blits, blitsUnbacked: this.blitsUnbacked,
       extent: this.extent(),
     };

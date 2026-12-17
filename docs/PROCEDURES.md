@@ -97,7 +97,7 @@ import `src/abi.mjs` until they agree.
    reports its absence.
 9. **Claim the call in the lesson corpus** — add the name to a `calls:` field in
    `src/lessons/<subject>.txt`, or add a lesson plus its manifest row. *Gate:* `node
-   --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs` → `1 unclaimed:
+   --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-strace/probe.mjs` → `1 unclaimed:
    65:foo`, exit 1. Claiming it twice fails too. The same fact is a label in `scripts/check.py
    --only m32`.
 10. **Specify it in `docs/ABI.md`**, in the right group section, with args, return and errnos. If
@@ -112,7 +112,7 @@ import `src/abi.mjs` until they agree.
     ```sh
     node -e "import('./src/abi.mjs')"
     node -e "import('./src/kernel/kernel.mjs')"
-    node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs
+    node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-strace/probe.mjs
     python3 scripts/check_links.py
     python3 scripts/check.py --only m32
     python3 scripts/check.py --only syscall
@@ -122,7 +122,7 @@ import `src/abi.mjs` until they agree.
     `syscall` check catches a stale copy of the module at boot rather than a wrong errno later.
 
 **The loader is load-bearing in step 9 and step 12, and omitting it reports a clean pass.** Measured
-2026-12-12: plain `node bench/m32-xray/probe.mjs` prints `16 of 16 clauses` and exits 0, while the
+2026-12-12: plain `node bench/m32-strace/probe.mjs` prints `16 of 16 clauses` and exits 0, while the
 loader run prints `40 of 40`. The 24 skipped clauses include the one that checks every syscall has a
 lesson. `16 of 16` reads as complete, so **use the loader form** — the plain form cannot fail the
 thing step 9 is about.
@@ -320,12 +320,16 @@ practice is caught by nothing.
    does.** Mode defaults to `0o555` and the X bit is what makes it runnable; `DATA_MODE` (`0o444`)
    makes `spawn` answer -EACCES.
 4. If it draws its own window, add the name to `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs`. If it
-   does not, add nothing — the default runs it as `term --run <name>`.
+   does not, add nothing — **it gets no start-menu row**, and a reader runs it from a prompt, which
+   is what a Linux menu does with a program that ships no desktop entry (290). This step is
+   load-bearing rather than cosmetic: skip it for a windowed program and the program is in
+   `/usr/bin`, runnable at a prompt, and absent from the menu.
 5. If a double-click on a file should open it, add a row to `OPENS_FILES` in `src/libos/std.mjs`.
    The argv is part of the association, not the caller's business.
-6. `python3 scripts/check.py --only landing`. That check derives the program set from the `bin/`
-   rows of `USR_ENTRIES` and asserts the start menu lists every program `/usr` carries, so a
-   manifest row with no menu row fails it **by name**.
+6. `python3 scripts/check.py --only landing`. That check derives both sets from the repository —
+   the program list from the `bin/` rows of `USR_ENTRIES`, the application list from
+   `OPENS_OWN_WINDOW` — and asserts the menu lists every application **and no row for anything
+   else**, so a windowed program missing from step 4 fails it **by name**.
 7. `python3 bench/m31-bin/probe.py` — runs every program at a real prompt and scores **the page's
    latency**, never a returned prompt, because windowed programs legitimately hold the foreground.
    Its program set is a glob over `src/bin/*.mjs`, so a new file needs no edit here.
@@ -349,18 +353,24 @@ asserts that `src/bin/*.mjs` and the manifest's `bin/` rows are the same set.
 
 ## 6 Add a help page under `/usr/doc`
 
-**This is three edits and the gate only fires once all three exist.** Two of three is invisible.
+**This is two edits and the gate fires only once both exist.** One of two is invisible.
 
-1. Write `src/doc/<name>.txt` with a `KEYS` block. Each row is two spaces of indent, the label,
-   **two or more spaces**, then the gloss. A row with a single space is dropped from the parse; a
-   file with no `KEYS` block makes the clause unmeasurable rather than red.
+1. Write `src/doc/<name>.txt` with a `KEYS` or an `OPTIONS` block. Each row is two spaces of indent,
+   the label, **two or more spaces**, then the gloss. A row with a single space is dropped from the
+   parse; a file with neither heading makes the clause unmeasurable rather than red. The rest of
+   S7's shape — the 80-column bound and the distinctive last line the harness waits for — is
+   `docs/STYLE.md`'s.
 2. Add the manifest row to `USR_ENTRIES` in `src/kernel/providerfs.mjs`: `{ name: "doc/<name>.txt",
    path: "src/doc/<name>.txt", mode: DATA_MODE }`. `DATA_MODE` matters — a `0o555` text file is
    spawnable.
-3. **Call `std.docPathFor(NAME)` in the program's own source.** `scripts/check.py` decides a program
-   is expected to have a doc by searching that program's source for the literal string
-   `docPathFor(`. A program that does not call it is not expected to have a doc, so moving a header
-   comment into a doc file drops it out of coverage with no symptom.
+
+**A `docPathFor(` call in the program is not a third edit and nothing asserts it.** `man` is the
+discovery mechanism (`src/bin/man.mjs`), so `_landing_docs` globs `src/doc/*.txt` and pairs it
+against the manifest's `doc/` and `bin/` rows. The clause this replaced keyed its expected set on
+that literal, which coupled every documented program to a harness string. Some programs still print
+their own path as a courtesy, and the set is `grep -rl "docPathFor(" src/bin/` rather than a figure
+written here — a count of them has already gone stale twice, in `scripts/checks/landing.py`'s
+`_landing_docs` docstring and in the first draft of this paragraph. `docs/STYLE.md` S7 carries why.
 
 A `.txt` file that is not a program's help text MUST NOT go under `doc/`. Twelve lesson files placed
 there made this clause unmeasurable, measured on the first run after the rows were added; they live

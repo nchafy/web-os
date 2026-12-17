@@ -81,6 +81,45 @@ def base_file_count() -> int:
 #: The base's file count, derived at import so a drifted parse fails before a browser is launched.
 BASE_FILES = base_file_count()
 
+
+def refuse_a_stale_page_literal() -> None:
+    """Refuse when `www/m19a.html`'s two literals disagree with the manifest they track.
+
+    The page's own comment calls this a class and not an incident, and it has now happened three
+    times: manual pages took the base from 70 to 105 and left the literal at 70, the light-default
+    change took it to 123 and left both at 119, and `bin/whoami` plus `doc/whoami.txt` took it to
+    126 and left both at 124. Each time `check_m19a` reported four to six red clauses whose labels
+    are all about the base not being in the home, with the correct reading printed in their own
+    payloads beside a constant that is not, so the term that disagrees is the one term none of them
+    names.
+
+    This does not make the literal derived, which would remove the page's second reading. The page
+    asserts a walk inside a real process against a constant on purpose — two independent readings,
+    its docstring says why — and this only refuses a constant that has stopped tracking its subject,
+    before a browser is launched and with the number a reader has to type. A `SystemExit` and not a
+    clause, because every clause downstream of a stale literal is about something else.
+    """
+    page = (REPO / "www/m19a.html").read_text(encoding="utf-8")
+    for name in ("BASE_FILES", "BASE_TOP_ENTRIES"):
+        found = re.search(r"^const\s+%s\s*=\s*(\d+)\s*$" % name, page, re.M)
+        if found is None:
+            raise SystemExit(
+                "bench/m19a-seed/probe.py: www/m19a.html declares no `const %s = <digits>`, and it "
+                "is what the page compares its own walk of the base against. If it moved or became "
+                "an expression, point this check at it rather than deleting it" % name)
+        if int(found.group(1)) != BASE_FILES:
+            raise SystemExit(
+                "bench/m19a-seed/probe.py: www/m19a.html's `%s` is %s and `USR_ENTRIES` carries %d "
+                "rows. Measured at 124 against 126: check_m19a FAILS with `agrees`, "
+                "`chunksDerived`, `identical`, `restIntact` and `secondCopyRefused` red, every one "
+                "of them carrying `files: %d` in its own payload while the stale constant appears "
+                "in none — so the term that disagrees is the one term no clause names. Set both "
+                "literals to %d and re-measure that file's own breakdown; never subtract."
+                % (name, found.group(1), BASE_FILES, BASE_FILES, BASE_FILES))
+
+
+refuse_a_stale_page_literal()
+
 READ = """(() => {
   const M = globalThis.M19A || {}
   return {

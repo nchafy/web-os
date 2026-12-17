@@ -1,7 +1,7 @@
 // IS WHAT WE WRITE A `.deb`, OR A LOOKALIKE?
 //
-//    node bench/m24-pkg/codec.mjs
-//    node bench/m24-pkg/codec.mjs --control   # ...and the mutations that MUST be refused
+//    node bench/m24-dpkg/codec.mjs
+//    node bench/m24-dpkg/codec.mjs --control   # ...and the mutations that MUST be refused
 //
 // `src/libos/deb.mjs` claims to read and write Debian's own container rather than a format of this
 // project's. A round trip cannot establish that — a codec that is wrong in the same way twice
@@ -222,5 +222,5 @@ if (ok !== clauses.length) {
   console.error(`FAILED: ${clauses.length - ok} clause(s) red`);
   process.exit(1);
 }
-console.log("\nALL GREEN. Now run bench/m24-pkg/crosscheck.sh: a real ar and tar are the test of "
+console.log("\nALL GREEN. Now run bench/m24-dpkg/crosscheck.sh: a real ar and tar are the test of "
   + "whether this is a .deb or a lookalike.");

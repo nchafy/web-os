@@ -1,4 +1,4 @@
-xray — a frozen snapshot of the system, stepped through one syscall record at a time
+strace — a frozen snapshot of the system, stepped through one syscall record at a time
 
 WHAT IT IS, AND WHAT IT IS NOT
 
@@ -154,7 +154,7 @@ NEGATIVE CONTROLS, which are flags and not modes
 
   --naive-pairing   a return whose enter was lost is dated from the window's start instead of
                     having its figure withheld — which draws it as a 0.0 us call. Measured as the
-                    naive reading's real output in bench/m32-xray/probe.mjs.
+                    naive reading's real output in bench/m32-strace/probe.mjs.
   --no-census       the census line is not drawn at all. That is D7's own control: a trace view
                     that quietly loses records shows a clean picture of a broken system.
   --window N        keep only the newest N records of each reading, which puts this reader at a

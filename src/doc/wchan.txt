@@ -4,7 +4,7 @@ A window on /proc and /dev/trace. It reads the same files `cat` reads and holds
 no privilege of its own: a view of the whole system's blocking state that needed
 one would be evidence the syscall boundary leaks.
 
-`top` prices what a process has cost and `xray` steps a frozen trace. Neither
+`top` prices what a process has cost and `strace` steps a frozen trace. Neither
 answers what is blocked on what, right now, which is this window's one subject.
 
 
@@ -77,7 +77,7 @@ worse than an absent one.
 What is honest instead is the transitions. The kernel writes two trace records
 per syscall -- one when a process enters and one when it returns -- so the only
 thing that can be read about scheduling is the record of calls going in and
-coming out. `xray` is the window for walking those one at a time.
+coming out. `strace` is the window for walking those one at a time.
 
 The set a `poll` is waiting on is not published. Its first argument is a count
 of descriptors; the descriptors themselves are in the shared buffer, which the

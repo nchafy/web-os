@@ -162,7 +162,7 @@ def check_m22(env: Env) -> None:
     # of M22's three worlds stops a gesture happening.
     #
     # `got["gestures"]` IS LOAD 2's LOG ALONE, because a new document starts a new one — so the
-    # page's own count is the performed total less load 1's three, and the arithmetic is written
+    # page's own count is the performed total less load 1's four, and the arithmetic is written
     # here rather than being a second constant.
     env.expect_that("the page was really driven",
                     performed == M22_GESTURES

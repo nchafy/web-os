@@ -25,7 +25,7 @@ from check import (
                     "bench/fs-observe/probe.mjs --controls",
     note="Can a reader SEE what the kernel, the filesystem, the wait channels and the allocator "
          "are doing, from inside the OS, in windows of its own? That is the owner's ask in "
-         "their own words - observability into the OS in the OS, similar to how xray works - and "
+         "their own words - observability into the OS in the OS, similar to how strace works - and "
          "this is the half of it no node probe can reach.\n"
          "What the probes already prove and what this adds. `bench/syscount/probe.mjs`, "
          "`bench/fs-observe/probe.mjs` and `bench/wchan/probe.mjs` run over the real TraceRing, "
@@ -60,7 +60,7 @@ from check import (
          "`bench/m6-realm/program.mjs`, which imports it, and a second half-copy here would be "
          "the drift CLAUDE.md's single-source table forbids. And a driven gesture: every clause "
          "is about what each program drew on its own schedule, and the keys and the wheel belong "
-         "in a driver, as `bench/m32-xray/drive.py` is for `xray`.\n"
+         "in a driver, as `bench/m32-strace/drive.py` is for `strace`.\n"
          "These programs are single-engine. `bench/shell-landing/firefox-storage-mode.py` "
          "proves the BOOT and the storage device in Firefox over four profiles, two of which "
          "refuse the OPFS sync handle and reach a desktop on the ramdisk - but it never launches "

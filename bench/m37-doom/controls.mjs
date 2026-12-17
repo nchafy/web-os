@@ -7,7 +7,8 @@
 // Two subjects, and both fail the same quiet way.
 //
 // A control that is bound to nothing is indistinguishable from one that is bound and ineffective:
-// `run: []` shipped in `KEYMAP` for a whole milestone, and the symptom was a player who thought the
+// `run: []` shipped in the bind table -- `KEYMAP` then, `DEFAULT_BINDS` now -- for a whole
+// milestone, and the symptom was a player who thought the
 // program was slow. So every clause here asserts a DISPLACEMENT or a FLAG and never that a handler
 // ran, and the run and strafe clauses compare against the walking figure rather than a constant --
 // Doom's ratio is the thing being checked, so a port that scaled both by the same wrong number
@@ -925,7 +926,8 @@ const BREAKS = {
   },
   "no-run": {
     why: "the run modifier is read but never applied, which is the tree as it shipped: `run: []` "
-      + "was in KEYMAP and nothing scaled a step by it. A player's only symptom is that the game "
+      + "was in the bind table and nothing scaled a step by it. A player's only symptom is that "
+      + "the game "
       + "feels slow.",
     find: "  const reach = FORWARD_ACCEL[run ? 1 : 0];",
     with: "  const reach = FORWARD_ACCEL[0];",

@@ -1,8 +1,8 @@
 // `inspect`: the four observability windows as one window, with a tab strip.
 //
 // The owner's ask: "i feel like these views should all be unified into one single app. that is,
-// debugfs, arena, wchan, and xray." With `arena` removed and `syscount` added, the tabs are
-// syscount, debugfs, wchan and xray -- and the four commands stay runnable, because the owner
+// debugfs, arena, wchan, and strace." With `arena` removed and `syscount` added, the tabs are
+// syscount, debugfs, wchan and strace -- and the four commands stay runnable, because the owner
 // chose "keep them as commands, add the unified window". This is a second front door and not a
 // replacement.
 //
@@ -18,7 +18,7 @@
 // USAGE
 //
 //   inspect              open on the syscount tab
-//   inspect -t <id>      open on a named tab: syscount, debugfs, wchan or xray
+//   inspect -t <id>      open on a named tab: syscount, debugfs, wchan or strace
 //   inspect -c MS        MS is how long an idle window stays open
 //
 // KEYS
@@ -50,7 +50,7 @@ import { COL_SEED } from "/src/views/columns.mjs";
 import * as SYSCOUNT from "/src/views/syscount.mjs";
 import * as DEBUGFS from "/src/views/debugfs.mjs";
 import * as WCHAN from "/src/views/wchan.mjs";
-import * as XRAY from "/src/views/xray.mjs";
+import * as STRACE from "/src/views/strace.mjs";
 
 const NAME = "inspect";
 const CEILING_MS = 120000;
@@ -58,7 +58,7 @@ const POLL_MS = 120;
 const REFRESH_MS = 1000;
 
 /* The strip's colours come from the views' own published palette rather than from five new
- * literals -- `VIEW_INK` in `src/views/xray.mjs`, which the four views' colour names agree with.
+ * literals -- `VIEW_INK` in `src/views/strace.mjs`, which the four views' colour names agree with.
  *
  * THEY ARE READ WHERE THEY ARE DRAWN AND NEVER HOISTED TO MODULE SCOPE. A scheme is a setting, so
  * `VIEW_INK` is rebuilt whenever the view rebinds its palette; five `const`s read once at load
@@ -139,13 +139,13 @@ const TABS = Object.freeze([
     seed: Object.freeze({ samples: 0 }),
   }),
   Object.freeze({
-    id: "xray",
+    id: "strace",
     label: "syscall trace",
-    view: XRAY,
-    metrics: XRAY.XRAY_METRICS,
-    minW: XRAY.TABLE_W,
+    view: STRACE,
+    metrics: STRACE.STRACE_METRICS,
+    minW: STRACE.TABLE_W,
     /* The height of the bottom band this window DRAWS, and the one number both the row count and
-       the band's own top edge are derived from. `xray` has two bands -- `--learn`'s tall lesson
+       the band's own top edge are derived from. `strace` has two bands -- `--learn`'s tall lesson
        band and the plain one -- and `maxRows` defaults to the LEARN band, which is the taller.
        This window draws the plain band and asked for the row count with no argument, so it fitted
        35 rows under a 176 px band and then drew a 26 px one: 10 rows' worth of blank paper under
@@ -157,8 +157,8 @@ const TABS = Object.freeze([
        for the same reason the single figure was: the row count, the band's top edge and the seam's
        own default are all derived from it, so a window drawing one band and declaring the other is
        three wrong numbers from one field. */
-    bandH: XRAY.PLAIN_BAND_H,
-    learnBandH: XRAY.LEARN_BAND_H,
+    bandH: STRACE.PLAIN_BAND_H,
+    learnBandH: STRACE.LEARN_BAND_H,
     seed: Object.freeze({
       captureCalls: 0, cursorTrimmed: 0, missed: 0, snapshots: 0, trimmed: 0, stepCalls: 0,
     }),
@@ -349,9 +349,9 @@ export function run(env) {
    * tests this field, so the two cannot disagree. */
   wc.paused = false;
 
-  /* xray's own state. */
+  /* strace's own state. */
   const xr = tabs[3];
-  xr.lessons = XRAY.readLessons(env);
+  xr.lessons = STRACE.readLessons(env);
   xr.records = [];
   xr.procs = new Map();
   xr.step = 0;
@@ -509,7 +509,7 @@ export function run(env) {
     return 0;
   };
 
-  const readXray = () => {
+  const readStrace = () => {
     const ctx = {
       env, std, account: xr.account, mode: xr.mode, intoPid: xr.intoPid,
       filterPid: xr.filterPid,
@@ -518,7 +518,7 @@ export function run(env) {
       records: xr.records, seenSeq: xr.seenSeq, step: xr.step, traceHead: xr.traceHead,
       tookAt: xr.tookAt, procs: xr.procs, paneCursor: xr.paneCursor,
     };
-    const { code, intent } = XRAY.capture(ctx, { first: xr.first });
+    const { code, intent } = STRACE.capture(ctx, { first: xr.first });
     xr.records = ctx.records;
     xr.seenSeq = ctx.seenSeq;
     xr.step = ctx.step;
@@ -540,16 +540,16 @@ export function run(env) {
       xr.scroll = clampOf(xr, xr.scroll);
     }
     xr.first = false;
-    readXrayAnatomy();
+    readStraceAnatomy();
     return 0;
   };
 
   /** The anatomy of the record under the step, re-read. A `/proc` read, which is why
-   *  `src/views/xray.mjs`' reducer hands it back rather than performing it. Called from the capture
-   *  and from every verb that moved the step, so the band below the table describes the row the
-   *  cursor is actually on. */
-  const readXrayAnatomy = () => {
-    xr.anatomy = XRAY.readAnatomy({
+   *  `src/views/strace.mjs`' reducer hands it back rather than performing it. Called from the
+   *  capture and from every verb that moved the step, so the band below the table describes the row
+   *  the cursor is actually on. */
+  const readStraceAnatomy = () => {
+    xr.anatomy = STRACE.readAnatomy({
       env, std, account: xr.account, record: xr.records[xr.step] || null,
       lesson: lessonOf(), mode: xr.mode, intoPid: xr.intoPid, anatomy: xr.anatomy,
     });
@@ -560,7 +560,7 @@ export function run(env) {
     return r ? xr.lessons.byNr.get(r.nr) || null : null;
   };
 
-  const READERS = [readSyscount, readDebugfs, readWchan, readXray];
+  const READERS = [readSyscount, readDebugfs, readWchan, readStrace];
 
   /** How many rows the active tab's list has, which is what its scroll is bounded by. */
   const rowCountOf = (tab) => {
@@ -570,7 +570,7 @@ export function run(env) {
        lets the one parked row scroll off the top into blank space. The reducer clamps
        against `visibleRows` too, so these two must be the same list. */
     if (tab === wc) return WCHAN.visibleRows(wc).length;
-    return XRAY.visibleIn(xr.records, xr).length;
+    return STRACE.visibleIn(xr.records, xr).length;
   };
 
   const maxScrollOf = (tab) => tab.spec.view.maxScrollFor(rowCountOf(tab), tab.maxRows);
@@ -636,14 +636,14 @@ export function run(env) {
       filterPid: xr.filterPid, intoPid: xr.intoPid, learn, lessonAt: lessonOf,
       lessonScroll: xr.lessonScroll, lessons: xr.lessons, mode: xr.mode, noCensus: false,
       paneCursor: xr.paneCursor, paused: xr.paused, pinnedSubject: xr.pinnedSubject,
-      procList: () => XRAY.procListAt(xr.records, xr.step),
+      procList: () => STRACE.procListAt(xr.records, xr.step),
       procs: xr.procs, progOf: (pid) => {
         const row = xr.procs.get(pid);
         return row ? row.prog : "?";
       },
       records: xr.records, selfPid: env.pid, step: xr.step,
       tableW: tab.tableW, tookAt: xr.tookAt,
-      visible: () => XRAY.visibleIn(xr.records, xr),
+      visible: () => STRACE.visibleIn(xr.records, xr),
     };
   };
 
@@ -651,7 +651,7 @@ export function run(env) {
    *  test cannot come apart. The clip is reset first because the view it is drawn over may have
    *  left one set, and a clip left set would make every op below draw nothing. */
   const stripOps = () => {
-    const ink = XRAY.VIEW_INK;
+    const ink = STRACE.VIEW_INK;
     const top = px(hCss - STRIP_H);
     const ops = [
       { op: DL_CLIP, flags: DLC_RESET, a0: 0, a1: 0, a2: 0, a3: 0 },
@@ -720,7 +720,7 @@ export function run(env) {
     account.scrollCss = tab.scroll;
     if (done.rebuild) rebuildSyscount();
     if (done.zero) sc.counter.zero();
-    if (done.anatomy) readXrayAnatomy();
+    if (done.anatomy) readStraceAnatomy();
     if (done.tail) tab.paused = !tab.paused;
     /* A reading NOW, and its errno is kept. `readFailed` is what the loop breaks on: every other
      * call site in this program reports a failed read, and these two swallowed it -- so a reader who
@@ -785,7 +785,7 @@ export function run(env) {
     SYSCOUNT.bindPalette(scheme, false);
     DEBUGFS.bindPalette(scheme, false);
     WCHAN.bindPalette(scheme, false);
-    XRAY.bindPalette(scheme, false);
+    STRACE.bindPalette(scheme, false);
     return true;
   };
 
@@ -922,7 +922,7 @@ export function run(env) {
            `WPTR_DOWN` is set on the DOWN record only; a move with a button still held carries
            `event.buttons` in `ev.c` and no down bit (`pointerAt` in src/abi.mjs). Testing the bit
            alone dropped every motion sample, so the timeline that the footer says to "drag to
-           scrub" answered a click and nothing else. `src/bin/xray.mjs` has always tested both. */
+           scrub" answered a click and nothing else. `src/bin/strace.mjs` has always tested both. */
         const held = Boolean(ev.c | 0);
         const down = Boolean(ev.mods & WPTR_DOWN);
         if (!down && !held) {

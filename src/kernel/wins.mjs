@@ -25,7 +25,7 @@ import {
   WPTR_MOVE, WPTR_LEAVE,
   WEV_STATE, WEV_ITEM, WEV_CLIENT, WEV_WHEEL, WWHEEL_COALESCED,
   WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R, WST_LIMIT,
-  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_LIMIT,
+  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_SCREENSAVER, WROLE_LIMIT,
   WCUR_DEFAULT, WCUR_MAX,
   WIN_ITEM_CAP, WITEM_SEPARATOR, WITEM_DISABLED, WITEM_CONTEXT,
   encodeWinEvent, decodeWinEvent, dprFixed,
@@ -777,6 +777,51 @@ export class WinMgr {
      */
     this.pointer = { win: 0, down: false };
     /**
+     * WHERE THE POINTER LAST WAS, as a position and not as a window, so the kernel can tell a
+     * pointer that MOVED from a pointer that was merely reported again.
+     *
+     * KEPT APART FROM `this.pointer` DELIBERATELY. That record is about a GESTURE — which window is
+     * under a held button — and it is cleared to `{win: 0, down: false}` whenever a modal suppresses
+     * an event, because a gesture a program may not act on must not survive. This one is about a
+     * PLACE and must survive exactly that: the pointer did not teleport because a dialog opened. A
+     * single record would have to be cleared and not cleared at the same moment.
+     *
+     * `seen` IS WHAT MAKES THE FIRST SAMPLE HONEST. (0, 0) is a real corner, so without it the first
+     * move of a session that happens to land there reads as "it was already here".
+     */
+    this.pointerAt = { x: 0, y: 0, seen: false };
+    /**
+     * WHEN A READER LAST DID ANYTHING, on the kernel's own clock, and HOW MANY TIMES THEY HAVE.
+     *
+     * IT LIVES HERE FOR `this.pointer`'S REASON: `feed` is the one place a WINDOW'S input event
+     * enters the kernel, so a second counter anywhere else would be the same fact with two writers.
+     * X11 keeps it in the same place for a stronger version of the reason — the server sees every
+     * event, which is why MIT-SCREEN-SAVER's `idle` is the server's number and not a client's
+     * (`WROLE_SCREENSAVER` in `src/abi.mjs` carries the citation). `/proc/idle` is the publication
+     * and `/usr/bin/screensaver` the reader.
+     *
+     * AND THE X11 PARALLEL IS NOT EXACT, WHICH IS A LIMITATION AND NOT A DETAIL. An X server sees
+     * every event on the display; `feed` sees only what is routed to a window. A gesture on the
+     * SHELL'S OWN CHROME is page-side from end to end (constraint 233) and reaches the kernel as
+     * `win-raise`, `win-geom` or `win-show` — never as `win-in` — so a caption drag, a grip resize,
+     * a taskbar press and the start menu are all invisible here. A reader who spends the whole
+     * timeout dragging one window by its title bar is counted as idle and the saver blanks under
+     * their hand, which at the 600 s default needs ten minutes of dragging and at `-t 20` does not.
+     *
+     * CLOSING IT IS A DECISION ABOUT WHICH PAGE MESSAGES COUNT AS A READER, and that is why it is
+     * recorded rather than guessed at: `win-geom` is also posted after a PROGRAM's `setBox`, so
+     * counting it would hand a program the ability to hold the desktop awake — the hazard
+     * `#readerMoved` exists to refuse. `MILESTONES.md` M38 carries it as owed.
+     *
+     * `lastInputAt === 0` MEANS NO INPUT HAS EVER ARRIVED, and `idleMs()` then answers `K.now()` —
+     * which in the kernel worker is `performance.now()`, so it IS the milliseconds since the kernel
+     * came up. That is the honest answer for a desktop nobody has touched since boot, and it needs
+     * no boot stamp to say it. `inputs` is what separates that case from a reader who stopped a
+     * moment ago: both are a large `idlems` and only one of them has ever been touched.
+     */
+    this.lastInputAt = 0;
+    this.inputs = 0;
+    /**
      * THE PAGE'S DEVICE-PIXEL RATIO, and the kernel's one copy of it. Reported by the
      * page — it is the side with the display — and 2 until it says otherwise, which is the ratio
      * every figure in `docs/CONSTRAINTS.md` was measured at. A kernel that assumed 1 would
@@ -808,6 +853,14 @@ export class WinMgr {
       blurPx: 0, blurPxIfAllGlass: 0, flattened: 0, blurDegrades: 0,
       stateChanges: 0, roleChanges: 0, refusedState: 0, refusedRole: 0,
       desktopRaises: 0,
+      /* How many times a window raised or created under a live screen saver had to be put back
+       * below it (`#pinScreensaver`). 0 for every session with no saver in it, which is why a clause
+       * about it must make one rather than reading a desktop. */
+      pinnedSaver: 0,
+      /* Buttonless pointer moves to the point the pointer was already at, which `#readerMoved`
+       * refuses as evidence of a reader. They are DELIVERED as events like any other — this counts
+       * only what the idle clock declined to believe. */
+      stillMoves: 0,
       itemPublishes: 0, itemActivations: 0, refusedItems: 0, badItems: 0,
       droppedItems: 0,
       menus: 0, refusedMenus: 0, menuDismissals: 0,
@@ -851,6 +904,78 @@ export class WinMgr {
     return true;
   }
 
+
+  /**
+   * Milliseconds since a reader last did anything. See `lastInputAt`.
+   *
+   * NEVER NEGATIVE AND NEVER A FRACTION OF A MILLISECOND HERE: `/proc/idle` publishes an integer and
+   * the rounding is `formatIdleText`'s, so this is the raw reading and the file is the rendering.
+   */
+  idleMs() {
+    return Math.max(0, K.now() - this.lastInputAt);
+  }
+
+  /**
+   * Whether this input record is evidence a READER did something, as opposed to the page reporting
+   * the same state again. Called from `feed` and nowhere else; it is the test in front of
+   * `noteInput`.
+   *
+   * A BUTTONLESS MOVE TO THE POINT THE POINTER IS ALREADY AT IS NOT A MOVE. It is the one input
+   * record a page can emit with nobody at the desk: a `pointermove` or `pointerover` fires when an
+   * element appears UNDER a stationary cursor, and a full-screen window appearing under a stationary
+   * cursor is precisely what a screen saver blanking is. Counting it resets the idle clock at the
+   * moment of blanking, the saver sees idle fall below its timeout and comes straight back down, and
+   * the timeout then expires again — a blank/unblank cycle, for ever, with nobody touching anything.
+   * `bench/m38-screensaver/probe.mjs --control idle-on-a-still-pointer` is that world and counts the
+   * cycles.
+   *
+   * THE MODEL IS xscreensaver's `pointerHysteresis`, which exists for the same reason and is
+   * spelled in pixels there; here the test is exact equality rather than a slop radius, because
+   * these coordinates are the page's own integers for the same physical sample and not a reading off
+   * a shaky device (`WEV_POINTER`'s `a`/`b`, `src/abi.mjs`).
+   *
+   * A PRESS, A RELEASE, A WHEEL AND A KEY ALWAYS COUNT, whatever the position. A reader can click
+   * twice without moving, and a second press at one point is two things they did.
+   */
+  #readerMoved(ev) {
+    if (ev.type !== WEV_POINTER) return true;
+    const mods = ev.mods | 0;
+    /* THE POSITION IS RECORDED FOR EVERY POSITIONED RECORD AND THE TEST IS APPLIED TO ONE KIND, and
+     * those are two statements rather than one. A press is always a reader, so it returns true — but
+     * it must still move the mark, or a move to the point the press landed on reads as a movement
+     * from wherever the pointer was before that. A leave never reaches here: its `a`/`b` are not a
+     * position (constraint 304) and `feed` has already excluded it. */
+    const positioned = (mods & (WPTR_DOWN | WPTR_UP | WPTR_MOVE)) !== 0;
+    if (!positioned) return true;
+    const x = ev.a | 0;
+    const y = ev.b | 0;
+    const at = this.pointerAt;
+    const same = at.seen && at.x === x && at.y === y;
+    this.pointerAt = { x, y, seen: true };
+    if ((mods & (WPTR_DOWN | WPTR_UP)) !== 0) return true;
+    if (!same) return true;
+    this.stats.stillMoves = (this.stats.stillMoves | 0) + 1;
+    return false;
+  }
+
+  /**
+   * Record that a reader did something. Called from `feed` and from NOWHERE ELSE.
+   *
+   * WHAT COUNTS IS AN INPUT RECORD ARRIVING, NOT A SYSCALL, and that is the whole design. A screen
+   * saver repaints every frame, and every repaint is a `win_draw` — so an idle clock fed by syscalls
+   * is reset by the saver's own drawing and the saver can never stay up. The clock it is waiting on
+   * is the clock it moves. `bench/m38-screensaver/probe.mjs --control idle-from-any-syscall` is that
+   * world, and it blanks for exactly zero frames.
+   */
+  noteInput(now = K.now()) {
+    this.lastInputAt = now;
+    this.inputs += 1;
+  }
+
+  /** What `/proc/idle` publishes, as data. The RENDERING is `formatIdleText` in `src/abi.mjs`. */
+  idleReport() {
+    return { idleMs: this.idleMs(), inputs: this.inputs };
+  }
 
   /** This window's ancestors, nearest first. An owner may live in ANOTHER PROCESS (M7), so this
    *  walk crosses processes and the cycle guard is not optional — a chain is built by two
@@ -999,6 +1124,18 @@ export class WinMgr {
     this.stack = this.stack.filter((id) => !moving.has(id));
     this.stack.push(win.id, ...riders.map((w) => w.id));
     this.stats.raises += 1;
+    /* AND THE SAVER GOES BACK ON TOP, before the order is posted, so ONE order goes out.
+     *
+     * THE RAISE IS GRANTED AND NOT REFUSED, which is the difference from the desktop's clause above:
+     * the window really is now above every other window, it is simply not above the saver. A
+     * refusal would be wrong — the program asked for something reasonable and got it — and would
+     * also leave the window where it was once the saver came down, which is not what it asked for.
+     *
+     * WHY IT IS REACHABLE AT ALL, since a click is input and input takes the saver down: `win_raise`
+     * is a SYSCALL, so a program on a timer can raise a window with nobody at the keyboard. Without
+     * this line that window paints over the saver, and the first thing a returning reader sees is
+     * half a screen saver with somebody's terminal through it. */
+    this.#pinScreensaver();
     this.postStack();
     /* AND RE-ADMIT, because a raise changes the ORDER and the flat set follows the order.
      * Without this a window the user had just clicked to the top stayed flat while a window now
@@ -1037,6 +1174,29 @@ export class WinMgr {
     return this.live().find((w) => w.role === WROLE_DESKTOP) || null;
   }
 
+  /** Whether any live window already holds the screen-saver role. The saver's `desktop()`. */
+  screensaver() {
+    return this.live().find((w) => w.role === WROLE_SCREENSAVER) || null;
+  }
+
+  /**
+   * Put the live screen saver back at the end of the stack. Returns whether it had to move, which
+   * is `pinnedSaver`'s datum — a number that stays at 0 means the clause below it was never
+   * exercised, and a clause nothing exercises is the thing CLAUDE.md §Verification is about.
+   *
+   * IT DOES NOT POST. Every caller is already about to post the whole order, and a post from here
+   * would send the stack twice for one change — which the page applies twice and `stacks` counts
+   * twice, making the one number that says how chatty the kernel is wrong by a factor of two.
+   */
+  #pinScreensaver() {
+    const saver = this.screensaver();
+    if (!saver) return false;
+    if (this.stack[this.stack.length - 1] === saver.id) return false;
+    this.stack = [...this.stack.filter((id) => id !== saver.id), saver.id];
+    this.stats.pinnedSaver = (this.stats.pinnedSaver | 0) + 1;
+    return true;
+  }
+
   /**
    * Set a window's SHOW STATE, or a negative errno. Returns the state it SETTLED ON, which is not
    * always the one asked for.
@@ -1050,7 +1210,12 @@ export class WinMgr {
   setState(win, want) {
     if (!(want >= 0 && want <= WST_LIMIT)) return -EINVAL;
     if (win.destroyed || !win.attached) return -EHOSTGONE;
-    if (win.role === WROLE_DESKTOP) {
+    /* NEITHER OF THE TWO ROLES WHOSE GEOMETRY IS THE ROLE'S. `Win.boxForState` answers before it
+     * looks at the state for both a desktop and a saver (`src/wm/window.mjs`), so a state taken here
+     * would be one the kernel believes and the frame ignores — except for `WST_MIN`, which the page
+     * honours as `hidden` and which would leave a full-screen saver off screen with `setState`
+     * refusing the way back. */
+    if (win.role === WROLE_DESKTOP || win.role === WROLE_SCREENSAVER) {
       this.stats.refusedState += 1;
       return -EINVAL;
     }
@@ -1126,21 +1291,31 @@ export class WinMgr {
       this.stats.refusedRole += 1;
       return -EINVAL;
     }
-    if (role === WROLE_DESKTOP || role === WROLE_DOCK) {
+    if (role === WROLE_DESKTOP || role === WROLE_DOCK || role === WROLE_SCREENSAVER) {
       /* THE WINDOW'S OWN DISQUALIFICATION FIRST, and the order is the point: an OWNED window can
        * never be the desktop, and -EBUSY would tell it to try again later. A permanent refusal
        * outranks a transient one, which is the same reason `surface` answers -ENOMEM rather than
-       * -EAGAIN for a budget. */
+       * -EAGAIN for a budget.
+       *
+       * A SAVER IS IN THE SAME CLAUSE AND FOR THE MIRROR REASON. The desktop is the one window
+       * nothing may ride above and the saver is the one window nothing may ride BELOW, so an owner
+       * chain is meaningless at both ends: `ridesWithOwner` would put a palette above the saver and
+       * `blockingFor` would walk a chain through it. */
       if (win.owner !== 0 || win.children.length > 0) {
         this.stats.refusedRole += 1;
         return -EINVAL;
       }
-      /* THE UNIQUENESS IS THE DESKTOP'S ALONE. One desktop is a z-order fact — it is pinned to
-       * the bottom and two things cannot both be there — and a second DOCK is merely a second
-       * process publishing rows, which the shell can render. So this check does not generalise
-       * with the two above it. */
-      if (role === WROLE_DESKTOP) {
-        const held = this.desktop();
+      /* UNIQUENESS BELONGS TO THE TWO ROLES THAT ARE A Z-ORDER FACT, and not to the dock. One
+       * desktop is pinned to the bottom and one saver to the top, and two things cannot both be at
+       * either end; a second DOCK is merely a second process publishing rows, which the shell can
+       * render. So the test is per-role and the dock is deliberately outside it.
+       *
+       * TWO SAVERS WOULD NOT LOOK LIKE A DEFECT, which is why this refusal matters more than the
+       * desktop's: both would be full-screen opaque frames, the upper one would simply hide the
+       * lower, and the lower would go on repainting a surface nobody sees — a process burning a
+       * frame budget with no symptom anywhere. `/proc/idle` would read correctly the whole time. */
+      if (role === WROLE_DESKTOP || role === WROLE_SCREENSAVER) {
+        const held = role === WROLE_DESKTOP ? this.desktop() : this.screensaver();
         if (held && held.id !== win.id) {
           this.stats.refusedRole += 1;
           return -EBUSY;
@@ -1150,7 +1325,13 @@ export class WinMgr {
        * takes the role — AND BOTH SIDES MUST BE TOLD. The page writes `Win.state` only from a
        * `win-show`, so a MINIMIZED window that took the role silently would keep `hidden` set for
        * ever: the kernel believes the desktop is normal and at the bottom of the stack, the frame
-       * is not on screen, and `setState` refuses a desktop — so there is no way back. */
+       * is not on screen, and `setState` refuses a desktop — so there is no way back.
+       *
+       * A SAVER IS NEITHER EITHER, and the dead end is the same one: `Win.boxForState` answers the
+       * whole surface for the role regardless of the state, so a MINIMIZED window that took the
+       * saver role would be `hidden` over a geometry that says full-screen, and `setState` refuses a
+       * saver for the reason it refuses a desktop. A blank screen with no way back is this feature's
+       * worst outcome, so it is closed here rather than argued about. */
       if (win.state !== WST_NORMAL) {
         const was = win.state;
         win.state = WST_NORMAL;
@@ -1167,6 +1348,12 @@ export class WinMgr {
      * one-way, so the other branch is unreachable; the guard stays because the reachability is an
      * argument and this is an invariant. */
     if (role === WROLE_DESKTOP) this.lowerToBottom(win);
+    /* AND A SAVER GOES TO THE TOP, by the same route and for the mirror reason. `raise` is the ONE
+     * mover here rather than a second `this.stack = [...]` expression: it already drops the window
+     * out of the order, pushes it with its riders, counts the raise and re-admits the blur keep-set,
+     * and a hand-written reorder beside it would be a second definition of what a raise is. The
+     * saver has no riders — an owned window was refused above — so the two agree by construction. */
+    if (role === WROLE_SCREENSAVER) this.raise(win);
     K.post({ t: "win-role", win: win.id, role });
     this.governBlur("role");
     return 0;
@@ -1228,8 +1415,21 @@ export class WinMgr {
       this.stats.refusedItems += 1;
       return -EINVAL;
     }
+    /* `owner` IS CARRIED, and this re-map is the second place it was silently dropped. `WIT_OWNER`
+     * (`src/abi.mjs`) is which row an action belongs to, and the shell filters the start menu on
+     * it — so a row rebuilt without the field arrives `undefined`, reads as unowned, and the pin
+     * toggles are drawn inline again with nothing raised anywhere. Measured exactly that way:
+     * `check_m22` found `editor` AND `Pin editor` both in the filtered list.
+     *
+     * It is normalised to `null` rather than passed through, because `decodeWinItems` answers a
+     * 0-based index or `null` and an in-process caller of `wins.items` may hand over neither. */
     win.items = itemsReach
-      ? rows.map((r) => ({ icon: r.icon | 0, flags: r.flags | 0, label: String(r.label) }))
+      ? rows.map((r) => ({
+        icon: r.icon | 0,
+        flags: r.flags | 0,
+        label: String(r.label),
+        owner: Number.isInteger(r.owner) ? r.owner : null,
+      }))
       : [];
     this.stats.itemPublishes += 1;
     if (!itemsReach) this.stats.droppedItems += rows.length;
@@ -1681,6 +1881,12 @@ export class WinMgr {
     // frames it already knows about.
     this.stats.created += 1;
     this.stack.push(id);
+    /* ...UNLESS A SAVER IS UP, and `create` needs the pin as much as `raise` does. A program
+     * spawned on a timer opens its window with nobody at the keyboard, and the saver is at the end
+     * of the stack — so without this the new frame lands above it. The saver itself reaches this
+     * line too, before `setRole` has been called on it: it is an ordinary window at this point, the
+     * pin finds no saver and does nothing, and the raise in `setRole` is what puts it on top. */
+    this.#pinScreensaver();
     K.post({
       t: "win-create",
       win: id,
@@ -1862,6 +2068,33 @@ export class WinMgr {
      *
      * Dropped silently and COUNTED: a program that forgot the flag and wonders why it sees no
      * releases has a number to look at. */
+    /* THE IDLE CLOCK, RESET HERE AND NOWHERE ELSE — below the well-formedness refusals, above every
+     * delivery gate, and not on a leave.
+     *
+     * ABOVE BOTH DELIVERY GATES — the release drop just below and the modal suppression after it —
+     * because each of those asks WHICH WINDOW MAY BE TOLD and this asks WHETHER A PERSON IS THERE.
+     * They are different questions over one record and the answers come apart in both directions. A
+     * key a modal refused was still pressed: a reader typing into a window that happens to sit
+     * behind a save dialog is a reader, and a saver that came up over them is the defect. A key
+     * release no window asked for was still a finger leaving a key.
+     *
+     * BELOW THE REFUSALS ABOVE IT, because a forged drag record and a pointer record claiming a
+     * leave AND a press are a PAGE defect and not a person. Counting them would let a broken host
+     * hold the desktop awake for ever.
+     *
+     * NOT ON A LEAVE. `WPTR_LEAVE` fires when the pointer stops being over a surface, and a WINDOW
+     * MOVING out from under a stationary pointer produces one — so it is not evidence a reader did
+     * anything, and its `a`/`b` are not even a position (constraint 304). The move that CAUSED a
+     * real leave is itself a record and resets the clock on its own, so nothing is lost.
+     *
+     * ABOVE THE COALESCING TOO, which is why it is not in `pushPointer`: that method MERGES a
+     * buttonless move into the tail and returns without pushing (constraint 223), so 247 of 500 real
+     * mouse movements never reach `push`. A clock fed from there would read a moving mouse as an
+     * idle one. */
+    if ((ev.type === WEV_KEY || ev.type === WEV_POINTER || ev.type === WEV_WHEEL) && !leave
+        && this.#readerMoved(ev)) {
+      this.noteInput();
+    }
     if (ev.type === WEV_KEY && ((ev.mods | 0) & WMOD_RELEASE) !== 0 && !w.wantsKeyRelease) {
       this.stats.releasesDropped = (this.stats.releasesDropped | 0) + 1;
       return false;
@@ -1945,6 +2178,7 @@ export class WinMgr {
 
   report() {
     const desk = this.desktop();
+    const saver = this.screensaver();
     return {
       ...this.stats,
       stack: [...this.stack],
@@ -1953,6 +2187,11 @@ export class WinMgr {
       nextId: this.nextId,
       dpr: this.dpr,
       desktop: desk ? desk.id : 0,
+      /* THE SAVER'S WINID, 0 FOR NONE, and the idle reading beside it. Two readings and not one: a
+       * desktop with a saver up and a desktop whose reader walked away a second ago are the same
+       * `idlems` a moment apart, and only `screensaver` says which of them is on screen. */
+      screensaver: saver ? saver.id : 0,
+      idle: this.idleReport(),
       states: Object.fromEntries(this.live().map((w) => [w.id, w.state])),
       minimized: this.live().filter((w) => w.state === WST_MIN).map((w) => w.id),
       blur: {

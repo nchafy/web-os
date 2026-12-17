@@ -57,8 +57,10 @@ const CONTROL_PROG = "control";
  */
 const DESK_ENTRY_MODE = 0o644;
 
-/** Where the programs are. The start menu is a listing of this directory, so a program added to
- *  `src/kernel/providerfs.mjs`'s manifest appears in the menu with no change here. */
+/** Where the programs are. The start menu is this directory filtered by `OPENS_OWN_WINDOW`, so a
+ *  program added to `src/kernel/providerfs.mjs`'s manifest reaches the menu only once that set
+ *  names it — which is `docs/PROCEDURES.md` §5 step 4, and is now load-bearing rather than
+ *  cosmetic. A manifest row alone puts the program in `/usr/bin` and on a prompt, nowhere else. */
 const BIN_DIR = "/usr/bin";
 
 /**
@@ -105,30 +107,63 @@ const SKEL_LINKS = Object.freeze([
 ]);
 
 /**
- * THE PROGRAMS THAT OPEN A WINDOW OF THEIR OWN. Everything else in `/usr/bin` writes to stdout and
- * owns nothing, so a menu row that spawned one bare would start a process writing to a stdout
- * nobody is showing and then exit: clicking `cat`, `ls`, `grep` or `wc` in the start menu would do
- * NOTHING VISIBLE, which is most of the menu.
+ * THE PROGRAMS THAT OPEN A WINDOW OF THEIR OWN, which is the same question as which ones the start
+ * menu lists. Everything else in `/usr/bin` writes to stdout and owns nothing, and a row for one of
+ * those is a row with nothing behind it: spawned bare it writes to a stdout nobody is showing and
+ * exits, and wrapped in a terminal it is a prompt a reader could have opened themselves. Either way
+ * `cat`, `ls`, `grep` and `wc` are not applications, and 30 of this directory's 45 programs are
+ * exactly that — the menu was 44 rows and is 14 (constraint 290).
  *
- * So the default is inverted. A row for a program not listed here runs it INSIDE a terminal —
- * `term --run <name>` — which is what Windows 7 does with a console program and what makes every
- * row in the menu open something a reader can see.
+ * So the set is the menu's membership test, which is what a Linux menu does by reading desktop
+ * entries off disk: coreutils ships none, so no menu carries a row for `ls`
+ * (<http://specifications.freedesktop.org/menu/latest/>). It stays an allowlist — a new program is
+ * absent until someone says it draws a window, and the cost of that default being wrong is a
+ * missing row rather than a row that silently does nothing.
  *
- * Opening a window is necessary and not sufficient. `fbtest` opens one and is deliberately absent:
- * what it is for is the report it writes to stdout, so a terminal beside its window is the half a
- * reader came for. `doom` is listed because its window is the whole of it — its stdout is an
- * account written at exit, and a terminal in front of the frame is in the way.
+ * Opening a window is necessary and not sufficient. `fbtest` opens one and is deliberately absent,
+ * because what it is for is the report it writes to stdout: a terminal beside its window is the
+ * half a reader came for, and a benchmark is run from a prompt. `doom` is listed because its
+ * window is the whole of it: its stdout is an account written at exit.
+ */
+/* `screensaver` is deliberately NOT in the set below, and the check is what settled it.
+ *
+ * The membership reads like "does this program draw its own window", and a screen saver does — so
+ * it was added. `scripts/check.py`'s `landing` then clicked its menu row and waited, and the row
+ * came back `opened: false`: the set's real contract is the one that check enforces, which is that
+ * A MENU CLICK OPENS A WINDOW PROMPTLY. A saver's whole design is that it does not — it waits out
+ * X11's own 600 s first — so it cannot satisfy that contract and must not claim to.
+ *
+ * SO IT HAS NO MENU ROW AT ALL, which is a change from what this paragraph said when it was
+ * written: being outside the set used to mean a row reading `screensaver (in a terminal)`, and
+ * constraint 290 now means no row (460 is the slice). The two reasons agree rather than conflict —
+ * a program that cannot promise a window on a click is not an application, and a menu lists
+ * applications — but the consequence moved, so the sentence about `term --run screensaver` is gone
+ * rather than left to read as current.
+ *
+ * NOTHING IS LOST, because a click was never how a reader meets this one. It arms itself on an
+ * idle timer, so the route a reader actually has is the one that matters: `screensaver -n` at a
+ * prompt shows it at once, and `/usr/doc/screensaver.txt` leads with that.
+ *
+ * TWO SEPARATE BREAKAGES CAME OUT OF ONE ADDITION, and both were named precisely by the gate rather
+ * than guessed at. The first was a comment written BETWEEN the elements of the literal below:
+ * `landing` parses it to derive the program set and resolves string literals and a short list of
+ * named constants and nothing else, so it reported `which is neither a string literal nor one of
+ * the constants this parser resolves` and turned the whole check BROKEN — refusing rather than
+ * quietly dropping the element it could not read.
  */
 const OPENS_OWN_WINDOW = new Set([
-  "term", "winopen", "files", "imgview", "paint", "editor", "top", "xray",
+  "term", "winopen", "files", "imgview", "paint", "editor", "top", "strace",
   "doom", "syscount", "debugfs", "wchan", "inspect", CONTROL_PROG, NAME,
 ]);
 
-/** Programs the menu does not list. ONE ENTRY AND A REASON: a second `desktop` is refused by the
- *  kernel with -EBUSY (there is one desktop, and `WinMgr.setRole` enforces it), so a row for it
- *  would be a row that always fails. Everything else in `/usr/bin` is listed, including the ones
- *  that do their work without a window — a menu that hid programs a reader can run would be a
- *  menu that disagreed with the filesystem. */
+/** Programs the menu does not list even though they draw a window. ONE ENTRY AND A REASON: a second
+ *  `desktop` is refused by the kernel with -EBUSY (there is one desktop, and `WinMgr.setRole`
+ *  enforces it), so a row for it would be a row that always fails.
+ *
+ *  It is the spec's `NoDisplay` — *"this application exists, but don't display it in the menus"*
+ *  (<http://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>) — and so it
+ *  subtracts from `OPENS_OWN_WINDOW` rather than from `/usr/bin`. A program that owns no window is
+ *  not hidden, it simply has no entry to display; that test is `OPENS_OWN_WINDOW`'s. */
 const HIDDEN_FROM_MENU = new Set([NAME]);
 
 /**
@@ -543,6 +578,10 @@ export function run(env) {
      * launched the wrong row. */
     const next = [];
     const rows = next;
+    /** Which published row each program's menu entry is, by name. The pin toggles are published as
+     *  Actions on those rows (`WIT_OWNER` in `src/abi.mjs`), so each one needs its program's index
+     *  and the index is only known while the row is being pushed. */
+    const menuRowOf = new Map();
     /* FOUR OF THE FIVE SHORTCUTS ARE FILES, AND ONE IS A ROW THIS PROGRAM INVENTS.
      *
      * THE TERMINAL IS THE ONE THAT CANNOT BE A FILE. Its argv carries THIS PROCESS'S park ceiling
@@ -689,7 +728,7 @@ export function run(env) {
       const pinned = new Set(account.pins);
       /* AND THE PROGRAMS A PACKAGE INSTALLED, read from its `.desktop` entries.
        *
-       * THIS IS HOW A PACKAGE REACHES A MENU ON ANY LINUX, and it is the half `pkg install` could
+       * THIS IS HOW A PACKAGE REACHES A MENU ON ANY LINUX, and it is the half `dpkg install` could
        * not do for itself: the installer puts `usr/share/applications/x.desktop` on disk because
        * the package names that path, and whoever draws the menu reads the directory. Nothing is
        * hard-coded about `hello` — a second package appears here for free, which is the whole
@@ -744,20 +783,22 @@ export function run(env) {
         }
       }
 
+      /* ONLY THE PROGRAMS THAT DRAW A WINDOW (constraint 290). The argument is at
+       * `OPENS_OWN_WINDOW` and is not restated here; what matters at this line is that the two
+       * `continue`s are different questions — `HIDDEN_FROM_MENU` is the spec's `NoDisplay` over an
+       * application, and the second is whether there is an application at all. */
       for (const name of names) {
         if (HIDDEN_FROM_MENU.has(name)) continue;
-        const ownWindow = OPENS_OWN_WINDOW.has(name);
+        if (!OPENS_OWN_WINDOW.has(name)) continue;
+        /* The index is taken before the push, because it is what the program's pin toggle carries
+         * as its `owner` and the two must be the same number. `rows` IS `next` — one array under
+         * two names — so this is the index the kernel will validate a `WEV_ITEM` against. */
+        menuRowOf.set(name, rows.length);
         rows.push({
           icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
           flags: WITEM_MENU | (pinned.has(name) ? WITEM_TRAY : 0),
-          label: ownWindow ? name : `${name} (in a terminal)`,
-          /* `sh` IS THE ONE PROGRAM A TERMINAL RUNS BY DEFAULT, so a row for it needs no --run:
-           * asking the shell to run `sh` would nest a second one inside the first for nothing. */
-          run: () => (ownWindow
-            ? [name]
-            : name === "sh"
-              ? ["term", "--ceiling", String(ceiling)]
-              : ["term", "--ceiling", String(ceiling), "--run", name]),
+          label: name,
+          run: () => [name],
         });
       }
     }
@@ -775,16 +816,23 @@ export function run(env) {
     });
 
     /**
-     * THE PIN GESTURE, AND IT IS A START MENU ROW BECAUSE THAT IS A ROUTE THAT EXISTS.
+     * The pin gesture: One toggle per pinnable program, Published as an action on that program'S
+     * Own row.
      *
-     * The three routes that DO reach this process are the three renderings of its published list:
-     * a start-menu row, a desktop icon, and a tray icon. A pin is a program and not a file, so the
-     * start menu is the one it belongs in.
+     * A pin is a program and not a file, so the start menu is the surface it belongs to — and
+     * Windows 7 keeps "Pin to Taskbar" on the right-click of a Start-menu entry, not as a row of
+     * its own. `WIT_OWNER` (`src/abi.mjs`) is what makes that expressible: the toggle keeps
+     * `WITEM_MENU`, so its index still validates against the published list, and the owner tells
+     * the shell to draw it on the owning row's context menu instead of inline.
      *
-     * ONE TOGGLE PER PINNABLE PROGRAM, AND NOT A SUBMENU ON EACH PROGRAM'S OWN ROW: `win_menu` has
-     * no submenu, and nothing in this ABI can raise a menu over a start-menu row — that row is the
-     * shell's DOM and a program never hears it was hovered. So a flat set is the reachable shape,
-     * and every row names its program and says what pressing it will do.
+     * **A Flat set was the shape until 2026-12-16 And the reason it gave was real**: `win_menu` has
+     * no submenu, and nothing in this ABI lets a PROCESS raise a menu over a start-menu row — that
+     * row is the shell's DOM and a program never hears it was hovered. What that argument missed is
+     * that the process does not have to raise it. The rows are already published and the page
+     * already holds them, so the page can draw them on a right-click without learning anything new
+     * and without a second way to start a program: the activation it sends back is the same
+     * `WITEM_MENU` index it would have sent from an inline row. D39's seam is unmoved — the rows
+     * are still the process's and the drawing is still the page's.
      */
 
     /* A JUMP LIST FOR THIS WINDOW, so the taskbar has something to show for the desktop — and so
@@ -837,23 +885,36 @@ export function run(env) {
     /* The pin toggles come last because the cap cuts the tail, and that makes the casualty a
      * choice rather than an accident. This list carries five surfaces — desktop icons, the start
      * menu, these toggles, the jump list and the tray — through one `WIN_ITEM_CAP`, so on a
-     * system with enough programs the sum overflows while no single surface does. Measured at 44
-     * programs in `/usr/bin`: 65 to 68 rows against a cap of 64, bounded by driving `check_m22`
-     * at 64, 68, 72 and 256. When the tray was pushed last it was the first row cut, so the
+     * system with enough programs the sum overflows while no single surface does. It was measured
+     * overflowing at 44 menu rows: 65 to 68 rows against a cap of 64, bounded by driving
+     * `check_m22` at 64, 68, 72 and 256. **That condition no longer obtains and the order is kept
+     * anyway**: constraint 290 cut the menu to the 14 programs that draw a window, so the list
+     * publishes 31 rows (measured by `check.py --only landing`, `menuRows`) and nothing is cut.
+     * The order is what the cap costs WHEN it binds, and the next surface or the next dozen
+     * programs bring it back. When the tray was pushed last it was the first row cut, so the
      * notification area emptied and `check_m22`'s three tray clauses went red while every menu
      * row still drew. A toggle is the only one of the five that is reachable another way — the
      * band's own context menu pins the same program — so it is the one that may go.
      */
     if (pinnables.length) {
-      rows.push({ icon: 0, flags: WITEM_MENU | WITEM_SEPARATOR, label: "", run: null });
       const pinned = new Set(account.pins);
       for (const name of pinnables) {
+        /* No row without its program'S INDEX. `pinnables` is derived from the same `names` the menu
+         * loop walked and `pinnable` already requires `OPENS_OWN_WINDOW`, so a miss here is not a
+         * reachable state — but an owner guessed at would be an action on whatever row happened to
+         * sit at that index, so it is recorded and dropped instead of defaulted. */
+        const owner = menuRowOf.get(name);
+        if (owner === undefined) {
+          account.refusals.push(`pin ${name}: no menu row to hang the toggle on`);
+          continue;
+        }
         rows.push({
           icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
           flags: WITEM_MENU,
           label: `${pinned.has(name) ? "Unpin" : "Pin"} ${name}`,
           run: null,
           pin: name,
+          owner,
         });
       }
     }
@@ -867,8 +928,23 @@ export function run(env) {
         `${next.length} rows is over WIN_ITEM_CAP ${WIN_ITEM_CAP}; ${next.length - capped.length} `
         + "not published");
     }
+    /* The owner survives the cap because it points backwards. A toggle's owner is its program's
+     * menu row, pushed earlier into this same array, so a cut that takes the TAIL can drop a toggle
+     * but never the row it names.
+     *
+     * It is recorded and not filtered, which is the opposite of what this block does for a long
+     * label and is deliberate: removing a row here would shift every index after it away from the
+     * list the kernel is about to validate against, which is this file's own `published = capped`
+     * hazard one line down. So an owner past the end is left in, `encodeWinItems` refuses the list
+     * whole, and the desktop loses every row loudly instead of launching the wrong one quietly. */
+    const orphan = capped.find((row) => row.owner !== undefined && row.owner >= capped.length);
+    if (orphan) {
+      account.refusals.push(
+        `row "${orphan.label}" owns row ${orphan.owner}, which the cap removed; win_items `
+        + "will refuse the whole list");
+    }
     const sent = env.win.items(made.fd, capped.map((row) => ({
-      icon: row.icon, flags: row.flags, label: label(row.label),
+      icon: row.icon, flags: row.flags, label: label(row.label), owner: row.owner,
     })));
     if (sent < 0) {
       account.refusals.push(`win_items: ${env.std.errnoName(sent)}`);

@@ -813,9 +813,91 @@ being destroyed.
 start-menu row — so a publisher counting tray activations must count the event's `where` and not the
 row's flags.
 
+### The fourth header field: `WIT_OWNER`, and the row that is an action on another row
+
+**The item header's fourth `u16` was `reserved` and is now `owner`.** It carries `index + 1` of the
+row this row is an **action on**, so `0` means none — row 0 is a real row, and an absent owner and
+an owner of the first row could not both be spelled zero. `encodeWinItems` takes `owner` as a
+0-based index or `null`; `decodeWinItems` hands back the same. No byte moved: the field was already
+in the record and was being written as a literal zero.
+
+**It adds no syscall, no errno and no flag.** An owned row keeps `WITEM_MENU`, and that is the point
+rather than an economy: `WEV_ITEM`'s `where` of `WITEM_CONTEXT` indexes the rows of an **open
+`win_menu`** and not the published list — two lists in the kernel — so an owned row that reported
+`WITEM_CONTEXT` would be an index into the wrong one. **The owner moves where a row is drawn; it
+never moves which list it is indexed in.** The activation a pin toggle sends back is the same
+`WITEM_MENU` index an inline row would have sent.
+
+**What the shell does with it, and the scope is the Start menu.** An owned `WITEM_MENU` row is not
+drawn inline in the start menu; `src/wm/taskbar.mjs`'s `openRowActions` draws it when the reader asks
+the owning row for its actions — a right press, Shift+F10, the Menu key, or a long press, which are
+the four spellings every context gesture in this shell already has. `src/bin/desktop.mjs` publishes
+the Pin/Unpin toggles this way, which is where Windows 7 keeps "Pin to Taskbar".
+
+**It is one surface and not five, stated rather than implied.** `openStart` is the only reader of
+`owner`; `pinnedRows`, `trayRows`, `openJumpList` and the desktop grid filter on flags alone, and
+extending them would be a filter for a case no publisher has. So the rule is not "an owned row is
+never drawn inline" — it is that the start menu moves an owned row to its owner's actions.
+`openRowActions` requires `WITEM_MENU` for the matching half of that: a row flagged for another
+surface is drawn where its flags say and does not also appear as an action.
+
+**Why it had to be a field and not a convention.** The alternative was ordering — toggle *n* follows
+program *n* — or matching the label text back to a program name, which would make the row's label a
+contract between the process and the page. The field states the association once, and both the
+encoder and the decoder refuse a list whose owner is out of range or points at itself: a row the
+shell filters out of its own surface and can then find under no owning row is a row no reader can
+ever reach.
+
+**Nesting is carried and not interpreted.** A row owning a row that is itself owned encodes and
+decodes; the shell draws one level. `win_menu` rows may carry the field and nothing reads it — a
+menu is already the popup.
+
 **A14's chord table is not in this document and must not be.** `src/wm/chords.mjs` binds
 `KeyboardEvent.code`, a browser string, and both of its readers are page-side. This file holds what
 the kernel and a process must agree on. Constraints 312 and 313 and `DECISIONS.md` D41 carry it.
+
+### The fourth role, and the file that needs no call (M38)
+
+**`WROLE_SCREENSAVER: 3`, and `WROLE_LIMIT` becomes 3.** The fourth value of the role axis, which
+stays dense from 0 with `WROLE_NORMAL` as the quiet value — `selfTest` asserts both, because the
+role
+is read out of a `win_set` argument and a gap would make an unset one mean something.
+
+**NO NEW SYSCALL AND NO NEW EVENT.** The role is set through `win_set(fd, WIN_SET_ROLE, role)`,
+which already exists, and the idle count a screen saver needs is a `read` of a `/proc` file. So the
+whole feature is one enum value plus a generated row — the same shape M22's eighth item flag had,
+and
+for the same reason: a capability a program can already express needs no call of its own.
+
+**What the kernel enforces about the role** (`WinMgr.setRole`, `setState`, `#pinScreensaver`):
+
+| | |
+| --- | --- |
+| unique | a second answers **EBUSY**. Two savers are two full-screen opaque frames, so the upper one simply hides the lower and the lower repaints a surface nobody sees — a refusal that matters more than the desktop's because the defect has no symptom |
+| un-owned | an owned window, or one that owns another, answers **EINVAL**. The desktop is the window nothing may ride above and the saver is the one nothing may ride below, so an owner chain is meaningless at both ends |
+| one-way | a saver asking for any other role answers **EINVAL**, which is `WROLE_DESKTOP`'s rule over the whole role space rather than a list |
+| never docked | `win_set(…, WIN_SET_STATE, …)` answers **EINVAL**. Its geometry is the role's, and `WST_MIN` would leave a full-screen window off screen with no way back |
+| pinned on top | a window raised or created under a live saver is put back below it, before the order is posted. The raise is **granted** — the window is above every other window — and `stats.pinnedSaver` is the reading |
+
+**The geometry is NOT in this document.** `Win.boxForState` answers the whole surface for the role
+(constraint 458), and that is `src/wm/`'s: the kernel orders windows and the page lays them out
+(constraint 226). The z-index that takes a saver over the taskbar is page-side for the same reason —
+the taskbar is chrome the kernel does not order at all.
+
+**`/proc/idle` is `key:\tvalue`, two keys, and its codec is `src/abi.mjs`'s.** `idlems` is
+milliseconds since an input record reached `WinMgr.feed`; `inputs` is a monotonic count of those
+records, never reset. The second key is what makes the first readable — a large `idlems` is either
+"they stopped a while ago" or "nobody has touched this since the kernel came up", and only
+`inputs: 0` says which. `formatIdleText`/`parseIdleText` are declared inverses asserted at module
+load, and they live in the ABI for `parseSchemeText`'s reason: the kernel writes the file and a
+program reads it, and this is the one module both may import. **The TIMEOUT is not in the file**:
+when to blank is a reader's preference and lives in the program.
+
+**What `WinMgr.feed` counts as an input record** is not an ABI fact and is deliberately not listed
+here — it is the kernel's reading of records this document already defines, and constraints 456 and
+456 carry it. What belongs here is the consequence: a program MUST NOT assume the count rises with
+every `WEV_POINTER` it receives, because a leave and a buttonless move to an unchanged point are
+both delivered and neither is counted.
 
 ---
 

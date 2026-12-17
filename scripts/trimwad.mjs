@@ -79,6 +79,28 @@ const GLOBAL_LUMPS = Object.freeze(["PLAYPAL", "COLORMAP", "PNAMES", "TEXTURE1",
  */
 const STATUS_PREFIX = "ST";
 
+/**
+ * The menu's artwork, NAMED rather than taken by prefix, which is the opposite of the rule above.
+ *
+ * `ST*` is swept by prefix because `st_stuff.c` builds its own names with `sprintf` -- the face
+ * alone is about forty lumps -- so a list there would be a second copy of a GENERATED set. The
+ * menu's patch names are a literal table in `m_menu.c`, and this is that table's intersection with
+ * what `src/bin/doom.mjs` actually draws. A blanket `M_` prefix would also carry the fifty-odd
+ * Boom and Crispy rows Freedoom ships (`M_KEYBND`, `M_CRISPY`, `M_SERIAL` ...), which no code here
+ * can reach: artwork for a menu that does not exist is this repository's live-looking control in
+ * byte form.
+ *
+ * It is ONLY the artwork that has no text equivalent. Every WORD the menu draws goes through
+ * `hu_font`, which the `ST*` sweep above already carries as `STCFN033` to `STCFN095`, so there is
+ * one text renderer and no patch-per-item table to keep in step with the items.
+ */
+const MENU_LUMPS = Object.freeze([
+  // `M_DrawMainMenu`'s title, and `M_Drawer`'s cursor in both of its blink frames.
+  "M_DOOM", "M_SKULL1", "M_SKULL2",
+  // `M_DrawThermo`: the slider's left cap, its repeated cell, its right cap, and the dot.
+  "M_THERML", "M_THERMM", "M_THERMR", "M_THERMO",
+]);
+
 function derive(wad) {
   const texdir = readTextureDirectory(wad);
   const spriteRun = namesBetween(wad, "S_START", "S_END");
@@ -149,6 +171,17 @@ function derive(wad) {
     pick(l.name, lumpBytes(wad, at));
     statusLumps += 1;
   }
+
+  /* The menu's art, by name. `missingMenu` is reported rather than skipped: a lump named here and
+   * absent from the source is a menu that draws nothing where its title or its cursor should be,
+   * and `blitPatch` answers zero for a null patch, so the failure is a blank rectangle and not an
+   * error. The assembly refuses on it below. */
+  const missingMenu = [];
+  for (const n of MENU_LUMPS) {
+    const b = byName(n);
+    if (b) pick(n, b); else missingMenu.push(n);
+  }
+
   for (const m of MAPS) {
     const at = wad.lumps.findIndex((l) => l.name === m);
     if (at < 0) continue;
@@ -186,6 +219,8 @@ function derive(wad) {
       flats: wantFlat.size,
       sprites: wantSprite.size,
       status: statusLumps,
+      menu: MENU_LUMPS.length - missingMenu.length,
+      missingMenu,
       unresolvedTextures: unresolved,
     },
   };
@@ -228,10 +263,16 @@ console.log(`source  ${path.relative(REPO, SOURCE)}  ${wad.count} lumps, `
 console.log(`derived ${stats.lumps} lumps, ${(bytes.length / 1048576).toFixed(2)} MB`);
 console.log(`        ${stats.maps} maps, ${stats.textures} textures from ${stats.patches} patches, `
   + `${stats.flats} flats, ${stats.sprites} sprite names, `
-  + `${stats.status} status-bar lumps`);
+  + `${stats.status} status-bar lumps, ${stats.menu} menu lumps`);
 if (stats.status === 0) {
   console.error("REFUSED: no ST* lumps were found, so the status bar would have no artwork and "
     + "the program would fall back to a text line with nothing raised");
+  process.exit(3);
+}
+if (stats.missingMenu.length) {
+  console.error(`REFUSED: the source carries no ${stats.missingMenu.join(" ")}, so the menu would `
+    + "draw a blank rectangle where its title, cursor or slider belongs -- blitPatch answers zero "
+    + "for an absent patch and raises nothing");
   process.exit(3);
 }
 if (stats.unresolvedTextures.length) {

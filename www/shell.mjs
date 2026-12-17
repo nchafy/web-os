@@ -123,18 +123,18 @@ export const PROGRAMS = Object.freeze({
    * NOT IN THE LANDING PAGE'S STAGED LIST, and that is deliberate rather than an omission. The
    * default is `programs = ["term"]` and a third window on a first-run desktop would sit on the
    * icon column it is there to show (constraint 289's lesson, which `term`'s own `box` already
-   * answers for one window). It is reachable from the Start menu — the menu is a listing of
-   * `/usr/bin` and `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs` now names it, so it spawns as its
-   * own window rather than inside a terminal — and from a prompt. The row is HERE so a page or a
+   * answers for one window). It is reachable from the Start menu — `OPENS_OWN_WINDOW` in
+   * `src/bin/desktop.mjs` names it, which is both what puts a row in the menu and what makes that
+   * row spawn its own window (constraint 290) — and from a prompt. The row is HERE so a page or a
    * bench can stage it by name, and so the ceiling rule below covers it when one does.
    *
-   * THE CEILING, for `top`'s reason and against `xray`'s own default of 600000: its flag is
+   * THE CEILING, for `top`'s reason and against `strace`'s own default of 600000: its flag is
    * `-c` and it REFUSES a bad value, so a mistyped ceiling is a usage complaint and not a silent
    * ten minutes.
    */
-  xray: {
-    url: "/src/bin/xray.mjs",
-    argv: (ms) => ["xray", "-c", String(ms)],
+  strace: {
+    url: "/src/bin/strace.mjs",
+    argv: (ms) => ["strace", "-c", String(ms)],
   },
   /** The control panel: one page, Appearance, which is a window over `color-scheme`. Staged by a
    *  page that wants to drive the third switch; the shell reaches it from the desktop's own context
@@ -147,8 +147,8 @@ export const PROGRAMS = Object.freeze({
    * The filesystem's own structure: which inode a name reaches, which names reach one inode, which
    * blob holds its bytes, and what the superblock and the journal said at mount.
    *
-   * Not staged, for `xray`'s reason — a third window on a first-run desktop sits on the icon column
-   * — and reachable the same two ways: the Start menu, because `OPENS_OWN_WINDOW` in
+   * Not staged, for `strace`'s reason — a third window on a first-run desktop sits on the icon
+   * column — and reachable the same two ways: the Start menu, because `OPENS_OWN_WINDOW` in
    * `src/bin/desktop.mjs` names it, and a prompt. The row is here so a page or a bench can stage it
    * by name and be covered by the ceiling rule.
    *
@@ -214,8 +214,8 @@ export const DESKTOP_HELP = Object.freeze([
   "  double-click an icon — the desktop is ~/Desktop drawn by `files --desktop`, so an icon is a",
   "  file and a shortcut is a .desktop entry you can open in the editor and edit",
   "  drag an icon anywhere on the desktop and it stays on the square you dropped it on",
-  "  use the Start orb — those rows are the `desktop` process's, read from the filesystem, so the",
-  "  menu is a listing of /usr/bin",
+  "  use the Start orb — those rows are the `desktop` process's, read from the filesystem; it",
+  "  lists the programs that draw a window, and the rest of /usr/bin is a prompt away",
   "  drag a caption to an edge to snap, to the top to maximize; 20 px of drag-out releases",
   "  drag a window's edge or corner to resize it; the surface follows in device pixels",
   "  right-click a taskbar button for its jump list; hover one for a thumbnail",
@@ -237,7 +237,7 @@ export const DESKTOP_HELP = Object.freeze([
    * names what it is FOR rather than what it is called — and it names the keys that reach the
    * lessons no syscall can select, because those are the pages that say what this OS does not
    * have. */
-  "  run `xray` to watch the syscalls the desktop is making right now, select one, and read the",
+  "  run `strace` to watch the syscalls the desktop is making right now, select one, and read the",
   "  principle it is an instance of — `]` and `[` step the lessons, including the ones about what",
   "  this system does NOT have (no scheduler, no virtual memory, no fork)",
   /* The filesystem, looked at. The lesson is the separation of a name from an inode, so the line
@@ -246,7 +246,7 @@ export const DESKTOP_HELP = Object.freeze([
   "  run `debugfs` to see the filesystem's own structure — one row per inode and the names that",
   "  reach it, the blob each one's bytes live in, and what the journal did with its tail at mount.",
   "  `ln a b` gives a file a second name; the NAMES view shows one inode with both on it",
-  "  type `files /usr`, `top`, `xray`, `debugfs` or `paint` at the prompt for more to open",
+  "  type `files /usr`, `top`, `strace`, `debugfs` or `paint` at the prompt for more to open",
 ]);
 
 /**

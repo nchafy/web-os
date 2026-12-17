@@ -4,9 +4,9 @@
 remaining work is not re-derived, and what it must NOT redo.
 
 The ask, in the owner's words: *"i feel like these views should all be unified into one single app.
-that is, debugfs, arena, wchan, and xray."* With `arena` removed and `syscount` added, the app's
-tabs are **syscount, debugfs, wchan, xray** — four, and the owner chose "keep them as commands, add
-the unified window", so the four commands stay runnable and the app is a second front door.
+that is, debugfs, arena, wchan, and strace."* With `arena` removed and `syscount` added, the app's
+tabs are **syscount, debugfs, wchan, strace** — four, and the owner chose "keep them as commands,
+add the unified window", so the four commands stay runnable and the app is a second front door.
 
 ## What is built
 
@@ -25,17 +25,17 @@ why both halves are required.
 ## What is left
 
 1. **Three of the four readers — DONE.** `debugfs.reread`, `syscount.sample` and
-   `xray.readAnatomy` are all in their views, each handed its capability per call and holding none.
-   `syscount.sample` returns and the caller runs `rebuild()`, which was already the control flow —
-   an early errno skipped it.
+   `strace.readAnatomy` are all in their views, each handed its capability per call and holding
+   none. `syscount.sample` returns and the caller runs `rebuild()`, which was already the control
+   flow — an early errno skipped it.
 2. **Each is gated, and none was before.** Every probe passed with its reader's write-back deleted:
-   `fs-observe` 115 of 115, `syscount` 41 of 41, `m32-xray` 47 of 47, and `--only m36` in 1.55 s
+   `fs-observe` 115 of 115, `syscount` 41 of 41, `m32-strace` 47 of 47, and `--only m36` in 1.55 s
    with no unclaimed console error. Every piece each reading composes was asserted; the composition
    was asserted nowhere. A frozen sentinel passed in as the state is what closes it — a caller
    still holding its own object is a window drawing the previous sample, which is a picture and not
    an error. Breaking a write-back now moves 3, 2 and 1 clause respectively, each verified by
    making the break. Counts: 120, 44, 50.
-3. **One reader is left, and the tool refuses it.** `xray.snapshot` — §4 carries its seam.
+3. **One reader is left, and the tool refuses it.** `strace.snapshot` — §4 carries its seam.
 
    `write_reader.py` cleared `syscount.sample` at first. Its window test was a regex over four names
    (`setScroll|visible(|clamp(|paint(`) and `rebuild(` was not among them. It now DERIVES the set:
@@ -46,10 +46,10 @@ why both halves are required.
    **The script REPORTS and does not write** — the move is by hand. It briefly carried an `--apply`
    flag with no writer behind it, which reported three extractions that had not happened and exited
    0; the flag is gone and the argument is now refused.
-4. **`xray.snapshot`'s seam, worked out but not cut.** The six entangling sites are all one
+4. **`strace.snapshot`'s seam, worked out but not cut.** The six entangling sites are all one
    question — *where should the cursor go now that the reading changed* — and they answer it by
    CALLING the window. The seam is to return it instead, as a value the caller switches on. Read
-   off `src/bin/xray.mjs` at body lines 61, 69, 158, 159, 162 and 166, the four cases are:
+   off `src/bin/strace.mjs` at body lines 61, 69, 158, 159, 162 and 166, the four cases are:
 
    | When | Today | As an intent |
    | --- | --- | --- |
@@ -86,7 +86,7 @@ records the near-miss: a table at `ROWS_CAP + 1` came to 2077 ops against 2043.
 
 **Two draw batches hide the view's text from every harness.** `Surface.replay` sets `this.runs = []`
 at the top of every batch (`src/wm/surface.mjs:176`), so whichever batch is drawn last is the only
-one whose text runs a harness can read. `bench/m32-xray/drive.py`'s layout pass reads `Surface.runs`,
+one whose text runs a harness can read. `bench/m32-strace/drive.py`'s layout pass reads `Surface.runs`,
 and the strip has to be drawn after the view or the view's own `DL_CLEAR` erases it — which leaves
 `runs` holding the strip and nothing else. The pixels would be right and the check would go blind.
 
@@ -157,6 +157,6 @@ contract clause and NOT the ReferenceError clause, because the probe supplies it
 - `bench/syscount/probe.mjs` said `--no-census` was "owed a browser run" because "`paint` is inside
   `run`". Splitting the view made that false: `render` is callable under node, so the limit is now a
   choice. The note says the clause is owed and unwritten.
-- `www/m32.html` imported `XRAY_METRICS` from `/src/bin/xray.mjs`. When it moved, `--only m32` did
+- `www/m32.html` imported `STRACE_METRICS` from `/src/bin/strace.mjs`. When it moved, m32 did
   not fail — it went **BROKEN after 240 s with `0 expectations`**, with one unclaimed console error
   as the only trace. A reader skimming for red would have seen none.

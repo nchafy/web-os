@@ -426,7 +426,7 @@ export function openerForPath(path) {
  * `$XDG_DATA_DIRS/applications` is where a `.desktop` entry goes on any Linux, and a menu is built
  * from the entries it finds there rather than from a running program — "Information about each
  * application (menu item) is stored in a desktop entry" (XDG Desktop Menu Specification,
- * `docs/research/10-freedesktop-shell.md`). `src/bin/pkg.mjs` unpacks a package's entry here
+ * `docs/research/10-freedesktop-shell.md`). `src/bin/dpkg.mjs` unpacks a package's entry here
  * because the package names the path; this constant is for the READER of them.
  */
 export const APPLICATIONS_REL = "usr/share/applications";
@@ -452,7 +452,7 @@ export function docPathFor(name) {
 }
 
 /**
- * WHERE THE TEACHING CORPUS IS — one file per subject, read by `src/bin/xray.mjs` (M32).
+ * WHERE THE TEACHING CORPUS IS — one file per subject, read by `src/bin/strace.mjs` (M32).
  *
  * **A TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `doc/`, AND THE REASON IS A CHECKED CONTRACT RATHER
  * THAN TASTE.** `/usr/doc` means "one program's help file, named after the program, carrying a
@@ -465,7 +465,7 @@ export function docPathFor(name) {
  *
  * `DOC_EXT` IS REUSED AND NOT RESPELLED, because the consequence is the same one it was chosen for:
  * a `.txt` lesson opens in `editor` on a double-click (`openerForPath`) and `cat`s at a prompt, so
- * the corpus is reachable without `xray` at all. Read-only like the rest of the base, so an
+ * the corpus is reachable without `strace` at all. Read-only like the rest of the base, so an
  * editor's save is refused EROFS rather than quietly rewriting a lesson.
  */
 export const LESSON_DIR = "/usr/lessons";
@@ -502,7 +502,7 @@ const DESKTOP_GROUP = "Desktop Entry";
  * IT IS `Key=Value` UNDER `[Group]` HEADERS AND NOT RFC822, which is the distinction that earns
  * this its own function rather than reusing `deb.parseControl`. A control file is `Key: value`;
  * a desktop entry is INI-shaped. They look alike in a listing and share no parser — handing an
- * entry to `parseControl` is refused, and `bench/m24-pkg/codec.mjs` asserts that both ways round.
+ * entry to `parseControl` is refused, and `bench/m24-dpkg/codec.mjs` asserts that both ways round.
  * <http://specifications.freedesktop.org/desktop-entry/latest/>
  *
  * RETURNS `null` RATHER THAN THROWING, for the reason `openerForPath` answers `null`: a menu
@@ -676,6 +676,40 @@ export function iconArtPath(id) {
   return Object.prototype.hasOwnProperty.call(ICON_ART, id)
     ? `${ICON_ART_DIR}/${ICON_ART[id]}.png`
     : null;
+}
+
+/**
+ * Who a credential is, by name. A userland convention, like `FORMAT_BY_EXT`: the kernel carries a
+ * uid on every path call (constraint 29) and knows no names, so the mapping cannot live there.
+ *
+ * One row, because this system has one account, and it is the owner's rather than `root`'s. By
+ * instruction: there is no login and no second identity, so the one account a reader can be is the
+ * one whose home `HOME_DIR` names, and `whoami` answering `root` on a machine whose only home is
+ * `/home/nchafy` names a user that owns nothing here. The name and the home agree deliberately.
+ *
+ * It is still uid 0, and that is the thing the name does not say. `VFS.#may` in `src/fs/vfs.mjs`
+ * lets uid 0 ignore the read and write mode bits — it is the superuser, and the one check it does
+ * not skip is needing an execute bit to run a file. So this account is privileged, and
+ * `src/doc/whoami.txt` states that where a reader meets it rather than leaving the name to imply
+ * otherwise. Giving the session a non-zero uid is a real account system and is not built (D40 is
+ * the nearest thing: one writable copy of the base, no accounts over it).
+ *
+ * `src/kernel/table.mjs` starts every slot at uid 0, `spawn` copies the parent's, and the syscall
+ * table has no `setuid`, so every process a reader starts is this account. A second row would name
+ * an identity nothing here can reach.
+ */
+export const USER_BY_UID = Object.freeze({ 0: "nchafy" });
+
+/**
+ * `uid`'s account name, or `null` for a uid no account claims.
+ *
+ * Null and never the number, which is `iconForName`'s rule: a caller handed `1000` back as a name
+ * would print a uid where a reader expects an account, and nothing downstream could tell the two
+ * apart. The refusal belongs to the caller — `src/bin/whoami.mjs` reports it the way coreutils'
+ * `whoami` does, naming the id it could not resolve.
+ */
+export function userName(uid) {
+  return Object.prototype.hasOwnProperty.call(USER_BY_UID, uid) ? USER_BY_UID[uid] : null;
 }
 
 /**

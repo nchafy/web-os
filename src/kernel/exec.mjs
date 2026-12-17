@@ -54,7 +54,7 @@ export const PROGRAM_IMPORTS = Object.freeze([
   "/src/views/columns.mjs",
   "/src/views/syscount.mjs",
   "/src/views/wchan.mjs",
-  "/src/views/xray.mjs",
+  "/src/views/strace.mjs",
 ]);
 
 /**

@@ -26,8 +26,10 @@ identical reads in a row is the settle signal.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
+import re
 import sys
 import threading
 import time
@@ -97,31 +99,62 @@ UNDER = """JSON.stringify((() => {
   })
 })())"""
 
-#: THE FIRST CONSOLE ROW IN THE OPEN START MENU, scrolled into its list and hit-tested. The suffix
-#: is `src/bin/desktop.mjs`'s own wording for a program outside `OPENS_OWN_WINDOW`, which is why
-#: matching on it keeps this gate current without naming a program.
-CONSOLE_ROW = """JSON.stringify((() => {
+#: One named application row in the open start menu, scrolled into its list and hit-tested.
+#:
+#: IT MATCHES A LABEL THIS FILE DERIVES AND DOES NOT SPELL. Constraint 290 used to put every
+#: program in the menu and wrap the windowless ones as `<name> (in a terminal)`, and this snippet
+#: matched that suffix — which kept it current without naming a program. The menu now lists only
+#: the programs that draw a window, so there is no suffix left to match on and no row here is a
+#: console row. `_launchable()` reads `OPENS_OWN_WINDOW` out of `src/bin/desktop.mjs` instead, so
+#: the derivation survives and the gate still names nothing by hand.
+APP_ROW = """JSON.stringify((() => {
+  const want = %s
   const p = document.querySelector('.shell-popup[data-popup="start"]')
   if (!p || p.hidden) return { none: 'the start menu is not open' }
   const rows = [...p.querySelectorAll('.shell-row')]
   for (const row of rows) {
     const label = (row.querySelector('.shell-label') || {}).textContent || ''
-    if (!label.endsWith(' (in a terminal)')) continue
+    if (label !== want) continue
     row.scrollIntoView({ block: 'nearest' })
     const b = row.getBoundingClientRect()
     const pr = p.getBoundingClientRect()
     if (b.top < pr.top || b.bottom > pr.bottom) return { label, clipped: true }
     const x = Math.round(b.left + 20), y = Math.round(b.top + b.height / 2)
     const el = document.elementFromPoint(x, y)
-    return { label, program: label.replace(' (in a terminal)', ''), x, y,
+    return { label, program: label, x, y,
              rows: rows.length,
              hits: Boolean(el && el.closest && el.closest('.shell-row') === row) }
   }
-  return { none: 'no console row among ' + rows.length + ' menu row(s)' }
+  return { none: 'no row labelled ' + want + ' among ' + rows.length + ' menu row(s)' }
 })())"""
 
-SCREENS = """JSON.stringify([...document.querySelectorAll('.terminal')].map(
-  (t) => (t.textContent || '').slice(-400)))"""
+
+def _launchable():
+    """The programs the start menu carries a row for, read out of `src/bin/desktop.mjs`.
+
+    DERIVED AND NOT SPELLED, for the reason the old suffix match was: a probe carrying a
+    hand-written program name goes stale silently when the set changes, and a stale name here
+    reports "no such row" — which reads as a broken menu rather than a stale probe.
+    """
+    src = (REPO / "src" / "bin" / "desktop.mjs").read_text(encoding="utf-8")
+    owns = re.search(r"const OPENS_OWN_WINDOW = new Set\(\[(.*?)\]\)", src, re.S)
+    hid = re.search(r"const HIDDEN_FROM_MENU = new Set\(\[(.*?)\]\)", src, re.S)
+    if not owns or not hid:
+        raise SystemExit(
+            "firefox-landing: could not read the launchable set from src/bin/desktop.mjs")
+    # QUOTED NAMES ONLY. `CONTROL_PROG` and `NAME` are symbols in that set, so `control` and
+    # `desktop` are never candidates here — which narrows the pick and cannot widen it. `desktop`
+    # being absent is the point: it is `HIDDEN_FROM_MENU`'s one member and has no row.
+    names = set(re.findall(r'"([A-Za-z0-9_-]+)"', owns.group(1)))
+    names -= set(re.findall(r'"([A-Za-z0-9_-]+)"', hid.group(1)))
+    if not names:
+        raise SystemExit("firefox-landing: the launchable set came back empty")
+    return sorted(names)
+
+
+#: Every label in the open start menu, for the clause that asserts what is NOT there.
+MENU_LABELS = """JSON.stringify([...document.querySelectorAll(
+  '.shell-popup[data-popup="start"] .shell-row .shell-label')].map((el) => el.textContent || ''))"""
 
 #: The grab point is 35% along the caption — right of the window icon, left of the three buttons —
 #: and at its vertical centre, because the top 4 px of a caption is the `n` resize grip
@@ -325,10 +358,12 @@ def main(argv: list[str] | None = None) -> int:
             if kind != "start":
                 bad.append(("menu", "the start orb did not open the start menu: popup=%r" % kind))
             else:
-                row = ff.evaluate(CONSOLE_ROW)
+                want = _launchable()[0]
+                row = ff.evaluate(APP_ROW % json.dumps(want))
                 print("menu row %s" % row)
                 if not row.get("hits"):
-                    bad.append(("menu", "no start-menu console row could be pressed: %s" % row))
+                    bad.append(("menu", "the start-menu row %r could not be pressed: %s"
+                                % (want, row)))
                 else:
                     before = len(apps())
                     ff.click(row["x"], row["y"])
@@ -337,15 +372,16 @@ def main(argv: list[str] | None = None) -> int:
                     print("menu row %-22s %d -> %d" % (row["label"], before, len(after)))
                     if len(after) <= before:
                         bad.append(("menu", "the start-menu row %r opened nothing" % row["label"]))
-                    else:
-                        # IT MUST HAVE RUN, not merely opened a bare shell: a console row that
-                        # opens an empty terminal is constraint 290 half-fixed.
-                        name = row["program"]
-                        ran = any(name in text for text in ff.evaluate(SCREENS))
-                        print("         ...and a terminal shows %r having run: %s" % (name, ran))
-                        if not ran:
-                            bad.append(("menu", "a terminal opened for %r but the command never ran"
-                                        % name))
+
+                # And not one row for a program that owns no window (constraint 290). The suffix is
+                # the shape the old default left behind, and a row carrying it here means the
+                # served desktop is the pre-declutter one however green the rest of this run is.
+                consoles = [lab for lab in ff.evaluate(MENU_LABELS)
+                            if lab.endswith(" (in a terminal)")]
+                print("menu     console rows=%d" % len(consoles))
+                if consoles:
+                    bad.append(("menu", "the start menu still carries %d console row(s): %s"
+                                % (len(consoles), consoles[:4])))
 
             ff.screenshot(args.shot)
             print("shot     %s" % args.shot)

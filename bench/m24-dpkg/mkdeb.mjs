@@ -1,12 +1,12 @@
 // BUILD A `.deb` FROM A DIRECTORY, under plain node.
 //
-//     node bench/m24-pkg/mkdeb.mjs <out.deb> <control-file> <root-dir>
+//     node bench/m24-dpkg/mkdeb.mjs <out.deb> <control-file> <root-dir>
 //
 // The package's files are every regular file under `<root-dir>`, named relative to it — so a tree
 // `root/usr/bin/hello` becomes the member `usr/bin/hello`, which is what `dpkg` unpacks relative
 // to `/`. The MODE comes from the file on disk, because the mode is the field the installer acts
 // on and inventing it here would make the package lie about what it ships
-// (`bench/m24-pkg/probe.mjs`).
+// (`bench/m24-dpkg/probe.mjs`).
 //
 // THE ONE PLACE A TIMESTAMP ENTERS. `src/libos/deb.mjs` is pure and takes `now` from its caller, so
 // that a written archive is a function of its input; this is the edge that supplies it, and it

@@ -3,8 +3,8 @@
 //
 // EVERY CLAUSE GOES THROUGH `sh`, the prompt a reader types at, and not through the installer's
 // own return value. That is the difference between "the installer works" and "a reader can install
-// something": `pkg` could unpack perfectly into a directory no PATH names, and every clause written
-// against its own account would pass.
+// something": `dpkg` could unpack perfectly into a directory no PATH names, and every clause
+// written against its own account would pass.
 //
 // THE ORDER IS THE PROOF, AND THE CLAUSE BEFORE THE INSTALL IS THE ONE THAT MAKES THE REST MEAN
 // ANYTHING. `usr/bin/hello` is not in `USR_ENTRIES`, so a fresh volume CANNOT run it — and if it
@@ -16,7 +16,7 @@ const SH = "/usr/bin/sh";
 /* IN `archives/` — where apt keeps the packages it has fetched. It was loose in
  * `/usr/share` and sorted ahead of `logo.png`, which shifted every row of the directory
  * `www/m10.html` drags out of. */
-const PKG = "/usr/share/archives/hello_1.0-1.deb";
+const DPKG = "/usr/share/archives/hello_1.0-1.deb";
 
 /** Run one shell line and collect everything it wrote, stdout and stderr together. Modelled on
  *  `bench/m5-sh/program.mjs`'s `runSh`: a pipe, `dup2` onto 1 and 2, and the write end closed in
@@ -92,15 +92,15 @@ export function run(env) {
     account.clauses.push({ tag, ok: Boolean(ok), why: String(why) });
   };
   const skipInstalls = (env.argv || []).includes("--no-install");
-  /* IT SUPPRESSES INSTALLING *THIS PACKAGE*, AND NOT EVERY `pkg install` LINE.
+  /* IT SUPPRESSES INSTALLING *THIS PACKAGE*, AND NOT EVERY `dpkg install` LINE.
    *
-   * A blanket `/^pkg install /` also swallowed the two REFUSAL clauses, which install a file that
-   * is not a package and a file that is not there — those are about `pkg` refusing, not about
+   * A blanket `/^dpkg install /` also swallowed the two REFUSAL clauses, which install a file that
+   * is not a package and a file that is not there — those are about `dpkg` refusing, not about
    * `hello` arriving, and suppressing them made the control move more than it declared. The gate
    * said so: "CONTROL TOO WIDE: it also moved ...". The subject is exactly "the hello package is
    * never installed", so the test is for the package's own path. */
   const shell = (line) => {
-    if (skipInstalls && line === `pkg install ${PKG}`) {
+    if (skipInstalls && line === `dpkg install ${DPKG}`) {
       const r = { output: "SKIPPED by --no-install", status: 1 };
       account.lines.push({ line, output: r.output, status: r.status, error: "" });
       return r;
@@ -116,8 +116,8 @@ export function run(env) {
       session.home, `sessionDir said ${session.dir} (${session.why || "it is home"})`);
 
   /* THE PACKAGE IS BYTES, NOT A PROGRAM. `DATA_MODE` in `USR_ENTRIES`, which is what makes a
-   * reader hand it to `pkg` rather than try to run it. */
-  const st = env.fs.stat(PKG);
+   * reader hand it to `dpkg` rather than try to run it. */
+  const st = env.fs.stat(DPKG);
   add("the .deb is on the read-only base", typeof st === "object",
       typeof st === "object" ? `${st.size} bytes` : `stat: ${env.std.errnoName(st)}`);
   add("and it is NOT executable, because a package is not a program",
@@ -131,9 +131,9 @@ export function run(env) {
       `sh said ${JSON.stringify(missing.output.trim())} status ${missing.status}`);
 
   account.controlNoInstall = skipInstalls;
-  const inst = shell(`pkg install ${PKG}`);
-  if (skipInstalls) account.notes.push("CONTROL: no `pkg install` was run, at any call site.");
-  add("pkg install succeeds", inst.status === 0 && inst.output.includes("installed hello"),
+  const inst = shell(`dpkg install ${DPKG}`);
+  if (skipInstalls) account.notes.push("CONTROL: no `dpkg install` was run, at any call site.");
+  add("dpkg install succeeds", inst.status === 0 && inst.output.includes("installed hello"),
       `${JSON.stringify(inst.output.trim())} status ${inst.status}`);
 
   const ran = shell("hello");
@@ -145,7 +145,7 @@ export function run(env) {
       JSON.stringify(withArgs.output.trim()));
 
   /* THE FILE ON DISK, AND ITS MODE. The package declared 0o755 and the installer is required to
-   * honour it rather than guess — `bench/m24-pkg/probe.mjs` measured that the kernel refuses exec
+   * honour it rather than guess — `bench/m24-dpkg/probe.mjs` measured that the kernel refuses exec
    * without the bit even for root. */
   const installed = env.fs.stat(`${session.dir}/usr/bin/hello`);
   add("the installed program is on disk with the mode the PACKAGE declared",
@@ -216,25 +216,25 @@ export function run(env) {
 
   /* THE DATABASE. `dpkg` keeps one and so does this, in the same format and for the same reason:
    * without it `remove` cannot know what to take away. */
-  const list = shell("pkg list");
-  add("pkg list reports it, with its version",
+  const list = shell("dpkg list");
+  add("dpkg list reports it, with its version",
       list.output.includes("hello") && list.output.includes("1.0-1"),
       JSON.stringify(list.output.trim()));
-  const files = shell("pkg files hello");
-  add("pkg files names every path it put down",
+  const files = shell("dpkg files hello");
+  add("dpkg files names every path it put down",
       files.output.includes("usr/bin/hello")
       && files.output.includes("usr/share/applications/hello.desktop"),
       JSON.stringify(files.output.trim()));
 
-  const again = shell(`pkg install ${PKG}`);
-  const listAgain = shell("pkg list");
+  const again = shell(`dpkg install ${DPKG}`);
+  const listAgain = shell("dpkg list");
   const count = (listAgain.output.match(/^hello /gm) || []).length;
   add("installing it twice upgrades rather than recording it twice",
       again.status === 0 && again.output.includes("upgraded") && count === 1,
       `${JSON.stringify(again.output.trim())}; ${count} hello row(s) in the database`);
 
-  const rm = shell("pkg remove hello");
-  add("pkg remove succeeds", rm.status === 0 && rm.output.includes("removed hello"),
+  const rm = shell("dpkg remove hello");
+  add("dpkg remove succeeds", rm.status === 0 && rm.output.includes("removed hello"),
       `${JSON.stringify(rm.output.trim())} status ${rm.status}`);
   const afterRm = env.fs.stat(`${session.dir}/usr/bin/hello`);
   add("and the file is gone from disk", typeof afterRm === "number",
@@ -243,25 +243,25 @@ export function run(env) {
   add("and `hello` cannot be run any more",
       ranAfter.status !== 0 && !ranAfter.output.includes("hello, world"),
       `sh said ${JSON.stringify(ranAfter.output.trim())} status ${ranAfter.status}`);
-  const listAfter = shell("pkg list");
+  const listAfter = shell("dpkg list");
   add("and the database no longer lists it", !listAfter.output.includes("hello"),
       JSON.stringify(listAfter.output.trim()));
 
   /* REFUSALS, EACH ITS OWN CLAUSE. "it refused" passes for a program that refused for the wrong
    * reason — M3's `truncate` rule. */
-  const notAPkg = shell("pkg install /usr/share/readme.txt");
+  const notAPkg = shell("dpkg install /usr/share/readme.txt");
   add("installing something that is not a package is refused, naming the format's own code",
       notAPkg.status !== 0 && notAPkg.output.includes("ENOTAR"),
       JSON.stringify(notAPkg.output.trim()));
-  const absent = shell("pkg install /usr/share/not-there.deb");
+  const absent = shell("dpkg install /usr/share/not-there.deb");
   add("installing a file that is not there is refused ENOENT",
       absent.status !== 0 && notAPkg.output !== absent.output,
       JSON.stringify(absent.output.trim()));
-  const unknown = shell("pkg frobnicate");
+  const unknown = shell("dpkg frobnicate");
   add("an unknown verb is refused and never defaulted",
       unknown.status !== 0 && unknown.output.includes("frobnicate"),
       JSON.stringify(unknown.output.trim()));
-  const gone = shell("pkg remove nothing-installed");
+  const gone = shell("dpkg remove nothing-installed");
   add("removing a package that is not installed is refused by name",
       gone.status !== 0 && gone.output.includes("not installed"),
       JSON.stringify(gone.output.trim()));

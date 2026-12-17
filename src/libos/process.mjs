@@ -45,7 +45,7 @@ import "../views/seams.mjs";
 import "../views/columns.mjs";
 import "../views/syscount.mjs";
 import "../views/wchan.mjs";
-import "../views/xray.mjs";
+import "../views/strace.mjs";
 
 /** The file API, as one object on `env.fs`. Grouped rather than spread across nineteen more keys
  *  because constraint 15's seam is asserted by ENUMERATING what a program was handed: every value
@@ -108,8 +108,8 @@ const SHLEX = Object.freeze({ ...shlex });
  *
  * A PROGRAM MAY IMPORT NOTHING BUT `/src/abi.mjs` (the contract in `src/bin/true.mjs`):
  * any other specifier is a network fetch per spawned process, and inside a locked-down
- * realm under `default-src 'none'` it does not resolve at all — `src/bin/pkg.mjs` importing
- * `./deb.mjs` directly made `pkg` answer ENOEXEC. So the codec arrives on `env` as a frozen
+ * realm under `default-src 'none'` it does not resolve at all — `src/bin/dpkg.mjs` importing
+ * `./deb.mjs` directly made `dpkg` answer ENOEXEC. So the codec arrives on `env` as a frozen
  * namespace, exactly as `std` and `shlex` do, and for the same reason.
  *
  * IT ACQUIRES NO CAPABILITY, which is what makes it safe to hand to a process: `deb.mjs` is

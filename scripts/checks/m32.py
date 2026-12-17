@@ -12,7 +12,7 @@ from check import (
     controls=(Control.INVERT, Control.NO_ISOLATION, Control.NO_CENSUS, Control.NAIVE_PAIRING),
     labels=M32_LABELS,
     requires_isolation=True,
-    # Root.REPO: this page imports `/src/bin/xray.mjs`, `/src/libos/std.mjs` and `/src/abi.mjs` by
+    # Root.REPO: this page imports `/src/bin/strace.mjs`, `/src/libos/std.mjs` and `/src/abi.mjs` by
     # ROOT-RELATIVE url, so a server rooted at `www/` 404s every import it makes.
     root=Root.REPO,
     document=M32_DOCUMENT,
@@ -21,7 +21,7 @@ from check import (
     ready_timeout=M32_TIMEOUT,
     refusal_expr="globalThis.M32 && globalThis.M32.state",
     refusal_want="aborted",
-    control_address="bench/m32-xray/drive.py --prove-failure",
+    control_address="bench/m32-strace/drive.py --prove-failure",
     note="THE TEACHING ARM IS A PROCESS, AND THAT IS THE WHOLE CLAIM. `docs/LEARNING-MODE.md` §1 "
          "argues that this project's views can read ACTUAL kernel state where every other "
          "interactive OS tutorial animates a fiction, and that the views therefore PROVE the "
@@ -29,12 +29,12 @@ from check import (
          "app. If the debugger needs a privilege it cannot express as a normal syscall, the "
          "boundary is fiction.\" It then specifies 35 web PAGES - and a page cannot be evidence "
          "for that sentence, because a page is not a process. It sits in the window agent beside "
-         "the kernel's Worker and can be handed any structure the host chooses. So `xray` is a "
+         "the kernel's Worker and can be handed any structure the host chooses. So `strace` is a "
          "program in /usr/bin with no privilege: `/dev/trace` and `/proc` through open, read and "
          "close, which is what `cat` does. PROOF 4 is that claim as six clauses.\n"
          "FOUR THINGS THE MEASUREMENT CHANGED BEFORE A LINE OF THE PROGRAM WAS WRITTEN, and all "
          "four are ways a trace viewer draws a clean picture of a wrong reading. "
-         "`bench/m32-xray/probe.mjs` ran first, against the real `TraceRing` and the real "
+         "`bench/m32-strace/probe.mjs` ran first, against the real `TraceRing` and the real "
          "`renderTrace`. (1) THE VIEW IS A WINDOW: /dev/trace renders the newest 256 records of a "
          "524,288-record ring, so one read shows 0.049% of it - and 256 records is 128 COMPLETE "
          "calls but NOT 128 rows, because the window's edge splits pairs. That correction came "
@@ -65,10 +65,10 @@ from check import (
          "brochure.\n"
          "IT ASKS FOR NO DRIVEN GESTURE, which is www/m19a.html's shape: every clause is about "
          "what the program READ and what the renderer DREW on its own. The keys, the wheel's two "
-         "panes and the lesson pin are driven by `bench/m32-xray/drive.py --gestures`, which is "
+         "panes and the lesson pin are driven by `bench/m32-strace/drive.py --gestures`, which is "
          "where a gesture belongs. TWO PHASES, because an account arrives on a process's DEATH "
          "and `reapPid` takes its window with it (www/m23.html's measured shape): phase 1 runs "
-         "`xray -c 1200` to completion and reads its result row, phase 2 leaves one running and "
+         "`strace -c 1200` to completion and reads its result row, phase 2 leaves one running and "
          "reads `Surface.runs` - the renderer's own record of what it put on the canvas.",
 )
 def check_m32(env: Env) -> None:
@@ -76,7 +76,7 @@ def check_m32(env: Env) -> None:
     if got["state"] == "aborted":
         env.unmeasurable(
             "www/m32.html aborted: without cross-origin isolation the kernel's SAB is not "
-            "constructible, so no `xray` process runs, there is no trace for it to read and no "
+            "constructible, so no `strace` process runs, there is no trace for it to read and no "
             "surface to draw a census on. notes=%r" % (got["notes"][:3],))
     if got["state"] == "error":
         env.unmeasurable(
@@ -90,7 +90,7 @@ def check_m32(env: Env) -> None:
     env.expect_that("the page raised no error", not got["errors"],
                     {"errors": got["errors"][:4]})
     # A PROCESS THAT FAULTED DURING ITS OWN INIT READS DOWNSTREAM AS "THE WINDOW NEVER OPENED",
-    # and this page runs two `xray` processes beside the shell's own. A swallowed failure is a
+    # and this page runs two `strace` processes beside the shell's own. A swallowed failure is a
     # defect (CLAUDE.md, harness honesty).
     env.expect_that("no process faulted", not got["faults"],
                     {"faults": got["faults"][:4]})

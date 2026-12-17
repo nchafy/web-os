@@ -70,8 +70,13 @@ export const USR_ENTRIES = Object.freeze([
    * unreachable from a prompt. `bin/debugfs`' NAMES view is the table that shows the pair. */
   Object.freeze({ name: "bin/ln", path: "src/bin/ln.mjs" }),
   Object.freeze({ name: "bin/touch", path: "src/bin/touch.mjs" }),
-  Object.freeze({ name: "bin/pkg", path: "src/bin/pkg.mjs" }),
+  Object.freeze({ name: "bin/dpkg", path: "src/bin/dpkg.mjs" }),
   Object.freeze({ name: "bin/pwd", path: "src/bin/pwd.mjs" }),
+  /* The credential a path call is authorised against, by name. Beside `pwd` because it is the same
+   * shape: a field `src/kernel/procfs.mjs` already publishes, read by a program with no privilege
+   * for it — `uid:` in `/proc/<pid>/status` is readable by anything that can read `/proc`, and
+   * `bin/ps` reads the same row. */
+  Object.freeze({ name: "bin/whoami", path: "src/bin/whoami.mjs" }),
   Object.freeze({ name: "bin/stat", path: "src/bin/stat.mjs" }),
   Object.freeze({ name: "bin/df", path: "src/bin/df.mjs" }),
   Object.freeze({ name: "bin/tail", path: "src/bin/tail.mjs" }),
@@ -82,14 +87,14 @@ export const USR_ENTRIES = Object.freeze([
    * A userland client of `/dev/trace` and `/proc` with no privilege — the same files `cat` reads —
    * and that is the point of it being a program rather than a page: `docs/LEARNING-MODE.md` §1
    * claims these views PROVE the boundary, and a page cannot, because a page is not a process and
-   * can be handed anything the host chooses. See `src/bin/xray.mjs`' header. */
-  Object.freeze({ name: "bin/xray", path: "src/bin/xray.mjs" }),
+   * can be handed anything the host chooses. See `src/bin/strace.mjs`' header. */
+  Object.freeze({ name: "bin/strace", path: "src/bin/strace.mjs" }),
   /* The four observability windows as one window, with a tab strip. It reads nothing and draws
    * nothing of its own -- every tab is that view's own reader and that view's own renderer, so the
    * standalone command and the tab are one definition. See `src/bin/inspect.mjs`' header. */
   Object.freeze({ name: "bin/inspect", path: "src/bin/inspect.mjs" }),
   /* The kernel as the subject: the syscall mix, the trace ring's own health, and which processes
-   * are sitting inside a call. A userland client of the same two files `bin/xray` reads, with no
+   * are sitting inside a call. A userland client of the same two files `bin/strace` reads, with no
    * privilege either — and `bin/top` is deliberately not what it duplicates: that one prices what
    * each process costs, and the one figure both could claim is kernel service time, which this
    * program does not draw. See `src/doc/syscount.txt` §LATENCY. */
@@ -99,7 +104,7 @@ export const USR_ENTRIES = Object.freeze([
    * did with its tail. Named for ext2's `debugfs(8)`. Another userland client of `/proc` with no
    * privilege — the state it draws is published by `/proc/fsstat`, which `cat` can read too. */
   Object.freeze({ name: "bin/debugfs", path: "src/bin/debugfs.mjs" }),
-  /* Who is parked, in which call, and on whom — the same two files `xray` reads, sampled live
+  /* Who is parked, in which call, and on whom — the same two files `strace` reads, sampled live
    * instead of frozen. It joins two processes to one pipe or pty through the `pipe:`/`pty:` field
    * `src/kernel/procfs.mjs` publishes, which is Linux's `pipe:[inode]`; a process holds no
    * privilege for it, the field being readable by anything that can read `/proc`. */
@@ -109,7 +114,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/winopen", path: "src/bin/winopen.mjs" }),
   Object.freeze({ name: "bin/paint", path: "src/bin/paint.mjs" }),
   Object.freeze({ name: "bin/editor", path: "src/bin/editor.mjs" }),
-  Object.freeze({ name: "bin/clip", path: "src/bin/clip.mjs" }),
+  Object.freeze({ name: "bin/xclip", path: "src/bin/xclip.mjs" }),
   Object.freeze({ name: "bin/color-scheme", path: "src/bin/color-scheme.mjs" }),
   Object.freeze({ name: "bin/control", path: "src/bin/control.mjs" }),
   Object.freeze({ name: "bin/files", path: "src/bin/files.mjs" }),
@@ -118,6 +123,11 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/fbtest", path: "src/bin/fbtest.mjs" }),
   Object.freeze({ name: "bin/man", path: "src/bin/man.mjs" }),
   Object.freeze({ name: "bin/doom", path: "src/bin/doom.mjs" }),
+  /* The screen saver, as the ordinary process X11 makes one: it polls `/proc/idle` — which is the
+   * kernel's count, because `WinMgr.feed` is the one place a window's input arrives — and takes a
+   * `WROLE_SCREENSAVER` window when the count crosses its timeout. It holds no privilege and asks
+   * for no capability `winopen` does not, so it belongs here and not anywhere near the shell. */
+  Object.freeze({ name: "bin/screensaver", path: "src/bin/screensaver.mjs" }),
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
@@ -146,7 +156,7 @@ export const USR_ENTRIES = Object.freeze([
    * `src/doc/` in both directions and against the `bin/` rows above: a page nobody can reach, and
    * a page about no program, are both otherwise silent. */
   Object.freeze({ name: "doc/cat.txt", path: "src/doc/cat.txt", mode: DATA_MODE }),
-  Object.freeze({ name: "doc/clip.txt", path: "src/doc/clip.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/xclip.txt", path: "src/doc/xclip.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/control.txt", path: "src/doc/control.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/cp.txt", path: "src/doc/cp.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/df.txt", path: "src/doc/df.txt", mode: DATA_MODE }),
@@ -154,7 +164,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/top.txt", path: "src/doc/top.txt", mode: DATA_MODE }),
-  Object.freeze({ name: "doc/xray.txt", path: "src/doc/xray.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/strace.txt", path: "src/doc/strace.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/inspect.txt", path: "src/doc/inspect.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/syscount.txt", path: "src/doc/syscount.txt", mode: DATA_MODE }),
   /* `lessons/`: THE TEACHING CORPUS. A TOP-LEVEL DIRECTORY, WHICH IS THIS BLOCK'S OWN RULE, AND THE
@@ -164,7 +174,7 @@ export const USR_ENTRIES = Object.freeze([
    * no keys and is not a program's help file, so twelve rows under `doc/` made that clause
    * Unmeasurable. `std.LESSON_DIR` is the reader's side of this path.
    *
-   * AND `src/bin/xray.mjs` BUILDS ITS SYSCALL MAP FROM THESE
+   * AND `src/bin/strace.mjs` BUILDS ITS SYSCALL MAP FROM THESE
    * FILES rather than carrying a table. Each one names the calls it covers in a `calls:` field, so
    * a subject cannot come to disagree with the calls it claims — the same rule freedesktop applies
    * to a menu, where "Information about each application (menu item) is stored in a desktop entry"
@@ -259,15 +269,19 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/uniq.txt", path: "src/doc/uniq.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/wc.txt", path: "src/doc/wc.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/wchan.txt", path: "src/doc/wchan.txt", mode: DATA_MODE }),
+  Object.freeze({
+    name: "doc/screensaver.txt", path: "src/doc/screensaver.txt", mode: DATA_MODE,
+  }),
   Object.freeze({ name: "doc/yes.txt", path: "src/doc/yes.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/desktop.txt", path: "src/doc/desktop.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/fbtest.txt", path: "src/doc/fbtest.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/doom.txt", path: "src/doc/doom.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/imgview.txt", path: "src/doc/imgview.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/paint.txt", path: "src/doc/paint.txt", mode: DATA_MODE }),
-  Object.freeze({ name: "doc/pkg.txt", path: "src/doc/pkg.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/dpkg.txt", path: "src/doc/dpkg.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/sh.txt", path: "src/doc/sh.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/term.txt", path: "src/doc/term.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/whoami.txt", path: "src/doc/whoami.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/winopen.txt", path: "src/doc/winopen.txt", mode: DATA_MODE }),
   /* `icons/`: THE ARTWORK, AND IT IS WHY A DESKTOP ICON IS A PICTURE RATHER THAN A RECTANGLE.
    *

@@ -116,7 +116,7 @@ const pad = (s, n) => {
  * `/` as a name TERMINATOR, so `readAr` must strip a trailing slash to read GNU's output — which
  * means a writer that emitted `debian-binary/` would round-trip perfectly while BSD `ar` (macOS)
  * read the member as literally named `debian-binary/` and `ar x` failed on every member. A codec
- * wrong in the same way both ways is why `bench/m24-pkg/crosscheck.sh` hands the bytes to a reader
+ * wrong in the same way both ways is why `bench/m24-dpkg/crosscheck.sh` hands the bytes to a reader
  * nobody here wrote. `dpkg-deb` emits plain space-padded names.
  */
 export function writeAr(members, { now = 0 } = {}) {
@@ -133,7 +133,7 @@ export function writeAr(members, { now = 0 } = {}) {
 /* ---- ustar ------------------------------------------------------------------------------------
    The inner container, and the one that carries the MODES — which is the field the installer
    actually needs, because a payload's execute bit is the package's to declare and not the
-   installer's to guess (`bench/m24-pkg/probe.mjs`).
+   installer's to guess (`bench/m24-dpkg/probe.mjs`).
    ---------------------------------------------------------------------------------------------- */
 
 const TAR_BLOCK = 512;
@@ -265,7 +265,7 @@ export function writeTar(entries, { now = 0 } = {}) {
    A `.desktop` ENTRY IS NOT THIS FORMAT. Desktop entries are `Key=Value` under `[Group]` headers —
    INI-shaped — per the XDG Desktop Entry Specification, so they need a reader of their own
    (`std.parseDesktopEntry`). The two look alike in a listing and are not interchangeable;
-   `bench/m24-pkg/codec.mjs` asserts the refusal both ways round.
+   `bench/m24-dpkg/codec.mjs` asserts the refusal both ways round.
    <http://specifications.freedesktop.org/desktop-entry/latest/>
    ---------------------------------------------------------------------------------------------- */
 

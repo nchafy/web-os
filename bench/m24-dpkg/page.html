@@ -6,7 +6,7 @@
 <body>
 <pre id="log">starting…</pre>
 <script>
-  globalThis.M24PKG = {
+  globalThis.M24DPKG = {
     state: 'starting', isolated: self.crossOriginIsolated === true,
     results: {}, errors: [], faults: [], notes: [],
   }
@@ -24,7 +24,7 @@
 import { bootKernel, shutdown as shutdownKernel, ask, spawnProgram, resultOf }
   from '/www/pagekernel.mjs'
 
-const PROGRAM = '/bench/m24-pkg/program.mjs'
+const PROGRAM = '/bench/m24-dpkg/program.mjs'
 
 const out = document.getElementById('log')
 const say = (s) => { out.textContent += s + '\n' }
@@ -35,17 +35,17 @@ const params = new URLSearchParams(location.search)
 const CONTROL_NO_INSTALL = params.get('no_install') === '1'
 
 if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
-  globalThis.M24PKG.state = 'aborted'
-  globalThis.M24PKG.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
+  globalThis.M24DPKG.state = 'aborted'
+  globalThis.M24DPKG.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
     '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No figures: without a SAB there is ' +
     'no kernel, no filesystem and nothing to install into.'
   out.className = 'bad'
-  say(globalThis.M24PKG.why)
+  say(globalThis.M24DPKG.why)
 } else {
   main().catch((e) => {
-    globalThis.M24PKG.state = 'error'
-    globalThis.M24PKG.why = String((e && e.stack) || e)
-    say(globalThis.M24PKG.why)
+    globalThis.M24DPKG.state = 'error'
+    globalThis.M24DPKG.why = String((e && e.stack) || e)
+    say(globalThis.M24DPKG.why)
   })
 }
 
@@ -65,25 +65,25 @@ async function wipe () {
 async function main () {
   say('M24 package-installer probe' + (CONTROL_NO_INSTALL ? '   [CONTROL: install skipped]' : ''))
   const wiped = await wipe()
-  globalThis.M24PKG.wiped = wiped
+  globalThis.M24DPKG.wiped = wiped
   say(wiped)
 
-  const k = await bootKernel({ bench: 1 }, globalThis.M24PKG, say)
+  const k = await bootKernel({ bench: 1 }, globalThis.M24DPKG, say)
   let row = null
   try {
     const mounts = (await ask(k, 'm3-state')).m3 || {}
-    globalThis.M24PKG.usr = mounts.usr || {}
+    globalThis.M24DPKG.usr = mounts.usr || {}
     say('')
-    say('/usr mount: ' + JSON.stringify(globalThis.M24PKG.usr).slice(0, 200))
+    say('/usr mount: ' + JSON.stringify(globalThis.M24DPKG.usr).slice(0, 200))
     const argv = ['m24pkg'].concat(CONTROL_NO_INSTALL ? ['--no-install'] : [])
     const { pid } = await spawnProgram(k, PROGRAM, argv)
     row = await resultOf(k, pid, 120000)
   } finally {
-    await shutdownKernel(k, globalThis.M24PKG)
+    await shutdownKernel(k, globalThis.M24DPKG)
   }
 
-  globalThis.M24PKG.results = { controlNoInstall: CONTROL_NO_INSTALL, wiped, row }
-  globalThis.M24PKG.state = 'done'
+  globalThis.M24DPKG.results = { controlNoInstall: CONTROL_NO_INSTALL, wiped, row }
+  globalThis.M24DPKG.state = 'done'
 
   const clauses = (row && row.clauses) || []
   say('')

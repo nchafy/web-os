@@ -4,7 +4,7 @@ mouse, and read back what arrived.
 
     python3 bench/m10-data/shell.py
     python3 bench/m10-data/shell.py --row 2      # readme.txt, which an image view must REFUSE
-    python3 bench/m10-data/shell.py --clip       # the clipboard route: `clip copy` then `v`
+    python3 bench/m10-data/shell.py --clip       # the clipboard route: `xclip copy` then `v`
 
 **`--row 2` IS THE NEGATIVE CONTROL, and it is the SAME GESTURE.** The third row is `readme.txt`,
 whose format is TEXT — so an image view must refuse it BY NAME and draw no picture. Without that
@@ -77,7 +77,7 @@ def main(argv=None) -> int:
                     help="which row to drag: 0 logo.png, 1 logo.rgba (an image), 2 readme.txt "
                          "(THE CONTROL: must be refused)")
     ap.add_argument("--clip", action="store_true",
-                    help="the CLIPBOARD route instead: `clip copy` at the prompt, then `v` in "
+                    help="the CLIPBOARD route instead: `xclip copy` at the prompt, then `v` in "
                          "imgview")
     ap.add_argument("--port", type=int, default=0,
                     help="0 (the default) asks the OS for a free port; a fixed one can collide")
@@ -145,9 +145,9 @@ def main(argv=None) -> int:
                     return 1
                 print("exec     /usr/share/logo.png -> EACCES, as a data file must")
 
-                page.type_keys("clip copy /usr/share/logo.rgba\n")
+                page.type_keys("xclip copy /usr/share/logo.rgba\n")
                 time.sleep(1.2)
-                page.type_keys("clip list\n")
+                page.type_keys("xclip list\n")
                 time.sleep(1.2)
                 page.type_keys("imgview &\n")
                 opened = ""
@@ -182,10 +182,10 @@ def main(argv=None) -> int:
                 print("png      %s" % args.out)
                 if pixel != "rgba(216,209,74,255)":
                     print("THE PASTE DID NOT DRAW THE LOGO: the corner pixel is %s, not the "
-                          "logo's amber. `clip copy` then `v` is the clipboard route a person "
+                          "logo's amber. `xclip copy` then `v` is the clipboard route a person "
                           "has from a prompt." % pixel)
                     return 1
-                print("ok: `clip copy /usr/share/logo.rgba` at a REAL prompt, `v` in a REAL "
+                print("ok: `xclip copy /usr/share/logo.rgba` at a REAL prompt, `v` in a REAL "
                       "window, and the logo is on the canvas")
                 return 0
 

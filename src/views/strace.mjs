@@ -1,10 +1,10 @@
-// `xray`'s view: the readings, and the drawing made from them.
+// `strace`'s view: the readings, and the drawing made from them.
 //
 // WHAT LIVES HERE AND WHAT DOES NOT. This module parses the files the program reads, accounts what
 // they say, and draws. It opens nothing and polls nothing of its own: it issues syscalls through an
 // `env` it is HANDED and closes over none, which is the whole of a view's relationship to
 // capability -- it receives one per call exactly as a program does, and holds nothing between
-// calls. `src/bin/xray.mjs` is the process that drives it and `src/bin/inspect.mjs` is the
+// calls. `src/bin/strace.mjs` is the process that drives it and `src/bin/inspect.mjs` is the
 // unified window that drives it differently; both import this file, so the picture and the
 // readings behind it have ONE definition and neither program owns it.
 //
@@ -16,7 +16,7 @@
 // ITS TOP LEVEL MUST STAY FROZEN TABLES. Every process preloads this module, and function bodies
 // cost 0.16 ms a process against 5.60 ms for the same bytes executed at module scope.
 //
-// The subject, the columns and every refusal are in the man page at `/usr/doc/xray.txt`.
+// The subject, the columns and every refusal are in the man page at `/usr/doc/strace.txt`.
 
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
@@ -38,7 +38,7 @@ import {
   COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colMinWidth, colOfX, colSeams,
 } from "/src/views/columns.mjs";
 
-export const NAME = "xray";
+export const NAME = "strace";
 
 export const POLL_MS = 100;
 export const CEILING_MS = 600000;
@@ -49,7 +49,7 @@ export const CEILING_MS = 600000;
  *
  * **IT IS NOT A REFRESH OF THE VIEW AND IT MUST NOT MOVE THE CURSOR.** `/dev/trace` renders only
  * the newest 256 records, so records the program never collects are GONE — and the owner's ask is
- * to be able to scroll "all the steps, including the ones since opening xray", which is only
+ * to be able to scroll "all the steps, including the ones since opening strace", which is only
  * possible if something keeps collecting them. So capture continues and BROWSING stays frozen: a
  * reader's step, scroll and drill-down are untouched by an append.
  *
@@ -144,8 +144,8 @@ export const ROW_H = 16;
  * the step's call touched — which is inspector data and not tutorial text.
  *
  * **THE SPLIT IS THE OWNER'S**: *"the info blurb at the bottom should be separated. perhaps we can
- * have a `--learn` view of xray that provides descriptions of things."* So the default window is a
- * tool and `--learn` is the tutorial, and the 150 CSS px the lesson wanted go to the step list —
+ * have a `--learn` view of strace that provides descriptions of things."* So the default window is
+ * a tool and `--learn` is the tutorial, and the 150 CSS px the lesson wanted go to the step list —
  * about nine more steps on screen at the default size.
  *
  * A FIXED height rather than a fraction either way, because prose wrapped to a width that changes
@@ -226,7 +226,7 @@ function seamFrameOf(box, off) {
 /** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. */
 function colFrameOf(box, off) {
   return colFrame(COLUMNS, seamFrameOf(box, off),
-    XRAY_METRICS.tableRightFor(box.w, off), TEXT_PX - 1, PAD);
+    STRACE_METRICS.tableRightFor(box.w, off), TEXT_PX - 1, PAD);
 }
 
 /* THE PALETTE, BOUND AND NOT OWNED. `PALETTE` in `src/abi.mjs` holds these roles once, for every
@@ -277,14 +277,14 @@ let VERDICTS;
  * A declaration split from its assignment is not a second copy -- each role is written here once.
  *
  * IT IS EXPORTED BECAUSE THE PROCESS OWNS THE SIGNAL AND THIS FILE OWNS THE COLOURS. A view issues
- * no syscall and reads no setting, so `src/bin/xray.mjs` and `src/bin/inspect.mjs` each read the
+ * no syscall and reads no setting, so `src/bin/strace.mjs` and `src/bin/inspect.mjs` each read the
  * scheme and call this; the drawing stays one definition and neither program holds a colour.
  */
 export function bindPalette(scheme, prefersDark = false) {
   pal = paletteFor(scheme, prefersDark);
   /* THE VERDICT TABLE HOLDS ONE SCHEME-DEPENDENT FIELD PER ROW, so it is rebuilt here for
    * `src/bin/files.mjs`'s `BAND` reason. The MARKS are not the scheme's — `●` is `●` in either —
-   * and `XRAY_METRICS` publishes this object, so a reader that cached the old one would draw last
+   * and `STRACE_METRICS` publishes this object, so a reader that cached the old one would draw last
    * scheme's inks beside this scheme's paper. */
   VERDICTS = Object.freeze({
     live: { mark: "●", ink: pal.VERDICT_LIVE },
@@ -457,12 +457,12 @@ const ROWS_CAP = rowsCapWith(0);
  */
 function tickRuns(records, keep, wCss, off, cap = TICK_OPS_MAX) {
   const n = records.length;
-  const width = XRAY_METRICS.trackWidthFor(wCss, off);
+  const width = STRACE_METRICS.trackWidthFor(wCss, off);
   if (!n) return { runs: [], merged: 0 };
   const hit = new Uint8Array(width + 1);
   for (let i = 0; i < n; i += 1) {
     if (!keep(records[i])) continue;
-    const col = XRAY_METRICS.xOfStep(i, n, wCss, off) - PAD;
+    const col = STRACE_METRICS.xOfStep(i, n, wCss, off) - PAD;
     if (col >= 0 && col <= width) hit[col] = 1;
   }
   const runs = [];
@@ -562,13 +562,13 @@ export function pressVerb(st, xCss, yCss, down = true) {
     xCss, yCss, down,
   );
   if (seam) return seam;
-  if (down && XRAY_METRICS.inTransport(xCss, yCss, tableW, st.seamOffset)) return "pause";
+  if (down && STRACE_METRICS.inTransport(xCss, yCss, tableW, st.seamOffset)) return "pause";
   if (yCss >= CENSUS_H && yCss < STEPS_TOP - COLHEAD_H
       && xCss >= PAD - 4
-      && xCss <= PAD + XRAY_METRICS.trackWidthFor(tableW, st.seamOffset) + 4) {
-    return `stepTo:${XRAY_METRICS.stepAtX(xCss, st.records.length, tableW, st.seamOffset)}`;
+      && xCss <= PAD + STRACE_METRICS.trackWidthFor(tableW, st.seamOffset) + 4) {
+    return `stepTo:${STRACE_METRICS.stepAtX(xCss, st.records.length, tableW, st.seamOffset)}`;
   }
-  if (st.mode === "steps" && xCss >= XRAY_METRICS.paneLeftFor(tableW, st.seamOffset) - PANE_GAP
+  if (st.mode === "steps" && xCss >= STRACE_METRICS.paneLeftFor(tableW, st.seamOffset) - PANE_GAP
       && yCss < (st.bandTop || 0)) {
     /* The pane's own line stepping -- the first process row sits one line below the heading plus
      * its 2 px gap -- so a press lands on the line it looks like it lands on. */
@@ -577,7 +577,7 @@ export function pressVerb(st, xCss, yCss, down = true) {
   }
   if (yCss < STEPS_TOP || yCss >= STEPS_TOP + st.maxRows * ROW_H) return "";
   const rows = visibleIn(st.records, st);
-  const i = XRAY_METRICS.rowAt(yCss, st.scroll);
+  const i = STRACE_METRICS.rowAt(yCss, st.scroll);
   return i >= 0 && i < rows.length ? `stepTo:${rows[i]}` : "";
 }
 
@@ -610,7 +610,7 @@ export function applyVerb(st, verb) {
     st.scroll = v;
     if (st.account) {
       st.account.scrollCss = v;
-      st.account.firstRow = XRAY_METRICS.firstRowAt(v);
+      st.account.firstRow = STRACE_METRICS.firstRowAt(v);
     }
   };
   const setLessonScroll = (v) => {
@@ -748,7 +748,7 @@ const clipTo = abiClipTo;
  *  the citations, "try it" and the line counter — and the prose gets the rest. Getting this wrong
  *  does not throw; it draws prose over the "try it" line, which is why it is spelled out.
  *
- *  IT IS DECLARED ABOVE `XRAY_METRICS`, WHICH PUBLISHES IT, and that is constraint 301 and not a
+ *  IT IS DECLARED ABOVE `STRACE_METRICS`, WHICH PUBLISHES IT, and that is constraint 301 and not a
  *  preference: a `const` read by an object literal above its own declaration is a temporal dead
  *  zone, which `node --check` parses happily and which throws at module load. */
 export const LESSON_LEAD = 14;
@@ -992,7 +992,7 @@ export function sentenceFor(r, took) {
  * what a process is doing; one that wrote its own sentence would assert its own belief about what
  * human-readable means.
  */
-export const XRAY_METRICS = Object.freeze({
+export const STRACE_METRICS = Object.freeze({
   CENSUS_H, COLHEAD_H, STEPS_TOP, ROW_H, LEARN_BAND_H, PLAIN_BAND_H, FOOT_H, PAD, TABLE_W,
   /* THE BAND BASELINES, EXPORTED so a check can assert the bands do not overlap without
      re-deriving them. The collision this closes was found by a reader watching a screen
@@ -1061,8 +1061,8 @@ export const XRAY_METRICS = Object.freeze({
    *  at `w = 900` a pane dragged 150 px left leaves the table's edge at 474 and the timeline, the
    *  ticks, the thumb and the transport button all at 624, so the track ran under the pane and the
    *  button sat inside it (`bench/seams/probe.mjs`, `--control track-ignores-the-seam`). */
-  tableRightFor: (wCss, off) => XRAY_METRICS.paneLeftFor(wCss, off) - PANE_GAP,
-  trackWidthFor: (wCss, off) => Math.max(1, XRAY_METRICS.tableRightFor(wCss, off) - PAD),
+  tableRightFor: (wCss, off) => STRACE_METRICS.paneLeftFor(wCss, off) - PANE_GAP,
+  trackWidthFor: (wCss, off) => Math.max(1, STRACE_METRICS.tableRightFor(wCss, off) - PAD),
   /**
    * THE PAUSE/PLAY BOX, AND ITS HIT TEST, AS A DECLARED PAIR.
    *
@@ -1077,21 +1077,21 @@ export const XRAY_METRICS = Object.freeze({
    * every tick and every scrub answer with it.
    */
   transportBoxFor: (wCss, off) => {
-    const right = XRAY_METRICS.tableRightFor(wCss, off);
+    const right = STRACE_METRICS.tableRightFor(wCss, off);
     return {
       x: right - TRANSPORT_W, y: TITLE_Y - 1, w: TRANSPORT_W, h: TRANSPORT_H,
     };
   },
   inTransport: (xCss, yCss, wCss, off) => {
-    const b = XRAY_METRICS.transportBoxFor(wCss, off);
+    const b = STRACE_METRICS.transportBoxFor(wCss, off);
     return xCss >= b.x && xCss <= b.x + b.w && yCss >= b.y && yCss <= b.y + b.h;
   },
   xOfStep: (i, n, wCss, off) => {
-    const w = XRAY_METRICS.trackWidthFor(wCss, off);
+    const w = STRACE_METRICS.trackWidthFor(wCss, off);
     return n <= 1 ? PAD : PAD + Math.round((i / (n - 1)) * w);
   },
   stepAtX: (xCss, n, wCss, off) => {
-    const w = XRAY_METRICS.trackWidthFor(wCss, off);
+    const w = STRACE_METRICS.trackWidthFor(wCss, off);
     if (n <= 1) return 0;
     return Math.max(0, Math.min(n - 1, Math.round(((xCss - PAD) / w) * (n - 1))));
   },
@@ -1102,7 +1102,7 @@ export const XRAY_METRICS = Object.freeze({
    * LOAD and the scheme is not. `bindPalette` rebuilds `VERDICTS`, so a shorthand property here
    * would hold the table the FIRST scheme built and every verdict would be inked for the scheme
    * the program started in. A getter reads the live binding and leaves `www/m32.html` and
-   * `bench/m32-xray/probe.mjs` reading `XRAY_METRICS.VERDICTS` exactly as they already do —
+   * `bench/m32-strace/probe.mjs` reading `STRACE_METRICS.VERDICTS` exactly as they already do —
    * `src/bin/files.mjs`' `bandColours` is the same fix, as a function because its readers were
    * new. `HONESTIES` is a frozen list of words and carries no colour, so it stays a value. */
   get VERDICTS() { return VERDICTS; },
@@ -1257,8 +1257,8 @@ export function capture(ctx, { first = false } = {}) {
     traceHead = parsed.head;
 
     /* **THE HISTORY GROWS; A READING DOES NOT REPLACE IT.** The owner's ask is to scroll "all the
-     * steps, including the ones since opening xray", and `/dev/trace` only ever renders the newest
-     * 256 records — so the program keeps what it has already seen and APPENDS what is new.
+     * steps, including the ones since opening strace", and `/dev/trace` only ever renders the
+     * newest 256 records — so the program keeps what it has already seen and APPENDS what is new.
      *
      * THE JOIN IS `seq` AND NOTHING ELSE. It is monotonic and survives the ring's wrap
      * (`src/kernel/trace.mjs`), so "new" is exactly `seq > seenSeq` — no timestamps, no content
@@ -1490,7 +1490,7 @@ export function render(state) {
     step, tableW, tookAt, viewH, visible,
   } = state;
   const rows = visible();
-  const first = XRAY_METRICS.firstRowAt(scroll);
+  const first = STRACE_METRICS.firstRowAt(scroll);
   const shown = rows.slice(first, first + maxRows + 1);
   /* One resolution of both dividers, read by the geometry below AND by the hairlines drawn over
      it at the end, so a reader grabs the line that is actually between the sections. */
@@ -1509,7 +1509,7 @@ export function render(state) {
   /* **THE COUNT IS THE LIST'S, NOT THE HISTORY'S.** It read `step + 1 of records.length` in both
    * modes, and in the drill-down those are two different lists: `step` indexes the whole history
    * and the rows shown are only the focused process's. Measured on a real desktop at a full
-   * history, the title read `xray(7) — step 1 of 20000` over a body with NOTHING in it — a view
+   * history, the title read `strace(7) — step 1 of 20000` over a body with NOTHING in it — a view
    * claiming twenty thousand steps and drawing none. The honest numerator is the cursor's place
    * in the list a reader is looking at, which is what `visible` returns. */
   const at = rows.indexOf(step);
@@ -1536,7 +1536,7 @@ export function render(state) {
    * IT SAYS WHICH STATE IT IS IN AND NOT WHICH ACTION IT OFFERS. A button labelled `pause` while
    * the tail is already stopped is the ambiguity every transport control has; this one reads
    * `live` or `paused`, which is the thing a reader came to the window to find out. */
-  const tbox = XRAY_METRICS.transportBoxFor(tableW, seamOffset);
+  const tbox = STRACE_METRICS.transportBoxFor(tableW, seamOffset);
   ops.push({
     op: DL_FILL_RECT, a0: px(tbox.x), a1: px(tbox.y), a2: px(tbox.w), a3: px(tbox.h),
     a4: paused ? FAIL_INK : TRACK_FILL,
@@ -1602,10 +1602,10 @@ export function render(state) {
    * wrong can see the failures before deciding where to land.
    *
    * THE TICKS ARE DRAWN FROM THE SAME `xOfStep` THE THUMB USES, so a tick cannot sit somewhere a
-   * press would not reach — the pairing `XRAY_METRICS`' own docstring measures. */
+   * press would not reach — the pairing `STRACE_METRICS`' own docstring measures. */
   const trackY = CENSUS_H + 4;
   const trackH = 8;
-  const trackW = XRAY_METRICS.trackWidthFor(tableW, seamOffset);
+  const trackW = STRACE_METRICS.trackWidthFor(tableW, seamOffset);
   ops.push({
     op: DL_FILL_RECT, a0: px(PAD), a1: px(trackY), a2: px(trackW), a3: px(trackH),
     a4: TRACK_FILL,
@@ -1641,7 +1641,7 @@ export function render(state) {
     });
   }
   account.tickRunsMerged = tickMerges;
-  const thumbX = XRAY_METRICS.xOfStep(step, records.length, tableW, seamOffset);
+  const thumbX = STRACE_METRICS.xOfStep(step, records.length, tableW, seamOffset);
   ops.push({
     op: DL_FILL_RECT, a0: px(thumbX - 1), a1: px(trackY - 3), a2: Math.max(1, px(3)),
     a3: px(trackH + 6), a4: OUTLINE,
@@ -1698,7 +1698,7 @@ export function render(state) {
   let prevPid = -1;
   shown.forEach((recordIndex, n) => {
     const i = first + n;
-    const top = XRAY_METRICS.rowTopAt(i, scroll);
+    const top = STRACE_METRICS.rowTopAt(i, scroll);
     const r = records[recordIndex];
     const switched = n === 0 || r.pid !== prevPid;
     prevPid = r.pid;
@@ -1858,7 +1858,7 @@ export function render(state) {
     /* THE PROSE IS WRAPPED AT THE SIZE IT IS DRAWN AT, and that is a fix the layout pass
      * caught: `bandCols` is priced at `TEXT_PX - 2` for the band's small chrome, and the prose
      * draws one point larger — so every wrapped line was about 10% too long and ran past the
-     * surface edge. Measured by `bench/m32-xray/drive.py`'s layout pass:
+     * surface edge. Measured by `bench/m32-strace/drive.py`'s layout pass:
      * `x=[16,1634] outside [0,1536]`. One size, one width. */
     const proseCols = monoFit(tableW - PAD * 2, TEXT_PX - 1);
     const body = wrap(lesson.body, proseCols);
@@ -1905,7 +1905,7 @@ export function render(state) {
 
   ops.push(...encodeTextRun(clipTo(
     /* THE HINT COMES EARLY, BECAUSE THE LINE IS CLIPPED AND NOT WRAPPED. It sat last and was
-     * cut off at the default width — measured by `bench/m32-xray/drive.py`, whose clause looked
+     * cut off at the default width — measured by `bench/m32-strace/drive.py`, whose clause looked
      * for it and could not find it. A discoverability hint a reader cannot see is the
      * live-looking-button defect in text. */
     (learn ? "" : "--learn for lessons · ")

@@ -521,7 +521,7 @@ export class DataMgr {
       return obj;
     }
     // `DOBJ_PATHS` IS NUL-SEPARATED WITH NO TRAILING NUL (`src/abi.mjs`), and `files.mjs` splits on
-    // it and drops empties — so this is the same encoding `clip` and a row drag already publish.
+    // it and drops empties — so this is the same encoding `xclip` and a row drag already publish.
     const rc = this.set(obj, DOBJ_PATHS, new TextEncoder().encode(paths.join("\0")));
     if (rc < 0) {
       this.stats.refusedHost += 1;

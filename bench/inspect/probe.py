@@ -403,7 +403,7 @@ def track_point(page, title: str, frac: float):
     The y is the middle of the band `pressVerb` declares for the track, derived from the view's own
     `CENSUS_H` and `STEPS_TOP` rather than read off the picture.
     """
-    return page.evaluate(f"""import('/src/views/xray.mjs').then((m) => {{
+    return page.evaluate(f"""import('/src/views/strace.mjs').then((m) => {{
       const host = (globalThis.INDEX || {{}}).host;
       if (!host) return null;
       for (const e of host.frames.values()) {{
@@ -411,7 +411,7 @@ def track_point(page, title: str, frac: float):
           const el = (e.surface && e.surface.el) || e.win.bodyEl;
           const r = el.getBoundingClientRect();
           const wCss = Math.max(r.width, m.TABLE_W);
-          const track = m.XRAY_METRICS.trackWidthFor(wCss);
+          const track = m.STRACE_METRICS.trackWidthFor(wCss);
           const yMid = (m.CENSUS_H + (m.STEPS_TOP - m.COLHEAD_H)) / 2;
           return {{ x: Math.round(r.left + m.PAD + track * {frac}),
                    y: Math.round(r.top + yMid), trackW: track, yMid }};
@@ -998,7 +998,7 @@ CONTROLS = {
     #: every other clause green, because the readings behind the column do not change.
     "process-name-on-every-row": {
         "why": "the trace repeats the process name down every row, as it did before",
-        "replace": ("/src/views/xray.mjs",
+        "replace": ("/src/views/strace.mjs",
                     '      if (col.head === "PROCESS" && !switched) continue;',
                     '      if (col.head === "PROCESS" && false) continue;', 1),
         "moves": {"theTraceNamesAProcessWhereItChanges"},
@@ -1555,8 +1555,8 @@ def run(headed: bool, control: str = "") -> dict:
             #: rightmost column, so the ring on a live desktop -- a few hundred records of 524,288,
             #: under 0.2% of a nine-pixel band -- rounds to zero and draws nothing at all without a
             #: one-pixel floor. An empty column says the ring is EMPTY rather than nearly so, which
-            #: is the reading `src/views/xray.mjs`' census is built to refuse. `no-hairline-fill` is
-            #: the code without that floor and it moves this clause alone.
+            #: is the reading `src/views/strace.mjs`' census is built to refuse. `no-hairline-fill`
+            #: is the code without that floor and it moves this clause alone.
             #:
             #: Read as pixels, in two places inside ONE column, because the distinction is between
             #: a column one pixel tall and a column of none and no text run carries it. The bottom
@@ -1753,7 +1753,7 @@ def run(headed: bool, control: str = "") -> dict:
             #:
             #: Measured in the PICTURE's own pitch and not in any constant: the gap from the last
             #: row to whatever is drawn below it, over the row pitch this probe differences out of
-            #: the STEP column itself. `xray` has two bottom bands and `maxRows` defaults to the
+            #: the STEP column itself. `strace` has two bottom bands and `maxRows` defaults to the
             #: taller, so this window fitted 35 rows under a 176 px lesson band and then drew the
             #: 26 px plain one -- 10 rows of empty table, which looks like a trace that ran out of
             #: records. 0.25 pitches after the fix against 10.25 before, so the bound sits far from
@@ -1822,7 +1822,7 @@ def run(headed: bool, control: str = "") -> dict:
             #: rows are the section the seam divides, so they are the reading a reader has.
             focus_window(page, LABEL)
             rows_before = len({r["y"] for r in tr if r["x"] == tr_anchor.get("STEP")})
-            band_pt = seam_point(page, LABEL, "band", 0, "xray", "XRAY_METRICS",
+            band_pt = seam_point(page, LABEL, "band", 0, "strace", "STRACE_METRICS",
                                  ", m.PLAIN_BAND_H")
             out["readings"]["traceBandSeam"] = {"point": band_pt, "rowsBefore": rows_before}
             if not band_pt or not rows_before:

@@ -35,8 +35,13 @@ import {
   WEV_WHEEL, WWHEEL_PAGE, packWheelPoint,
   WITEM_CONTEXT,
   WMODAL_SYSTEM, WMODE_BLOCKING,
-  WST_NORMAL, WST_MIN, WST_MAX, WROLE_NORMAL, WROLE_DESKTOP,
+  WST_NORMAL, WST_MIN, WST_MAX, WROLE_NORMAL, WROLE_DESKTOP, WROLE_SCREENSAVER,
 } from "../abi.mjs";
+/* THE ONE NUMBER THIS FILE TAKES FROM THE SKIN, and it is taken rather than spelled because the
+ * saver's layer has two writers — the stylesheet rule and the inline z-index `#stack` writes — and
+ * two literals would be the drift `CLAUDE.md`'s single-source table forbids. `src/wm/aero.mjs`
+ * declares the whole chrome ladder and asserts its order at module load. */
+import { SCREENSAVER_Z } from "./aero.mjs";
 
 /** The modifiers held, as `mods` bits. ONE mapping for every event type that carries them — a key,
  *  a pointer and a wheel had three copies of these three lines, and `mods` is one namespace
@@ -1634,12 +1639,49 @@ export class WinHost {
     ids.forEach((id, at) => {
       const entry = this.get(id);
       if (!entry) return;
-      // From 1, so a frame the kernel does not know about (there should be none) is visibly
-      // behind every frame it does.
-      entry.win.el.style.zIndex = String(at + 1);
-      entry.win.el.dataset.depth = String(at);
+      /* From 1, so a frame the kernel does not know about (there should be none) is visibly
+       * behind every frame it does.
+       *
+       * A SCREEN SAVER IS LIFTED OVER THE SHELL'S OWN CHROME, AND IT HAS TO BE DONE HERE. The role's
+       * stylesheet rule cannot do it: this line writes an INLINE z-index, which outranks every
+       * stylesheet rule, so `.is-screensaver { z-index: … }` was overridden on every stack post and
+       * the saver painted at depth 3 under a taskbar at 2147482000 — found by `www/m38.html`, which
+       * is the clause no node probe could have, and invisible to a reader only because the saver
+       * covered the rest of the screen.
+       *
+       * THE KERNEL'S ORDER IS STILL APPLIED, which is what keeps constraint 226 intact: `at` is the
+       * saver's own position in the list the kernel posted, and `WinMgr.#pinScreensaver` is what
+       * puts it last. This adds a BASE to that position for one role and decides nothing about the
+       * order itself — a saver the kernel had not pinned would still be lifted, and would still be
+       * below any window the kernel had put above it. */
+      this.#depth(entry, at);
     });
     this.#applyBlocked();
+  }
+
+  /**
+   * One frame's place in the order, as a `z-index` and a `data-depth`.
+   *
+   * IT IS A METHOD AND NOT TWO LINES INSIDE `#stack` BECAUSE `#role` MUST CALL IT TOO, and the
+   * message order is why: `WinMgr.setRole` raises the window and posts the whole stack BEFORE it
+   * posts `win-role`, so when `#stack` runs the entry's role is still `WROLE_NORMAL` and the lift
+   * below does not apply. Measured by `www/m38.html`, which read `z saver 4 vs taskbar 2147482000`
+   * over a saver the kernel had correctly pinned to the top of its own stack — the order was right
+   * and the paint was not. Re-applying it when the role arrives is a local fix that does not depend
+   * on the two posts keeping any particular order.
+   *
+   * THE KERNEL'S ORDER IS STILL THE ORDER. `at` is the window's own position in the list the kernel
+   * posted and this adds a BASE to it for one role, deciding nothing about the sequence itself
+   * (constraint 226). A saver the kernel had not pinned would still be lifted over the chrome and
+   * would still sit below any window the kernel had put above it.
+   *
+   * From 1, so a frame the kernel does not know about (there should be none) is visibly behind
+   * every frame it does.
+   */
+  #depth(entry, at) {
+    const lift = (entry.role | 0) === WROLE_SCREENSAVER ? SCREENSAVER_Z : 0;
+    entry.win.el.style.zIndex = String(lift + at + 1);
+    entry.win.el.dataset.depth = String(at);
   }
 
   /**
@@ -1712,6 +1754,12 @@ export class WinHost {
     this.stats.roles += 1;
     entry.role = m.role | 0;
     entry.win.setRole(m.role | 0);
+    /* AND THE DEPTH IS RE-APPLIED, because the stack post that carried this window's position
+     * arrived BEFORE this message and was applied against the role it had then. `#depth` carries
+     * the measurement that earned this line. The position comes from the order the host is holding
+     * — it is not recomputed — so this re-renders one fact and invents none. */
+    const at = this.order.indexOf(entry.id);
+    if (at >= 0) this.#depth(entry, at);
     /**
      * A ROLE DOES NOT DECIDE WHAT IS INSIDE A WINDOW. The PROCESS does: `files --desktop` asks for
      * a surface and draws its own grid (D43), and a live surface here is left alone — a role that
@@ -1743,8 +1791,17 @@ export class WinHost {
     const entry = this.get(m.win | 0);
     if (!entry) { this.stats.unknown += 1; return; }
     this.stats.itemLists += 1;
+    /* `owner` Is carried and normalised to `null`, never left `undefined`. It is the row an action
+     * belongs to (`WIT_OWNER` in `src/abi.mjs`) and `src/wm/taskbar.mjs` filters the start menu on
+     * `row.owner === null` — so a row arriving without the field would read as owned by nothing in
+     * one place and as not-unowned in another, and the strict test would drop EVERY row from the
+     * menu. The kernel's decoder already answers a 0-based index or `null`; this only refuses to
+     * lose it. */
     entry.items = (Array.isArray(m.items) ? m.items : []).map((row) => ({
-      icon: row.icon | 0, flags: row.flags | 0, label: String(row.label || ""),
+      icon: row.icon | 0,
+      flags: row.flags | 0,
+      label: String(row.label || ""),
+      owner: Number.isInteger(row.owner) ? row.owner : null,
     }));
     this.#changed("items");
   }
@@ -1996,7 +2053,8 @@ export class WinHost {
       const scaleX = (far.x - at.x) / WHEEL_SCALE_SPAN_PX;
       const scaleY = (far.y - at.y) / WHEEL_SCALE_SPAN_PX;
       // NO BOX, NO CONVERSION, AND IT SAYS SO. `Surface.pointAt` answers null for a canvas with no
-      // measurable rect, which `#dropPointAt` renders as 0,0 for both probes — a window mid-resurface.
+      // measurable rect, which `#dropPointAt` renders as 0,0 for both probes — a window
+      // mid-resurface.
       // Posting a record from it would be a delta of 0 aimed at 0,0, which is a lie about a gesture
       // the reader made. Counted, like `#wirePointer`'s own unmeasurable pointer.
       if (scaleX === 0 && scaleY === 0) { this.stats.unknown += 1; return; }

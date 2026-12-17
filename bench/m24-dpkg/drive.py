@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """CAN A READER INSTALL A PROGRAM AND THEN RUN IT? The whole thing, in a real browser.
 
-    python3 bench/m24-pkg/drive.py                     # the measurement
-    python3 bench/m24-pkg/drive.py --control-no-install # the install is skipped
-    python3 bench/m24-pkg/drive.py --prove-failure      # ...and that gate on the plain world
-    python3 bench/m24-pkg/drive.py --headed             # watch it
+    python3 bench/m24-dpkg/drive.py                     # the measurement
+    python3 bench/m24-dpkg/drive.py --control-no-install # the install is skipped
+    python3 bench/m24-dpkg/drive.py --prove-failure      # ...and that gate on the plain world
+    python3 bench/m24-dpkg/drive.py --headed             # watch it
 
-`bench/m24-pkg/probe.mjs` measured that a process can create a file the kernel will exec, and
-`bench/m24-pkg/codec.mjs` and `crosscheck.sh` that the package format is Debian's. Neither answers
+`bench/m24-dpkg/probe.mjs` measured that a process can create a file the kernel will exec, and
+`bench/m24-dpkg/codec.mjs` and `crosscheck.sh` that the package format is Debian's. Neither answers
 what a reader hits: the bytes have to reach a directory this system runs programs out of, and the
 shell has to find them.
 
-So this drives `pkg install` THROUGH `sh`, then runs the installed program BY NAME, on a real
+So this drives `dpkg install` THROUGH `sh`, then runs the installed program BY NAME, on a real
 kernel against a real journalled filesystem, on a volume the page wipes first — because the clause
 that makes the rest mean anything is that `hello` cannot run BEFORE the install.
 
@@ -35,21 +35,21 @@ sys.path.insert(0, str(REPO / "scripts"))
 import cdp          # noqa: E402  the project's one CDP driver
 import serve        # noqa: E402  the project's one static server, COOP/COEP and ranges
 
-DOC = "/bench/m24-pkg/page.html"
+DOC = "/bench/m24-dpkg/page.html"
 
 #: The clauses the CONTROL is declared to move: everything that depends on the install having
 #: happened. A control that moved a different set would not be about the install, and a control
 #: that moved everything would verify nothing.
 CONTROL_MOVES = (
-    "pkg install succeeds",
+    "dpkg install succeeds",
     "and THEN `hello` runs, by name, off PATH",
     "and it receives its arguments",
     "the installed program is on disk with the mode the PACKAGE declared",
     "and its .desktop entry landed too",
-    "pkg list reports it, with its version",
-    "pkg files names every path it put down",
+    "dpkg list reports it, with its version",
+    "dpkg files names every path it put down",
     "installing it twice upgrades rather than recording it twice",
-    "pkg remove succeeds",
+    "dpkg remove succeeds",
     "the installed .desktop entry is readable where the MENU looks for it",
     "and it parses as a launchable Application",
     "and the row it would publish names the program that was installed",
@@ -67,7 +67,7 @@ CONTROL_HOLDS_BY_DESIGN = ("and the file is gone from disk",)
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--control-no-install", action="store_true",
-                    help="skip `pkg install` and nothing else. Every clause in CONTROL_MOVES MUST "
+                    help="skip `dpkg install` and nothing else. Every clause in CONTROL_MOVES MUST "
                          "fall and every other clause MUST hold — which is what couples them to "
                          "the install rather than to a base that already had the program.")
     ap.add_argument("--prove-failure", action="store_true",
@@ -93,21 +93,21 @@ def main(argv: list[str]) -> int:
             state = ""
             while time.time() < deadline:
                 state = page.evaluate(
-                    "(() => { const s = globalThis.M24PKG && globalThis.M24PKG.state; "
+                    "(() => { const s = globalThis.M24DPKG && globalThis.M24DPKG.state; "
                     "return (s === 'done' || s === 'aborted' || s === 'error') ? s : '' })()")
                 if state:
                     break
                 time.sleep(0.25)
             if state != "done":
-                why = page.evaluate("String((globalThis.M24PKG && globalThis.M24PKG.why) || '')")
+                why = page.evaluate("String((globalThis.M24DPKG && globalThis.M24DPKG.why) || '')")
                 # NAMED, never swallowed: a probe that could not reach its subject must say so
                 # rather than print an empty result that reads as a clean run.
                 print(json.dumps({"ok": False, "state": state or "timeout", "why": why}, indent=2))
                 return 3
             got = page.evaluate(
-                "JSON.stringify(Object.assign({}, globalThis.M24PKG.results, {"
-                " errors: globalThis.M24PKG.errors || [],"
-                " faults: globalThis.M24PKG.faults || [] }))")
+                "JSON.stringify(Object.assign({}, globalThis.M24DPKG.results, {"
+                " errors: globalThis.M24DPKG.errors || [],"
+                " faults: globalThis.M24DPKG.faults || [] }))")
             log = page.evaluate("document.getElementById('log').textContent")
     except cdp.CDPError as error:
         print(json.dumps({"ok": False, "state": "no-browser", "why": str(error)}, indent=2))

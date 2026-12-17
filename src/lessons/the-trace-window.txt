@@ -5,7 +5,7 @@ reads:	/proc/<pid>/status
 constraints:	72
 ostep:	—
 try:	cat /dev/trace | head -8
-check:	node bench/m32-xray/probe.mjs
+check:	node bench/m32-strace/probe.mjs
 
 Instrumentation is not free and is not neutral. This window is the clearest place in the system to
 see both, because the thing it reads is the thing it perturbs.

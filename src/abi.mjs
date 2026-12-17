@@ -155,7 +155,8 @@ const INTS = {
   // truncated value; an ABI in milliseconds would be a second unit for one fact.
   SYS_utimes: 61,
   // `realpath` answers in the BYTE REGION with the length in r0, exactly as `readlink` does and for
-  // the same reason: a path is not an integer, and a process may hold only integers (constraint 15).
+  // the same reason: a path is not an integer, and a process may hold only integers (constraint
+  // 15).
   SYS_realpath: 62,
   // THE ENVIRONMENT, and it is KERNEL-HELD because a process holds only integers (constraint 15).
   //
@@ -617,7 +618,26 @@ const INTS = {
    * (`docs/research/10-freedesktop-shell.md`).
    */
   WROLE_DOCK: 2,
-  WROLE_LIMIT: 2,
+  /**
+   * THE SCREEN SAVER: the one window that covers the WHOLE desktop, the shell's own strip
+   * included, and that no other window may be raised over while it lives.
+   *
+   * MODELLED ON X11's screen saver, which is the SERVER's and not a client's: `XSetScreenSaver`
+   * sets the timeout in the server, the server counts the idle time, and MIT-SCREEN-SAVER publishes
+   * that count to a client through `XScreenSaverQueryInfo`'s `idle` field
+   * (<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>). The division is kept
+   * here: the KERNEL counts idle because it is the one place a WINDOW'S input enters
+   * (`WinMgr.feed`), it
+   * publishes the count on `/proc/idle`, and the thing that DRAWS is an ordinary process holding an
+   * ordinary window fd. The role is what the kernel enforces about that window, and nothing else.
+   *
+   * WHY IT IS A ROLE AND NOT A STATE: `WST_MAX` is the work area (`Win.boxForState`), which stops
+   * at the taskbar. A screen saver a reader can see their taskbar through is not one. The two axes
+   * are already separate — a role says what the shell DOES with a window, a state says how big the
+   * reader asked for it — and a saver is a fact about the first.
+   */
+  WROLE_SCREENSAVER: 3,
+  WROLE_LIMIT: 3,
 
   /**
    * THE CURSOR, as a closed enum DENSE FROM 0, because 0 is the value a window nobody has set
@@ -773,9 +793,35 @@ const INTS = {
    * whole thing padded to 4 so the next header is aligned.
    */
 
-  //: `[u16 icon][u16 flags][u16 label bytes][u16 reserved]`, then the label, then padding to 4.
+  //: `[u16 icon][u16 flags][u16 label bytes][u16 owner]`, then the label, then padding to 4.
   WITEM_HEADER: 8,
-  WIT_ICON: 0, WIT_FLAGS: 2, WIT_LEN: 4, WIT_RESERVED: 6,
+  WIT_ICON: 0, WIT_FLAGS: 2, WIT_LEN: 4, WIT_OWNER: 6,
+
+  /**
+   * Which row this row is an action on — the fourth field, and 0 means none.
+   *
+   * STORED 1-Based because row 0 IS A Real row. An absent owner and an owner of the first row
+   * cannot both be spelled `0`, so the field carries `index + 1` and `decodeWinItems` hands back a
+   * 0-based `owner` or `null`.
+   *
+   * What it means: a row with an owner is NOT drawn inline in the surface its flags name. The
+   * shell draws it when a reader asks that surface's owning row for its actions — a right-click —
+   * which is what every desktop calls a context menu on an item, and where Windows 7 keeps "Pin to
+   * Taskbar". `src/bin/desktop.mjs` publishes the pin toggles this way.
+   *
+   * The flags still name the list the index belongs to, which is why an owned row keeps
+   * `WITEM_MENU` instead of taking `WITEM_CONTEXT`. `WEV_ITEM`'s `c` of `WITEM_CONTEXT` indexes the
+   * rows of an OPEN `win_menu` and NOT the published list — two lists in the kernel
+   * (`src/wm/taskbar.mjs`'s `openContextMenu` says so in as many words) — so an owned row that
+   * reported `WITEM_CONTEXT` would be an index into the wrong one. The owner moves WHERE a row is
+   * drawn; it never moves which list it is indexed in.
+   *
+   * Nesting is not interpreted, and that is a stated limit rather than a silent one: the codec
+   * refuses a row that owns ITSELF, but a row owning a row that is itself owned is carried, and
+   * the shell draws one level. `win_menu` rows may carry the field and nothing reads it — a menu
+   * is already the popup.
+   */
+  WIT_OWNER_NONE: 0,
 
   /** Rows one window may publish. A list a shell has to draw is a list a reader has to read, and
    *  64 is already more than a Windows 7 jump list shows. A program with more has a window to put
@@ -1057,10 +1103,10 @@ export const {
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP, WEV_DRAG_DONE,
   WEV_STATE, WEV_ITEM, WEV_CLIENT, DPR_FIXED_ONE,
   WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R, WST_LIMIT,
-  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_LIMIT,
+  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_SCREENSAVER, WROLE_LIMIT,
   WCUR_DEFAULT, WCUR_TEXT, WCUR_POINTER, WCUR_CROSSHAIR, WCUR_MOVE, WCUR_PROGRESS,
   WCUR_COL_RESIZE, WCUR_NOT_ALLOWED, WCUR_MAX,
-  WITEM_HEADER, WIT_ICON, WIT_FLAGS, WIT_LEN, WIT_RESERVED,
+  WITEM_HEADER, WIT_ICON, WIT_FLAGS, WIT_LEN, WIT_OWNER, WIT_OWNER_NONE,
   WIN_ITEM_CAP, WITEM_LABEL_MAX,
   WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_SEPARATOR, WITEM_CONTAINER, WITEM_DISABLED,
   WITEM_CONTEXT, WITEM_TRAY, WITEM_FLAGS_ALL,
@@ -1775,8 +1821,12 @@ export function winItemSize(labelBytes) {
 }
 
 /**
- * Encode a list of `{icon, flags, label}` rows. Returns the bytes, or null for a list this ABI
- * cannot carry — too many rows, a label too long, or a flag outside the table.
+ * Encode a list of `{icon, flags, label, owner}` rows. Returns the bytes, or null for a list this
+ * ABI cannot carry — too many rows, a label too long, a flag outside the table, or an `owner` that
+ * is not a row of this same list.
+ *
+ * `owner` IS OPTIONAL and `null`/absent is the ordinary case. See `WIT_OWNER_NONE` for what it
+ * means and why it is stored 1-based.
  */
 export function encodeWinItems(items) {
   if (!Array.isArray(items) || items.length > WIN_ITEM_CAP) return null;
@@ -1790,7 +1840,24 @@ export function encodeWinItems(items) {
     const flags = (item && item.flags) | 0;
     if (icon < 0 || icon > WICON_LIMIT) return null;
     if (flags < 0 || (flags & ~WITEM_FLAGS_ALL) !== 0) return null;
-    rows.push({ icon, flags, label });
+    /* The owner is checked against this list, because a row pointing outside it is a row the shell
+     * could never draw: it would be filtered out of its own surface and then found by no owning
+     * row. A row owning ITSELF is refused for the same reason and is the degenerate case of it.
+     *
+     * `raw` is validated before the shift and not after. Checking the stored form instead lets two
+     * bad values through, both measured: `-1` becomes `(-1 | 0) + 1 === 0`, which is
+     * `WIT_OWNER_NONE`, so a failed `findIndex` publishes the row UNOWNED and the shell draws it
+     * inline — the one failure this field exists to prevent. And `0.9` is truncated by `| 0` to an
+     * owner of row 0, so a row silently becomes an action on the first row of the list. A caller
+     * that cannot name a row must say `null` and mean it. */
+    const raw = item ? item.owner : null;
+    let owner = WIT_OWNER_NONE;
+    if (raw !== undefined && raw !== null) {
+      if (!Number.isInteger(raw) || raw < 0 || raw >= items.length) return null;
+      if (raw === rows.length) return null;
+      owner = raw + 1;
+    }
+    rows.push({ icon, flags, label, owner });
     total += winItemSize(label.length);
   }
   if (total > MAX_INLINE) return null;
@@ -1801,7 +1868,7 @@ export function encodeWinItems(items) {
     dv.setUint16(at + WIT_ICON, row.icon, true);
     dv.setUint16(at + WIT_FLAGS, row.flags, true);
     dv.setUint16(at + WIT_LEN, row.label.length, true);
-    dv.setUint16(at + WIT_RESERVED, 0, true);
+    dv.setUint16(at + WIT_OWNER, row.owner, true);
     bytes.set(row.label, at + WITEM_HEADER);
     at += winItemSize(row.label.length);
   }
@@ -1810,7 +1877,11 @@ export function encodeWinItems(items) {
 
 /**
  * Decode a whole list. Returns the rows, or null for bytes that are not a list: a truncated row, a
- * label running past the end, a count over the cap, or an icon outside the table.
+ * label running past the end, a count over the cap, an icon outside the table, or an `owner` that
+ * is not a row of the list it arrived in.
+ *
+ * `owner` Comes back 0-Based or `null`, which is the form a caller indexes with — the 1-based form
+ * exists only on the wire, so no reader outside this file does that arithmetic.
  */
 export function decodeWinItems(bytes, length = bytes.length) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, length);
@@ -1833,9 +1904,19 @@ export function decodeWinItems(bytes, length = bytes.length) {
     // A NUL IN A LABEL IS REFUSED, for the reason a title's is: the page renders the rest as text
     // and a reader sees a row whose name stops in the middle.
     if (label.includes("\0")) return null;
-    out.push({ icon, flags, label });
+    const owner = dv.getUint16(at + WIT_OWNER, true);
+    out.push({ icon, flags, label, owner });
     if (out.length > WIN_ITEM_CAP) return null;
     at += size;
+  }
+  /* The owner is range-Checked in A Second pass, because the bound is the list's own length and
+   * that is not known until the last row is read. Refused WHOLE, like every other defect here: a
+   * list carrying one unresolvable owner is a list whose row indices cannot all be trusted. */
+  for (let i = 0; i < out.length; i += 1) {
+    const owner = out[i].owner;
+    if (owner > out.length) return null;
+    if (owner !== WIT_OWNER_NONE && owner - 1 === i) return null;
+    out[i].owner = owner === WIT_OWNER_NONE ? null : owner - 1;
   }
   return out;
 }
@@ -2034,12 +2115,11 @@ export const TEXT_SIZES = Object.freeze([10, 11, 12, 13, 15, 17, 18, 20, 22, 24,
  * believed it had room for. The cross-engine worst disagreement in `src/kernel/advance.mjs`'s table
  * is 0.0208 px for anything but the space, so three thousandths covers Firefox too.
  *
- * IT MOVED HERE FROM `src/bin/files.mjs` IN M32, WHICH IS THE RULE AND NOT A TIDY-UP: `xray` wraps
- * prose to a pixel width and so became the second reader, and `src/abi.mjs` is the ONLY module two
- * programs may both import (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs`, whose first entry this is),
- * so it
- * is the one place the constant can be shared at module scope. `FILES_METRICS` re-exports it under
- * the name its own callers already use.
+ * IT MOVED HERE FROM `src/bin/files.mjs` IN M32, WHICH IS THE RULE AND NOT A TIDY-UP: `strace`
+ * wraps prose to a pixel width and so became the second reader, and `src/abi.mjs` is the ONLY
+ * module two programs may both import (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is
+ * `["/src/abi.mjs"]`), so it is the one place the constant can be shared at module scope.
+ * `FILES_METRICS` re-exports it under the name its own callers already use.
  */
 export const MONO_ADVANCE_PER_PX = 0.603;
 
@@ -2052,7 +2132,7 @@ export const monoFit = (wCss, sizeCss) =>
  * `text` truncated to `cols` characters, with three dots where it was cut.
  *
  * IT EXISTS BECAUSE `DLT_ELLIPSIS` IS DECLARED ABOVE AND NOT IMPLEMENTED BY THE RENDERER, which
- * `src/views/xray.mjs` measured rather than assumed: the draw path in `src/wm/surface.mjs` is a
+ * `src/views/strace.mjs` measured rather than assumed: the draw path in `src/wm/surface.mjs` is a
  * bare
  * `fillText(got.text, op.a0, op.a1)` and reads `op.a5` for no text op at all. So a run carrying the
  * flag and a `maxWidth` is bounded by NOTHING and overruns its room, its neighbour and the surface
@@ -2061,7 +2141,7 @@ export const monoFit = (wCss, sizeCss) =>
  *
  * It is HERE and not in a view because `src/views/syscount.mjs` became its second reader when the
  * census lines were bounded, and `src/abi.mjs` is the only module two of those may both import --
- * `MONO_ADVANCE_PER_PX`'s own rule, two paragraphs up. `src/views/xray.mjs` re-exports both under
+ * `MONO_ADVANCE_PER_PX`'s own rule, two paragraphs up. `src/views/strace.mjs` re-exports both under
  * the names its callers already use. If the renderer ever learns the flag, this clips to the same
  * width and nothing moves.
  *
@@ -2578,6 +2658,63 @@ export function formatSchemeText(scheme) {
 }
 
 /**
+ * `/proc/idle`: HOW LONG SINCE A READER DID ANYTHING, and how many times they have.
+ *
+ * X11's MIT-SCREEN-SAVER publishes the same number as `XScreenSaverInfo.idle`, in milliseconds,
+ * because the SERVER is the one place every input event passes through
+ * (<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>). `WinMgr.feed` is that place
+ * here, so the kernel counts and `/usr/bin/screensaver` reads. Nothing in the kernel decides when to
+ * blank: a timeout is a reader's preference and lives in the program, which is `src/wm/chords.mjs`'
+ * rule — not every number is a fact the two sides must agree on.
+ *
+ * THE GRAMMAR IS IN THE ABI AND NOT IN EITHER SIDE, for `parseSchemeText`'s reason: it has readers
+ * on both sides of the boundary — `src/kernel/procfs.mjs` writes it and `src/bin/screensaver.mjs`
+ * reads it — and this is the one module both may import. Pure: no read, no write, no clock.
+ * `src/bin/debugfs.mjs` carries a `parseKeyed` of its own for `/proc/fsstat`, which is the copy this
+ * avoids being a third of.
+ *
+ * TWO KEYS, AND THE SECOND IS WHAT MAKES THE FIRST READABLE. `idlems` alone cannot tell "they
+ * stopped two minutes ago" from "nobody has touched this since the kernel came up" — both are a
+ * large number. `inputs` is monotonic and never reset, so `inputs: 0` is the second case stated
+ * rather than inferred. Constraints 353 and 354's rule about an absent key never being drawn as a
+ * zero, applied to a clock.
+ */
+export const IDLE_PATH = "/proc/idle";
+
+/** The bytes `/proc/idle` carries. `key:\tvalue`, which is `/proc/fsstat`'s own format, so a
+ *  reader meets one shape across `/proc` and `cut -f2` works on either. */
+export function formatIdleText({ idleMs, inputs }) {
+  return `idlems:\t${Math.max(0, Math.round(idleMs))}\ninputs:\t${Math.max(0, inputs | 0)}\n`;
+}
+
+/**
+ * `formatIdleText`'s declared inverse. `{idleMs, inputs, why}`, with `why` non-empty for bytes that
+ * are not this file.
+ *
+ * A MISSING KEY IS A REFUSAL AND NOT A ZERO. A reader that defaulted `idlems` to 0 would hold a
+ * desktop awake for ever over a file it failed to parse, which is the quietest way this feature can
+ * fail — the screen simply never blanks and nothing anywhere says why.
+ */
+export function parseIdleText(text) {
+  const fields = new Map();
+  for (const line of String(text).split("\n")) {
+    const at = line.indexOf(":");
+    if (at < 0) continue;
+    fields.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
+  }
+  const out = { idleMs: 0, inputs: 0, why: "" };
+  for (const [key, into] of [["idlems", "idleMs"], ["inputs", "inputs"]]) {
+    const raw = fields.get(key);
+    if (raw === undefined) return { ...out, why: `${IDLE_PATH}: no ${key} field` };
+    if (!/^(0|[1-9][0-9]*)$/.test(raw)) {
+      return { ...out, why: `${IDLE_PATH}: ${key} is ${JSON.stringify(raw.slice(0, 24))}` };
+    }
+    out[into] = Number(raw);
+  }
+  return out;
+}
+
+/**
  * ONE PALETTE, TWO SCHEMES, ONE KEY SET. Every role below is drawn by at least two surfaces; a role
  * drawn by one is still here, because the alternative is a program holding a colour nothing else can
  * see and the next scheme forgetting it exists.
@@ -2588,7 +2725,7 @@ export function formatSchemeText(scheme) {
  */
 const LIGHT = {
   /* The paper, and it is ONE paper for all four programs. The tree graded it — editor and files
-   * 0x12161c, top 0x10151b, xray 0x0e1217, denser views on deeper paper — and that ladder is what
+   * 0x12161c, top 0x10151b, strace 0x0e1217, denser views on deeper paper — and that ladder is what
    * "the same palette across apps" removes: four near-whites are one white, so the grade had
    * nothing left to say on this side. */
   PAPER: 0xfbfdffff,
@@ -2645,7 +2782,7 @@ const LIGHT = {
   BAR_THUMB: 0x7b8694ff,
   BAR_THUMB_EDGE: 0x5a6a7aff,
 
-  /** A zombie in `top` and a failed call in `xray` are one ink, and were one value in the tree
+  /** A zombie in `top` and a failed call in `strace` are one ink, and were one value in the tree
    *  before they were one name. */
   FAIL_INK: 0xa8431aff,
   SELF_INK: 0x5a6a7aff,
@@ -3722,7 +3859,8 @@ export function selfTest() {
   }
   if (SURFACE_MAX_PX > SURFACE_BUDGET_PX) fail("one surface may exceed the whole budget");
 
-  // The modality axes. DENSE AND DISTINCT, each from 0, because they are read out of the same call's
+  // The modality axes. DENSE AND DISTINCT, each from 0, because they are read out of the same
+  // call's
   // arguments and a gap would make an unset argument mean something.
   const scopes = [WMODAL_NONE, WMODAL_WINDOW, WMODAL_APP, WMODAL_SYSTEM];
   const modes = [WMODE_MODELESS, WMODE_PASSIVE, WMODE_RENDER_ABOVE, WMODE_BLOCKING];
@@ -3749,7 +3887,7 @@ export function selfTest() {
    * are read out of the same call's arguments, so a gap would make an unset argument mean
    * something, and the quiet value must be 0 — a window nobody has minimized is normal. */
   const states = [WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R];
-  const roles = [WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK];
+  const roles = [WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_SCREENSAVER];
   for (const [name, set, max] of [["show state", states, WST_LIMIT],
     ["window role", roles, WROLE_LIMIT]]) {
     if (new Set(set).size !== set.length) fail(`two ${name} values collide`);
@@ -3761,13 +3899,28 @@ export function selfTest() {
     fail("the quiet value of each M14 axis must be 0, so an unset window is an ordinary one");
   }
 
+  /* `/proc/idle`'S CODEC, ASSERTED AS INVERSES AT MODULE LOAD, because the kernel writes it and a
+   * program reads it and neither can see the other's half. A refusal is asserted too: a parser that
+   * answered `{idleMs: 0}` for bytes it could not read would hold a desktop awake for ever and
+   * nothing anywhere would say why — the screen simply never blanks. */
+  for (const pair of [{ idleMs: 0, inputs: 0 }, { idleMs: 300000, inputs: 41 }]) {
+    const back = parseIdleText(formatIdleText(pair));
+    if (back.why || back.idleMs !== pair.idleMs || back.inputs !== pair.inputs) {
+      fail(`${IDLE_PATH}'s codec is not its own inverse at `
+        + `${pair.idleMs}/${pair.inputs}: ${JSON.stringify(back)}`);
+    }
+  }
+  for (const bad of ["", "idlems:\t5\n", "idlems:\t-1\ninputs:\t0\n", "idlems:\tx\ninputs:\t0\n"]) {
+    if (!parseIdleText(bad).why) fail(`${IDLE_PATH}'s parser accepted ${JSON.stringify(bad)}`);
+  }
+
   /* THE ITEM RECORD. The header is contiguous and filling, every `WITEM_*` flag is a single bit
    * inside `WITEM_FLAGS_ALL`, the icon table is dense from 0, and the codec round-trips — including
    * the padding, which is where a list of rows comes apart one row in. */
-  if (WIT_ICON + 2 !== WIT_FLAGS || WIT_FLAGS + 2 !== WIT_LEN || WIT_LEN + 2 !== WIT_RESERVED) {
+  if (WIT_ICON + 2 !== WIT_FLAGS || WIT_FLAGS + 2 !== WIT_LEN || WIT_LEN + 2 !== WIT_OWNER) {
     fail("the item header's fields are not contiguous");
   }
-  if (WIT_RESERVED + 2 !== WITEM_HEADER) fail(`an item header is not ${WITEM_HEADER} bytes`);
+  if (WIT_OWNER + 2 !== WITEM_HEADER) fail(`an item header is not ${WITEM_HEADER} bytes`);
   if (WITEM_HEADER % 4 !== 0) fail("an item header that is not 4-byte aligned unaligns the next");
   const itemFlags = [WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_SEPARATOR, WITEM_CONTAINER,
     WITEM_DISABLED, WITEM_CONTEXT, WITEM_TRAY];
@@ -3831,6 +3984,8 @@ export function selfTest() {
     { icon: WICON_FOLDER, flags: WITEM_DESKTOP | WITEM_CONTAINER, label: "Sharé" },
     { icon: WICON_GENERIC, flags: WITEM_SEPARATOR, label: "" },
     { icon: WICON_TERMINAL, flags: WITEM_MENU | WITEM_JUMP, label: "term" },
+    // An owned row, pointing at row 2 — the one surface bit that is not a flag.
+    { icon: WICON_GENERIC, flags: WITEM_MENU, label: "Pin term", owner: 2 },
   ];
   const itemBytes = encodeWinItems(itemsIn);
   if (itemBytes === null) fail("a legal item list was refused by the encoder");
@@ -3839,10 +3994,68 @@ export function selfTest() {
     fail(`an item list round-trips as ${JSON.stringify(itemsOut)}`);
   }
   for (let i = 0; i < itemsIn.length; i += 1) {
+    const wantOwner = itemsIn[i].owner === undefined ? null : itemsIn[i].owner;
     if (itemsOut[i].icon !== itemsIn[i].icon || itemsOut[i].flags !== itemsIn[i].flags
-      || itemsOut[i].label !== itemsIn[i].label) {
+      || itemsOut[i].label !== itemsIn[i].label || itemsOut[i].owner !== wantOwner) {
       fail(`item ${i} round-trips as ${JSON.stringify(itemsOut[i])}`);
     }
+  }
+  /* The owner'S Own refusals. Row 0 is a real row, so an absent owner and an owner OF row 0 must
+   * decode differently — a field that conflated them would silently make every pin toggle an action
+   * on the first program in the menu. The out-of-range and self-owning cases are refused because a
+   * row the shell filters out of its surface and can then find under no owning row is a row no
+   * reader can ever reach. */
+  if (itemsOut[0].owner !== null) fail("an unowned row decoded as owning row 0");
+  const ownsZero = encodeWinItems([
+    { icon: 0, flags: WITEM_MENU, label: "a" },
+    { icon: 0, flags: WITEM_MENU, label: "b", owner: 0 },
+  ]);
+  if (ownsZero === null) fail("a row owning row 0 was refused");
+  if ((decodeWinItems(ownsZero, ownsZero.length) || [])[1].owner !== 0) {
+    fail("a row owning row 0 did not decode as owning row 0");
+  }
+  if (encodeWinItems([{ icon: 0, flags: WITEM_MENU, label: "a", owner: 1 }]) !== null) {
+    fail("an owner past the end of the list was accepted");
+  }
+  if (encodeWinItems([{ icon: 0, flags: WITEM_MENU, label: "a", owner: 0 }]) !== null) {
+    fail("a row owning itself was accepted");
+  }
+  if (encodeWinItems([{ icon: 0, flags: WITEM_MENU, label: "a", owner: -1 }]) !== null) {
+    fail("a negative owner was accepted, which encodes as WIT_OWNER_NONE");
+  }
+  if (encodeWinItems([
+    { icon: 0, flags: WITEM_MENU, label: "a" },
+    { icon: 0, flags: WITEM_MENU, label: "b", owner: 0.9 },
+  ]) !== null) {
+    fail("a fractional owner was accepted, which truncates onto another row");
+  }
+  /* And the decoder'S Own guards, Over crafted bytes. `src/kernel/calls.mjs` says the decode IS the
+   * validation and nothing forces a publisher through `src/libos/syscall.mjs`, so the refusals above
+   * — all of them the ENCODER's — leave the decoder's second pass unexercised. These two patch
+   * `WIT_OWNER` directly, which is the only way to reach it: a list the encoder would refuse cannot
+   * be produced by asking the encoder for one. */
+  const craft = (ownerAt, at = winItemSize(1)) => {
+    const bytes = encodeWinItems([
+      { icon: 0, flags: WITEM_MENU, label: "a" },
+      { icon: 0, flags: WITEM_MENU, label: "b" },
+    ]);
+    new DataView(bytes.buffer).setUint16(at + WIT_OWNER, ownerAt, true);
+    return bytes;
+  };
+  const past = craft(3);
+  if (decodeWinItems(past, past.length) !== null) {
+    fail("a decoded owner past the end of the list was accepted");
+  }
+  const itself = craft(2);
+  if (decodeWinItems(itself, itself.length) !== null) {
+    fail("a decoded row owning itself was accepted");
+  }
+  // And the same bytes with A Legal owner decode, so the two clauses above are refusing the owner
+  // and not the patching.
+  const fine = craft(1);
+  const fineOut = decodeWinItems(fine, fine.length);
+  if (fineOut === null || fineOut[1].owner !== 0) {
+    fail(`a crafted legal owner did not decode: ${JSON.stringify(fineOut)}`);
   }
   // AND THE REFUSALS, each for a reason a shell could not recover from: a row too long to lay out,
   // an icon nothing can draw, a flag nothing knows, and a list longer than the cap.

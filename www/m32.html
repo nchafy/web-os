@@ -36,7 +36,7 @@ body.live #desktop { flex:1 1 auto; height:auto }
 /**
  * M32's page: THE TEACHING, TRACEABILITY AND OBSERVABILITY ARM, AS A PROCESS.
  *
- * THE PRODUCT IS AT THE BARE URL — a live desktop with `xray` open — and `?proofs=1` is the
+ * THE PRODUCT IS AT THE BARE URL — a live desktop with `strace` open — and `?proofs=1` is the
  * harness (constraint 283).
  *
  * WHAT IS BEING ASSERTED, AND WHY IT TAKES TWO SPAWNS.
@@ -46,10 +46,10 @@ body.live #desktop { flex:1 1 auto; height:auto }
  * FIGURES and the PIXELS cannot come from one process — which is `www/m23.html`'s measured shape,
  * where `m23blit` runs twice for the same reason:
  *
- *   PHASE 1  `xray -c 1200` is spawned and allowed to EXIT. Its result row is the account, and
+ *   PHASE 1  `strace -c 1200` is spawned and allowed to EXIT. Its result row is the account, and
  *            every figure clause reads it. A row and not a page reading: the account is what the
  *            program itself measured, so a clause over it is a clause about the program.
- *   PHASE 2  `xray` is spawned with a live ceiling and LEFT RUNNING. Its window's `Surface.runs`
+ *   PHASE 2  `strace` is spawned with a live ceiling and LEFT RUNNING. Its window's `Surface.runs`
  *            are the text a reader can actually SEE, which is a different claim from the account —
  *            `www/deskgrid.mjs`' division exactly: that page asserts what the program SENT and
  *            these clauses assert what the renderer PUT ON THE CANVAS, with nothing between them.
@@ -57,7 +57,7 @@ body.live #desktop { flex:1 1 auto; height:auto }
  *   PROOF 1  `census`  — the window is up, the stream has calls, the observer is in its own
  *            window, and the census that says so is DRAWN. The two losses are named separately,
  *            because `dropped` is the ring's and `missed` is this reader's and a view publishing
- *            one lies by omission (`bench/m32-xray/probe.mjs` Q4).
+ *            one lies by omission (`bench/m32-strace/probe.mjs` Q4).
  *   PROOF 2  `lessons` — the corpus is IN the OS: twelve files mounted under `/usr/lessons`, every
  *            one parsed, every syscall in the ABI claimed by one of them, and a subject with its
  *            VERDICT drawn in the pane. The syscall map is built from the files' own `calls:`
@@ -85,18 +85,18 @@ body.live #desktop { flex:1 1 auto; height:auto }
  *                     every honest run; `orphanExits` moves in BOTH worlds and so cannot tell them
  *                     apart. **It needs a WRAPPED window to have anything to move**, which a quiet
  *                     page may not produce — so the clause is declared conditional on
- *                     `orphanExits > 0` and `bench/m32-xray/probe.mjs` is where that world is
+ *                     `orphanExits > 0` and `bench/m32-strace/probe.mjs` is where that world is
  *                     produced deterministically, over 400 calls and a forced wrap.
  *
  * ASKS FOR NO DRIVEN GESTURE, which is `www/m19a.html`'s shape and for a kindred reason: every
  * clause here is about what the program READ and what the renderer DREW on its own, and a gesture
  * would only move a selection the program already makes for itself (`reread` selects the newest
  * call when nothing is selected). The keys, the wheel's two panes and the lesson pin are driven by
- * `bench/m32-xray/drive.py`, which is where a gesture belongs.
+ * `bench/m32-strace/drive.py`, which is where a gesture belongs.
  */
 import { stageDesktop, requireIsolation, DESKTOP_HELP } from '/www/shell.mjs'
 import { spawnProgram, resultOf, until } from '/www/pagekernel.mjs'
-import { XRAY_METRICS } from '/src/views/xray.mjs'
+import { STRACE_METRICS } from '/src/views/strace.mjs'
 import { LESSON_DIR } from '/src/libos/std.mjs'
 import { SYS_NAME } from '/src/abi.mjs'
 import { TRACE_RENDER_LIMIT } from '/src/kernel/devfs.mjs'
@@ -113,12 +113,13 @@ const CFG = Object.freeze({
   naive: params.get('naive') === '1',
 })
 
-const XRAY_URL = '/src/bin/xray.mjs'
+const STRACE_URL = '/src/bin/strace.mjs'
 
 /** THE SHORT CEILING PHASE 1 USES. It must be long enough for the program to open its window, read
  *  the trace, read the anatomy and paint — one `REFRESH_MS` plus slack — and short enough that the
- *  page is not waiting on it. `xray` breaks out of its loop at `ceiling` ms of IDLE, and a page that
- *  sends it no events is idle from its first poll, so this is very nearly the whole lifetime. */
+ *  page is not waiting on it. `strace` breaks out of its loop at `ceiling` ms of IDLE, and a page
+ *  that sends it no events is idle from its first poll, so this is very nearly the whole
+ *  lifetime. */
 const SHORT_CEILING_MS = 1200
 
 /** How many lessons the base carries. `USR_ENTRIES`' `lessons/*.txt` rows in
@@ -158,10 +159,10 @@ const argvFor = (ms) => {
   /* THE PROOFS ASK FOR `--learn`, AND THE BARE URL DOES NOT — which is the two views being gated by
    * two different gates rather than one view being asserted and another shipped (constraint 283's
    * trap). These clauses are about the lesson band and the observer's own figures, which only the
-   * learn view draws; the PLAIN view is the product and is driven by `bench/m32-xray/drive.py`'s
-   * gesture and layout passes over the live desktop, where `www/shell.mjs` stages `xray` with no
+   * learn view draws; the PLAIN view is the product and is driven by `bench/m32-strace/drive.py`'s
+   * gesture and layout passes over the live desktop, where `www/shell.mjs` stages `strace` with no
    * flag at all. */
-  const argv = ['xray', '--learn', '--window', String(WINDOW_CAP), '-c', String(ms)]
+  const argv = ['strace', '--learn', '--window', String(WINDOW_CAP), '-c', String(ms)]
   if (CFG.noCensus) argv.push('--no-census')
   if (CFG.naive) argv.push('--naive-pairing')
   return argv
@@ -178,19 +179,19 @@ const drawnText = (entry) => {
   return entry.surface.runs.map((r) => String(r.text))
 }
 
-/** The window `xray` opened, found by TITLE and not by recency.
+/** The window `strace` opened, found by TITLE and not by recency.
  *
  *  `host.newest()` was the obvious route and it is the wrong one here: phase 2 stages a desktop
  *  whose own windows are created in the same batch, so "newest" is a race. The title is the
- *  program's own (`win_create({title: 'X-ray'})`) and is the only stable handle a page has.
+ *  program's own (`win_create({title: 'strace'})`) and is the only stable handle a page has.
  *
  *  THE PROPERTY IS `titleText` AND NOT `title`, measured: the first draft read `entry.win.title`,
  *  which is `undefined` on every frame, so the search reported three windows with empty names and
  *  the phase failed with `drew nothing readable`. `src/wm/window.mjs:130` is where it is set and
  *  `setTitle` is its one writer. */
-const xrayEntry = (host) => {
+const straceEntry = (host) => {
   for (const entry of host.frames.values()) {
-    if (entry && entry.win && entry.win.titleText === 'X-ray') return entry
+    if (entry && entry.win && entry.win.titleText === 'strace') return entry
   }
   return null
 }
@@ -198,17 +199,18 @@ const xrayEntry = (host) => {
 /* ---- the proofs ------------------------------------------------------------------------------ */
 
 /**
- * PHASE 1: run `xray` to completion and read its account.
+ * PHASE 1: run `strace` to completion and read its account.
  *
  * THE EXIT IS WAITED FOR AND NOT ASSUMED. `resultOf` waits BY PID, so a program that faulted files
  * no row and the wait says so rather than this page reading a stale one.
  */
 async function phaseOne(k) {
   M.phase = 'account'
-  const { pid } = await spawnProgram(k, XRAY_URL, argvFor(SHORT_CEILING_MS))
-  say(`xray spawned as pid ${pid} with a ${SHORT_CEILING_MS} ms ceiling; waiting for its account…`)
+  const { pid } = await spawnProgram(k, STRACE_URL, argvFor(SHORT_CEILING_MS))
+  say(`strace spawned as pid ${pid} with a ${SHORT_CEILING_MS} ms ceiling; `
+    + 'waiting for its account…')
   const row = await resultOf(k, pid, 30000)
-  if (!row) throw new Error(`xray (pid ${pid}) filed no result row`)
+  if (!row) throw new Error(`strace (pid ${pid}) filed no result row`)
   M.readings.account = row
   say(`account: ${row.windowCalls} call(s) in the window, ${row.mine} mine, `
     + `${row.lessons} lesson(s), ${row.lessonCalls} syscall(s) claimed, why="${row.why}"`)
@@ -223,15 +225,15 @@ async function phaseOne(k) {
  */
 async function phaseTwo(host, k) {
   M.phase = 'drawn'
-  const { pid } = await spawnProgram(k, XRAY_URL, argvFor(300000))
-  say(`xray spawned as pid ${pid} and left running; waiting for its window to paint…`)
+  const { pid } = await spawnProgram(k, STRACE_URL, argvFor(300000))
+  say(`strace spawned as pid ${pid} and left running; waiting for its window to paint…`)
   const ok = await until(() => {
-    const entry = xrayEntry(host)
+    const entry = straceEntry(host)
     return Boolean(entry) && drawnText(entry).some((t) => t.includes('call'))
   }, 20000)
-  const entry = xrayEntry(host)
+  const entry = straceEntry(host)
   if (!ok || !entry) {
-    throw new Error(`xray (pid ${pid}) drew nothing readable; frames: `
+    throw new Error(`strace (pid ${pid}) drew nothing readable; frames: `
       + `${[...host.frames.values()].map((e) => (e.win ? e.win.titleText : '?')).join(', ')}`)
   }
   /* **WAIT FOR A SECOND CAPTURE, BECAUSE THE FIRST ONE CANNOT HAVE LOST ANYTHING.** The wait above
@@ -246,7 +248,7 @@ async function phaseTwo(host, k) {
   const runs = drawnText(entry)
   M.readings.runs = runs
   M.readings.drawnPid = pid
-  say(`drawn: ${runs.length} text run(s) on the X-ray surface`)
+  say(`drawn: ${runs.length} text run(s) on the strace surface`)
   return { entry, runs }
 }
 
@@ -309,8 +311,8 @@ function proofCensus(account, runs) {
      * absence of a loss warning on a run that lost nothing.
      *
      * The loss SEMANTICS are scored where they can be produced deterministically:
-     * `bench/m32-xray/probe.mjs` drives a reader past its own window (256 records missed while the
-     * ring's `dropped` reads 0) and an undersized ring (1,952 dropped). A browser proof cannot
+     * `bench/m32-strace/probe.mjs` drives a reader past its own window (256 records missed while
+     * the ring's `dropped` reads 0) and an undersized ring (1,952 dropped). A browser proof cannot
      * provoke either on demand, and a clause that waited for a busy desktop to drop a record would
      * be a flake rather than a gate. */
     theCensusNamesTheObserversCost: census.includes('captures cost'),
@@ -322,10 +324,10 @@ function proofCensus(account, runs) {
      * and so stops asserting anything at all. The honest shape is two clauses, and each is scored
      * where its world exists:
      *
-     *   LOUD — here. `--window` cuts the reading, so records really do go past between captures and
-     *   the banner MUST be on screen. That direction had no clause at all before.
-     *   SILENT — `bench/m32-xray/drive.py`, over the BARE URL, where `www/shell.mjs` spawns `xray`
-     *   with no cap, nothing is lost, and the banner must be absent.
+     *   LOUD — here. `--window` cuts the reading, so records really do go past between captures
+     *   and the banner MUST be on screen. That direction had no clause at all before.
+     *   SILENT — `bench/m32-strace/drive.py`, over the BARE URL, where `www/shell.mjs` spawns
+     *   `strace` with no cap, nothing is lost, and the banner must be absent.
      *
      * **NEITHER HALF COMPARES ONE PHASE'S FIGURES TO ANOTHER'S PIXELS**, which the biconditional
      * this replaced did: the account is phase 1's process and the runs are phase 2's, and
@@ -372,7 +374,7 @@ function proofSteps(account, runs) {
      * `OPERATION` and not `WHAT HAPPENED`, which is the owner's wording. */
     theStepListIsHeaded: joined.includes('OPERATION') && joined.includes('STEP'),
     /* **THE HISTORY GROWS PAST ONE READING**, which is the owner's "including the ones since
-     * opening xray". */
+     * opening strace". */
     theHistoryIsAtLeastOneReading:
       account.history >= account.windowRecords && account.windowRecords > 0,
     /* **APPENDING, NOT REPLACING — ASSERTED WITHOUT REQUIRING A LOSS.** This read
@@ -428,9 +430,9 @@ function proofProcesses(account, runs) {
     theAccountPublishesWhatTheStepsProcessIsInside:
       typeof account.insideAtStep === 'string',
     /* THE DRILL-DOWN EXISTS AND IS OFFERED. The gesture itself is driven by
-     * `bench/m32-xray/drive.py --gestures`; this asserts the affordance is on screen, which is what
-     * `MILESTONES.md` records as the live-looking-button rule: a verb a reader cannot find is a
-     * verb that did not land. */
+     * `bench/m32-strace/drive.py --gestures`; this asserts the affordance is on screen, which is
+     * what `MILESTONES.md` records as the live-looking-button rule: a verb a reader cannot find is
+     * a verb that did not land. */
     theDrillDownIsOffered: joined.includes('go into the marked one'),
     theWindowOpensInStepsModeAndNotInsideAProcess:
       account.mode === 'steps' && account.intoPid === 0,
@@ -439,7 +441,7 @@ function proofProcesses(account, runs) {
 
 function proofLessons(account, runs) {
   const joined = runs.join('\n')
-  const verdicts = Object.keys(XRAY_METRICS.VERDICTS)
+  const verdicts = Object.keys(STRACE_METRICS.VERDICTS)
   const drawnVerdict = verdicts.find((v) => joined.includes(`${v} here`)) || ''
   M.readings.drawnVerdict = drawnVerdict
   return {
@@ -465,9 +467,9 @@ function proofLessons(account, runs) {
     /* THE TWO AXES ARE BOTH PUBLISHED, and they are different claims (§2 of the program's header).
      * A view that reported only one could present a model as a reading, or a gap as a feature. */
     aVerdictIsResolvedForIt: Object.prototype.hasOwnProperty.call(
-      XRAY_METRICS.VERDICTS, account.verdict),
+      STRACE_METRICS.VERDICTS, account.verdict),
     anHonestyCategoryIsResolvedForIt:
-      XRAY_METRICS.HONESTIES.includes(account.honesty),
+      STRACE_METRICS.HONESTIES.includes(account.honesty),
     /* AND THE VERDICT IS ON SCREEN, in words. The glyphs `docs/LEARNING-MODE.md` §7 uses are NOT
      * drawn — `advanceWidth` prices printable ASCII only, so a run containing `●` cannot be laid
      * out — and the word is what a reader actually reads. */
@@ -482,10 +484,10 @@ function proofLessons(account, runs) {
     /* THE HONESTY CATEGORY IS DRAWN, AND THE CLAUSE NAMES THE VOCABULARY RATHER THAN A WORD.
      * It read `joined.includes('view')` first, which any lesson body containing the word "view"
      * would satisfy — an assertion over a constant in all but name. It is matched against
-     * `XRAY_METRICS.HONESTIES` now, which is the program's own declared set, and NOT against the
+     * `STRACE_METRICS.HONESTIES` now, which is the program's own declared set, and NOT against the
      * account's `selectedHonesty`: that figure belongs to phase 1's process and these pixels to
      * phase 2's, which is the comparison `docs/PRACTICES.md` P15 forbids. */
-    theHonestyCategoryIsDrawn: XRAY_METRICS.HONESTIES.some((h) => joined.includes(`${h} view`)),
+    theHonestyCategoryIsDrawn: STRACE_METRICS.HONESTIES.some((h) => joined.includes(`${h} view`)),
   }
 }
 
@@ -538,7 +540,7 @@ function proofBoundary(account) {
     itsOwnCallsAppearInTheTraceItRead: account.mine > 0,
     /* THE PROGRAM IS IN `/usr/bin` LIKE EVERYTHING ELSE, read off the account's own program name
      * rather than off this page's URL constant. */
-    itIsAnOrdinaryProgram: account.program === 'xray',
+    itIsAnOrdinaryProgram: account.program === 'strace',
   }
 }
 
@@ -562,7 +564,7 @@ async function runProofs() {
   /* THE NAIVE-PAIRING CLAUSE IS CONDITIONAL AND SAYS SO. It needs an orphan to exist, and an orphan
    * needs the window to have WRAPPED between two reads — which a quiet page may never produce. A
    * clause that asserted `orphansDated > 0` unconditionally would be red on a quiet desktop and
-   * green on a busy one, which is a flake rather than a gate. `bench/m32-xray/probe.mjs` produces
+   * green on a busy one, which is a flake rather than a gate. `bench/m32-strace/probe.mjs` produces
    * the world deterministically; this records what was actually available. */
   M.readings.orphanExits = account.orphanExits
   M.readings.orphansDated = account.orphansDated
@@ -574,7 +576,7 @@ async function runProofs() {
   if (CFG.naive && account.orphanExits === 0) {
     M.notes.push('--naive-pairing was passed and the window carried no orphan '
       + '(orphanExits 0), so there was nothing for it to date and the clause it moves could not '
-      + 'turn. bench/m32-xray/probe.mjs produces that world deterministically, over 400 calls '
+      + 'turn. bench/m32-strace/probe.mjs produces that world deterministically, over 400 calls '
       + 'and a forced wrap.')
   }
 
@@ -597,10 +599,11 @@ async function runLive() {
   document.body.classList.add('live')
   await stageDesktop({
     into: desktop, report: M, say, label: 'm32', liveClass: 'live',
-    programs: ['xray'],
+    programs: ['strace'],
     help: [...DESKTOP_HELP,
-      '  THIS PAGE OPENS `xray` FOR YOU. Select a call in the stream and read the principle under',
-      '  it; `]` and `[` step the lessons, including the ones about what this OS does NOT have'],
+      '  THIS PAGE OPENS `strace` FOR YOU. Select a call in the stream and read the principle',
+      '  under it; `]` and `[` step the lessons, including the ones about what this OS does NOT',
+      '  have'],
   })
   M.state = 'done'
   M.verdict = 'live'
@@ -618,7 +621,7 @@ async function main() {
    * the log element because it records the refusal on the page's own globals and marks the log —
    * so a driver reads `state: 'aborted'` with a `why`, rather than a timeout. */
   if (!requireIsolation(M, say, out)) return
-  out.textContent = CFG.proofs ? 'M32 — the proofs\n' : 'M32 — xray, live\n'
+  out.textContent = CFG.proofs ? 'M32 — the proofs\n' : 'M32 — strace, live\n'
   try {
     if (CFG.proofs) await runProofs()
     else await runLive()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Split an observability program into a view module and the process that drives it.
 
-WHAT THIS IS FOR. `src/bin/syscount.mjs`, `debugfs.mjs`, `wchan.mjs` and `xray.mjs` each draw a
+WHAT THIS IS FOR. `src/bin/syscount.mjs`, `debugfs.mjs`, `wchan.mjs` and `strace.mjs` each draw a
 picture of the system, and `src/bin/inspect.mjs` draws all four in one window. A picture with two
 definitions is two pictures, so the drawing moves into `src/views/<name>.mjs` and both programs
 import it. This script performs the move rather than a person retyping two hundred lines of display

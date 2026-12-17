@@ -47,7 +47,7 @@ const raw = new Uint8Array(fs.readFileSync(WAD));
 const LOOP_CALLS = Object.freeze([
   "const live = runTic(world);",
   "runPsprite(world, player);",
-  "account.thrusts += thrustHeld(world, player, holds, account.tics);",
+  "account.thrusts += thrustHeld(world, player, holds, account.tics, binds);",
   "const shot = fireHeld(world, player, holds, account.tics);",
   "const went = moveWithMomentum(world, player);",
   "for (const got of touchThings(level, player, world.drops)) {",

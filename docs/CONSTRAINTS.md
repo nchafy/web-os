@@ -1960,7 +1960,7 @@ through the page's supervisor path, and a person reaches them by typing.
     and `WEV_RESIZE` is cells. One renderer in `src/wm/winhost.mjs`, beside the hit test that
     produced it. A consequence: **a text window cannot be a drag SOURCE**, because only a surface
     delivers pointer events to a process. It can be a TARGET, because the page hit-tests any frame.
-    A terminal reaches the clipboard instead, which is what `clip` is for.
+    A terminal reaches the clipboard instead, which is what `xclip` is for.
 
 ## M10's critic — six findings, six fixes
 
@@ -2311,17 +2311,30 @@ are quoted only as ratios at equal area — see 266.
     asserted**: what decides where a double-click lands is the hit test.
     `WIN_ORIGIN_X`/`WIN_ORIGIN_Y` in `src/libos/std.mjs` is the one definition of a corner clear of
     the column — userland's, because the kernel knows nothing about icons (D39).
-290. **A menu row that launches a program with no window does nothing, visibly.** Most of
-    `/usr/bin` writes to stdout and owns nothing, and the start menu lists every program in the
-    directory on purpose, because a menu that hid what a reader can run would disagree with the
-    filesystem. Spawned bare, those rows started a process that wrote to a stdout nobody was
-    showing and exited: 20 of 26 rows appeared broken. So the default is inverted — a row for a
-    program not in `OPENS_OWN_WINDOW` runs it inside a terminal (`term --run <name>`). **It is an
-    allowlist and not a denylist**: a new program gets a terminal until someone says it draws its
-    own window, and the cost of that default being wrong is a spare terminal rather than a row that
-    silently does nothing. `--run` writes to the pty master after the first output, never an exec:
-    the master is the input side, so the line discipline echoes the command and the reader is left
-    at a live prompt.
+290. **A program with no window is not an application, and the start menu lists applications.**
+    Most of `/usr/bin` writes to stdout and owns nothing. Spawned bare from a row, those programs
+    started a process that wrote to a stdout nobody was showing and exited: 20 of 26 rows appeared
+    broken. The first correction inverted the default — a row for a program not in
+    `OPENS_OWN_WINDOW` ran it inside a terminal (`term --run <name>`) — on the argument that a menu
+    hiding what a reader can run would disagree with the filesystem.
+    **That argument is withdrawn, by instruction, 2026-12-16.** It was wrong twice over. It is not
+    what Linux does: a menu is built from desktop entries, *"Information about each application
+    (menu item) is stored in a desktop entry"*
+    (<http://specifications.freedesktop.org/menu/latest/>), and coreutils ships none — which is
+    exactly why no Linux menu carries a row for `ls`. And a row reading `cat (in a terminal)` is not
+    a program a reader was looking for; it is a prompt they could have opened from the one row that
+    is an application. Measured on this tree by `scripts/check.py --only landing`: 30 of the 45
+    programs in `/usr/bin` own no window, so the menu was **44 rows to reach 14 applications**.
+    So the set is the menu's membership test and not a launch strategy: a program outside
+    `OPENS_OWN_WINDOW` gets **no row at all**. **It is still an allowlist and not a denylist**: a
+    new program is absent from the menu until someone says it draws its own window
+    (`docs/PROCEDURES.md` §5 step 4), and the cost of that default being wrong is a missing row
+    rather than a row that silently does nothing. A reader reaches every other program the way
+    Linux intends — from a prompt, and `term` is in the menu.
+    `term --run <name>` survives and is NOT dead: it is what an installed package's desktop entry
+    is launched with, which is the spec's own `Terminal=true`. `--run` writes to the pty master
+    after the first output, never an exec: the master is the input side, so the line discipline
+    echoes the command and the reader is left at a live prompt.
 291. **Two windows on the same corner are one window a reader cannot see.** Programs name their own
     geometry and several name a CONSTANT, so a second `files` landed exactly on the first —
     reported as "a double-click on a folder does nothing". `WinMgr.#cascade` steps a new window
@@ -3290,15 +3303,15 @@ are quoted only as ratios at equal area — see 266.
     `readdir` and for `SYS_spawn`'s program load alike (`atPath` → `walkCrossings`). The cost is
     329's own: `rename` and `link` answer -EXDEV through a crossing, so `mv /bin/x y` is refused
     where the narrower EROFS would be the better reason. **`/var` is empty and that is the clause**:
-    nothing here writes system-wide variable data and `src/bin/pkg.mjs` keeps its database
-    per-session under `<home>/var/lib/pkg`, mirroring `/var/lib/dpkg`. **`/etc` is a second provider
-    mount and so is `MNT_RO`** — `mkdir /etc/x` answers EROFS — which is honest about a system with
-    no writable system configuration; the route was chosen because `/etc/skel`'s two `.desktop`
-    files are provider-served bytes, and a writable `/etc` would need them COPIED into the volume at
-    boot, asking constraint 28's question a second time. `bench/m31-fhs/probe.py` is the gate: 30
-    clauses and 7 controls, `--control bin-as-a-directory` and `--control etc-unmounted` each moving
-    exactly its declared set. `/opt` and `/usr/local` are still absent and are recorded in that
-    probe's own spec table as measured absences rather than oversights.
+    nothing here writes system-wide variable data and `src/bin/dpkg.mjs` keeps its database
+    per-session under `<home>/var/lib/dpkg`, mirroring `/var/lib/dpkg`. **`/etc` is a second
+    provider mount and so is `MNT_RO`** — `mkdir /etc/x` answers EROFS — which is honest about a
+    system with no writable system configuration; the route was chosen because `/etc/skel`'s two
+    `.desktop` files are provider-served bytes, and a writable `/etc` would need them COPIED into
+    the volume at boot, asking constraint 28's question a second time. `bench/m31-fhs/probe.py` is
+    the gate: 30 clauses and 7 controls, `--control bin-as-a-directory` and `--control
+    etc-unmounted` each moving exactly its declared set. `/opt` and `/usr/local` are still absent
+    and are recorded in that probe's own spec table as measured absences rather than oversights.
 
 341. **The deployed origin and `scripts/serve.py` must read one `_headers` file, and the branch that
     did it cannot be merged as it stands — measured, 24 of 34 checks.**
@@ -3656,60 +3669,58 @@ and
     frame that died on file one.
 
 352. **Reading `/dev/trace` is a window, and the window's size is the largest that fits one reply —
-    derived, not chosen. N records is N/2 *complete* calls but not a bound on rows.**
-    The ring holds 524,288 (`TRACE_FLOOR_BYTES / TRACE_RECORD_BYTES`) and one read cannot carry
-    them, so `TRACE_RENDER_LIMIT` (`src/kernel/devfs.mjs`) caps it. Two records per syscall makes
-    N/2 complete calls — but **the window's edge splits pairs**: an exit whose enter was overwritten
-    and an enter whose exit has not happened yet are each one row from one record, so a window of N
-    records carries between N/2 and N rows. Measured on a real desktop through `www/m32.html`:
-    **256 records, 130 rows, 3 enters lost, 3 in flight**, which turned a clause written as
-    `windowCalls <= 128` red. The honest bound is `rows <= records`.
-    **The limit was 256 and is now derived from `MAX_INLINE`, which this entry recorded as owed and
-    is the correction.** 256 was a round number using about a third of the reply; the cost was a
-    reader's, and only a reader's — see 353. It is now
-    `(MAX_INLINE - TRACE_HEAD_MAX) / TRACE_ROW_MAX`, where `TRACE_ROW_MAX` is a worst-case row the
-    renderer BUILDS from its own field list. **693 records, 94 B/row, 346 complete calls: 2.7× the
-    old window at 93.6% of the reply.**
-    **Widening the window is the only fix for 353 that costs no syscalls** — it is more bytes in a
-    read a reader already pays for, where sampling faster adds calls of the observer's own to the
-    trace it is reading (`src/bin/xray.mjs`' census measures that share).
-    **And a row bound MUST be built, not added up: two derivations of it were wrong before one was
-    right.** Summing eight guessed field widths came out 6 B short — `t` is `toFixed(3)` on a month
-    of uptime, 14 B and not the 10 a glance suggests — giving a limit **7.3% past `MAX_INLINE`**.
-    Bounding `nr` and `pid` by the highest syscall number and process id that exist TODAY came out
-    2 B short: right about this system, wrong about the record. Every field is bounded by its
-    record type now. **Both were caught by `bench/m32-xray/probe.mjs`, which constructs its own
-    worst row and does not import the kernel's**, and the clause that keeps them independent is
-    `the kernel's own row bound is not narrower than this measurement`.
-    **Widening it broke two negative controls, and that is the price of a window nothing can
-    outrun.** The orphan clauses were about a window's EDGE, and they had been reaching one by
-    accident: a 256-record window on a live desktop wrapped between captures, so an exit whose
-    enter was gone was always there to be found. At 693 a quiet desktop never gets there.
-    `scripts/check.py --negative naive-pairing` then reported *"it HELD under this control"* over a
-    tree the control had correctly altered, and `bench/m32-xray/probe.mjs`'s own fixture measured
-    `0 orphan exit(s)` — it had been dropping one rendered row to land on an exit, which is only
-    right while `records - limit` is even. **An edge a reader reaches by luck is not a control**, so
-    both ends now ASK for one: the probe lands on an exit by testing the row, and `xray --window N`
-    is a declared control flag that narrows the READER's own window and lands it on an exit too.
-    `www/m32.html` passes `--window 120` in every world, because a control can only move a clause
-    the base world states for a real reason.
+    derived, not chosen. N records is N/2 *complete* calls but not a bound on rows.** The ring holds
+    524,288 (`TRACE_FLOOR_BYTES / TRACE_RECORD_BYTES`) and one read cannot carry them, so
+    `TRACE_RENDER_LIMIT` (`src/kernel/devfs.mjs`) caps it. Two records per syscall makes N/2
+    complete calls — but **the window's edge splits pairs**: an exit whose enter was overwritten and
+    an enter whose exit has not happened yet are each one row from one record, so a window of N
+    records carries between N/2 and N rows. Measured on a real desktop through `www/m32.html`: **256
+    records, 130 rows, 3 enters lost, 3 in flight**, which turned a clause written as `windowCalls
+    <= 128` red. The honest bound is `rows <= records`. **The limit was 256 and is now derived from
+    `MAX_INLINE`, which this entry recorded as owed and is the correction.** 256 was a round number
+    using about a third of the reply; the cost was a reader's, and only a reader's — see 353. It is
+    now `(MAX_INLINE - TRACE_HEAD_MAX) / TRACE_ROW_MAX`, where `TRACE_ROW_MAX` is a worst-case row
+    the renderer BUILDS from its own field list. **693 records, 94 B/row, 346 complete calls: 2.7×
+    the old window at 93.6% of the reply.** **Widening the window is the only fix for 353 that costs
+    no syscalls** — it is more bytes in a read a reader already pays for, where sampling faster adds
+    calls of the observer's own to the trace it is reading (`src/bin/strace.mjs`' census measures
+    that share). **And a row bound MUST be built, not added up: two derivations of it were wrong
+    before one was right.** Summing eight guessed field widths came out 6 B short — `t` is
+    `toFixed(3)` on a month of uptime, 14 B and not the 10 a glance suggests — giving a limit **7.3%
+    past `MAX_INLINE`**. Bounding `nr` and `pid` by the highest syscall number and process id that
+    exist TODAY came out 2 B short: right about this system, wrong about the record. Every field is
+    bounded by its record type now. **Both were caught by `bench/m32-strace/probe.mjs`, which
+    constructs its own worst row and does not import the kernel's**, and the clause that keeps them
+    independent is `the kernel's own row bound is not narrower than this measurement`. **Widening it
+    broke two negative controls, and that is the price of a window nothing can outrun.** The orphan
+    clauses were about a window's EDGE, and they had been reaching one by accident: a 256-record
+    window on a live desktop wrapped between captures, so an exit whose enter was gone was always
+    there to be found. At 693 a quiet desktop never gets there. `scripts/check.py --negative
+    naive-pairing` then reported *"it HELD under this control"* over a tree the control had
+    correctly altered, and `bench/m32-strace/probe.mjs`'s own fixture measured `0 orphan exit(s)` —
+    it had been dropping one rendered row to land on an exit, which is only right while `records -
+    limit` is even. **An edge a reader reaches by luck is not a control**, so both ends now ASK for
+    one: the probe lands on an exit by testing the row, and `strace --window N` is a declared
+    control flag that narrows the READER's own window and lands it on an exit too. `www/m32.html`
+    passes `--window 120` in every world, because a control can only move a clause the base world
+    states for a real reason.
 
 353. **A trace reader loses records the ring never dropped, and `dropped` cannot see it.**
     `TraceRing.dropped` is derived from how far the ring has lapped, so it counts records the RING
     overwrote. A reader that samples slower than its window is wide loses records the ring still
-    holds — measured in `bench/m32-xray/probe.mjs`: **256 records missed between two reads while
+    holds — measured in `bench/m32-strace/probe.mjs`: **256 records missed between two reads while
     `dropped` read 0**, at the 256-record window of the time; 352's widening reduces the rate and
     removes none of the mechanism, because a window of any size can be outrun. The only thing that closes it is `seq`, which is monotonic and survives the
     wrap, so the gap is `thisWindow.oldest.seq - (lastSeen.seq + 1)`.
     **And the loss line owes both directions, each asserted where its world exists.** The page's
     clause was *"no loss is reported when nothing was lost"* — a disjunction that a reader at an
     edge satisfies by its FIRST term, so it stopped asserting anything the moment `www/m32.html`
-    started passing `--window`. The silent half is now `bench/m32-xray/drive.py`'s, over the BARE
+    started passing `--window`. The silent half is now `bench/m32-strace/drive.py`'s, over the BARE
     URL where nothing is lost, and the loud half is the page's, where records provably were. **The
     loud direction had no clause at all before**, and `www/m32.html`'s own reading of the census was
     two captures stale: it took the FIRST line drawn and not the newest, which is the paint from
     before any loss could have happened.
-    **They are two different losses and a view owes both.** `src/bin/xray.mjs`' census publishes
+    **They are two different losses and a view owes both.** `src/bin/strace.mjs`' census publishes
     `ring dropped` and `I missed` as separate figures for that reason, and
     `scripts/check.py --negative no-census` is the world that publishes neither — which is
     `MILESTONES.md` §D7's own negative control: *"a trace view that silently drops records shows a
@@ -3720,13 +3731,13 @@ and
     zero.** The 32-byte record carries `TR_CALLID` (`src/kernel/trace.mjs`) and the rendered row
     does not print it, so two concurrent calls of the same pid and syscall cannot be told apart from
     outside. The join is correct for every overlap this kernel can produce — a process is parked in
-    the one call it issued — and that assumption is DECLARED in `src/bin/xray.mjs` rather than
+    the one call it issued — and that assumption is DECLARED in `src/bin/strace.mjs` rather than
     hidden, because a second kernel-side issuer would break it silently.
     **The orphan is the measured half.** A window's oldest rows can be exits whose enters were
     overwritten. Dating one from the window's own start stamp gives **`0.0 µs`** — the orphan IS the
     window's oldest row, so the subtraction is its own stamp minus itself — and a `0.0 µs` cell
     reads as a call that returned instantly, where a withheld figure reads as one the window cannot
-    account for. `bench/m32-xray/probe.mjs` asserted a POSITIVE invented duration first and was
+    account for. `bench/m32-strace/probe.mjs` asserted a POSITIVE invented duration first and was
     falsified by its own run; `--negative naive-pairing` is that world, scored on `orphansDated`
     rather than `orphanExits` because an orphan EXISTS in both worlds and only one dates it.
 
@@ -3744,10 +3755,10 @@ and
     **MEASURED on `www/m32.html` at dpr 2** before the program clipped its own strings: two runs
     the flag was supposed to keep apart sat on one baseline at x=[479,828] and x=[485,1280] for
     eleven of twelve lessons, and a key line ran 20 px past a 1296 px surface. The only check in
-    this repository that can see the class is `bench/m32-xray/drive.py`'s layout pass, which reads
+    this repository that can see the class is `bench/m32-strace/drive.py`'s layout pass, which reads
     `Surface.runs` — the renderer's own record — and asks whether two runs share a baseline and
     overlap; an account cannot, because the figures are all correct while the pixels are on each
-    other. `src/bin/xray.mjs`' `clipTo` is the per-program answer until the renderer learns the
+    other. `src/bin/strace.mjs`' `clipTo` is the per-program answer until the renderer learns the
     flag, at which point it clips to the same width and nothing moves.
 
 356. **A result row has seven field names the kernel owns, and a program that uses one gets the
@@ -3756,7 +3767,7 @@ and
     FIRST and the kernel's own fields LAST, under its own comment: *"THE KERNEL'S OWN FIELDS GO
     LAST, so a program cannot forge them"*. That is deliberate and correct; what it also means is
     that an account field of the same name is silently replaced.
-    **Measured in M32**: `src/bin/xray.mjs` published `pid` for the process a reader had drilled
+    **Measured in M32**: `src/bin/strace.mjs` published `pid` for the process a reader had drilled
     INTO and `calls` for the number of enters in its snapshot. Both came back as the kernel's —
     `pid` read 3 where the program had set 0, and `calls` read a lifetime syscall count where the
     program meant a window's enter count. **Both are plausible integers standing where the
@@ -3937,7 +3948,7 @@ and
     keysym table has no `Space` row by design, so a press dispatched as `key: "Space"` yields no
     bytes, matches no keysym, and is dropped by `winhost`'s keydown handler before any process
     hears it. No error anywhere; the clause simply never fires.
-    Measured 2026-12-12: `bench/m32-xray/drive.py --gestures` refused LOUDLY with
+    Measured 2026-12-12: `bench/m32-strace/drive.py --gestures` refused LOUDLY with
     `no virtual key code recorded for ' '`, which was the lucky half. The obvious repair — spelling
     the call `press("Space")` — is the silent one, and it is the repair a reader reaches for because
     the table is named that way.
@@ -3954,36 +3965,34 @@ and
     hand-kept map cannot drift from the first.
 
 361. **A pushed text run is not a visible text run, so a layout pass over `Surface.runs` reports
-    overlaps of pixels that were never on the canvas.**
-    `Surface.runs` recorded `{x, y, size, text, flags}` and no clip, so it could not answer the
-    only question a layout check asks. Measured 2026-12-12 on the learn view: `'121'` x=[64,104],
-    `'881'` x=[176,216] and `'xray.mjs(4)'` x=[236,382] were all reported overlapping
-    `'/proc/4/fd  4 entries: 0 1 2 3'` x=[16,378]. All three are step rows inside the clip
-    `src/bin/xray.mjs` sets at `[0, STEPS_TOP, listRight, maxRows * ROW_H]`, all three sit past its
-    bottom edge, and none reached the canvas. The program draws `maxRows + 1` rows DELIBERATELY so
-    the list is cut at its viewport instead of ending in a gap, which means the extra row is not a
-    defect to be removed — the record was the defect.
-    **The clip is recorded in the renderer and not re-derived in the check.** A pass that computed
-    the clip from `XRAY_METRICS` would be a second renderer of one fact, and the first thing it
-    would stop tracking is a program that changed its own viewport.
-    **It is the applied clip and not the requested one**, which is the opposite of `Surface.clip`'s
-    rule and deliberate for the same reason. `Surface.clip` answers what the program ASKED for and
-    is set even when the `noClip` control stops the pixels following; the per-run field answers
-    whether a reader could SEE it, so under `noClip` it stays null and the overlap a clip was hiding
-    becomes real to whoever is reading. That is what keeps `noClip` a negative control for a
-    clip-aware pass rather than a world the pass agrees with silently.
-    **Intersected, never replaced**, because a canvas clip only ever narrows; a second clip stored
-    as a replacement widens the region a run is credited with and hands back the false positives the
-    field exists to remove. An EMPTY clip answers "invisible" and not "unclipped" — a run inside a
-    collapsed viewport is the most invisible run there is.
-    **And the pass refuses rather than reverting.** With the field absent every clipped run reads as
+    overlaps of pixels that were never on the canvas.** `Surface.runs` recorded `{x, y, size, text,
+    flags}` and no clip, so it could not answer the only question a layout check asks. Measured
+    2026-12-12 on the learn view: `'121'` x=[64,104], `'881'` x=[176,216] and `'strace.mjs(4)'`
+    x=[236,382] were all reported overlapping `'/proc/4/fd  4 entries: 0 1 2 3'` x=[16,378]. All
+    three are step rows inside the clip `src/bin/strace.mjs` sets at `[0, STEPS_TOP, listRight,
+    maxRows * ROW_H]`, all three sit past its bottom edge, and none reached the canvas. The program
+    draws `maxRows + 1` rows DELIBERATELY so the list is cut at its viewport instead of ending in a
+    gap, which means the extra row is not a defect to be removed — the record was the defect. **The
+    clip is recorded in the renderer and not re-derived in the check.** A pass that computed the
+    clip from `STRACE_METRICS` would be a second renderer of one fact, and the first thing it would
+    stop tracking is a program that changed its own viewport. **It is the applied clip and not the
+    requested one**, which is the opposite of `Surface.clip`'s rule and deliberate for the same
+    reason. `Surface.clip` answers what the program ASKED for and is set even when the `noClip`
+    control stops the pixels following; the per-run field answers whether a reader could SEE it, so
+    under `noClip` it stays null and the overlap a clip was hiding becomes real to whoever is
+    reading. That is what keeps `noClip` a negative control for a clip-aware pass rather than a
+    world the pass agrees with silently. **Intersected, never replaced**, because a canvas clip only
+    ever narrows; a second clip stored as a replacement widens the region a run is credited with and
+    hands back the false positives the field exists to remove. An EMPTY clip answers "invisible" and
+    not "unclipped" — a run inside a collapsed viewport is the most invisible run there is. **And
+    the pass refuses rather than reverting.** With the field absent every clipped run reads as
     unclipped and the pass returns to its three false positives, green or red for the wrong reason
-    with nothing naming the cause, so `bench/m32-xray/drive.py` prints FATAL and names
+    with nothing naming the cause, so `bench/m32-strace/drive.py` prints FATAL and names
     `src/wm/surface.mjs` instead.
 
 362. **A driver's own tally counted only the clauses the page reported, so its sentence
     contradicted its exit code.**
-    `bench/m32-xray/drive.py` took `good`/`bad` from `report(base, "proofs")` alone, while the
+    `bench/m32-strace/drive.py` took `good`/`bad` from `report(base, "proofs")` alone, while the
     LAYOUT and GESTURE clauses set the exit code directly. Measured 2026-12-12 against a real
     failing layout clause: the run printed `M32 drive: FAILED (54 pass, 0 fail)` — zero failures
     beside the word FAILED. A reader who trusts the figures over the word reads a clean run.
@@ -4473,9 +4482,9 @@ and
     **One: a lesson invited a reader to a path that does not exist.**
     `src/lessons/virtual-memory.txt:6`'s `try:` read `cat /usr/doc/lessons/virtual-memory.txt`.
     `LESSON_DIR` is `/usr/lessons` and `/usr/doc/lessons/` has no row in `USR_ENTRIES`, so the one
-    command that lesson offered answered ENOENT. `src/views/xray.mjs:1162` parses the field and
+    command that lesson offered answered ENOENT. `src/views/strace.mjs:1162` parses the field and
     `:1881` draws it as `try it:  <try>`. It is the same defect M32's critic found and fixed in
-    `/usr/doc/xray.txt`, surviving in a second file — a fixed instance is not a fixed class.
+    `/usr/doc/strace.txt`, surviving in a second file — a fixed instance is not a fixed class.
     **Two: 7 of the 12 `try:` lines could not be typed into this system's own shell.**
     `src/libos/shlex.mjs` takes one pipeline per line; six lessons joined their steps with `&&` and
     `windows-are-files` with `;`. Reproduce:
@@ -4491,7 +4500,7 @@ and
     **The test is whether a reader can type it or follow it.** A path, a command, a program name or
     a key drawn on a surface has a reader on the other end. Prose is what cannot be followed. The
     three sightings differ only in which field carried the string.
-    **Derive before asserting: a derivation cannot go stale and an assertion can.** `xray` already
+    **Derive before asserting: a derivation cannot go stale and an assertion can.** `strace` already
     does this correctly one field away — a lesson's `calls:` is resolved against the ABI's own
     names and an unknown one is counted bad, which is why no trace row is unexplained — and
     incorrectly for `try:` and `check:` in the same head, parsed by the same parser in the same
@@ -7319,7 +7328,7 @@ and
     `state: error` with `/www/shell.mjs did not load, so there is no desktop: Cannot access 'BAND'
     before initialization` — while `node --check`, `scripts/check_pages.py`, `scripts/check_links.py`
     and `scripts/fsfuzz.py` were all green over it. **Five modules in one change**, four of exactly
-    that shape (`files`, `desktop`, `paint`, `xray`) and one importing an export the ABI does not
+    that shape (`files`, `desktop`, `paint`, `strace`) and one importing an export the ABI does not
     have (`control`), which is the same class: a name error only a linker sees, and this project's
     linker is the browser.
     `scripts/check_modules.py` evaluates every module under `src/` and `www/*.mjs` in ONE node
@@ -7398,7 +7407,7 @@ and
     an in-page `requestAnimationFrame` recorder: **40 of 136 animation frames scaled, worst 2.10%,
     in ALTERNATING SINGLE FRAMES** — a ~30 Hz pulse through every glyph on the window, which is
     what a reader reported as text undulating. It is every resizable 1:1 surfaced program and not
-    one: `files`, `editor`, `top`, `xray`, `wchan`, `debugfs`, and `inspect` and `syscount` on a
+    one: `files`, `editor`, `top`, `strace`, `wchan`, `debugfs`, and `inspect` and `syscount` on a
     sibling branch.
     **THE RULE IS MEASURED AND NOT DECLARED.** `win-surface` carries a width and a height and has no
     field for intent, so the constructor compares the grant to the box AFTER the append: equal means
@@ -7427,5 +7436,277 @@ and
     beside `doom` at `100%` / `1 1 auto`. A rule that pinned everything or nothing satisfies the
     first two and fails the third. `--control no-pin` is the tree as it shipped and moves exactly
     those three.
+454. **A program whose only interface is its manual page has controls a reader cannot check, and a
+    pause menu for it MUST pause — which vanilla Doom's does not — because the page that reads the
+    keys is the page that takes them.** `src/bin/doom.mjs` carried every binding in
+    `src/doc/doom.txt` and nowhere a running process could show one, which is how "the controls are
+    not Doom's" (393) became a report nobody could have settled from the screen. §17 is
+    `m_menu.c`: a main page, the skill page New Game is, Options, and a controls page that prints
+    the table and takes a key press into it.
+    **THE PAUSE IS THE PART THAT IS NOT TRANSCRIBED, AND THE REASON IS MEASURED.**
+    `M_StartControlPanel` sets `menuactive` and `G_Ticker` goes on running `P_Ticker` under it — in
+    1993 the monsters kept coming while the menu was up and only `key_pause` stopped them. A rebind
+    prompt SWALLOWS THE NEXT KEY, so a reader reading the controls has given up the controls, and a
+    monster reaching them leaves them dead with no key that answers. So `paused` is transcribed from
+    `G_Ticker` and opening the menu sets it, which is also what every port from Doom 95 on does. A
+    paused frame is still DRAWN: `pausedFrames` rises while `tics` does not, and a port that merely
+    stopped rendering reads identically on frames, pixels and syscalls.
+    **AND OPENING IT MUST RELEASE EVERY HELD KEY, which is the defect the pause HIDES.** §14 holds a
+    direction while `down` is set and clears `down` only on a release that reaches `releaseHold`;
+    the menu swallows keys, the release of whatever was held included. A surviving hold thrusts
+    nothing while the world is not ticking, so every figure taken over the paused frames is
+    identical in both worlds — the symptom appears only on the far side of the close, as a player
+    who walks with no key down, and in a restart that leaves them walking away from the map's own
+    start. `bench/m37-doom/menu.mjs --control holds-survive-the-menu` reads it as `heldThrusts` and
+    `backAtStart`, and the first declaration of that control named a figure that cannot move.
+    **A REBIND IS A REPLACE AND A STEAL, AND ONLY THE SECOND NEEDS PROVING.** `KEYMAP` held
+    characters with the four arrows in a second object beside it, so `forward` could be bound to `w`
+    and never to Up; the table is now keyed by a TOKEN — a lower-cased character, `SPACE`/`TAB`, or
+    an arrow's name — which is one namespace a menu can write into and a config file can spell.
+    Binding a key another action holds TAKES IT, because two rows claiming one key make `actionFor`
+    answer whichever `Object.entries` reaches first: a binding the page shows and the reader cannot
+    use. `wIsNothing` does not separate those worlds — a replace stops `w` naming anything either
+    way — so the reading is `actionFor` on the contested key.
+    **AND THE SHIPPED WAD CARRIED NO MENU ARTWORK AT ALL.** `scripts/trimwad.mjs` sweeps `ST*` by
+    prefix and nothing else outside the marker runs, so all 82 `M_*` lumps were dropped and
+    `blitPatch` answers zero for an absent patch — a menu drawn from them would have been a blank
+    rectangle with nothing raised. Seven are now carried BY NAME and the assembly refuses if one is
+    missing. By name and not by prefix, which is the opposite of the `ST*` rule and for its reason:
+    `st_stuff.c` builds its names with `sprintf` so a list there would copy a generated set, while
+    `m_menu.c`'s are a literal table, and a blanket `M_` prefix also carries Freedoom's fifty-odd
+    Boom and Crispy rows for menus no code here can reach. The seven are the four things with no
+    text form — the title, the cursor's two blink frames, and the slider's three caps and its dot.
+    Every WORD goes through `hu_font`
+    (`STCFN033`–`STCFN095`, which the `ST*` sweep already carried) because `SETUP.EXE` held the key
+    bindings and shipped no artwork for them, so a patch-per-item page beside a text page would be
+    two interfaces in one program.
+    **AND A PAGE EVERY CLAUSE PASSED COULD NOT BE READ.** `drawMenu` returned 8,261 pixels, every
+    glyph was in the right place, and a screenshot is what found it: `m_menu.c` draws straight over
+    the live view because its items are 15-pixel outlined patches, and 7-pixel `hu_font` over a lit
+    wall is not that. **Measured** on E1M1's opening room — the font's body at relative luminance
+    0.1835 against a 99th-percentile background of 0.1450, a separation of 1.27 — where separation
+    is the PLAIN ratio of the two, a word this names because the first draft quoted 1.20, which is
+    WCAG's padded `(hi + 0.05) / (lo + 0.05)` and a different formula from the one the probe
+    asserts. Two numbers for one reading is how a figure stops being reproducible. The view is
+    dimmed
+    through a row of `COLORMAP`, which adds no mechanism and invents no colour (every lit pixel in
+    the frame already came out of one, and `R_DrawFuzzColumn` dims the spectre the same way), at
+    `LIGHT_LEVELS / 2` — the midpoint of the only brightness scale there is, and derived rather than
+    chosen. Same background, 0.0344: a separation of 5.34.
+    **THE FLOOR IS A SEPARATION AND NOT WCAG'S 4.5:1, AND SAYING SO IS THE POINT.**
+    `mockups/theme.html`
+    holds this system's own chrome to 4.5 and it is UNREACHABLE here: on the padded formula the ink
+    clears 4.5 only against a background below 0.0019, and even an all-but-black row 28 reads
+    0.0054.
+    The font's colour is not this program's to change — a borrowed floor would have been met by
+    blacking the view out entirely, which is not a menu over a paused game.
+    **The control reads a LUMINANCE and not a count**, because `drawMenu` returns the same pixel
+    count in both worlds — `--control no-dim-behind-the-page` moves the separation from 5.34 to
+    1.27 and holds every pixel count, which is exactly the shape of the defect.
+    **A MENU IS THREE STATES AND THE SECOND ONE IS A TRAP.** `active` and `paused` are set together
+    and only `menuResponder`'s own `closed` clears the second, so a page that shuts WITHOUT
+    reporting it leaves the world stopped and the menu gone: Backspace on the main page did exactly
+    that, and the only ways out were the quit key and guessing Escape twice. A clause on `m.active`
+    cannot see it — the reading is the flag the LOOP acts on.
+    **AND A MESSAGE IS THREE FIELDS OF ONE FACT.** `said`, `saidAt` and the forced flag were written
+    by six call sites that each set two of them, so `Messages OFF` — which forces its own notice —
+    left the flag set and the next pickup printed as well, the setting suppressing nothing until
+    something happened to clear it. `messageUp` is the one expression now, extracted for
+    `handleKey`'s
+    reason: the defect was a COMPOSITION living inside the loop where no clause could reach it.
+    **A STEAL IS ONLY HONEST BETWEEN ROWS A READER CAN PUT BACK.** `bindTo` takes a token off every
+    other action, and three kinds of row are not a reader's to lose: `map` and `quit`, which the
+    page itself prints as FIXED, and `1`–`7`, which `actionFor` tests BEFORE it walks the table.
+    Binding Tab to a direction emptied the automap row, `x` removed the only key that ends the
+    program, and `1` printed `USE 1` while the fist stayed selected — each silently, each the
+    "binding a reader can see and cannot use" the steal exists to prevent. `bindRefusal` is the one
+    rule and it runs in the menu AND over the config file, because a hand-edited row asks for the
+    same thing.
+    **AND NONE OF THAT SAYS THE KEY ARRIVES.** `bench/m37-doom/menu.mjs` builds its own event
+    records, so it proves what the program does WITH a key and nothing about whether one reaches it
+    — and Escape is the one key here with no `WKEY_*` row at all: bytes 27, 10 and 127 come only
+    out of `src/wm/terminal.mjs`'s `bytesForKey`, which `src/wm/winhost.mjs` consults BEFORE
+    `keysymForKey`. A feature keyed to the one spelling the ABI does not carry needs the real path.
+    `bench/m37-doom/menu-desktop.py` drives it: a real boot, `doom` typed at the real prompt with
+    `Input.dispatchKeyEvent`, then Escape, and the reading is the SURFACE — mean luma over the rows
+    `dimView` writes, band by band. **Measured**: 36.22 → 27.43, 20 of 24 bands darker, against
+    0.00 and 0 of 24 for `--prove-failure`'s non-Escape key. Three defects in the gate itself before
+    it could say anything, each of which made it green or red over the wrong pixels: `wins[0]` is
+    the DESKTOP and not the terminal on a real boot (three windows), `.window canvas.surface`
+    matches the desktop shell's own 2560x1720 surface before Doom's 320x200 one, and a sample over
+    the whole canvas includes four bands of `STBAR` — which is deliberately not dimmed, so it read
+    17 of 24 and looked like a partial dim.
 
+455. **A control the interface prints and refuses to change owes a reason that is about THIS
+    program, and three of the four did not have one — while the fourth was bound to nothing at
+    all.** 454's controls page printed six rows as fixed. A reader asked why, and the answers did
+    not survive: the weapon digits were fixed only because `actionFor` tested a `WEAPON_KEYS` list
+    BEFORE it walked the bind table, which is a defect and not a constraint; `quit` was fixed
+    because vanilla quits on `F10` through `M_Responder`, which says nothing about a port whose
+    quit is a byte key; and the mouse was not a key at all, so printing it among the bindings was a
+    category error — `m_misc.c` has `use_mouse` and a reader asked for exactly that, a toggle whose
+    OFF drops every pointer sample INCLUDING the button, because a reader who switches the mouse
+    off has usually switched it off for the firing.
+    **AND `map` WAS BOUND TO NOTHING, WHICH IS 393 REPEATED BY THE PAGE BUILT TO PREVENT IT.** It
+    carried `TAB` for the whole of M37; `applyAction` has no `map` case, so the press fell through
+    every branch and was swallowed, while `src/doc/doom.txt` and the controls page both advertised
+    an automap. Nothing raised, nothing measured it, and the reader found it by asking what the row
+    was for. The row is deleted rather than left looking live, and `am_map.c` is named as owed.
+    **THE ONE REAL CONSTRAINT IS THE ABI'S AND IT PRODUCES TWO SPELLINGS, NOT A REFUSAL.** A bare
+    modifier press reaches a process as nothing — the keysym table has no row for one — so no
+    prompt can read Shift going down. That does not make `run` unbindable; it makes it bindable two
+    ways. A modifier binding is read off the `mods` word of the event it modifies (exact, no
+    release needed) and is reached by the left and right arrows CYCLING the four; an ordinary-key
+    binding is tracked by `holds` like the trigger and is reached by Enter. `isModToken` is the one
+    test and `modifierOn` the one reader, so a caller cannot sample the wrong half. What is refused
+    is only the mismatch, in each direction, because neither could WORK — and refused by name, in
+    the menu and over the config file alike.
+    **RUN IS SAMPLED EVERY TIC AND NOT AT THE PRESS**, which a modifier cannot be: `h.run` is what
+    the `mods` word said when the DIRECTION was pressed, so a reader who starts walking and then
+    holds a rebound run key never speeds up. `G_BuildTiccmd` reads `gamekeydown[key_speed]` every
+    tic and this now ORs the live hold with the recorded flag.
+    **Strafe keeps the seam and it is stated rather than hidden**: run scales a step, where strafe
+    changes WHICH action is held, and `heldNow` returns rows by name — so a turn key already down
+    when strafe goes down keeps turning until it is released. `P_MovePlayer` rebuilds the whole
+    command each tic and has no such seam.
+    **The round trip is what caught the format lying.** `validToken` did not carry the modifier
+    tokens the writer puts in `key_speed`, so every run reported a config it could not read and
+    both rows fell back to their defaults — found by a clause comparing `formatConfigText` against
+    `parseConfigText` rather than either against a literal, which is the only reading that can see
+    an inverse that is not one.
+    **And `heldNow` threw for every caller that rolled its own `holds`.** `modifierOn` asks it about
+    `run`, which an object assembled from `HELD_ACTIONS` alone has no row for, so reading `h.at` off
+    `undefined` took `bench/m37-doom/specials.mjs` down. A row the caller did not build is NOT HELD;
+    `actions` and `holds` are both the caller's and are allowed to disagree.
+
+
+
+456. **THE IDLE CLOCK IS RESET BY AN INPUT RECORD AND NEVER BY A SYSCALL, OR THE SCREEN SAVER
+    RESETS THE CLOCK IT IS WAITING ON.**
+    A screen saver repaints while it is up, and every repaint is a `win_draw`. An idle clock fed by
+    syscall activity is therefore moved by the saver's own drawing, so the saver that just blanked
+    sees the idle time fall below its timeout and comes straight back down — and nothing throws,
+    `/proc/idle` reads correctly the whole time, and the only symptom is a screen that never stays
+    blank.
+    **Measured** 2026-12-16, `bench/m38-screensaver/probe.mjs --control idle-from-any-syscall`,
+    plain node v18.20.2 on macOS 26.7.3 / Apple M2 Pro: a blanked saver survives **0 of 1,000
+    frames** in that world and 1,000 of 1,000 in this one. The control patches the shipped
+    `src/kernel/wins.mjs` so `WinMgr.draw` calls `noteInput`, which is where "any syscall" actually
+    bites.
+    The reset therefore lives in `WinMgr.feed` and nowhere else — the one place an input event
+    enters the kernel, which is the same reason `WinMgr.pointer` lives there. X11 puts the count in
+    the same place for the same reason: the server sees every event, which is why MIT-SCREEN-SAVER's
+    `idle` is the server's number and not a client's
+    (<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>).
+    **The first version of that control was INERT and the gate caught it**, which is the half worth
+    recording: it renamed `noteInput` and defined an identical one beside it, so it patched a real
+    file, matched its needle exactly once, and changed nothing. Two declared clauses held and the
+    run exited 4. `CLAUDE.md`'s lever species, arriving in the control of a change written against
+    that very paragraph.
+
+457. **A BUTTONLESS POINTER MOVE TO THE POINT THE POINTER ALREADY OCCUPIES IS NOT A READER DOING
+    ANYTHING, AND COUNTING ONE MAKES THE SCREEN SAVER DISMISS ITSELF.**
+    An element appearing under a stationary cursor makes a browser report that cursor again, and a
+    full-screen window appearing under a stationary cursor is precisely what a screen saver blanking
+    IS. So the arrival of the saver produces a move record at the position the pointer has not left,
+    the idle clock resets, the saver comes down, the timeout expires again, and the desktop cycles
+    for ever with nobody in the room.
+    The test is `WinMgr.#readerMoved` and it is exact equality rather than a slop radius, because
+    these coordinates are the page's own integers for one physical sample and not a reading off a
+    shaky device. xscreensaver spells the same idea as `pointerHysteresis` and does use pixels,
+    because X11's number comes from hardware.
+    **`WinMgr.pointerAt` is kept apart from `WinMgr.pointer` and the split is required.** That record
+    is about a GESTURE and is cleared to `{win: 0, down: false}` whenever a modal suppresses an event
+    (constraint 244); this one is about a PLACE and must survive exactly that, because the pointer
+    did not teleport because a dialog opened. One record would have to be cleared and not cleared at
+    the same moment.
+    A press, a release, a wheel notch and a key always count, whatever the position: a reader can
+    click twice without moving, and that is two things they did.
+    **Measured** 2026-12-16, `bench/m38-screensaver/probe.mjs --control idle-on-a-still-pointer`,
+    plain node v18.20.2 on macOS 26.7.3 / Apple M2 Pro: one still move per frame for 1,200 frames
+    dismisses a saver **1,200 times** in that world and **0** in this one.
+    **What is NOT claimed here is the browser behaviour.** No measurement in this repository
+    establishes that any particular engine emits that record on that layout change; the guard is
+    justified on its own terms — a move that did not move is not a movement — and the measurement
+    above is of the MECHANISM over a synthetic stream. A claim about the engines would need
+    `scripts/cdp.py` and `scripts/bidi.py` and is recorded as owed in `MILESTONES.md` M38.
+
+458. **A SCREEN SAVER'S GEOMETRY IS THE WHOLE SURFACE AND NOT THE WORK AREA, AND NOTHING MAY BE
+    RAISED OVER IT.**
+    `Win.workArea` is the desktop MINUS the strip the shell reserved (`WinHost.reserve`), so a saver
+    sized to it stops exactly at the top of the taskbar: the bar stays on screen, lit, under a screen
+    that is otherwise blank. That single word is the whole difference between `WROLE_SCREENSAVER` and
+    `WST_MAX`, and it is why a saver is a ROLE and not a show state — `WST_MAX` means "as big as a
+    window may be" and a saver is not a window in that sense.
+    **Measured** 2026-12-16, `bench/m38-screensaver/probe.mjs --control saver-sized-to-the-work-area`,
+    plain node v18.20.2 on macOS 26.7.3 / Apple M2 Pro: over a 1280x820 surface with a 40 px strip,
+    `Win.boxForState` answers 820 px high here and 780 px in that world. The clause is called on
+    `Win.prototype` over a hand-built receiver because the constructor needs a DOM, and
+    `Win.prototype.workArea` is on the receiver too rather than stubbed — a stub would measure an
+    expression one call shallower than the one that ships.
+    **The raise pin is the second half and it is reachable without a reader.** A click is input and
+    input takes the saver down, so a window cannot be raised over it by hand — but `win_raise` is a
+    syscall, so a program on a timer raises one with nobody at the keyboard, and `win_create` does
+    the same. `WinMgr.#pinScreensaver` puts the saver back at the end of the stack before the order
+    is posted, from both call sites, and `stats.pinnedSaver` is the reading.
+    **The raise is GRANTED and not refused**, which is the asymmetry with the desktop's own clause:
+    the window really is above every other window, it is simply not above the saver. A refusal would
+    also leave it where it was once the saver came down, which is not what it asked for.
+    **A clause about the pin must not be written as a position.** `--control no-raise-pin` was first
+    read as wider than its declaration because a second clause — "the raise was granted" — had been
+    written as "second from the top of the stack", which is the pin measured again under another
+    name. Granted is read off `stats.raises` and `stats.blocked`.
+
+459. **THE BOOT'S BLANK GAP IS COVERED, AND THE COVER IS NEVER ON THE REFUSAL PATH.**
+    Between `diag.open = false` and the desktop arriving, `www/index.html` shows nothing: the
+    preflight has collapsed itself and `body.live` is not on yet, while the kernel boots, `/usr`
+    mounts about 9 MB over the provider interface and `stageDesktop` opens windows one at a time. A
+    reader meets a dark rectangle for that whole time, which is the same picture as a boot that
+    failed — constraint 283's rule paying out a second way.
+    `#splash` is raised AFTER `requireIsolation` has returned true and taken down after
+    `stageDesktop` returns, and that position is the whole of its correctness: everything above it
+    can still refuse into the panel, and a cover over a refusal is a cover over the only thing a
+    reader has. It is also taken down by the `catch`, before the panel is reopened, and by
+    `alertReader` — a mixed deploy is reported mid-boot and its one instruction is "reload", which
+    must not be behind a full-screen cover.
+    **`hidden` IS IN THE MARKUP**, so a page whose module fails to parse shows the preflight table
+    and not a splash. A splash that defaulted to visible and was hidden by script would be shown by
+    exactly the load where the table is the only channel there is.
+    **IT IS `position: fixed` AND NOT A FLEX ITEM**, unlike the diagnostics strip. `#desktop` is what
+    the taskbar reserves out of and what every frame is clamped into, so a flex child here would take
+    height from it for the length of the boot and `WinHost.relayout` would measure the reduced box.
+    **The measurement is per load and is not written here.** `report.splash.ms` is how long the page
+    really had nothing to show on the reader's own machine, and `report.splash.phases` is the order
+    it went through — so a boot that hung is a splash stopped at a named phase rather than a timeout
+    with no reason, which is `CLAUDE.md`'s harness-honesty rule applied to the product's own screen.
+460. **A flat list of "Pin cat", "Pin editor", "Pin files" … is fourteen verbs about other rows, and
+    the row they are about is the one a reader right-clicks.** The pin toggles were published flat
+    into the start menu, one per pinnable program, and the reason recorded in `src/bin/desktop.mjs`
+    was real: `win_menu` has no submenu, and nothing in this ABI lets a PROCESS raise a menu over a
+    start-menu row — that row is the shell's DOM and a program never hears it was hovered (D39).
+    **What that argument missed is that the process does not have to raise it.** The rows are
+    already published and the page already holds them, so the page can draw them on a right-click
+    without learning anything new. `WIT_OWNER` is the field that says which row an action belongs
+    to: the toggle keeps `WITEM_MENU`, so its index still validates against the published list, and
+    the owner moves only WHERE the shell draws it. The activation is the same `WITEM_MENU` index an
+    inline row would have sent, so no second way to start a program was added and D39's seam did not
+    move — the rows are still the process's and the drawing is still the page's.
+    **The flag was NOT reused, and that is the load-bearing half.** `WEV_ITEM`'s `where` of
+    `WITEM_CONTEXT` indexes the rows of an OPEN `win_menu` and not the published list — two lists in
+    the kernel, which `src/wm/taskbar.mjs`'s `openContextMenu` says in as many words — so an owned
+    row reporting `WITEM_CONTEXT` would be an index into the wrong one, which is a row that launches
+    whatever happens to sit at that index.
+    **`openRowActions` MUST NOT be merged with `openContextMenu`**: one draws `items` and answers
+    `WITEM_MENU`, the other draws a menu's own rows and answers `WITEM_CONTEXT`, and one renderer
+    over both needs a parameter telling the cases apart. The gesture has the four spellings every
+    context gesture in this shell already has — the right button's PRESS (Windows 7's timing),
+    `contextmenu` refused so that one gesture does not open two menus (279), Shift+F10 and the Menu
+    key, and a long press (373).
+    **It replaces the start menu rather than nesting inside it**, which is where this departs from
+    Windows 7, and the reason is this shell's own: there is ONE popup element, reused by the jump
+    list, the window list and the start menu, and a second would be a second dismissal path to keep
+    in step.
+    **Measured** by `www/m22.html`'s pin proof, which right-clicks the program row and asserts the
+    popup it opened is `row-actions` and that the pin row's index is NOT the program row's — a
+    clause that would pass over a shell drawing the owner instead of the action.
 

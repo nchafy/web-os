@@ -1,0 +1,188 @@
+screensaver -- blank the screen when nobody is there, and draw Mystify on it.
+
+An ordinary process. It holds no privilege, asks for no capability `winopen`
+does not, and the kernel knows nothing about screen savers.
+
+Ten minutes is a long time to sit still to find out whether this works, so:
+
+  screensaver -t 20 &
+
+and then do not touch anything for twenty seconds. Or `screensaver -n` to see
+it at once, which is Windows 7's Preview button.
+
+
+WHERE THE IDLE TIME COMES FROM
+
+Not from this program. It cannot see input: a process reaches the system only
+through the syscall channel, and the events it does get are its own window's.
+
+X11 answers this the same way and for the same reason. The X server is the one
+place every input event passes through, so the SERVER counts idle time and
+publishes it; MIT-SCREEN-SAVER's XScreenSaverQueryInfo is how a client reads
+that count
+(<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>), and
+xscreensaver is a daemon that polls it and blanks when it crosses a timeout
+(xscreensaver(1)).
+
+WinMgr.feed is that one place here. The kernel counts, /proc/idle publishes, and
+this program reads:
+
+  $ cat /proc/idle
+  idlems:   4821
+  inputs:   137
+
+Two fields, and the second is what makes the first readable. A large `idlems`
+means either "they stopped a while ago" or "nobody has touched this since the
+kernel came up", and only `inputs: 0` says which. The timeout is NOT in that
+file: when to blank is a reader's preference and lives here, in the program.
+
+
+WHAT COUNTS AS A READER, AND WHAT DOES NOT
+
+A key, a pointer press, a pointer release, a wheel notch, and a pointer move
+that actually moved.
+
+Three things deliberately do not. A pointer LEAVE is not a reader -- a window
+sliding out from under a stationary cursor produces one. A buttonless move to
+the point the pointer is already at is not a reader either, and that one is
+load-bearing: an element appearing under a stationary cursor makes the browser
+report the pointer again, and a full-screen window appearing under a stationary
+cursor is exactly what this program blanking IS. Counted, the saver would be
+dismissed by its own arrival, blank again at the next timeout, and cycle for
+ever with nobody in the room. xscreensaver's pointerHysteresis exists for the
+same reason. And a forged event -- a drag record only the kernel may produce, a
+pointer record claiming a leave and a press at once -- is a page defect and not
+a person; counting one would let a broken host hold the desktop awake.
+
+A key suppressed by a modal DOES count. Someone typing into a window that
+happens to sit behind a save dialog is someone. Whether a program may act on an
+event and whether a person is there are different questions over one record.
+
+AND A GESTURE ON THE SHELL'S OWN CHROME DOES NOT COUNT, WHICH IS A LIMITATION.
+The kernel sees what is routed to a WINDOW. Dragging a caption, pulling a resize
+grip, pressing a taskbar button and opening the start menu are all page-side from
+end to end, and reach the kernel as win-raise, win-geom or win-show rather than
+as input -- so none of them is counted. Spend the whole timeout dragging one
+window by its title bar and the screen blanks under your hand. At the 600 s
+default that takes ten minutes of dragging; at -t 20 it does not.
+
+X11 has no such hole, because an X server really does see every event on the
+display. Closing it here is a decision about which page messages count as a
+reader -- win-geom is also posted after a PROGRAM moves a window, so counting it
+would hand a program the power to hold the desktop awake, which is the thing the
+still-pointer rule above exists to refuse. It is recorded as owed in
+MILESTONES.md rather than guessed at.
+
+
+WHAT DISMISSES IT
+
+/proc/idle falling, and not an event this window saw.
+
+The difference is not pedantry. A pointer lands on the saver, because the saver
+covers everything -- but a KEY goes to the focused window, which is whatever the
+reader was last typing in. A saver watching only its own queue would come down
+for a click and never for a keystroke.
+
+Its window's events are read all the same. An unread queue grows staleMs and the
+shell captions the process Not Responding, which would be a strange thing to say
+about a window being repainted twenty times a second.
+
+
+THE WINDOW
+
+WROLE_SCREENSAVER. The role is what the kernel enforces about it:
+
+  * its geometry is the WHOLE surface and not the work area, so the taskbar is
+    covered. That one word is the difference between this and a maximized
+    window, and it is why a saver is a role and not a show state;
+  * there is one. A second is -EBUSY, and that refusal matters more than the
+    desktop's: two full-screen opaque frames look exactly like one, so the lower
+    one would go on repainting a surface nobody sees with no symptom anywhere;
+  * nothing is raised over it. win_raise is a syscall, so a program on a timer
+    can raise a window with nobody at the keyboard -- without the pin, the first
+    thing a returning reader sees is half a screen saver with somebody's
+    terminal through it;
+  * it cannot be minimized, maximized, dragged or resized. Its geometry is the
+    role's, so a gesture would be undone by the next layout, and a minimized
+    full-screen saver would be off screen with no way back.
+
+The z-index that takes it over the taskbar and over an open start menu is the
+shell's (src/wm/aero.mjs), because those are page chrome the kernel does not
+order. The kernel still owns where it sits among windows.
+
+
+THE PICTURE
+
+Mystify: two quadrilaterals whose corners drift and bounce off the edges, each
+trailing twelve of its past positions, fading. Windows' own, and the "Mystify
+Your Mind" it descends from.
+
+One frame is 97 display-list ops -- one DL_CLEAR and one DL_LINE per edge per
+trailed polygon -- against a batch ceiling of 2043. That number is derived from
+the shape counts rather than estimated, because the kernel refuses an oversize
+batch WHOLE: a batch one op over the ceiling draws nothing at all rather than
+most of itself.
+
+20 fps, deliberately. A screen saver is the one program that must not be smooth
+-- nobody is watching it, that is its entry condition.
+
+Its colours are not the colour scheme's. A role's contrast floor is against what
+it is drawn on, and what this is drawn on is black in both schemes.
+
+
+WHAT IT COSTS WHEN IT IS NOT RUNNING
+
+While nothing is blanked this program holds NO WINDOW. There is no hidden
+frame, no retained surface and no state to get out of step -- the unblanked case
+cannot be wrong on screen, because there is nothing on screen. It reads
+/proc/idle once a second, which is three syscalls over about twenty bytes, and
+parks in clock_nanosleep between reads. A parked process costs no CPU and stays
+killable.
+
+
+WHAT IS NOT BUILT
+
+There is no inhibit. freedesktop publishes org.freedesktop.ScreenSaver.Inhibit
+and X11 has XScreenSaverSuspend, so a video player or a slide deck can say "not
+now"; nothing here can. A reader watching doom stand still will be blanked. It
+needs a channel -- a syscall, or a file a process writes -- and that is a
+decision about the ABI rather than an addition to this program, so it is
+recorded as owed in MILESTONES.md rather than guessed at here.
+
+There is no password and no lock. This is a screen saver and not a screen
+locker, which are two programs in every system that has both, and the second one
+would be making a security claim this project cannot honour: the realm lockdown
+is hardening and not a security boundary.
+
+There is one saver and it is Mystify. Windows 7 ships six and a picker; a
+second here would be a flag and a second drawing, with nothing new to learn from
+it.
+
+
+KEYS
+
+  any key            dismisses it, wherever the keyboard focus is
+  any click          dismisses it
+  any wheel          dismisses it
+  moving the mouse   dismisses it, if it actually moves
+
+
+OPTIONS
+
+  -t SECONDS       blank after SECONDS of idleness. Default 600, which is
+                   X11's own (`xset s 600`, xset(1)) and is cited rather than
+                   measured -- a figure measured here would be this machine's
+                   patience and not a reader's
+  -n               blank at once, ignoring the idle count. Windows 7's Preview.
+                   The count still dismisses it, so this changes when it starts
+                   and nothing about how it ends
+  -c MS            exit after MS milliseconds. A harness ceiling, not a feature
+  -s N             seed the corner positions and velocities, so a probe's run
+                   and its control's are comparable
+
+bench/m38-screensaver/probe.mjs is the gate. It drives the real WinMgr over an
+injected clock under plain node, so both edges of the timeout, the still-pointer
+refusal and the raise pin are measured without a browser -- and its
+idle-from-any-syscall control is the design this one replaced, in which the
+saver's own repaint resets the clock it is waiting on and it blanks for exactly
+zero frames.

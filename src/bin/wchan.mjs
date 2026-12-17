@@ -1,8 +1,8 @@
 // `wchan`: who is parked, in which call, and on whom — live, in a window.
 //
 // A userland client of `/proc` and `/dev/trace` with no privilege of its own: the same files `cat`
-// reads. `top` prices what a process has cost and `xray` steps a frozen trace; neither answers what
-// is blocked on what right now, which is this window's one subject.
+// reads. `top` prices what a process has cost and `strace` steps a frozen trace; neither answers
+// what is blocked on what right now, which is this window's one subject.
 //
 // **What it shows, what it refuses to show, and what every column means is in the man page**, at
 // `/usr/doc/wchan.txt` (`std.docPathFor`) — including why there is no run queue, no time slice and
@@ -75,7 +75,7 @@ import {
 export function run(env) {
   const std = env.std;
   /* The long OPTIONS come off argv before `getopt`, which knows single letters only — a long option
-   * reaching it is refused as an unknown `-`. `src/bin/top.mjs`, `src/bin/xray.mjs` and
+   * reaching it is refused as an unknown `-`. `src/bin/top.mjs`, `src/bin/strace.mjs` and
    * `src/bin/files.mjs` strip theirs the same way. */
   let assumeEnter = false;
   let noPeers = false;
@@ -224,7 +224,7 @@ export function run(env) {
 
   /**
    * One reading of the whole system. The trace first and the `/proc` walk second, which is
-   * `src/bin/xray.mjs`' order and is what makes the skew above a known direction rather than an
+   * `src/bin/strace.mjs`' order and is what makes the skew above a known direction rather than an
    * unknown one: every held record is at least as old as every `syscall:` field read after it.
    *
    * `spent` is counted and NOT estimated. Each `std.readFileText` is an open, at least one read and

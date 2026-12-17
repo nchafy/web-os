@@ -137,7 +137,12 @@ READ = """(async () => {
 #: below the fold has a rect outside the popup and a click at its centre lands on the desktop.
 AIM_ROW = """(() => {
   const want = %s
-  const rows = [...document.querySelectorAll('.start-list .shell-row')]
+  /* The whole popup and not `.start-list`, because a pin row is no longer in the start list. It is
+     an action ON a program's row (`WIT_OWNER`), drawn by `openRowActions` straight into
+     `.shell-popup` — and `closePopup` has cleared the list by then, so a selector scoped to it
+     matches nothing and reports `found: false` on every run, plain and control alike.
+     `.start-list` is itself inside `.shell-popup`, so one selector still reaches both. */
+  const rows = [...document.querySelectorAll('.shell-popup .shell-row')]
   const row = rows.find((r) => (r.querySelector('.shell-label') || {}).textContent === want)
   if (!row) {
     return { found: false, shown: rows.length,
@@ -156,6 +161,15 @@ def click(page, at: dict) -> None:
     for kind in ("mousePressed", "mouseReleased"):
         page.call("Input.dispatchMouseEvent", type=kind, x=at["x"], y=at["y"],
                   button="left", buttons=1, clickCount=1, pointerType="mouse")
+
+
+def right_click(page, at: dict) -> None:
+    """The RIGHT button's press and release. `src/wm/taskbar.mjs` opens a row's actions on the
+    PRESS — Windows 7's timing — so the release is dispatched only to leave no button held."""
+    page.call("Input.dispatchMouseEvent", type="mousePressed", x=at["x"], y=at["y"],
+              button="right", buttons=2, clickCount=1, pointerType="mouse")
+    page.call("Input.dispatchMouseEvent", type="mouseReleased", x=at["x"], y=at["y"],
+              button="right", buttons=0, clickCount=1, pointerType="mouse")
 
 
 def type_at_prompt(page, cmd: str, *, until: str = "", timeout: float = 25.0) -> str:
@@ -231,16 +245,30 @@ def open_start(page) -> None:
 
 
 def toggle_pin(page, label: str, *, press: bool) -> dict:
-    """Open the start menu, aim at one `Pin`/`Unpin` row, and either click it or press Escape.
+    """Open the start menu, RIGHT-CLICK the program, aim at its `Pin`/`Unpin` row, and either click
+    it or press Escape.
 
     `press=False` IS THE CONTROL and it is the same code path up to the click, so the two runs
     differ in the gesture and in nothing else.
+
+    Two gestures and not one, because a pin is no longer a row of the menu: it is an action ON the
+    program's row (`WIT_OWNER` in `src/abi.mjs`), so the program is right-clicked first and the
+    toggle is drawn in a `row-actions` popup. `label` is still the TOGGLE's label — the program is
+    derived from it, so this rig keeps naming the thing it is aiming at.
     """
+    program = label.split(" ", 1)[1]
     open_start(page)
+    owner = page.evaluate(AIM_ROW % json.dumps(program))
+    if not owner.get("found"):
+        page.evaluate("globalThis.INDEX.shell.closePopup()")
+        return {"found": False, "aim": owner, "clicked": False, "stage": "the program row"}
+    right_click(page, owner["at"])
+    settle(page, 400)
     aim = page.evaluate(AIM_ROW % json.dumps(label))
     if not aim.get("found"):
         page.evaluate("globalThis.INDEX.shell.closePopup()")
-        return {"found": False, "aim": aim, "clicked": False}
+        return {"found": False, "aim": aim, "owner": owner, "clicked": False,
+                "stage": "the pin row in the row-actions popup"}
     if press:
         click(page, aim["at"])
     else:
@@ -341,7 +369,8 @@ def score(out: dict) -> list[tuple[str, bool, str]]:
         f"tray rows {tray}, icons {fresh.get('trayIcons')}, spot {fresh.get('traySpot')}"))
 
     rows.append((
-        f"the start menu carries a `Pin {want}` row, hit-testable at the pixel the click went to",
+        f"right-clicking `{want}` in the start menu offers a `Pin {want}` row, hit-testable at the "
+        "pixel the click went to",
         bool((out.get("gesture") or {}).get("found"))
         and bool(((out.get("gesture") or {}).get("aim") or {}).get("onTop")),
         f"{out.get('gesture')}"))

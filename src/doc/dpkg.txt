@@ -1,4 +1,4 @@
-pkg -- install, list and remove packages.
+dpkg -- install, list and remove packages.
 
 `dpkg`'s job, in `dpkg`'s format. A package is an archive with a control
 stanza and a payload, and the installed-package database is a file of RFC822
@@ -7,10 +7,10 @@ stanzas separated by a blank line, as `dpkg` keeps at `/var/lib/dpkg/status`.
 
 SYNOPSIS
 
-  pkg [-r DIR] install FILE.deb
-  pkg [-r DIR] list
-  pkg [-r DIR] files NAME
-  pkg [-r DIR] remove NAME
+  dpkg [-r DIR] install FILE.deb
+  dpkg [-r DIR] list
+  dpkg [-r DIR] files NAME
+  dpkg [-r DIR] remove NAME
 
 
 OPTIONS
@@ -20,7 +20,7 @@ OPTIONS
 
 THE ROOT IS NOT SLASH
 
-This is the one place `pkg` parts from `dpkg`. `/usr` is a provider-backed
+This is the one place `dpkg` parts from `dpkg`. `/usr` is a provider-backed
 read-only mount built at boot from a frozen manifest, and there is no mount
 syscall -- a write there answers EROFS and no process can change it. The
 writable tree is the one the seed makes for the session, so that is the
@@ -57,5 +57,5 @@ want a package name.
 The archive codec arrives on the process environment and is not imported. A
 program may import nothing but the ABI, because any other specifier is a
 network fetch per spawned process and does not resolve inside the locked-down
-realm at all. Importing the codec directly made every `pkg` command answer
+realm at all. Importing the codec directly made every `dpkg` command answer
 ENOEXEC, with nothing else to say which import had failed.

@@ -96,7 +96,7 @@ const CFG = {
   liveOnly: params.get('live') === '1',
 }
 
-const CLIP = '/src/bin/clip.mjs'
+const CLIP = '/src/bin/xclip.mjs'
 const FILES = '/src/bin/files.mjs'
 const IMGVIEW = '/src/bin/imgview.mjs'
 const GREP = '/src/bin/grep.mjs'
@@ -174,10 +174,10 @@ async function pCopy (boot) {
   const s = await bootHost(boot)
   const ev = {}
   try {
-    // `clip copy` PUBLISHES AND EXITS. Its result arriving is what says the process is gone, which
+    // `xclip copy` PUBLISHES AND EXITS. Its result arriving is what says the process is gone, which
     // is the state that makes the paste below a claim about the KERNEL's payload and not about a
     // live process's memory (constraint 241).
-    const copier = await spawnProgram(s.k, CLIP, ['clip', 'copy', BITMAP_FILE])
+    const copier = await spawnProgram(s.k, CLIP, ['xclip', 'copy', BITMAP_FILE])
     const copied = await resultOf(s.k, copier.pid, 30000)
     ev.copier = copied
     ev.formats = copied.formats || []
@@ -510,10 +510,10 @@ async function pRefuse (boot) {
   const s = await bootHost(boot)
   const ev = {}
   try {
-    /* `clip copy` ON A TEXT FILE OFFERS `paths` + `text` AND NO IMAGE. That is the object an image
+    /* `xclip copy` ON A TEXT FILE OFFERS `paths` + `text` AND NO IMAGE. That is the object an image
      * view must refuse — and the refusal is the kernel's own -ENOTSUP, asked for on purpose so the
      * errno in the report is not this program's opinion (constraint 247). */
-    const copier = await spawnProgram(s.k, CLIP, ['clip', 'copy', '/usr/share/readme.txt'])
+    const copier = await spawnProgram(s.k, CLIP, ['xclip', 'copy', '/usr/share/readme.txt'])
     ev.copier = await resultOf(s.k, copier.pid, 30000)
     ev.formats = ev.copier.formats || []
     const viewer = await spawnProgram(s.k, IMGVIEW, ['imgview', '-p'])
@@ -557,7 +557,7 @@ async function pAccount (boot) {
   const s = await bootHost(boot)
   const ev = {}
   try {
-    const copier = await spawnProgram(s.k, CLIP, ['clip', 'copy', PNG_FILE])
+    const copier = await spawnProgram(s.k, CLIP, ['xclip', 'copy', PNG_FILE])
     ev.copier = await resultOf(s.k, copier.pid, 30000)
     const held = (await s.dataState()).data
     ev.heldBytes = held.bytes
@@ -684,10 +684,10 @@ async function liveDesktop (boot) {
   say('  imgview &          a window to drop one INTO. The row\'s bytes arrive under the format')
   say('                     the source declared; drop readme.txt on it and it refuses BY NAME')
   say('                     instead of drawing a filename as a picture.')
-  say('  clip copy FILE     publish a file: the path list, and the file\'s own format')
-  say('  clip list          what the clipboard offers, and how big each one is')
-  say('  clip paste         its text or its path list, on stdout')
-  say('  echo hi | clip copy -   the clipboard from a pipeline')
+  say('  xclip copy FILE     publish a file: the path list, and the file\'s own format')
+  say('  xclip list          what the clipboard offers, and how big each one is')
+  say('  xclip paste         its text or its path list, on stdout')
+  say('  echo hi | xclip copy -   the clipboard from a pipeline')
   say('  press v in imgview paste the clipboard into it. Copy logo.rgba and press v.')
   say('  cat /proc/dataobj  every live object, the clipboard, the drag session and the budget')
   say('  term &             another terminal, to watch one program from the other')

@@ -149,6 +149,17 @@ def check_anchors(authored, override=None):
 #: A citation whose target line has been rewritten since the sentence was written, recorded with
 #: the address it should name. Each row is GUARDED the same way `NOT_AUTHORED` is: if it stops
 #: being suspect the entry refuses itself, so a fixed anchor cannot keep a stale excuse.
+#: Anchors whose cited line is newer than the sentence citing it AND which are right anyway, each
+#: with the reason. A row here is an expiry: `fixed_excuses` reports one that has stopped being
+#: suspect, so an excuse cannot outlive its cause.
+# P18's own evidence list QUOTES stale citations found in other documents as examples of the defect
+# it is about, so a line it names is deliberately the wrong one and this arm reads a quotation
+# rather than a claim. `docs/PRACTICES.md:476` was excused on exactly that ground while
+# `src/kernel/providerfs.mjs:180` was newer than the sentence citing it. The excuse EXPIRED in the
+# merge that brought `bin/xray`'s rename to `bin/strace` together with P25: the sentence moved to
+# `:480` and is now newer than the line it quotes, so neither arm calls it suspect. It is deleted
+# rather than re-pointed, which is the whole value of the mechanism — if the condition returns, the
+# row comes back as a NEW suspect and fails the run instead of sitting here excused.
 SUSPECT_ANCHORS = {}
 
 

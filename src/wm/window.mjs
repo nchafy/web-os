@@ -14,7 +14,7 @@
 import {
   WIN_CAP_H, WIN_INSET, GRIP_N_PX, GRIP_CORNER_PX,
   WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R,
-  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK,
+  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_SCREENSAVER,
 } from "../abi.mjs";
 
 /* ---- Aero Snap's thresholds, in CSS px
@@ -377,6 +377,22 @@ export class Win {
      * because the shell's own strip is drawn over the backdrop — the wallpaper still shows through
      * the glass there, and an icon under the taskbar would be an icon nobody can click. */
     if (this.role === WROLE_DESKTOP) return { ...wa };
+    /* THE SAVER IS THE WHOLE SURFACE AND NOT THE WORK AREA, and that one word is the whole
+     * difference between this role and `WST_MAX`. `workArea()` is the desktop MINUS the strip the
+     * shell reserved (`WinHost.reserve`), so a saver sized to it leaves the taskbar on screen —
+     * which is not a screen saver, it is a maximized window with nothing in it. It is also why this
+     * is a role and not a state: `WST_MAX` means "as big as a window may be" and a saver is not a
+     * window in that sense. The z-index that puts it over the strip is `src/wm/aero.mjs`'s, since
+     * the strip is page chrome the kernel does not order. */
+    /* `x: 0, y: 0` SPELLED OUT, because `surface()` answers `{w, h}` and NOTHING ELSE. Spreading it
+     * alone gave a box with no origin, `Win.apply` wrote `data-x="undefined"`, and every reader of
+     * the frame's published geometry got `NaN` — measured by `www/m38.html`, which printed
+     * `box 740x620 at NaN,NaN` beside a work area that was fine. The frame still LOOKED right,
+     * because `style.left`/`style.top` were `"undefinedpx"` and the browser kept the previous
+     * values. The desktop's branch above does not have the bug because it goes through
+     * `workArea()`, which adds the origin itself. The whole surface starts at the desktop's origin
+     * by definition, which is what makes these two zeroes a statement and not a guess. */
+    if (this.role === WROLE_SCREENSAVER) return { x: 0, y: 0, ...this.surface() };
     if (state === WST_MAX) return { ...wa };
     if (state === WST_SNAP_L || state === WST_SNAP_R) {
       // HALF, ROUNDED, AND THE OTHER HALF IS THE REMAINDER: two `floor(w/2)` halves leave a one
@@ -448,6 +464,10 @@ export class Win {
      * `_NET_WM_WINDOW_TYPE_DOCK`), and the shell renders those rows itself page-side — so the
      * window is a handle and never a picture. */
     this.el.classList.toggle("is-dock", this.role === WROLE_DOCK);
+    /* AND A SAVER LOSES THE SAME CHROME A DESKTOP DOES, plus the z-index that takes it over the
+     * taskbar and over an open start menu. The rules are `src/wm/aero.mjs`'s; this is only the class
+     * that selects them, which is `is-desktop`'s arrangement exactly. */
+    this.el.classList.toggle("is-screensaver", this.role === WROLE_SCREENSAVER);
     this.apply();
     return this.role;
   }
@@ -490,7 +510,10 @@ export class Win {
     if (event.target.closest("button")) return;
     // THE DESKTOP IS NOT DRAGGED. Its geometry is the work area's, so a drag would be undone by
     // the next `apply()` — and a backdrop that slid around under the pointer is not a desktop.
-    if (this.role === WROLE_DESKTOP) return;
+    // A SAVER IS NOT DRAGGED EITHER, for the same reason and one more: the press that started the
+    // drag has already reached the kernel, so the saver is about to be destroyed under the hand
+    // holding it.
+    if (this.role === WROLE_DESKTOP || this.role === WROLE_SCREENSAVER) return;
     // A BLOCKED WINDOW DOES NOT MOVE. The drag is page-side from end to end, so without this the
     // kernel's suppression covered the client area and not the frame: a window behind a modal could
     // not be typed into or raised, and could still be dragged around under it (constraint 233).
@@ -682,7 +705,11 @@ export class Win {
     if (event.button !== 0) return;
     if (this.blocked) return;
     if (this.state !== WST_NORMAL) return;
-    if (this.role === WROLE_DESKTOP) return;
+    /* NEITHER ROLE WHOSE GEOMETRY IS THE ROLE'S. `boxForState` answers for both before it looks at
+     * the box, so a drag or a resize on either is undone by the next `apply()` — the user watches
+     * their own gesture snap back. The grips are `display: none` for both anyway; this is the guard
+     * that does not depend on a stylesheet. */
+    if (this.role === WROLE_DESKTOP || this.role === WROLE_SCREENSAVER) return;
     if (this.resize) this.resize.end();
     const from = { ...this.placed };
     const gesture = {

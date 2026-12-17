@@ -1,4 +1,4 @@
-clip -- the typed clipboard, from a prompt.
+xclip -- the typed clipboard, from a prompt.
 
 One data object offering one or more formats, and the receiver picks which
 (constraint 240). The formats are text, paths, png and bitmap.
@@ -6,10 +6,10 @@ One data object offering one or more formats, and the receiver picks which
 
 SYNOPSIS
 
-  clip copy FILE...
-  clip copy -
-  clip paste [-f FORMAT]
-  clip list
+  xclip copy FILE...
+  xclip copy -
+  xclip paste [-f FORMAT]
+  xclip list
 
 
 OPTIONS

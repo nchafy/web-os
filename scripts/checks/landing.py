@@ -176,9 +176,10 @@ LANDING_MENU = """(() => {
 #: What is asserted is the CLICK: the row is hit-tested at the pixel the click is dispatched to,
 #: so a row rendered outside its own menu (constraint 285's defect) still fails.
 #:
-#: THE LABEL MUST BE THE BARE PROGRAM NAME. A program outside `OPENS_OWN_WINDOW` gets
-#: `<name> (in a terminal)` from src/bin/desktop.mjs:255, so an `includes` test would accept the
-#: row that opens a console instead of the program's own window.
+#: The match is on the whole label and not an `includes`. A program outside `OPENS_OWN_WINDOW` has
+#: no row at all now (constraint 290), so there is no console row left for a substring test to pick
+#: up by mistake — but `term` is a prefix of nothing here only by luck, and the exact test is what
+#: keeps that luck from mattering.
 LANDING_ROW = """(() => {
   const want = %s
   const rows = [...document.querySelectorAll('.start-list .shell-row')]
@@ -324,8 +325,8 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
     this replaced required every installed page's program to call `std.docPathFor` in its own
     source, which was right while nothing could FIND a page — a program had to advertise its own.
     With 38 pages that requirement is a line added to 33 programs to satisfy a check rather than a
-    reader. The five programs that still print their path (`editor`, `files`, `man`, `top`, `xray`)
-    keep doing so as a courtesy; nothing here asserts it.
+    reader. The five programs that still print their path (`editor`, `files`, `man`, `top`,
+    `strace`) keep doing so as a courtesy; nothing here asserts it.
 
     REFUSES rather than shrinking, for `_landing_shortcuts`' reason: a doc row whose file cannot be
     read, one whose table this cannot find, and one whose table holds a row the predicate SKIPS are
@@ -577,7 +578,8 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
 @check(
     name="landing",
     milestone="m17a",
-    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE, Control.NO_SKEL,
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE,
+              Control.MENU_CLUTTERED, Control.NO_SKEL,
               Control.WORKER_UNMEASURED, Control.DOC_ROW_DROPPED),
     labels=LANDING_LABELS,
     requires_isolation=True,
@@ -627,7 +629,14 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
          "negative controls: --negative launcher-stale adds one program to `HIDDEN_FROM_MENU` in "
          "the served copy of src/bin/desktop.mjs, so a program that is in /usr/bin and draws its "
          "own window has no row — two of the four derived clauses must go red and the desktop "
-         "around them must keep working. --negative no-skel removes the `copySkelDesktop` call "
+         "around them must keep working. --negative menu-cluttered is the other direction and the "
+         "two are not redundant: it deletes the one `OPENS_OWN_WINDOW` guard from the start-menu "
+         "loop, so all 45 programs get a row and 30 of them own no window — 47 rows against 14 "
+         "applications, measured in that world. Exactly one clause "
+         "moves there — `and no row for a program that owns no window` — because the cluttered "
+         "menu is a SUPERSET of the correct one and every positive clause holds over it. Without "
+         "that control the absence clause would be green on a tree where the declutter had been "
+         "reverted. --negative no-skel removes the `copySkelDesktop` call "
          "from `ensureDeskDir` in the same served file, so the session's Desktop is MADE and "
          "nothing is installed into it: exactly one clause moves, and `the desktop drew the rows "
          "the process published` HOLDS beside it over a desktop carrying one icon — which is why "
@@ -876,18 +885,30 @@ def check_landing(env: Env) -> None:
                     {"orb": got["orb"], "bar": got["bar"], "popup": menu["kind"],
                      "rows": len(menu["labels"])})
 
-    # EVERY PROGRAM, AND THE RIGHT LABEL FOR EACH. A row reading `<name> (in a terminal)` is the
-    # default for a program that owns no window (src/bin/desktop.mjs:50), so asserting the label
-    # tells a menu that lists everything from one that lists everything twice over.
+    # Every application, and nothing that is not one (constraint 290). The menu lists `/usr/bin`
+    # FILTERED by `OPENS_OWN_WINDOW`, so this is two clauses and not one: the positive half alone
+    # passes over a menu that also carries 30 rows for `cat`, `ls` and `grep`, which is the state
+    # this replaced.
     hidden = set(want["hidden"])
     owns = set(want["launchers"])
-    wanted_rows = {prog: (prog if prog in owns else "%s (in a terminal)" % prog)
-                   for prog in want["programs"] if prog not in hidden}
+    wanted_rows = {prog for prog in owns if prog not in hidden}
     shown = set(menu["labels"])
-    absent = sorted(label for label in wanted_rows.values() if label not in shown)
-    env.expect_that("the start menu lists every program /usr carries", not absent,
+    absent = sorted(prog for prog in wanted_rows if prog not in shown)
+    env.expect_that("the start menu lists every program that draws its own window", not absent,
                     {"absent": absent, "wanted": len(wanted_rows), "shown": len(menu["labels"]),
                      "published": got["menuRows"], "hidden": sorted(hidden)})
+
+    # The negative half, and it is the one that holds the declutter. Two shapes a row can take: the
+    # bare name a launcher row would carry, and the `<name> (in a terminal)` wrapper that was the
+    # old default. Both are asserted, because reverting either half of src/bin/desktop.mjs brings
+    # back a different one of them.
+    not_apps = {prog for prog in want["programs"] if prog not in owns}
+    intruders = sorted(label for label in shown
+                       if label in not_apps or any(
+                           label == "%s (in a terminal)" % prog for prog in want["programs"]))
+    env.expect_that("and no row for a program that owns no window", not intruders,
+                    {"intruders": intruders, "notApplications": len(not_apps),
+                     "shown": len(menu["labels"]), "rowsForApplications": len(wanted_rows)})
 
     # ---- every program that draws its own window, reached with a REAL CLICK --------------------
     launchable = [prog for prog in want["launchers"] if prog not in hidden]

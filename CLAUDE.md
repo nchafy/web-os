@@ -138,7 +138,7 @@ src/
     control.mjs   the control panel. One page and so no tab strip; a radio mark is two rectangles,
                   there being no path op. It spawns `color-scheme` and writes nothing itself
     top.mjs       the live sampler, and `makeRates` — the one rate arithmetic
-    xray.mjs      M32: a frozen view of a growing trace history, stepped one record at a time.
+    strace.mjs      M32: a frozen view of a growing trace history, stepped one record at a time.
                   A step is a record, so `stateAt` can say what each process is inside at a step.
                   Stepping costs 0 syscalls; `--learn` adds the lesson band and the census
     doom.mjs      M37: Doom's 1993 renderer. A BSP descent, a solid-range wall clip, visplanes
@@ -151,8 +151,12 @@ src/
                   drawn from its live mobj and never from its map entry** — the thing's `x`/`y`
                   never move, so drawing from them pinned an animated copy at every spawn point
                   for the whole milestone and explained three separate reader reports at once
-                  (398). Still owed: `P_RadiusAttack`, the 967 states of `info.c`, `STBAR` in
-                  place of a text status line, and sound output. All of it in `src/doc/doom.txt`
+                  (398). `m_menu.c` is §17 — escape pauses and opens a page that PRINTS the
+                  bindings and takes a key press into eight of them, and New Game is the restart,
+                  `P_SetupLevel` over the renderer `R_Init` already built. **It pauses where
+                  vanilla's does not**, because a rebind prompt swallows the next key (454). Still
+                  owed: `P_RadiusAttack`, the 967 states of `info.c`, the episode and save pages,
+                  and sound output. All of it in `src/doc/doom.txt`
     debugfs.mjs   the filesystem's own structure, from inside: one row per inode and the names
                   that reach it, the blob each one's bytes live in, the mounts as boundaries, and
                   what the superblock and the journal said at mount beside what is true now. Named
@@ -161,7 +165,7 @@ src/
     ln.mjs        a second name for an inode, or a symlink. `SYS_link` had no caller, so every
                   inode had exactly one name and `debugfs`' directory-entries view had nothing
                   to show
-    wchan.mjs     who is parked, in which call, and on whom, live. `top` prices cost and `xray`
+    wchan.mjs     who is parked, in which call, and on whom, live. `top` prices cost and `strace`
                   steps a frozen trace; this is the one view that joins both ends of a blocking
                   relationship, through the `pipe:`/`pty:` field `src/kernel/procfs.mjs` publishes
     editor.mjs    a document as a display list, and TWO SURFACED DIALOGS — the close prompt and
@@ -171,9 +175,22 @@ src/
                   and a refusal is a REPLACED `note` rather than a line appended under the field.
                   The Save As type menu's anchor is the one thing surfacing changed about it:
                   `win_menu` takes surface px for a surfaced window and CELLS for a text one (248)
+    screensaver.mjs  M38: Mystify, and the X11 division that makes a screen saver an ORDINARY
+                  PROCESS. The KERNEL counts idle time — `WinMgr.feed` is the one place input
+                  arrives — and publishes it on `/proc/idle`; this polls it and takes a
+                  `WROLE_SCREENSAVER` window when the count crosses its own timeout, which stays
+                  here because a timeout is a reader's preference and not a fact the two sides must
+                  agree on. While nothing is blanked it holds NO WINDOW: one small file read a
+                  second, and nothing on screen that can be wrong. **An idle clock fed by any
+                  syscall cannot work** — the saver's own repaint resets the clock it is waiting on,
+                  0 of 1,000 frames (456). **A still pointer is not a reader** (457): a full-screen
+                  window appearing under a stationary cursor makes the browser report that cursor
+                  again, so counting it has the saver dismiss itself and cycle for ever. Dismissal
+                  is `/proc/idle` FALLING and never an event this window saw — a key goes to the
+                  FOCUSED window, which is whatever the reader was last typing in
     sh.mjs        the shell
   lessons/        M32: the teaching corpus, one file per subject, mounted at `/usr/lessons`.
-                  `src/bin/xray.mjs` builds its syscall map from these files' own `calls:`
+                  `src/bin/strace.mjs` builds its syscall map from these files' own `calls:`
                   fields, so no program carries a table. A TOP-LEVEL directory and not a `doc/`
                   row, measured: `/usr/doc` means one program's help file with a KEYS block
   share/          the data files /usr/share mounts. M10's proofs need real bytes
@@ -256,10 +273,10 @@ row below rather than restate it.
 | The `filestat`, `statfs`, `dirent`, `termios`, `winsize` and `pollfd` records | `FST_*`, `SFS_*`, `DE_*`/`direntSize`, `TRM_*`, `WS_*`, `PFD_*` and their codecs in `src/abi.mjs` |
 | The longest component a name may be | `NAME_MAX` in `src/abi.mjs`. Every `statfs` publishes it; none restates 255 |
 | The largest inline payload | `MAX_INLINE` in `src/abi.mjs`. Program read buffers are sized from it, never from 65536 |
-| The trace render limit, and what a reader can lose | `TRACE_RENDER_LIMIT` in `src/kernel/devfs.mjs`, **derived from `MAX_INLINE` and `TRACE_ROW_MAX` and never a round number** — any smaller window is a reader's loss and nothing else (352). `/dev/trace` and the page's `trace-read` are one renderer, so one limit, and `www/m32.html` imports it rather than spelling it. N records is N/2 complete calls and not a bound on rows: the window's edge splits pairs, so N records carry between N/2 and N rows. `TRACE_ROW_MAX` is a worst-case row the renderer builds from its own field list, because two derivations that added up field widths were both wrong — `bench/m32-xray/probe.mjs` constructs its own and refuses a narrower kernel bound. Three losses, drawn separately and only when there is one — the ring's `dropped`, a reader's gap between samples that `dropped` cannot see, and a growing history's own trim (352, 353) |
+| The trace render limit, and what a reader can lose | `TRACE_RENDER_LIMIT` in `src/kernel/devfs.mjs`, **derived from `MAX_INLINE` and `TRACE_ROW_MAX` and never a round number** — any smaller window is a reader's loss and nothing else (352). `/dev/trace` and the page's `trace-read` are one renderer, so one limit, and `www/m32.html` imports it rather than spelling it. N records is N/2 complete calls and not a bound on rows: the window's edge splits pairs, so N records carry between N/2 and N rows. `TRACE_ROW_MAX` is a worst-case row the renderer builds from its own field list, because two derivations that added up field widths were both wrong — `bench/m32-strace/probe.mjs` constructs its own and refuses a narrower kernel bound. Three losses, drawn separately and only when there is one — the ring's `dropped`, a reader's gap between samples that `dropped` cannot see, and a growing history's own trim (352, 353) |
 | the durable volume's own state, as a process can read it | `/proc/fsstat`, rendered by `fsstatText` in `src/kernel/procfs.mjs`. The superblock, the journal's verdict and the blob map live in `src/fs/superblock.mjs` and `src/fs/journal.mjs`, and `src/fs/` is pure — so the publishing happens at the kernel edge, by reading `Store`'s own fields, and never by making a codec reach for storage. `fsState()` in `src/kernel/kernel.mjs` is the page's renderer of that same source and this is the process's; neither derives from the other. **Two tenses and the `boot` prefix is the whole rule**: a `boot` key is what this boot found on disk, every other key is now, and `bootinodes`/`inodes` is the pair fsck compares. `groups:` is first and names the halves present, so an absent key is distinguishable from a zero (353, 354). It refuses `store`/`storeWhy` (364) and an fsck problem's paragraph. The blob table's cap is derived from `MAX_INLINE` and a worst-case row, `TRACE_RENDER_LIMIT`'s rule, and is published as `blobslimit` so a reader reads the bound. `src/bin/debugfs.mjs` is the one viewer and `bench/fs-observe/probe.mjs` the gate |
-| Where the teaching corpus is, and the syscall-to-lesson map | `LESSON_DIR` + `lessonPathFor` in `src/libos/std.mjs`, with the `lessons/*.txt` rows of `USR_ENTRIES` as the mount. The map is not written anywhere: `src/bin/xray.mjs` builds it at startup from each file's own `calls:` field, so a lesson is a file plus a manifest row and nothing in any program |
-| The two honesty axes, and the four verdicts | `VERDICTS` and `HONESTIES` in `src/bin/xray.mjs`, on `XRAY_METRICS`, with each lesson's own `verdict:`/`honesty:` field as the datum. Two axes: `verdict` is about the system (live/partial/inverted/absent), `honesty` about the view (instrumented/emulated/simulated). Both are drawn, so a view cannot present a model as a reading |
+| Where the teaching corpus is, and the syscall-to-lesson map | `LESSON_DIR` + `lessonPathFor` in `src/libos/std.mjs`, with the `lessons/*.txt` rows of `USR_ENTRIES` as the mount. The map is not written anywhere: `src/bin/strace.mjs` builds it at startup from each file's own `calls:` field, so a lesson is a file plus a manifest row and nothing in any program |
+| The two honesty axes, and the four verdicts | `VERDICTS` and `HONESTIES` in `src/bin/strace.mjs`, on `STRACE_METRICS`, with each lesson's own `verdict:`/`honesty:` field as the datum. Two axes: `verdict` is about the system (live/partial/inverted/absent), `honesty` about the view (instrumented/emulated/simulated). Both are drawn, so a view cannot present a model as a reading |
 | Which call a process is parked in — the wait channel | `syscall:` in `/proc/<pid>/status`, written by `PID_FILES.status` in `src/kernel/procfs.mjs` from `slot.inflight.nr`, and -1 for a process in no call. It is Linux's `/proc/<pid>/wchan` (proc(5), `ps -o wchan`) with a syscall number where Linux has a kernel symbol, there being nowhere else here for a process to wait. `state` reads `running` for everything that is not a zombie, so it is the only field that separates "blocked in `read`" from "has not exited". `src/bin/wchan.mjs` is the view and treats it as authoritative: the trace's enter record is the only route to the call's first argument and is corroborated against this, never trusted beside it |
 | Which pipe or pty an fd is on, so two processes can be joined to one | `pipe:` and `pty:` in `/proc/<pid>/fd/<n>`, written by `fdLine` in `src/kernel/procfs.mjs` from `Pipe.id`/`Pty.id` (`src/kernel/pipe.mjs`, `src/kernel/pty.mjs`), monotonic and never reused. Linux's `pipe:[inode]`, which is what `lsof` joins pipe ends by. Without it `kind:` says a process is on a pipe and nothing says which, so a parked reader and a parked writer are two unrelated readings — `--control no-pipe-id` in `bench/wchan/probe.mjs` is that world. It adds no capability: the number is opaque, no call takes it, and every fd row under every pid was already readable. **The direction is `FD_END` in `src/bin/wchan.mjs` and the ABI publishes none**: `F_PIPE_R` and `F_PIPE_W` are separate kinds so the ops table can refuse the wrong verb, and pairing the halves is the view's own reading |
 | A window's event queue and its record | `WIN_EVENT_CAP` and `WEV_*` + `encodeWinEvent`/`decodeWinEvent`/`keyBytesOf`/`packKeyBytes` in `src/abi.mjs` |
@@ -333,7 +350,8 @@ row below rather than restate it.
 | Which icon a file gets, and which a program's button gets | `iconForPath` in `src/libos/std.mjs` (userland's convention) and `ICON_BY_PROG` in `src/wm/taskbar.mjs` (the shell's, for a window publishing no icon of its own) |
 | What a new reader's desktop starts with | Two mechanisms; which one a shortcut uses is constraint 328, measured by 329. `SKEL_LINKS` in `src/bin/desktop.mjs` is the locations, as symlinks; `SKEL_DESKTOP_DIR` in `src/libos/std.mjs` plus the `skel/Desktop/*` rows of `USR_ENTRIES` in `src/kernel/providerfs.mjs` is the launchers, as `.desktop` files. A symlink cannot be a manifest row: `synth.mjs`'s `lstat` throws EIO on a link node. **`scripts/check.py`'s `_landing_shortcuts` reads both sets.** **The copy is once and the gate is the `mkdir`**, so a deleted shortcut does not come back (28) |
 | Where a window opens when its program has no opinion | `WIN_ORIGIN_X`/`WIN_ORIGIN_Y` in `src/libos/std.mjs`. It is not the top-left corner: that is the desktop's icon column (289). The kernel spreads what comes after by stepping an exact corner collision down-right (`WinMgr.#cascade`, 291) |
-| Which programs open a window of their own | `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs`. An allowlist: everything else in `/usr/bin` writes to stdout, so a menu row runs it inside a terminal (290) |
+| Which programs open a window of their own, and so which ones the start menu lists | `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs` — one set answering both, because an application is what a menu lists. An allowlist: everything else in `/usr/bin` writes to stdout and gets **no row**, reached from a prompt instead, which is what a Linux menu does with a program that ships no desktop entry (290) |
+| Which row a published row is an ACTION on | `WIT_OWNER` in `src/abi.mjs`, carried `index + 1` so `0` means none. An owned row is not drawn inline; `openRowActions` in `src/wm/taskbar.mjs` draws it on the owning row's right-click. **It keeps `WITEM_MENU` and MUST NOT take `WITEM_CONTEXT`** — that `where` indexes an open `win_menu`'s rows and not `items`, two lists in the kernel. The pin toggles are the one publisher (460) |
 | A whole file's bytes by path | `readFileBytes` in `src/libos/std.mjs` |
 | One retry on -EINTR | `unInterrupted` in `src/libos/std.mjs`. `-EINTR` is a normal return and not a verdict: a first-syscall -EINTR read as "there is no home directory" sent every shell to the read-only base, measured |
 | Where a program lands — the session's own tree | `SEED_DEST` in `src/kernel/seed.mjs` is where the copy lands; `HOME_DIR` in `src/libos/std.mjs` is what userland opens, with `BASE_DIR` the fallback and `sessionDir(env)` the one function that chooses and says `why`. **Two constants that must be equal**, and not an evadable copy: a process may not import kernel code, so the kernel publishes `dest` in the boot report and `www/shell.mjs`'s `seedState` compares them every boot and publishes `drifted`. A drift means every program opens a directory the seed did not create, with an empty window as the only symptom. The kernel also ensures the home on every writable boot (`ensureHome`), with `homeDrift` for it: the seed runs once per volume and the ensure every boot, so a rename can go half-done (306, D40) |
@@ -404,24 +422,30 @@ is `isTrusted: false`, counted in `stats.touchPresses`/`touchMenus`/`touchWheels
 rather than hidden, and **a clause about a MOUSE must read `rightPresses` MINUS `touchMenus`**
 (367). `#focusKeyboard` is asked per focus and never cached, because `matchMedia` at construction
 time says nothing about a reader who later docks a keyboard (370) |
-| What one key press asked for, and what a mouse sample means | `KEYMAP`, `WEAPON_KEYS`, `intentFor`, `pointerIntent` and `applyMotion` in `src/bin/doom.mjs`, with `DOOM_FORWARD`/`DOOM_SIDE`/`DOOM_TURN` as Doom's own `g_game.c` tables and `RUN_SCALE` derived from them — never a second constant, which is how the two stop being Doom's ratio. **A modifier needs no key release** and so is exact over an ABI that carries none (393): `WMOD_SHIFT` and `WMOD_ALT` ride the `mods` word of the event they modify, and `run: []` was bound to nothing for a milestone. **Alt REPLACES the turn rather than modifying it**, so the substitution is `intentFor`'s and not `applyAction`'s. `applyAction` and `applyMotion` MUST NOT be merged: one is a tic of a named direction and the other an arbitrary vector, and a merge needs a parameter telling the cases apart. Fire cannot be Doom's right Ctrl — the keysym table has no row for a bare modifier — so it is labelled, not quietly rebound |
+| What one key press asked for, and what a mouse sample means | `DEFAULT_BINDS`, `MODIFIER_ACTIONS`/`WEAPON_ACTIONS`, `intentFor`, `pointerIntent` and `applyMotion` in `src/bin/doom.mjs`, with `DOOM_FORWARD`/`DOOM_SIDE`/`DOOM_TURN` as Doom's own `g_game.c` tables and `RUN_SCALE` derived from them — never a second constant, which is how the two stop being Doom's ratio. **A modifier needs no key release** and so is exact over an ABI that carries none (393): `WMOD_SHIFT` and `WMOD_ALT` ride the `mods` word of the event they modify, and `run: []` was bound to nothing for a milestone. **EVERY row is rebindable now and a row carries one of TWO spellings** — a modifier read off `mods`, or an ordinary key `holds` tracks — which `isModToken` tells apart and `modifierOn` is the one reader of (456). `WEAPON_KEYS` is gone: the digits were a second table `actionFor` consulted first, so a rebound slot printed on the page and selected the old gun. **Alt REPLACES the turn rather than modifying it**, so the substitution is `intentFor`'s and not `applyAction`'s. `applyAction` and `applyMotion` MUST NOT be merged: one is a tic of a named direction and the other an arbitrary vector, and a merge needs a parameter telling the cases apart. Fire cannot be Doom's right Ctrl — the keysym table has no row for a bare modifier — so it is labelled, not quietly rebound |
+| What a key is CALLED, wherever a binding is written down | `tokenOf` in `src/bin/doom.mjs`, with `KEY_TOKENS` and `ARROW_TOKENS` as its range and `keyLabel` as what a reader reads. **ONE NAMESPACE, because a rebind has to write something**: the ABI delivers two disjoint kinds of key — a character in `a`/`b` or a `WKEY_*` keysym in `c` — and the old `KEYMAP` held characters with the arrows in a second object beside it, so `forward` could be bound to `w` and never to Up (454). A letter is LOWER-CASED, because a scancode has no case and `"w"`/`"W"` were two entries for one key. `validToken` is the same range stated for the config file, so a hand-edited row is refused rather than read as a key that can never match. What it cannot reach: `,` and `<` are one physical key and two characters, which needs `KeyboardEvent.code` — off this path by constraint 313 |
+| Doom's menu, and every page of it | `MENUS` + `menuResponder`/`drawMenu` in `src/bin/doom.mjs` §17, from `m_menu.c`. `status` is vanilla's own and carries how the cursor moves — 1 acts, 2 takes the arrows, `-1` is skipped — which is what lets the controls page print `RUN  SHIFT` without offering to rebind a modifier whose press it could never read (393). **`took` is the return value and it is load-bearing**: `D_ProcessEvents` does `if (M_Responder(ev)) continue;`, so a key the menu took MUST NOT also reach `handleKey`. **Every WORD is `hu_font` through `writeText`**, not a patch per item, because `SETUP.EXE` held the key bindings and shipped no artwork for them; only the title, the cursor and the slider are patches, and `scripts/trimwad.mjs` carries those seven lumps BY NAME (454). **It pauses, and vanilla does not** — and opening it must drop every held direction, which the pause itself hides |
 | Which way a monster turns to chase | `newChaseDir` in `src/bin/doom.mjs`, with `DIRS`, `OPPOSITE_DIR`, `DIAG_DIR`, `CHASE_DEAD_ZONE` and `CHASE_SWAP_ROLL` beside it, from `P_NewChaseDir` (`p_enemy.c:363-489`). `DIRS`' indices ARE `dirtype_t`'s, which is what lets `opposite[]` and `diags[]` be transcribed as tables rather than rewritten as arithmetic. **The turnaround is refused at every step and taken only as the last resort** (440): the port chose by nearest angle instead and reversed on 339 of 530 direction changes against 59 of 539. **`OPPOSITE_DIR` is kept as the table even though it is `(d + 4) % 8`**, because `OPPOSITE_DIR[DI_NODIR]` must answer `DI_NODIR` and an arithmetic form invites that row away. **The `||` in the swap test keeps the original's operand order**, the roll first, so a tall approach still consumes it; reordering changes no direction and desynchronises every later `P_Random` in the game. `P_TryWalk` sets `movedir` BEFORE it steps, so the angle is taken only if a direction survived — `P_Move`'s special branch clears it and returns true |
 | What collecting a thing does | `PICKUPS` + `collect`/`touchThings` and `CLIP_AMMO`/`MAX_AMMO`/`ammoCeiling` in `src/bin/doom.mjs`, from `p_inter.c`'s `P_TouchSpecialThing`. `THING_SPRITES` says WHICH things are collectable and this says what each is for. **A refusal is correct and is counted apart**: Doom leaves an item that would give nothing on the floor, so `pickupsRefused` is not a failure count, and an engine that always collects is identical on the first touch and strips the level. **A collected thing is marked on the thing OBJECT** — `placeThings` binned those objects by sector at load, so there is no second table keyed by index |
 | The editor's two dialogs — their boxes, rows, buttons and the type menu's anchor | `EDITOR_METRICS` in `src/bin/editor.mjs`. The close prompt is `ASK_*` + `askButtonBoxes`/`buttonAt` (declared inverses); Save As is `SA_*` + `saveAsBoxes`/`inBox` and `saveAsButtonBoxes`. **One layout for both button rows** — `buttonRowBoxes` over two lists, because the footer, the gap and the padding are the same picture in both windows. **The type menu's point is DERIVED from `saveAsBoxes` and never declared beside the drawing**: it is the type field's own bottom-left corner, so moving the row moves the popup, and nothing raises when it is wrong — the kernel opens a correct popup over the name a reader is typing (`--control anchor-on-the-name-row`). **A run is cut by `fitMono` BEFORE it is encoded**, because `DLT_ELLIPSIS` is documented in `src/abi.mjs` and implemented in no renderer — `src/wm/surface.mjs` reads `a5` only as a line width (396) |
 | What a seam is, and how far it may be dragged | `src/views/seams.mjs` — `SEAM_W`, `SEAM_GRAB`, `SEAM_FLOOR`, `SEAM_INK`, `seamFrame`, `seamAt`, `seamOffsetFor`, `seamOps`, `seamPressVerb`, `applySeamVerb`, `SEAM_SEED`, `SEAM_OPS_EACH`. Each view declares only a frozen table of rows — `{id, axis, of, lo?, hi?, span?}` — and reads the resolved frame for its geometry, its hit test and its drawing, so the hairline a reader grabs and the sections it divides cannot come apart. **What is stored is a DISPLACEMENT and not a position**: every view derives its dividers from the window's own size, so a stored position freezes one — a window widened by 400 px leaves the pane where it was and gives the whole gain to the table, which is `--control absolute-position`. **The line and the grab zone are two constants and MUST NOT be merged**: a hairline is right because the sections' own paper already reads as a division, and a one-pixel target is not hittable. **A seam reaches only the section it divides** (`span`), measured — without it a press at x = 10 on the census seam's own y re-divided a column the reader was not pointing at. **The grab is STICKY and only a release ends it**: the zone is 8 px and a sample arrives per frame, so a seam that moved only under the pointer stops dead under a normal drag — which is why `src/bin/inspect.mjs` forwards a buttonless pointer record at all. `wchan`'s seam is the one that reads content: undragged it floats up to meet a short list, and once dragged the float stops, because otherwise a process parking would move a divider just placed and a drag on a short list would do nothing. `bench/seams/probe.mjs` is the gate, with six controls; `bench/inspect/probe.py`'s `aDragOnTheSeamMovesBothSections` is the one real pointer |
-| What a column boundary is, and what a drag leaves a cell | `src/views/columns.mjs` — `COL_MIN_CHARS`, `COL_MIN_GAP`, `COL_GRAB_MIN`, `COL_SIZE_MAX`, `colInk`, `colChars`, `anchorOf`, `colSeams`, `colFrame`, `colCell`, `COL_SEED`. **A boundary IS a seam** — it declares no drag machinery and builds `src/views/seams.mjs`' rows, so the hairline and the grid cannot come apart. **The boundary is the anchor of the column to its RIGHT**: dragging it moves that column and re-prices the room of the one to its left, and nothing else in the table moves. **Keyed by head and never by index** — `timedOnly`/`dropWhenUniform` make the column set dynamic, so an offset keyed by position follows whichever column took the slot (284's lesson). **`fromRight` is an anchor and not an alignment**: `src/views/xray.mjs`' `RESULT` is `fromRight: 86, right: false`, so a boundary keyed off `right` sits on the wrong side of its own text. **A boundary IS the table's right edge for the last column, and `colSeams` declares none for it** — that edge is the section seam's line, and `syscount`'s `col:TIMED` came out 5 px from its `pane` seam, drawn and grabbable nowhere. **Four of the six tables end at `fromRight: 0`**, so there is no slack to reflow into and a narrowed column must CLIP; clipping is therefore what the drag is for. The exceptions are `debugfs`' `NAME_COLUMNS` and `BLOB_COLUMNS`, whose last column is `NAMES` anchored by `x` with `max: NAME_MAX` — this row read "every table" until the tables were counted, and a model justified by the absence of slack was being justified over four of them. **Not every column draws at its declared `max`**: `xray` declares more characters than its width holds, so `SEQ` draws 8 of 10 at every width and the claim that widening reveals nothing was false for that view.  **Each boundary gets its OWN grab zone** — half the distance to its nearer neighbour, floored at `COL_GRAB_MIN` — because two boundaries can sit 10 px apart and `seamAt` answers the first zone that holds the point, leaving the second drawn and grabbable nowhere. **`COL_MIN_CHARS` is derived from `CLIP_MARK` and not chosen**: a cell at exactly the mark's width is cut UNMARKED, which is the one reading a resizable column must never produce. **A bound reserves the OTHER column's ink in its own gap, and the pair is not symmetric** (`reserved`): the near bound protects the column before the boundary and the intruder is the boundary's own, the far bound protects the boundary's own and the intruder is the one after it. Without it a bound floors the distance between two ANCHORS and not the room a column gets — measured through the real `syscount` at its real 674 px width, `col:CALLS` declared `lo: 40` and at 48 `CALL` drew NOTHING, no head and no cells, 26 rows of table gone at a position the module called legal. `--control anchor-gap-only` is that world. **A boundary whose bounds collapse onto its anchor cannot be dragged, and that is a true statement about the table**: `xray`'s `col:SEQ` has `STEP` right-aligned 56 px to its left and declares 10 characters, which is 78 px of ink, so its own declared width does not fit its gap. `bench/columns/probe.mjs` is the gate with nine controls, `bench/seams/probe.mjs` scores the per-view wiring, and `bench/inspect/probe.py`'s `aDragOnAColumnBoundaryNarrowsThatColumn` is the one real pointer — the browser clause that found both, over a tree where every node clause was green |
-| What marks a cell as shorter than its value | `CLIP_MARK` + `clipTo` in `src/abi.mjs`, the one clipper and the one mark. **Three ASCII dots and not `…`**: `advanceWidth` prices printable ASCII, so an ellipsis character has no advance and cannot be priced by any caller measuring the result. It exists because `DLT_ELLIPSIS` is declared and implemented by NOTHING (355) — a run carrying the flag is bounded by nothing and overruns its neighbour in silence. `CLIP_MARK.length` is the budget a marked cut needs, the width the content gives up and the threshold under which a cut goes unmarked, and spelling it `3` in those three places is the drift. In `src/abi.mjs` and not in a view because `src/views/syscount.mjs` and `src/views/xray.mjs` are both readers, and it is the only module both may import. `src/views/wchan.mjs` carried a verbatim copy with a docstring that claimed the measurement rather than citing it |
+| What a column boundary is, and what a drag leaves a cell | `src/views/columns.mjs` — `COL_MIN_CHARS`, `COL_MIN_GAP`, `COL_GRAB_MIN`, `COL_SIZE_MAX`, `colInk`, `colChars`, `anchorOf`, `colSeams`, `colFrame`, `colCell`, `COL_SEED`. **A boundary IS a seam** — it declares no drag machinery and builds `src/views/seams.mjs`' rows, so the hairline and the grid cannot come apart. **The boundary is the anchor of the column to its RIGHT**: dragging it moves that column and re-prices the room of the one to its left, and nothing else in the table moves. **Keyed by head and never by index** — `timedOnly`/`dropWhenUniform` make the column set dynamic, so an offset keyed by position follows whichever column took the slot (284's lesson). **`fromRight` is an anchor and not an alignment**: `src/views/strace.mjs`' `RESULT` is `fromRight: 86, right: false`, so a boundary keyed off `right` sits on the wrong side of its own text. **A boundary IS the table's right edge for the last column, and `colSeams` declares none for it** — that edge is the section seam's line, and `syscount`'s `col:TIMED` came out 5 px from its `pane` seam, drawn and grabbable nowhere. **Four of the six tables end at `fromRight: 0`**, so there is no slack to reflow into and a narrowed column must CLIP; clipping is therefore what the drag is for. The exceptions are `debugfs`' `NAME_COLUMNS` and `BLOB_COLUMNS`, whose last column is `NAMES` anchored by `x` with `max: NAME_MAX` — this row read "every table" until the tables were counted, and a model justified by the absence of slack was being justified over four of them. **Not every column draws at its declared `max`**: `strace` declares more characters than its width holds, so `SEQ` draws 8 of 10 at every width and the claim that widening reveals nothing was false for that view.  **Each boundary gets its OWN grab zone** — half the distance to its nearer neighbour, floored at `COL_GRAB_MIN` — because two boundaries can sit 10 px apart and `seamAt` answers the first zone that holds the point, leaving the second drawn and grabbable nowhere. **`COL_MIN_CHARS` is derived from `CLIP_MARK` and not chosen**: a cell at exactly the mark's width is cut UNMARKED, which is the one reading a resizable column must never produce. **A bound reserves the OTHER column's ink in its own gap, and the pair is not symmetric** (`reserved`): the near bound protects the column before the boundary and the intruder is the boundary's own, the far bound protects the boundary's own and the intruder is the one after it. Without it a bound floors the distance between two ANCHORS and not the room a column gets — measured through the real `syscount` at its real 674 px width, `col:CALLS` declared `lo: 40` and at 48 `CALL` drew NOTHING, no head and no cells, 26 rows of table gone at a position the module called legal. `--control anchor-gap-only` is that world. **A boundary whose bounds collapse onto its anchor cannot be dragged, and that is a true statement about the table**: `strace`'s `col:SEQ` has `STEP` right-aligned 56 px to its left and declares 10 characters, which is 78 px of ink, so its own declared width does not fit its gap. `bench/columns/probe.mjs` is the gate with nine controls, `bench/seams/probe.mjs` scores the per-view wiring, and `bench/inspect/probe.py`'s `aDragOnAColumnBoundaryNarrowsThatColumn` is the one real pointer — the browser clause that found both, over a tree where every node clause was green |
+| What marks a cell as shorter than its value | `CLIP_MARK` + `clipTo` in `src/abi.mjs`, the one clipper and the one mark. **Three ASCII dots and not `…`**: `advanceWidth` prices printable ASCII, so an ellipsis character has no advance and cannot be priced by any caller measuring the result. It exists because `DLT_ELLIPSIS` is declared and implemented by NOTHING (355) — a run carrying the flag is bounded by nothing and overruns its neighbour in silence. `CLIP_MARK.length` is the budget a marked cut needs, the width the content gives up and the threshold under which a cut goes unmarked, and spelling it `3` in those three places is the drift. In `src/abi.mjs` and not in a view because `src/views/syscount.mjs` and `src/views/strace.mjs` are both readers, and it is the only module both may import. `src/views/wchan.mjs` carried a verbatim copy with a docstring that claimed the measurement rather than citing it |
+| How long since a reader did anything, and how many times they have | `WinMgr.lastInputAt`/`inputs` + `noteInput`/`idleMs`/`idleReport` in `src/kernel/wins.mjs`, reset from **`feed` and nowhere else** — the one place an input event enters the kernel, which is `WinMgr.pointer`'s reason and X11's (the server counts, because the server sees every event). **Never from a syscall** (456): a saver repaints every frame through `win_draw`, so a clock fed that way is moved by the saver's own drawing and the saver survives 0 of 1,000 frames. **`lastInputAt === 0` means no input has EVER arrived**, and `idleMs()` then answers `K.now()` — `performance.now()` in the kernel worker, so it IS the time since the kernel came up, with no boot stamp needed to say it; `inputs: 0` is what separates that from a reader who stopped a moment ago. The test in front of it is `#readerMoved`, which refuses a buttonless move to the point the pointer already occupies (457) and a leave (304), and lets a suppressed key and an unwanted release through — whether a program may ACT on an event and whether a person is THERE are different questions over one record |
+| What `/proc/idle` says, and its grammar | `formatIdleText`/`parseIdleText` + `IDLE_PATH` in `src/abi.mjs`, declared inverses asserted at module load, with `idleText` in `src/kernel/procfs.mjs` as the writer and `src/bin/screensaver.mjs` as the reader. **In the ABI for `parseSchemeText`'s reason** — two readers on two sides of the boundary, and this is the one module both may import; `src/bin/debugfs.mjs` carries a `parseKeyed` of its own for `/proc/fsstat`, which is the copy this avoids being a third of. **A missing key is a refusal and never a zero**: a reader that defaulted `idlems` to 0 would hold a desktop awake for ever over bytes it failed to parse, and the screen simply never blanks. `ctx.wins ?` and not `ctx.wins()` — `SynthFS.listRel` calls `lookup` on every child, so a bare `ls /proc` renders this file and `bench/fs-observe/probe.mjs` builds a ctx with no window manager at all |
+| What the screen-saver role means, and who enforces it | `WROLE_SCREENSAVER` in `src/abi.mjs`; the kernel's half is `setRole`, `setState`, `screensaver()` and `#pinScreensaver` in `src/kernel/wins.mjs`; the geometry is **one word** in `Win.boxForState` (`src/wm/window.mjs`) — `this.surface()` and not the work area, which is the whole difference from `WST_MAX` (458); the z-index over the taskbar and an open start menu is `.is-screensaver` in `src/wm/aero.mjs`, because that chrome is the page's and the kernel does not order it. **Unique, un-owned, un-minimizable, pinned to the end of the stack.** Two savers would not LOOK like a defect, which is why -EBUSY matters more here than for the desktop: both are full-screen opaque frames and the lower one would repaint a surface nobody sees. **The pin is reachable without a reader** — `win_raise` and `win_create` are syscalls — and the raise is GRANTED rather than refused. **Nothing was added to the taskbar, Alt+Tab or `appFrames`**: `inWindowList` is an inclusion list (`role === WROLE_NORMAL`), so the new role is excluded by construction |
+| What covers the boot's blank gap, and what it must never cover | `#splash` + `splashOn`/`splashPhase`/`splashOff` and `report.splash` in `www/index.html`. Raised only AFTER `requireIsolation` returns true and taken down by three paths — after `stageDesktop`, by the `catch` before the panel reopens, and by `alertReader` (459). `hidden` is in the MARKUP, so a page whose module fails to parse shows the preflight table instead. `position: fixed` and not a flex item, or it would take height from `#desktop`, which the taskbar reserves out of. The duration is `report.splash.ms`, measured per load, and is deliberately not a figure in any document |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Addresses, not arguments. Re-grep before trusting any
 count here; three successive hand-kept figures in this section were wrong
 (`docs/PRACTICES.md` P9).
 
-- `UNKNOWN_CELL` in `src/bin/files.mjs`, `src/bin/top.mjs`, `src/bin/xray.mjs` and
+- `UNKNOWN_CELL` in `src/bin/files.mjs`, `src/bin/top.mjs`, `src/bin/strace.mjs` and
   `src/bin/wchan.mjs`. The one definition belongs in `src/libos/std.mjs`. **Blocked, measured**: no
   program imports `src/libos/` statically — std arrives as `env.std` at run time — and every copy
   is needed at module scope (333), each being frozen into its program's exported metrics.
-- `WAITS_ON` in `src/bin/wchan.mjs` overlaps `ARG0_IS` in `src/bin/xray.mjs` by three rows —
+- `WAITS_ON` in `src/bin/wchan.mjs` overlaps `ARG0_IS` in `src/bin/strace.mjs` by three rows —
   `read`, `write` and `waitpid` all say their first argument is an fd or a pid. **Blocked by
   `PROGRAM_IMPORTS`, and the blocker is now weaker than it was**: a program may not import another
   program's exported table however published, and the allowlist's value is that every addition is a
@@ -465,6 +489,12 @@ count here; three successive hand-kept figures in this section were wrong
   (`www/shell.mjs`'s `newReport` docstring).
 - `out`/`say` across `www/*.html` are not one function and so are not a closable copy: five newer
   pages carry a scroll-to-bottom variant and the rest do not.
+- `SPLASH_Z` in `src/wm/aero.mjs` against the `z-index` in `www/index.html`'s own `<style>`.
+  **Unclosable by construction, not a "not yet"**: `scripts/publish.py` copies that document byte for
+  byte — asserted by `theServedBytesAreTheRepoBytes` in `bench/m30-endpoint/probe.py` — and a static
+  document's inline CSS cannot import a constant. What IS closed is the ORDER: `src/wm/aero.mjs`
+  asserts the five-rung ladder at module load, so the relation the number exists for cannot drift
+  even though the digits can.
 - `docs/designs/REVIEW-CODE-2026-11.md` carries the addresses.
 
 **One hazard that is live.** `FILES_METRICS` is frozen at module load, so its
@@ -502,6 +532,15 @@ These are the ones a plausible-looking change breaks. Each has a constraint numb
   The desktop's icons are the one part cashed in: a desktop icon is a directory entry, so it needs
   no window enumeration. The grid's arithmetic is `FILES_METRICS`' (320, **D43**).
   **The taskbar exception above is unchanged and MUST NOT be collapsed into this.**
+- **A screen saver is a process, and the idle count is the kernel's.** The kernel counts idle time
+  because `WinMgr.feed` is the one place a WINDOW'S input arrives, publishes it on `/proc/idle`,
+  and knows
+  nothing about screen savers; `/usr/bin/screensaver` polls that count and takes a
+  `WROLE_SCREENSAVER` window. The division is X11's — the server counts and MIT-SCREEN-SAVER
+  publishes, so xscreensaver is a client — and it is kept because the taskbar's stated exception
+  above is about cross-process window ENUMERATION, which a saver needs none of. **No syscall was
+  added**: the count is a read of `/proc`, which is what `cat` does. The TIMEOUT stays in the
+  program, `src/wm/chords.mjs`' rule. (456, 456, 457, **D49**)
 - **A touchscreen is a device, and it is translated below the window manager — never above it.**
   A long press is a right press and a one-finger drag is a wheel; `src/wm/touch.mjs` decides and
   `src/wm/winhost.mjs` dispatches a real mouse or wheel event on the element a hand would have hit.
@@ -999,7 +1038,7 @@ others at 34 — and a comment continues across lines at its own column. **A row
 between a comment's head and its continuation.** No gate catches it: a severed comment is prose on
 both sides of the cut, so `check_links.py` and `check_style.py` both pass over the split, and the
 deeper-indented remainder reads as a fragment belonging to nothing. M35's rows split
-`bench/m32-xray/firefox-xray.py`'s four-line entry exactly that way, and the result was then
+`bench/m32-strace/firefox-strace.py`'s four-line entry exactly that way, and the result was then
 misread by its own author as damage that had already been there — the shallower column is what
 manufactured the evidence for that reading.
 
@@ -1189,6 +1228,26 @@ node bench/ramdisk/probe.mjs         # The RAM device under the real `makeIoCore
 node bench/m21-bin/probe.mjs         # can a delete-to-Bin survive a torn journal? (309, 310)
 node bench/m21-abi/probe.mjs         # `utimes` and `realpath`, every refusal asserted separately
 node bench/m23-blit/probe.mjs        # `DL_BLIT`'s codec, its five refusals and the payload map
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m38-screensaver/probe.mjs
+                                     # M38: does a desktop notice nobody is there, and does the
+                                     # saver STAY up once it is? 65 clauses over the real WinMgr
+                                     # with an INJECTED CLOCK, so both edges of a ten-minute
+                                     # timeout are reachable in microseconds rather than being
+                                     # structurally untestable. The loader is load-bearing:
+                                     # `src/bin/screensaver.mjs` imports `/src/abi.mjs` by a
+                                     # server-absolute path, so a plain `node` run fails to resolve
+                                     # rather than reporting a smaller number
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m38-screensaver/probe.mjs --controls
+                                     # ...four, each declaring the clause subset it moves and
+                                     # scored BOTH ways: the declared clauses must move and every
+                                     # other clause must hold. `idle-from-any-syscall` is the
+                                     # design this one replaced and the sharpest — a blanked saver
+                                     # survives 0 of 1,000 frames there (456), with nothing thrown
+                                     # and `/proc/idle` reading correctly throughout. Its FIRST
+                                     # version was INERT: it renamed `noteInput` and defined an
+                                     # identical one beside it, so it patched a real file, matched
+                                     # its needle exactly once, and changed nothing. The gate
+                                     # caught it as two declared clauses that held
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs
                                      # M37's decode and renderer measurement, taken before the
                                      # page existed: 35 clauses over Freedoom's own 27.46 MB file
@@ -1270,13 +1329,13 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs scripts/trimwad.mjs --ch
                                      # for byte. It needs the loader because it imports the
                                      # decoders from a program, and a program imports
                                      # `/src/abi.mjs` by a server-absolute path
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-strace/probe.mjs
                                      # M32's measurement, taken before the program existed: five
                                      # ways a trace viewer draws a clean picture of a wrong
                                      # reading, against the real TraceRing and renderTrace. 40
                                      # clauses, and it audits the corpus — 12 lessons claim all 65
                                      # syscalls, each exactly once (352-355)
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs --control
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-strace/probe.mjs --control
                                      # ...the naive pairing beside the honest one; it refuses
                                      # (exit 4) if the two agree, since a fixture with no orphan
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/fs-observe/probe.mjs
@@ -1427,13 +1486,13 @@ python3 bench/surface-pin/probe.py --control no-pin   # ...the tree as it shippe
                                      # doom. It moves exactly three clauses and `doom` is NOT one —
                                      # a control that moved the scaling half would mean the rule
                                      # never separated anything
-python3 bench/m32-xray/drive.py      # the X-ray page driven directly: the account, the drawn
+python3 bench/m32-strace/drive.py      # the strace page driven directly: the account, the drawn
                                      # census, and a layout pass over `Surface.runs` in both
                                      # views — two runs sharing a baseline, or leaving the surface
-python3 bench/m32-xray/drive.py --gestures  # ...and real keys on a live window: 15 clauses.
+python3 bench/m32-strace/drive.py --gestures  # ...and real keys on a live window: 15 clauses.
                                      # Left/Right walk one record, Home/End the ends, Enter goes
                                      # into a process, and a press on the timeline scrubs
-python3 bench/m32-xray/drive.py --control overlap  # the layout pass's own served-bytes control.
+python3 bench/m32-strace/drive.py --control overlap  # the layout pass's own served-bytes control.
                                      # It found a defect in the pass: the lesson band is
                                      # `--learn`'s and the pass read only the bare URL
 python3 bench/m30-term/ctrlc.py      # does a cancelled command leave the next prompt on a line?
@@ -1506,7 +1565,7 @@ python3 bench/m37-doom/firefox-doom.py           # Does a Doom map render, and c
                                                  # the kernel cascades it over the canvas centre.
                                                  # Both reported a dead key path over a product
                                                  # that was fine
-python3 bench/m32-xray/firefox-xray.py           # the X-ray, running the page's own clauses
+python3 bench/m32-strace/firefox-strace.py           # the strace, running the page's own clauses
                                                  # rather than a second opinion: 52 of 52 at
                                                  # dpr 1 where Chrome drives at dpr 2, plus
                                                  # the bare URL (301)
@@ -1568,6 +1627,34 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/columns/probe.mjs 
                                      # clause and the cut-to-exactly clause both hold in that world
                                      # and only a clause reading the cell's own TEXT can tell them
                                      # apart
+python3 bench/m38-screensaver/firefox-saver.py   # does the screen saver come up in a second engine,
+                                                 # and does a REAL key take it down? 15 of 15 at
+                                                 # dpr 1 where the suite drives at 2. Two of the
+                                                 # four defects `www/m38.html` found are
+                                                 # engine-shaped — the saver's layer is a cascade
+                                                 # question between a stylesheet rule and an inline
+                                                 # style, and its geometry comes from a measured
+                                                 # rect at a ratio the two engines disagree about.
+                                                 # It is also the only rig that can deliver a
+                                                 # TRUSTED key: the page dispatches a synthetic
+                                                 # `KeyboardEvent`, which proves the route from
+                                                 # `WinHost` inwards and nothing about the route
+                                                 # from a keyboard. The key is aimed at the
+                                                 # TERMINAL and never at the saver — a click lands
+                                                 # on the saver because it covers everything, so a
+                                                 # saver dismissed by its own event would satisfy
+                                                 # the clause while the keystroke case stayed
+                                                 # broken. Measured: `inputs: 97` over one run, so
+                                                 # the kernel counted every trusted press the rig
+                                                 # made
+python3 bench/m38-screensaver/firefox-saver.py --prove-failure   # ...the z-index lift removed from
+                                                 # BOTH its writers. It moves EXACTLY ONE clause and
+                                                 # the narrowness is the value: the saver still
+                                                 # appears, draws, repaints, covers the whole
+                                                 # desktop by geometry and is still dismissed by a
+                                                 # real key, and paints UNDER the taskbar. A proof
+                                                 # that moved the geometry too would mean the two
+                                                 # were never separate readings
 node bench/m35-touch/probe.mjs       # M35: can a finger reach any of this? 57 clauses under plain
                                   # node over the real src/wm/touch.mjs — the edges a browser cannot
                                   # cheaply reach: a 7 px wander is still a hold, an 8 px one is a

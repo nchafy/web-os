@@ -14,7 +14,7 @@ one, and that is the line.
 THE SEAM IS WHERE THE READING STOPS AND THE WINDOW STARTS. `wchan`'s sampler picked an opening
 cursor and re-clamped the scroll in its last eleven lines, which made a reading depend on `visible`,
 `setScroll` and `clamp`. Those stayed with the caller. A reader that cannot be separated from its
-window's cursor is NOT extracted by this script -- `xray`'s `snapshot` interleaves the two through
+window's cursor is NOT extracted by this script -- `strace`'s `snapshot` interleaves the two through
 167 lines and is left alone rather than forced.
 
 THE WRITE-BACK IS ONE CALL FOR EVERY EXIT. A reader returns 0 or a negative errno, and an early

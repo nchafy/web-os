@@ -16,7 +16,7 @@
  *      the table, so the boundary a reader widened becomes a different boundary the first time a
  *      call is timed -- and nothing is wrong on screen, it is just the wrong column.
  *   3. A boundary keyed off the alignment instead of the anchor. `fromRight` and `right` are
- *      independent, and two of xray's six columns declare one without the other.
+ *      independent, and two of strace's six columns declare one without the other.
  *   4. A clip bounded by `max` alone. The op budget is priced from `max`, so a cell that ignored it
  *      would cost ops the row was never priced for and a batch one op over `DL_MAX_OPS` draws
  *      nothing (constraint 293).
@@ -36,7 +36,7 @@
  *
  *   - A single-boundary sweep. Every boundary satisfies its own bound and a pair still crosses: the
  *     one-at-a-time sweep reported 0.0 px of overlap where pairs reported 331 px on syscount, 649.8
- *     on wchan and 409.4 on xray. So every drag sweep here drives two boundaries, in both orders.
+ *     on wchan and 409.4 on strace. So every drag sweep here drives two boundaries, in both orders.
  *   - Offsets handed straight to `colLayout`. That bypasses the `lo`/`hi` clamp a real drag goes
  *     through and reported 242 px of overlap in a world the interface never builds. So a position
  *     is reached by reading `seamFrameFor`'s own row and asking for its own bound, and the budget
@@ -63,7 +63,7 @@ const SEAMS = await import("/src/views/seams.mjs");
 const VIEWS = [
   { id: "syscount", mk: "SYSCOUNT_METRICS" },
   { id: "wchan", mk: "WCHAN_METRICS" },
-  { id: "xray", mk: "XRAY_METRICS" },
+  { id: "strace", mk: "STRACE_METRICS" },
 ];
 
 /**
@@ -249,7 +249,7 @@ const M_RENDER_STATE = {
     viewH: M.DEFAULT_H || 560, assumeEnter: false, visible: () => [], setScroll: () => {},
     clamp: (n) => n, rows: [],
   }),
-  xray: (M) => ({
+  strace: (M) => ({
     account: {}, cursor: 0, made: 0, maxRows: 10, px: Math.round, records: [], scroll: 0,
     seamHeld: null, seamOffset: {}, selfPid: 5, gridW: 900, viewH: M.DEFAULT_H || 560, step: 0,
     mode: "steps", learn: false, lessons: [], visible: () => [], setScroll: () => {},
@@ -271,8 +271,8 @@ const DROP_ROWS = 20;
  * `colFrame` is reached only when the drawn column set is smaller than the one the seam rows were
  * built from. `syscount` drops its four `timedOnly` columns whenever no call in the table is
  * timed, which is a quiet desktop, and `wchan` withholds `ON` when no row in view names a
- * resource. `xray`'s table is fixed and it has no entry here, which is why the clause is asked per
- * view rather than once over the set.
+ * resource. `strace`'s table is fixed and it has no entry here, which is why the clause is asked
+ * per view rather than once over the set.
  *
  * `syscount` is composed here out of its own published parts rather than read off one call, and
  * that is the one place this file assembles a view. Its `colBudgetFor` always budgets the full
@@ -591,7 +591,7 @@ async function clauses(C, views = {}) {
     /* ...and a column whose box holds its declared `max` reports `max`, at every width. This is the
        round-trip clause at the table's own numbers rather than at a fixture's: the resting box of a
        figure column is derived from `colInk(max, size)` exactly, so it lands on the one input the
-       inverse cannot close by itself. Measured: xray's `us` reported 7 of its 8 digits at 900 and
+       inverse cannot close by itself. Measured: strace's `us` reported 7 of its 8 digits at 900 and
        1280 px and wchan's `WAITED/ms` 9 of 10 at 1280 and 1600, with nothing anywhere saying so. */
     const shortOfMax = [];
     for (const w of WIDTHS) {
@@ -616,7 +616,7 @@ async function clauses(C, views = {}) {
       /* The zones meet and never overlap: the gap between two boundaries must be at least the sum
          of the two halves facing each other. Asked of each row's own zone and not of a constant,
          because a boundary near a neighbour narrows its own -- a test against `SEAM_GRAB` here
-         would report wchan and xray as broken over a table that is reachable everywhere. */
+         would report wchan and strace as broken over a table that is reachable everywhere. */
       const need = fr[i - 1].grab + fr[i].grab;
       if (fr[i].pos - fr[i - 1].pos < need) {
         tooClose.push(`${fr[i - 1].id}@${fr[i - 1].pos}(+-${fr[i - 1].grab}) `
@@ -631,7 +631,7 @@ async function clauses(C, views = {}) {
        the frame to `col:` rows. Section seams are declared first, so `seamAt` answers one of them
        for every press in its zone: a boundary inside a section seam's reach is drawn and grabbable
        nowhere. Measured before `colSeams` dropped the right-edge boundary -- `syscount`'s
-       `col:TIMED` rested 5 px from its `pane` seam, and `xray`'s `col:us` likewise. */
+       `col:TIMED` rested 5 px from its `pane` seam, and `strace`'s `col:us` likewise. */
     const sections = M.seamFrameFor(W, H, {}).filter((r) => !r.id.startsWith("col:"));
     const swallowed = fr.filter((c) => sections.some((s) => s.axis === c.axis
       && Math.abs(s.pos - c.pos) <= (Number.isFinite(s.grab) ? s.grab : SEAMS.SEAM_GRAB)));
@@ -715,7 +715,7 @@ async function clauses(C, views = {}) {
      * Every pair of boundaries driven to every combination of their own `lo` and `hi`, in both
      * orders, at every width. A single-boundary sweep is what let a crossing pair ship: each
      * boundary satisfied its own bound and the pair still crossed, 331 px on syscount, 649.8 on
-     * wchan and 409.4 on xray, with the one-at-a-time sweep reporting 0.0 px.
+     * wchan and 409.4 on strace, with the one-at-a-time sweep reporting 0.0 px.
      *
      * A crossing is a negative width, which is a box whose ink is drawn outside it. The ink test
      * is asked beside it, because two boxes can be ordered and the text inside them still meet.
@@ -1004,8 +1004,8 @@ async function clauses(C, views = {}) {
        the tail had to give and the reader can see why it stopped. At the one-neighbour bound only
        the immediate neighbour moves and every later boundary is still at rest.
        A column already at its floor at rest gives nothing and its width does not change, which is
-       why this reads the boundaries rather than the widths -- at 700 px xray's `us` is at its floor
-       before any drag, and a clause naming the moved columns calls that a short tail. */
+       why this reads the boundaries rather than the widths -- at 700 px strace's `us` is at its
+       floor before any drag, and a clause naming the moved columns calls that a short tail. */
     const shortTail = [];
     for (const w of WIDTHS) {
       const ids = M.seamFrameFor(w, H, {}).filter((s) => s.id.startsWith("col:")).map((s) => s.id);
@@ -1032,7 +1032,7 @@ async function clauses(C, views = {}) {
     if (fr.length) {
       /* The boundary with the most room between its own bounds, and not the first one.
          A boundary whose bounds collapse onto its resting anchor cannot be dragged at all, which is
-         a true statement about a table whose anchors are tighter than the floors -- `xray`'s
+         a true statement about a table whose anchors are tighter than the floors -- `strace`'s
          `col:SEQ` is exactly that: `STEP` is right-aligned 56 px to its left and `SEQ` declares 10
          characters, which is 78 px of ink, so its own declared width does not fit the gap it was
          given. (A pre-existing defect `CLAUDE.md` already records as `SEQ` drawing 8 of 10 at every
@@ -1096,7 +1096,7 @@ async function clauses(C, views = {}) {
   * The
      exemption keys on the cells and not on the heads, and that distinction is the measurement: a
      division may not cross a flush edge, so a pair whose declared cells OVERLAP has no position
-     clear of both and the derivation pins it to whichever edge it must. xray's `STEP` ends at 52
+     clear of both and the derivation pins it to whichever edge it must. strace's `STEP` ends at 52
      where `SEQ`'s ten declared characters begin at 41.7, and `OPERATION`'s forty-four reach 527.9
      where `RESULT` begins at 468 -- two pairs whose HEADS leave a comfortable gutter and whose
      cells leave none. Exempting on the head gutter would have called those a defect and demanded a
@@ -1171,7 +1171,7 @@ async function clauses(C, views = {}) {
    * view anchored a prefix of its columns from the table's left edge and a suffix from its right
    * one, so exactly one gutter had a column of each kind beside it and absorbed every pixel the
    * window gained -- `debugfs`' mount table went from 50 px of it at a 700 px window to 440 at
-   * 1600, `wchan` 39 to 459, `syscount` 14 to 369 and `xray` 6 to 320.
+   * 1600, `wchan` 39 to 459, `syscount` 14 to 369 and `strace` 6 to 320.
    *
    * Scored as room and not as a gutter, because the room is what makes a boundary inert: a gutter
    * is split between the two boxes beside it and either half alone is enough to swallow a drag.
@@ -1289,11 +1289,11 @@ const CONTROLS = [
       + "It stops a drag at its undragged neighbour's resting position however slack the rest of "
       + "the table is, which is a wall a reader cannot see the cause of. Measured at 900 px: the "
       + "travel between a boundary's own bounds falls from 358 px to 130 on syscount's `col:CALLS` "
-      + "and from 436 to 48 on xray's `col:SEQ`, and at the far bound every later boundary is left "
-      + "short of its own bound with the tail still slack",
+      + "and from 436 to 48 on strace's `col:SEQ`, and at the far bound every later boundary "
+      + "is left short of its own bound with the tail still slack",
     /* The travel clauses, and two of the three `which column moved` clauses with them. The second
        set is the informative half and was not predicted: the bound reads `want(i + 2)`, which is a
-       raw request and not a resolved division, so at 700 px a 16 px drag on xray's `col:OPERATION`
+       raw request, not a resolved division, so at 700 px a 16 px drag on strace's `col:OPERATION`
        changes PROCESS and RESULT and leaves OPERATION -- the column the line touches -- alone. A
        drag that moves a column it does not touch and skips one it does is the defect the module's
        own header calls reading 2, arriving from a bound rather than from a budget.
@@ -1319,11 +1319,11 @@ const CONTROLS = [
          resolved division reaches past its own pair, so a drag moves a column the line does not
          touch and a pair of boundaries at their own bounds can invert. The travel clauses are the
          subject -- a wall a reader cannot see the cause of -- and these are what that wall is made
-         of. `xray` keeps its `moves the two columns at the line` clause because its own far bound
+         of. `strace` keeps its `moves the two columns at the line` clause because its own far bound
          is reached at a width where the tail is already at its floors. */
       ...["syscount", "wchan"].map((id) =>
         `...and a drag on any ${id} boundary moves the two columns at the line`),
-      ...["syscount", "wchan", "xray"].flatMap((id) => [
+      ...["syscount", "wchan", "strace"].flatMap((id) => [
         `...and no pair of ${id} boundaries at their own bounds inverts a division`,
         `...and no reachable ${id} drag leaves a column at or under the clip mark`,
       ]),
@@ -1340,7 +1340,7 @@ const CONTROLS = [
     why: "the character budget without its round-trip tolerance. `needOf` sizes a column at "
       + "exactly `colInk(max, size)` and `colChars` divides by the same product, which binary "
       + "floating point does not close: `colInk(8, 10)` is 48.239999999999995 and floors to 7. A "
-      + "figure column then reports one digit fewer than its own box holds -- xray's `us` 7 of 8 "
+      + "figure column then reports one digit fewer than its own box holds -- strace's `us` 7 of 8 "
       + "at 900 and 1280 px, wchan's `WAITED/ms` 9 of 10 at 1280 and 1600 -- with no error, no "
       + "clip mark and nothing out of place",
     /* ONE clause now, and the two view clauses it lost are a measurement rather than a shortfall.
@@ -1608,21 +1608,21 @@ const CONTROLS = [
     /* Six clauses, declared from a run. Two views and not three for the section-seam pair, and the
        absent one is the informative part: `wchan` has no vertical section seam, so its table's
        right edge is the window's and no pane can carry it anywhere.
-       The three `xray` clauses are the same missing reserve seen from inside the table rather than
-       second findings. `colMinWidth` answering 0 lets the pane be dragged until the table is
-       narrower than its own content, and `xray`'s content is the widest here -- 101 characters
+       The three `strace` clauses are the same missing reserve seen from inside the table rather
+       than second findings. `colMinWidth` answering 0 lets the pane be dragged until the table is
+       narrower than its own content, and `strace`'s content is the widest here -- 101 characters
        against `wchan`'s 95 and `syscount`'s 73 -- so it is the table the squeeze reaches first.
        Its boundaries then rest on the monotonic floor, where a drag no longer moves its own pair
        and a column can sit at the clip mark.
        The legibility clause is the reserve read directly: `colMinWidth` is what the narrowest
        table is, and with it at 0 the narrowest table is 0 px. */
     moves: [
-      ...["syscount", "xray"]
+      ...["syscount", "strace"]
         .map((id) => `...and no drag on a ${id} section seam starves a column`),
       "at the narrowest width the table admits, every column is still legible",
-      "...and no xray column is below the floor at rest",
-      "...and a drag on any xray boundary moves the two columns at the line",
-      "...and no reachable xray drag leaves a column at or under the clip mark",
+      "...and no strace column is below the floor at rest",
+      "...and a drag on any strace boundary moves the two columns at the line",
+      "...and no reachable strace drag leaves a column at or under the clip mark",
     ],
   },
   {

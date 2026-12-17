@@ -792,6 +792,11 @@ class Control:
     #: parameter (`www/index.html` calls `applyControls({})`) and a page that could be put into a
     #: broken world by its own URL would be a page with a proof mode (constraint 283).
     LAUNCHER_STALE = "launcher-stale"
+    #: THE LANDING DESKTOP'S MENU, AS IT STOOD BEFORE THE DECLUTTER: the `OPENS_OWN_WINDOW` guard is
+    #: removed from the start-menu loop in src/bin/desktop.mjs, so all 45 programs get a row again
+    #: and the 30 that own no window are labelled `<name> (in a terminal)`. A SERVED-BYTES control
+    #: for `launcher-stale`'s reason (constraint 283, 290).
+    MENU_CLUTTERED = "menu-cluttered"
     #: THE LANDING DESKTOP'S SECOND CONTROL. `ensureDeskDir` still makes the session's Desktop and
     #: no longer copies `/etc/skel/Desktop` into it, which is the state this tree was in before the
     #: skel slice landed — a folder a reader lands on with nothing on it. A SERVED-BYTES control
@@ -908,7 +913,7 @@ class Control:
     #: every `DL_BLIT` arrives with no pixels behind it. The RENDERER's world — the shape of every
     #: way the payload side-channel can fail — so the pixel clauses die and every errno clause
     #: holds, because the refusals are the kernel's. `docs/PLAN-SHELL.md` §M23.
-    #: M24's one: `bench/m24-pkg/page.html?no_install=1` tells the orchestrator to skip installing
+    #: M24's one: `bench/m24-dpkg/page.html?no_install=1` tells the orchestrator to skip installing
     #: THE SAMPLE PACKAGE and nothing else, so every clause that depends on the install having
     #: happened must fall and every other clause must hold. It is the world a reader is in before
     #: they install anything, which is why it is the control: the proof's first clause is that
@@ -1017,7 +1022,7 @@ class Control:
     NO_CENSUS = "no-census"
     #: M32's second: an exit whose entry was overwritten is dated from the window's own start stamp
     #: instead of having its figure withheld. The invented duration is **0.0 us**, measured in
-    #: `bench/m32-xray/probe.mjs` — a call that reads as having returned instantly, where a
+    #: `bench/m32-strace/probe.mjs` — a call that reads as having returned instantly, where a
     #: withheld figure reads as one the window cannot account for. Scored on `orphansDated`, which
     #: is 0 in every honest run: `orphanExits` moves in BOTH worlds and so cannot tell them apart.
     NAIVE_PAIRING = "naive-pairing"
@@ -1051,6 +1056,18 @@ class Control:
     #: for all four. Four separate patches would be four controls wearing one name, and a control
     #: that cannot say which of four things it moved verifies nothing about any of them.
     INERT = "inert"
+    #: M38. `screensaver` spawned with `--draw-nothing`, a flag it does not have, so it refuses its
+    #: own argv and exits and NO window takes the saver role. It is `INERT`'s shape over one program
+    #: and it is a SEPARATE member rather than a second `expects` on that entry: sharing the name
+    #: would couple m38's declared subset to m36's four programs, so a change to either control's
+    #: world would move the other's expectations with nothing saying which.
+    #:
+    #: The asymmetry it exists for is the `boundary` half — a program that refused a flag still got
+    #: a pid and still ran under the stripped realm — plus two clauses about the DESKTOP rather than
+    #: the saver (the shell still reserved its strip, the taskbar is still in the document) and one
+    #: about the idle counter still being readable with nothing to dismiss. A control that moved
+    #: those would be saying only that it had broken something.
+    SAVER_DRAWS_NOTHING = "saver-draws-nothing"
     #: M34. Not a world at all: a parser control, `milestone-unchecked`'s shape. `_doc_table_rows`
     #: takes its block as an ARGUMENT, so this runs it over `DOC_ROW_FIXTURE` — a committed page
     #: whose two-column table carries one row separated from its gloss by ONE space — and the run
@@ -1120,6 +1137,7 @@ CONTROL_RUNS = {
     Control.UNCLAMPED_SCROLL: ("unclamped-scroll",),
     Control.NO_WHEEL_COALESCE: ("no-wheel-coalesce",),
     Control.LAUNCHER_STALE: ("launcher-stale",),
+    Control.MENU_CLUTTERED: ("menu-cluttered",),
     Control.ONE_CLICK_OPENS: ("one-click-opens",),
     Control.NO_HANDLER_TABLE: ("no-handler-table",),
     Control.KEYSYM_AS_BYTE: ("keysym-as-byte",),
@@ -1159,6 +1177,7 @@ CONTROL_RUNS = {
     Control.ONE_OBJECT_FRAME: ("one-object-frame",),
     Control.FRAME_ROW_OFFSET: ("frame-row-offset",),
     Control.INERT: ("inert",),
+    Control.SAVER_DRAWS_NOTHING: ("saver-draws-nothing",),
     Control.DOC_ROW_DROPPED: ("doc-row-dropped",),
 }
 
@@ -4799,7 +4818,7 @@ M14_LABELS = (
     # it asserts: the base's shortcuts on screen under the `Name` their `.desktop` entries carry.
     "icons ok",
     "the icons drawn are the desktop folder's own files",
-    "the start menu is a listing of /usr/bin",
+    "the start menu lists programs read from the filesystem",
     "and a real double-click started the program a row names",
     # PROOF 7. Every mouse action on the desktop. EVERY CLAUSE SURVIVED THE MOVE and only the
     # READING changed: a cell is `cellBox`'s rectangle, a selection is the fill `cellItem` drew it
@@ -4951,7 +4970,7 @@ _NO_GROUP_FAILS = (
 #:
 #: WHAT IS LEFT IS THE DIVISION D39 IS ABOUT — the start menu, the jump lists and the tray are a
 #: process's rows rendered page-side, and this is the world where that mechanism carries nothing.
-#: PROOF 6 KEEPS ONE CLAUSE IN THE SET, `the start menu is a listing of /usr/bin`, which is a
+#: PROOF 6 KEEPS ONE CLAUSE IN THE SET, `the start menu lists programs read from the filesystem`, which is a
 #: start-menu reading that happens to live there; so `icons ok` falls with it while the two clauses
 #: about the DRAWING hold. That asymmetry is the measurement and not an oversight.
 _NO_ITEMS_FAILS = (
@@ -4959,7 +4978,7 @@ _NO_ITEMS_FAILS = (
     "the jump list shows the rows the program published, plus the shell's own Close",
     "and a real click on one reached the program, which spawned",
     "icons ok",
-    "the start menu is a listing of /usr/bin",
+    "the start menu lists programs read from the filesystem",
     "verdict is ok",
 )
 
@@ -5855,12 +5874,52 @@ def _landing_launcher_stale(source: pathlib.Path) -> pathlib.Path:
     return _patch_tree(source, "src/bin/desktop.mjs", _HIDDEN_SET, _HIDDEN_SET_PLUS)
 
 
+#: `src/bin/desktop.mjs`'s start-menu loop, verbatim, and the same loop as it stood BEFORE
+#: constraint 290 was rewritten: the `OPENS_OWN_WINDOW` guard gone, and a program that owns no
+#: window given a row labelled `<name> (in a terminal)` that opens `term --run <name>`.
+#:
+#: IT IS THE OLD PRODUCT AND NOT AN INVENTED WORLD, which is what makes it a control over the
+#: declutter rather than over an arbitrary edit. The clause it must break reads what is NOT in the
+#: menu, and a clause of that shape passes a tree where the subject was never built — so without
+#: this control "and no row for a program that owns no window" would be green on a desktop whose
+#: menu process had been reverted, which is exactly the regression it exists to catch.
+#: One line, And the one line is the declutter. The guard is what constraint 290 added; removing it
+#: puts all 45 programs in `/usr/bin` back in the start menu, 30 of which own no window.
+#:
+#: IT IS A Single line because A Longer needle went stale and the fixture caught it. The first
+#: version spanned the guard and the whole `rows.push`, and the pin-toggle slice (460) inserted a
+#: comment and a `menuRowOf.set` between them — so it matched 0 and `--negative menu-cluttered`
+#: exited 4 with "it would have patched the wrong thing or nothing at all" rather than scoring a
+#: world it had not built. A one-line anchor has nothing to drift around.
+_MENU_FILTER = "        if (!OPENS_OWN_WINDOW.has(name)) continue;\n"
+#: The guard is DELETED and nothing is put in its place, so the loop draws every program in
+#: `/usr/bin` with its bare name. That is not the pre-declutter product — that one wrapped a
+#: windowless row as `<name> (in a terminal)` — and the control no longer claims to be: it is the
+#: smallest edit that undoes constraint 290, which is what a control over the declutter owes.
+#: `scripts/checks/landing.py`'s `intruders` reads BOTH shapes, the bare name and the suffix, so it
+#: scores this world and the old one alike.
+_MENU_FILTER_GONE = ""
+
+
+def _landing_menu_cluttered(source: pathlib.Path) -> pathlib.Path:
+    return _patch_tree(source, "src/bin/desktop.mjs", _MENU_FILTER, _MENU_FILTER_GONE)
+
+
+#: What a cluttered menu must break, and it is one clause. The positive half still holds — every
+#: application keeps its row, and a click still opens its window — because the old menu listed the
+#: applications too. Only the clause about what is absent can tell the two menus apart, which is
+#: the property this control is here to prove it has.
+_MENU_CLUTTERED_FAILS = (
+    "and no row for a program that owns no window",
+)
+
+
 #: WHAT A STALE LAUNCHER MUST BREAK, and the whole reason this check derives its expectations
 #: instead of listing them: the clauses that read the LAUNCHABLE SET go red while every clause
 #: about the desktop being up and usable holds. A check carrying a hand-written list of programs
 #: would pass this world, because the list and the page would be wrong together.
 _LAUNCHER_STALE_FAILS = (
-    "the start menu lists every program /usr carries",
+    "the start menu lists every program that draws its own window",
     "every program that draws its own window has a row of its own",
     "and a real click on each one opened its own window",
 )
@@ -6014,7 +6073,8 @@ LANDING_LABELS = (
     # be green over a doc nobody can reach.
     "every program's help file is readable at a real prompt, keys and all",
     "and every help file the tree carries is installed, and names a program",
-    "the start menu lists every program /usr carries",
+    "the start menu lists every program that draws its own window",
+    "and no row for a program that owns no window",
     "every program that draws its own window has a row of its own",
     "and a real click on each one opened its own window",
     "document COOP",
@@ -7937,17 +7997,23 @@ M22_SHAPE = {
 #: floor for M20's and M21's reason: a `>=` would be green for a drive that died halfway, which is
 #: the failure a control world is otherwise indistinguishable from.
 #:
-#: THREE IN LOAD 1 — the orb, the typed filter, the pin row — and the rest in load 2: the pinned
-#: button, six in the save (the text, the Save As name, Enter, the text after it, the X, the `y`),
-#: the read-only editor's X, two for the switch proof's menu (the orb, Escape), five in the band
-#: (two chevrons, two wheels, the last button) and the tray icon's click. None of M22's three worlds
-#: stops the drive early, so one constant serves all four phases.
-M22_GESTURES = 19
+#: Four in load 1 — the orb, the typed filter, the right-click on the program row, and the pin row
+#: in the popup that opened — and the rest in load 2: the pinned button, six in the save (the text,
+#: the Save As name, Enter, the text after it, the X, the `y`), the read-only editor's X, two for the
+#: switch proof's menu (the orb, Escape), five in the band (two chevrons, two wheels, the last
+#: button) and the tray icon's click. None of M22's three worlds stops the drive early, so one
+#: constant serves all four phases.
+#:
+#: It was 19 and the right-click is the twentieth (constraint 460). A pin used to be one gesture on
+#: a flat `Pin <program>` row; it is now two, because the toggle is an action ON the program's row
+#: and the program has to be right-clicked to offer it.
+M22_GESTURES = 20
 
-#: How many of those happen in LOAD 1: the orb, the typed filter, the pin row. Declared because
-#: `M22.gestureLog` is per DOCUMENT — a navigation starts a new one — so the page's own count is
-#: the total less these three, and the subtraction is written once rather than as a second constant.
-M22_LOAD1_GESTURES = 3
+#: How many of those happen in LOAD 1: the orb, the typed filter, the right-click on the program
+#: row, and the pin row in the popup it opened. Declared because `M22.gestureLog` is per DOCUMENT —
+#: a navigation starts a new one — so the page's own count is the total less these four, and the
+#: subtraction is written once rather than as a second constant.
+M22_LOAD1_GESTURES = 4
 
 #: What A SHELL THAT REMEMBERS ITS TRAY ROWS must break: BOTH readings of the withdrawal.
 #:
@@ -8261,7 +8327,7 @@ M23_LOGO = {"w": 16, "h": 16, "bytes": 1032}
 #: past a payload that drew nothing is still the clear colour — and so does
 #: `thePayloadsRodeTheBatch`, because the map reaches the page and the wrapper drops it one layer
 #: below. Those two holding is what says this control is the renderer's and not the transport's.
-#: THE CLAUSES, in the order `bench/m24-pkg/program.mjs` reports them. Twelve of these depend on
+#: THE CLAUSES, in the order `bench/m24-dpkg/program.mjs` reports them. Twelve of these depend on
 #: the install having happened and are named again in `_M24_NO_INSTALL_FAILS`; the rest hold in
 #: both worlds and are what stops the control being satisfied by any failure.
 _M24_CLAUSES = (
@@ -8269,7 +8335,7 @@ _M24_CLAUSES = (
     "the .deb is on the read-only base",
     "and it is NOT executable, because a package is not a program",
     "`hello` CANNOT be run before it is installed",
-    "pkg install succeeds",
+    "dpkg install succeeds",
     "and THEN `hello` runs, by name, off PATH",
     "and it receives its arguments",
     "the installed program is on disk with the mode the PACKAGE declared",
@@ -8280,10 +8346,10 @@ _M24_CLAUSES = (
     "a NoDisplay entry parses but is marked not to be shown",
     "an entry that is not an Application is refused, saying which Type it was",
     "and a file with no [Desktop Entry] group is refused",
-    "pkg list reports it, with its version",
-    "pkg files names every path it put down",
+    "dpkg list reports it, with its version",
+    "dpkg files names every path it put down",
     "installing it twice upgrades rather than recording it twice",
-    "pkg remove succeeds",
+    "dpkg remove succeeds",
     "and the file is gone from disk",
     "and `hello` cannot be run any more",
     "and the database no longer lists it",
@@ -8298,7 +8364,7 @@ _M24_CLAUSES = (
 
 #: WHAT `--negative no-install` MOVES, and it is a NAMED SUBSET rather than "some clauses".
 _M24_NO_INSTALL_FAILS = (
-    "pkg install succeeds",
+    "dpkg install succeeds",
     "and THEN `hello` runs, by name, off PATH",
     "and it receives its arguments",
     "the installed program is on disk with the mode the PACKAGE declared",
@@ -8306,10 +8372,10 @@ _M24_NO_INSTALL_FAILS = (
     "the installed .desktop entry is readable where the MENU looks for it",
     "and it parses as a launchable Application",
     "and the row it would publish names the program that was installed",
-    "pkg list reports it, with its version",
-    "pkg files names every path it put down",
+    "dpkg list reports it, with its version",
+    "dpkg files names every path it put down",
     "installing it twice upgrades rather than recording it twice",
-    "pkg remove succeeds",
+    "dpkg remove succeeds",
     # AND THE PAGE'S OWN VERDICT, which the registry gate is what caught: the page reports `ok`
     # only when EVERY clause is green, so a world that turns twelve of them necessarily turns the
     # verdict too. Declaring it held made the gate say so — "m24 recorded 'the page's own verdict
@@ -9105,7 +9171,7 @@ _M32_ACCOUNT_KEYS = (
 #:
 #: SO THIS CONTROL SUPPRESSES THE WHOLE LINE and is scored on the four labels that read it, all of
 #: which the learn view draws on every run. **THE LOSS SEMANTICS ARE SCORED IN NODE INSTEAD**,
-#: where they can be produced on demand: `bench/m32-xray/probe.mjs` drives a reader past its own
+#: where they can be produced on demand: `bench/m32-strace/probe.mjs` drives a reader past its own
 #: window (256 records missed while `dropped` reads 0) and an undersized ring (1,952 dropped). A
 #: browser clause that waited for a busy desktop to drop a record would be a flake, not a gate.
 #: **AND IT GREW TO FIVE WHEN THE PAGE STARTED READING AT AN EDGE.** `www/m32.html` now passes
@@ -9625,6 +9691,121 @@ def _m36_titles() -> Optional[str]:
     return None
 
 
+# M38: the screen saver, as a process, and the half no node probe can reach.
+#
+# `bench/m38-screensaver/probe.mjs` holds 65 clauses over the real WinMgr with an injected clock, the
+# real /proc/idle codec, the real `Win.boxForState` EXPRESSION and the real emitter. What it cannot
+# have is a frame and a renderer, and `boxForState` being called on a prototype over a hand-built
+# receiver is the sharpest version of that gap: it measures the expression and says nothing about
+# whether a window took the box it returns.
+#
+# Running this page is what found four defects the probe could not: a saver box with no origin
+# (`data-x="undefined"`, so every reader got NaN while the frame still LOOKED right), an inline
+# z-index from the stack overriding the role's stylesheet rule so the saver painted UNDER the
+# taskbar, `win-stack` arriving before `win-role` so the lift was applied against the old role, and
+# a key dispatched at an element carrying no listener.
+
+M38_TIMEOUT = 180.0
+M38_DOCUMENT = "/www/m38.html?proofs=1"
+
+M38_READY = ("(() => { const M = globalThis.M38 || {}; const s = M.state; "
+             "return (s === 'done' || s === 'failed' || s === 'aborted' || s === 'error') "
+             "? 1 : 0 })()")
+
+#: Every clause the page publishes, as (proof, key, label). The page's keys and this table are two
+#: halves of one contract, so a key renamed on either side turns the check BROKEN rather than
+#: quietly recording an expectation about nothing.
+_M38_CLAUSES = (
+    ("blanked", "aWindowHoldsTheScreenSaverRole", "a window holds the screen-saver role"),
+    ("blanked", "itGotASurface", "and it got a surface with a non-zero box"),
+    ("covers", "itCoversTheWholeDesktopAndNotTheWorkArea",
+     "the saver covers the whole desktop and not the work area"),
+    #: The clause that makes the one above non-vacuous. With a zero strip the work area IS the
+    #: desktop and the comparison says nothing at all.
+    ("covers", "theShellReallyReservedAStrip", "and the shell really reserved a strip"),
+    ("covers", "itPaintsAboveTheTaskbar", "and it paints above the taskbar"),
+    #: Covered and REMOVED are different states, and a shell that deleted its own taskbar would
+    #: satisfy every clause above.
+    ("covers", "theTaskbarIsStillInTheDocument", "and the taskbar is still in the document"),
+    #: Lines and not ops. 97 `DL_CLEAR`s have the same op count as one Mystify frame, which is
+    #: CLAUDE.md's inert frame arriving as a number instead of a picture.
+    ("drawn", "theSurfaceCarriesLines", "the surface carries lines the renderer recorded"),
+    ("drawn", "itDrewMoreThanOneClosedShape", "and more than one closed shape"),
+    ("drawn", "itRepainted", "and it repainted rather than drawing once"),
+    ("dismissed", "thereWasAnotherWindowToAimAt", "there was another window to aim a key at"),
+    ("dismissed", "aKeyAtAnotherWindowTookTheSaverDown",
+     "a key at ANOTHER window took the saver down"),
+    ("dismissed", "andTheKernelCountedTheKey", "and the kernel counted the key"),
+    ("dismissed", "bothReadingsOfTheCountWereObtained",
+     "and both readings of the count were obtained"),
+    #: The boundary half, which `--negative saver-draws-nothing` must NOT move.
+    ("boundary", "itRanAsAProcess", "the saver ran as a process with a pid of its own"),
+    ("boundary", "itDidNotFault", "and it did not fault"),
+    ("boundary", "itIsAnOrdinaryProgramInUsrBin", "and it is an ordinary program in /usr/bin"),
+)
+
+M38_LABELS = (
+    "page isolated",
+    "the page raised no error",
+    "no process faulted",
+) + tuple(label for _, _, label in _M38_CLAUSES) + (
+    "the page's own verdict is ok",
+    "served m38.html",
+    "document COOP",
+    "document COEP",
+)
+
+READ_M38 = """(() => {
+  const M = globalThis.M38 || {}
+  return {
+    state: String(M.state || ''),
+    verdict: String(M.verdict || ''),
+    phase: String(M.phase || ''),
+    isolated: M.isolated === true,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map(String),
+    notes: (M.notes || []).map(String),
+    proofs: M.proofs || {},
+    readings: M.readings || {},
+  }
+})()"""
+
+M38_SHAPE = {
+    "state": str, "verdict": str, "phase": str, "isolated": bool,
+    "errors": list, "faults": list, "notes": list, "proofs": dict, "readings": dict,
+}
+
+#: What `--negative saver-draws-nothing` must break, and the narrowness is the whole value of it.
+#:
+#: Nine of the sixteen clauses, and the seven that are absent are absent for three reasons, every
+#: one of them established by RUNNING the control rather than by reasoning about it:
+#:
+#: The three `boundary` clauses are out because the control is not supposed to move them: a program
+#: that refused an unknown flag and exited still got a pid and still ran under the stripped realm.
+#: That is what separates "no saver appeared" from "there is no kernel", which is `--no-isolation`.
+#:
+#: `and the shell really reserved a strip` and `and the taskbar is still in the document` are out
+#: because they are about the DESKTOP and not about the saver. A control that moved them would be
+#: saying it had broken the shell, which is not what it is named for.
+#:
+#: `and both readings of the count were obtained` is out, and the first run of this control is what
+#: found it: the page's `why` was carrying the "nothing to dismiss" skip as well as a real reading
+#: failure, so the clause moved and the control could not tell "the counter cannot be read" from
+#: "there was nothing to come down". The page now keeps those apart.
+_SAVER_DRAWS_NOTHING_FAILS = (
+    "a window holds the screen-saver role",
+    "and it got a surface with a non-zero box",
+    "the saver covers the whole desktop and not the work area",
+    "and it paints above the taskbar",
+    "the surface carries lines the renderer recorded",
+    "and more than one closed shape",
+    "and it repainted rather than drawing once",
+    "a key at ANOTHER window took the saver down",
+    "and the kernel counted the key",
+    "the page's own verdict is ok",
+)
+
+
 _THUMB_AT_TOP_FAILS = (
     "and at the bottom when the view is",
     "and one measured notch moves it strictly between the two",
@@ -10084,11 +10265,11 @@ CONTROLS: Dict[str, NegativeControl] = {
             UNMEASURABLE,
             why="the same mechanism, and it takes the installer's whole subject: without COOP/COEP "
                 "there is no SAB, so no kernel boots, no volume is mounted, there is no filesystem "
-                "to unpack a package into and no `sh` to run `pkg` from. UNMEASURABLE rather than "
+                "to unpack a package into and no `sh` to run `dpkg` from. UNMEASURABLE rather than "
                 "FAIL, and the distinction matters here more than most: a FAIL would claim a "
                 "package was installed and the program it carried did not run, which is the exact "
                 "defect this check exists to catch. The format codec WOULD still work — "
-                "`src/libos/deb.mjs` is pure and `bench/m24-pkg/codec.mjs` proves it under plain "
+                "`src/libos/deb.mjs` is pure and `bench/m24-dpkg/codec.mjs` proves it under plain "
                 "node with no browser at all — so a page could read a `.deb` perfectly and still "
                 "be unable to install it, which is constraint 40's shape and why the whole check "
                 "has to go away rather than half of it.",
@@ -10142,7 +10323,7 @@ CONTROLS: Dict[str, NegativeControl] = {
         ), "m32": Expect(
             UNMEASURABLE,
             why="the same mechanism, and it takes the whole subject: without COOP/COEP there is "
-                "no SAB, so no kernel boots, no `xray` process runs, THERE IS NO TRACE RING TO "
+                "no SAB, so no kernel boots, no `strace` process runs, THERE IS NO TRACE RING TO "
                 "READ and no surface to draw a census on. `www/m32.html` goes through "
                 "`requireIsolation` and reports `aborted` before it boots anything; gate N3 "
                 "asserts that refusal through refusal_expr/refusal_want.\n"
@@ -10150,7 +10331,7 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "its census found wanting — and the census is this check's subject, so that would "
                 "be the most misleading row the suite could print.\n"
                 "AND THE ARITHMETIC IS STILL PROVABLE WITH NO BROWSER AT ALL, which is why this "
-                "declaration is honest rather than a hole: `bench/m32-xray/probe.mjs` drives the "
+                "declaration is honest rather than a hole: `bench/m32-strace/probe.mjs` drives the "
                 "real `TraceRing` and the real `renderTrace` under plain node — the window's size "
                 "in records, the enter/exit pairing across a wrap, the orphan that must be given "
                 "no duration, the gap `dropped` cannot see, and an audit of the whole lesson "
@@ -10198,6 +10379,31 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "is a canvas, so the display list, the kernel's validation of it and "
                 "`Surface.replay` are absent from those runs. That gap is the only thing this "
                 "check adds, and it is exactly the thing isolation removes.",
+        ), "m38": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and it takes every clause: without COOP/COEP there is no SAB, "
+                "so no kernel boots, `screensaver` never runs, no window takes the saver role, "
+                "`/proc` is not mounted for the idle count to be read out of, and there is no "
+                "surface for a renderer to draw a line on. `www/m38.html` goes through "
+                "`requireIsolation` and reports `aborted` before it boots anything; gate N3 "
+                "asserts that refusal through refusal_expr/refusal_want.\n"
+                "Unmeasurable rather than a failure, because a failure would claim a screen saver "
+                "was looked at and found blank — which is precisely the reading `--negative "
+                "saver-draws-nothing` exists to produce deliberately, and the one this check must "
+                "never report by accident. A saver that drew nothing and a kernel that never "
+                "started are the same black rectangle to a screenshot and must not be the same row "
+                "here.\n"
+                "What survives with no browser at all, which is what makes this declaration honest "
+                "rather than a hole: `bench/m38-screensaver/probe.mjs` is 65 clauses and four "
+                "controls over the real `src/kernel/wins.mjs` with an injected clock, the real "
+                "`/proc/idle` codec, the real `Win.boxForState` expression and the real emitter — "
+                "including both edges of a ten-minute timeout, which only an injected clock makes "
+                "reachable at all. What it CANNOT have is a frame and a renderer, so the window's "
+                "actual box, its place above the shell's chrome, and the pixels the display list "
+                "became are absent from that run. That gap is the only thing this check adds, and "
+                "running this page is what found four defects inside it: a saver box with no "
+                "origin, an inline z-index overriding the role's layer, a stack post arriving "
+                "before the role post, and a key aimed at an element with no listener.",
         ), "m33": Expect(
             UNMEASURABLE,
             why="the same mechanism, and it takes every figure: without COOP/COEP there is no "
@@ -11779,6 +11985,41 @@ CONTROLS: Dict[str, NegativeControl] = {
             held=held_rest(LANDING_LABELS, _LAUNCHER_STALE_FAILS),
         )},
     ),
+    "menu-cluttered": NegativeControl(
+        name="menu-cluttered",
+        why="the one `OPENS_OWN_WINDOW` guard is DELETED from the start-menu loop in the SERVED "
+            "copy of src/bin/desktop.mjs, so all 45 programs in /usr/bin get a row again and 30 of "
+            "them own no window. Measured in that world: 47 rows shown against 14 applications. A "
+            "served-bytes fixture over the REPOSITORY root (`repo_fixture`) for `launcher-stale`'s "
+            "reason: www/index.html is the product and reads no control parameter (283).\n"
+            "It is the smallest edit that undoes 290 and not a replay of the old product. The old "
+            "one also wrapped a windowless row as `<name> (in a terminal)`; this leaves the bare "
+            "name. `scripts/checks/landing.py`'s `intruders` reads both shapes, so it scores either "
+            "world — and a one-line anchor cannot go stale around an inserted comment, which a "
+            "longer needle did (the fixture refused with `found 0` rather than scoring an "
+            "unbuilt world).\n"
+            "WHAT MUST BREAK: one clause, and only one. The menu is a superset of the correct "
+            "one, so every clause about an application HOLDS — the rows are all still there and a "
+            "click still opens each window. Only `and no row for a program that owns no window` "
+            "can tell a decluttered menu from the old one.\n"
+            "WHAT MUST HOLD: that the desktop is UP, and that every application is reachable. "
+            "This world is the shipped product of a fortnight ago; nothing about it is broken "
+            "except that the menu is 44 rows to reach 14 applications.\n"
+            "WHAT IT IS ABOUT: a clause that reads what is ABSENT passes a tree where its subject "
+            "was never built, which is the failure mode docs/PRACTICES.md P16 is about. Reverting "
+            "src/bin/desktop.mjs alone would otherwise leave the landing check green over a "
+            "cluttered menu, because every other clause there is a positive one.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_landing_menu_cluttered,
+        expects={"landing": Expect(
+            Outcome.FAIL,
+            why="a start menu that lists programs owning no window must be caught, while every "
+                "application in it stays listed and launchable",
+            failed=_MENU_CLUTTERED_FAILS,
+            held=held_rest(LANDING_LABELS, _MENU_CLUTTERED_FAILS),
+        )},
+    ),
     "no-skel": NegativeControl(
         name="no-skel",
         why="`copySkelDesktop(env, deskDir, account)` is removed from `ensureDeskDir` in the "
@@ -13050,13 +13291,13 @@ CONTROLS: Dict[str, NegativeControl] = {
     ),
     "no-install": NegativeControl(
         name="no-install",
-        why="no_install=1: `bench/m24-pkg/program.mjs` skips installing THE SAMPLE PACKAGE and "
+        why="no_install=1: `bench/m24-dpkg/program.mjs` skips installing THE SAMPLE PACKAGE and "
             "nothing else. It is the world a reader is in before they install anything.\n"
             "WHY THIS IS THE CONTROL M24 NEEDS. The proof's first clause is that `hello` CANNOT "
             "run; without a world in which the LATER clauses also cannot pass, that one clause is "
             "the only thing separating this check from one that would be green for a program "
             "shipped in `/usr/bin` all along. This world is the other half of that reading.\n"
-            "IT TARGETS THE PACKAGE'S OWN PATH AND NOT EVERY `pkg install` LINE, and the bench's "
+            "IT TARGETS THE PACKAGE'S OWN PATH AND NOT EVERY `dpkg install` LINE, and the bench's "
             "gate is what settled that. A blanket suppression also swallowed the two REFUSAL "
             "clauses — which install a non-package and a missing file on purpose — and the gate "
             "printed `CONTROL TOO WIDE: it also moved ...`. An earlier draft suppressed only the "
@@ -13303,10 +13544,12 @@ CONTROLS: Dict[str, NegativeControl] = {
             "**IT DECLARED THE TWO LOSS LABELS AND THAT DECLARATION WENT STALE, WHICH THE CONTROL "
             "ITSELF CAUGHT.** `RECORDS LOST` is now silent on a run that lost nothing, which is "
             "the correct picture rather than a missing figure, so a browser proof cannot assert it "
-            "— the loss SEMANTICS are scored in `bench/m32-xray/probe.mjs`, which drives a reader "
+            "— the loss SEMANTICS are scored in `bench/m32-strace/probe.mjs`, which drives a "
+            "reader "
             "past its own window (256 records missed while the ring's `dropped` reads 0) and an "
-            "undersized ring (1,952 dropped). `bench/m32-xray/drive.py` reported BROKEN "
-            "DECLARATION and exited 4; `bench/m32-xray/firefox-xray.py` reported PROVED NOTHING "
+            "undersized ring (1,952 dropped). `bench/m32-strace/drive.py` reported BROKEN "
+            "DECLARATION and exited 4; `bench/m32-strace/firefox-strace.py` reported PROVED "
+            "NOTHING "
             "and exited 4. Neither was found by reading.\n"
             "WHAT MUST HOLD, and it is the informative half: EVERYTHING ELSE. The trace is still "
             "read, still paired, still drawn; the corpus still loads; the anatomy pane still "
@@ -13331,7 +13574,7 @@ CONTROLS: Dict[str, NegativeControl] = {
             "the window's own start stamp instead of having its figure withheld. Forwarded to the "
             "program as `--naive-pairing`.\n"
             "THE INVENTED FIGURE IS **ZERO**, AND THAT IS WHY THE CONTROL IS WORTH HAVING. "
-            "`bench/m32-xray/probe.mjs` measured it: the orphan is the oldest row the wrapped "
+            "`bench/m32-strace/probe.mjs` measured it: the orphan is the oldest row the wrapped "
             "window has, so `exit.t - window.start.t` is its own stamp minus itself. A `0.0 us` "
             "cell reads as a call that returned instantly; a withheld one reads as a call the "
             "window cannot account for. The probe's clause asserted a POSITIVE invented duration "
@@ -13435,6 +13678,45 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "could not tell it apart would be asserting nothing about any of them",
             failed=_INERT_FAILS,
             held=held_rest(M36_LABELS, _INERT_FAILS),
+        )},
+    ),
+    "saver-draws-nothing": NegativeControl(
+        name="saver-draws-nothing",
+        why="inert=1 on www/m38.html: `screensaver` is spawned with `--draw-nothing`, a flag it "
+            "does not have, so it answers `unknown option`, exits 2, and NO window ever takes the "
+            "saver role. A desktop with no screen saver on it and a desktop with a screen saver "
+            "that drew nothing are the same black rectangle, which is CLAUDE.md's inert frame "
+            "applied to the one window that is supposed to be blank.\n"
+            "A flag it does not have, rather than a served patch to its draw path. The program must "
+            "RUN as a process and produce no window, and refusing its own argv does exactly that: "
+            "the boundary clauses stay satisfied and the drawing clauses have nothing to read. A "
+            "patch would also have to choose between breaking `paintOps` and breaking the blank, "
+            "which are two worlds wearing one name.\n"
+            "It is a separate control from `inert` and not a second `expects` on it. Sharing the "
+            "name would couple this subset to m36's four programs, so a change to either world "
+            "would move the other's expectations with nothing saying which had moved.\n"
+            "Nine labels. What must HOLD is three groups, and each was established by running this "
+            "rather than by reasoning about it. The three `boundary` clauses, because a program "
+            "that refused a flag still got a pid and still ran under the stripped realm - that is "
+            "what separates `no saver appeared` from `there is no kernel`. The two clauses about "
+            "the DESKTOP - the shell still reserved its strip, the taskbar is still in the "
+            "document - because a control that moved those would be saying only that it had broken "
+            "the shell. And `both readings of the count were obtained`, which moved on the first "
+            "run: the page's `why` was carrying the `nothing to dismiss` skip as well as a real "
+            "reading failure, so the control could not tell `the counter cannot be read` from "
+            "`there was nothing to come down`. The page keeps those apart now, and the clause "
+            "holding here is what says the counter is still readable with no saver in sight.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("inert", "1"),),
+        expects={"m38": Expect(
+            Outcome.FAIL,
+            why="a screen saver that opened its window and drew nothing into it is the one failure "
+                "a frame count and a screenshot both report as success - the window is full-screen "
+                "and black either way - so a check that could not tell it apart would be asserting "
+                "nothing about the picture at all",
+            failed=_SAVER_DRAWS_NOTHING_FAILS,
+            held=held_rest(M38_LABELS, _SAVER_DRAWS_NOTHING_FAILS),
         )},
     ),
 }
@@ -14930,8 +15212,8 @@ _M15_PROMPT = re.compile(r"\$ $|\$\s*$")
 #: through a real terminal**, so "the old offset would have lost rows from page nine on" is an
 #: inference from the code and not a measurement.
 #:
-#: And one measurement contradicts it. The session that owns `src/doc/xray.txt` reports that at 429
-#: total doc lines the clause lost exactly three rows and at 426 it lost none — a one-line-in,
+#: And one measurement contradicts it. The session that owns `src/doc/strace.txt` reports that at
+#: 429 total doc lines the clause lost exactly three rows and at 426 it lost none — a one-line-in,
 #: one-row-out ratio. A ring lap does not produce that: at 426 the front has already dropped 26
 #: lines and the stale offset should have been losing rows there too. A fixed rendered viewport
 #: would produce it, and that is ruled out — `M15_SCREEN` reads the whole element's `textContent`,
@@ -15060,7 +15342,7 @@ _DOC_KEY_ROW = re.compile(r"^  (\S.*?)\s{2,}(\S.*)$")
 #: installed when this predicate replaced the chord-shaped one, and left at those figures because
 #: it is a comparison between two predicates over one tree rather than a count of the tree now:
 #: 214 rows below a delimiter, of which that predicate matches 24 — the key tables of
-#: `editor`, `files`, `sh`, `top`, `winopen` and `xray` — and none of the 127 rows on the 34 pages
+#: `editor`, `files`, `sh`, `top`, `winopen` and `strace` — and none of the 127 rows on the 34 pages
 #: whose first delimiter is `OPTIONS`, whose labels are flags (`-r`, `-n COUNT`, `--`,
 #: `copy FILE...`). A single space on any of those would have been dropped exactly as
 #: `editor.txt`'s `ctrl-shift-S` was, which is the defect surviving inside the half of the format
@@ -15070,11 +15352,11 @@ _DOC_KEY_ROW = re.compile(r"^  (\S.*?)\s{2,}(\S.*)$")
 #: indented two spaces and is legitimately not a row (`  man -k KEYWORD...` has one space, by the
 #: same predicate `_DOC_KEY_ROW` reads rows with). Measured on this tree: `SYNOPSIS` is on 34 of
 #: the 38 pages and sits ABOVE the first delimiter on all 34, so every one of them is outside the
-#: harvested block; the four without it — `editor`, `files`, `top`, `xray` — carry none at all.
+#: harvested block; the four without it — `editor`, `files`, `top`, `strace` — carry none at all.
 #:
 #: THE FALSE-POSITIVE COUNT IS NOT ZERO AND AN EARLIER FORM OF THIS COMMENT SAID IT WAS. Below a
 #: delimiter there are 251 indented lines and 214 parsed rows, so 37 are admitted here and declined
-#: by `_DOC_KEY_ROW`. All 37 are in `src/doc/xray.txt`, which indents its post-table prose two
+#: by `_DOC_KEY_ROW`. All 37 are in `src/doc/strace.txt`, which indents its post-table prose two
 #: spaces where the other 37 pages put it at column 0. The two causes are not split here because
 #: they are not separable by shape — see `_doc_table_rows`' refusal, which names both and counts
 #: neither. The refusal NAMES the line, which is a loud false alarm a reader
@@ -15248,7 +15530,7 @@ sys.modules.setdefault("check", sys.modules[__name__])
 from checks import (  # noqa: E402,F401  - imported for the registration side effect
     boot, syscall, m1, m2, m3, m4, m4b, m5, m4a, m7, m8, m9, m10, m11, m12, m6, m13, m14, m15,
     m16, m17, landing, m18, m19, m19a, m20, m21, m22, m23, m24, m27, m25, upload, m29, m32, m33,
-    m37, m36,
+    m37, m36, m38,
 )
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 //
 // IT IS NOT IN `/usr/bin`, AND THAT IS THE WHOLE POINT OF IT. `src/kernel/providerfs.mjs`'s
 // `USR_ENTRIES` does not list it, so nothing can run it on a fresh volume. It ships inside
-// `src/share/hello_1.0-1.deb`; a reader installs that with `pkg install`, and it then runs by name
+// `src/share/hello_1.0-1.deb`; a reader installs that with `dpkg install`, and it then runs by name
 // because the install prefix is first on PATH (`src/bin/sh.mjs`'s `defaultPath`). If it ever
 // appears in `USR_ENTRIES` this stops being a test of installing anything.
 

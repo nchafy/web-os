@@ -226,10 +226,10 @@ export function bindPalette(scheme, prefersDark = false) {
   BAND_PAPER = pal.PLATE;
   TRACK_FILL = pal.PLATE_LIT;
   /** A zombie, and a figure that contradicts itself. `src/bin/top.mjs`' zombie ink and
-   *  `src/bin/xray.mjs`' refusal ink are the same warm orange, for the same reason: it is the one
+   *  `src/bin/strace.mjs`' refusal ink are the same warm orange, for the same reason: it is the one
    *  thing in the table a reader scans for. */
   WARN_INK = pal.FAIL_INK;
-  /** A process that is parked — the amber of a thing in flight, `src/bin/xray.mjs`'
+  /** A process that is parked — the amber of a thing in flight, `src/bin/strace.mjs`'
    *  `INSIDE_INK`. */
   PARKED_INK = pal.INSIDE_INK;
   /** The observer's own row, dimmer than everything else. It is an honest row and not noise, so it
@@ -243,10 +243,10 @@ export function bindPalette(scheme, prefersDark = false) {
 bindPalette(SCHEME_DEFAULT);
 
 /** The mark for a figure that is NOT measured, and it is `src/bin/top.mjs`' and
- *  `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and a `0`
- *  reads as a measurement. `CLAUDE.md` §Known second copies carries the copies and what blocks the
- *  move: no program imports `src/libos/` statically — std arrives as `env.std` at run time — and
- *  this copy is needed at module scope, inside the frozen `WCHAN_METRICS`. */
+ *  `src/bin/strace.mjs`' mark for the same question. An empty cell reads as a broken column and a
+ *  `0` reads as a measurement. `CLAUDE.md` §Known second copies carries the copies and what blocks
+ *  the move: no program imports `src/libos/` statically — std arrives as `env.std` at run time —
+ *  and this copy is needed at module scope, inside the frozen `WCHAN_METRICS`. */
 const UNKNOWN_CELL = "—";
 
 /** `/proc/<pid>/status` publishes -1 for a process that is in no call. A named constant because the
@@ -308,7 +308,7 @@ const FD_END = Object.freeze({
  * **A row is omitted rather than guessed.** A call with no row here is drawn with its name and an
  * unknown mark where its object would be — the refusal `src/bin/top.mjs` makes for a CPU column.
  *
- * It is a narrower second copy of `src/bin/xray.mjs`' `ARG0_IS`, and the overlap is three rows.
+ * It is a narrower second copy of `src/bin/strace.mjs`' `ARG0_IS`, and the overlap is three rows.
  * `CLAUDE.md` §Known second copies carries it with the blocker: `PROGRAM_IMPORTS` in
  * `src/kernel/exec.mjs` is a one-entry allowlist, so a program may not import another program's
  * exported table, however published. This one is keyed by the calls that can park and carries two
@@ -486,7 +486,7 @@ export function pressVerb(st, xCss, yCss, down = true) {
     xCss, yCss, down,
   );
   if (seam) return seam;
-  /* `down` guards the TOGGLE and nothing else, which is `src/views/xray.mjs`'s rule here: a host
+  /* `down` guards the TOGGLE and nothing else, which is `src/views/strace.mjs`'s rule here: a host
      that delivers motion samples while a button is held would toggle the tail once per sample
      for a drag that happened to cross this button. Selecting a row on a drag is wanted. */
   if (down && WCHAN_METRICS.inTransport(xCss, yCss, st.tableW || TABLE_W)) return "pause";
@@ -509,7 +509,7 @@ export const visibleRows = (st) =>
  *
  * `resume` is separate from `changed` because resuming SAMPLES AT ONCE rather than waiting out the
  * rest of the interval -- a pause costs this reader records the ring never dropped, and paying for
- * that visibly is the honest behaviour (`src/bin/xray.mjs`' `toggleTail`).
+ * that visibly is the honest behaviour (`src/bin/strace.mjs`' `toggleTail`).
  */
 /** The verb a RELEASE asks for, which is the only thing that ends a seam drag. See
  *  `seamPressVerb` in `src/views/seams.mjs` for why the drag is sticky. */
@@ -614,7 +614,7 @@ export function parseKeyed(text) {
  *
  * It parses the served text and never a structure, because the text is the only thing a process can
  * see — which is also what makes this program evidence about the boundary rather than a view with a
- * private channel. `src/bin/xray.mjs` parses the same bytes with the same fields; the two are
+ * private channel. `src/bin/strace.mjs` parses the same bytes with the same fields; the two are
  * separate readers of one format and neither may import the other (`PROGRAM_IMPORTS`).
  */
 export function parseTrace(text) {
@@ -641,15 +641,15 @@ export function parseTrace(text) {
  *
  * This is the whole of what this program keeps between samples, and it is a map and not a history:
  * a wait channel needs one record per process — the enter of the call it is in now — so keeping
- * twenty thousand of them (`src/bin/xray.mjs`' `HISTORY_MAX`) would be holding records to answer a
- * question nobody asks of them. A map keyed by pid is bounded by the live process count.
+ * twenty thousand of them (`src/bin/strace.mjs`' `HISTORY_MAX`) would be holding records to answer
+ * a question nobody asks of them. A map keyed by pid is bounded by the live process count.
  *
  * `gapSeq` is what makes a held record refusable. `/dev/trace` serves a window: if more records
  * went past between two samples than the window holds, this reader's view of a pid has a hole in
  * it, and the newest record it holds may have been superseded by an enter it never saw. So the
  * highest `seq` at which a gap was detected is kept, and a record at or below it is NOT evidence
  * about the present. `dropped` cannot see this — the ring dropped nothing — which is the loss
- * `src/bin/xray.mjs`' census calls `missed`, one layer down.
+ * `src/bin/strace.mjs`' census calls `missed`, one layer down.
  *
  * It returns the fields a caller needs and nothing else, so the sample loop stays a walk over
  * `/proc`.
@@ -953,7 +953,7 @@ export function treeOrder(rows) {
 
 /**
  * This program's geometry and its algorithms, exported, in CSS pixels — for the reason
- * `FILES_METRICS`, `TOP_METRICS` and `XRAY_METRICS` are: a driver outside the process has to know
+ * `FILES_METRICS`, `TOP_METRICS` and `STRACE_METRICS` are: a driver outside the process has to know
  * where a row is, and a copy of these numbers is a copy that drifts.
  *
  * `rowAt` is the declared inverse of `rowTopAt` and takes the same scroll offset, so a driver that
@@ -1032,7 +1032,7 @@ export const WCHAN_METRICS = Object.freeze({
    *  `colOfX` carries the derivation, and why a column's own table cannot answer it. */
   columnOfX: (xCss, right) => colOfX(COLUMNS, right, TEXT_PX - 1, xCss, PAD),
   /**
-   * The live/paused box, and its hit test, as a declared pair. `src/bin/xray.mjs`' transport, for
+   * The live/paused box, and its hit test, as a declared pair. `src/bin/strace.mjs`' transport, for
    * its reason: a control drawn in one place and hit-tested in another is a live-looking button
    * that does nothing, which this project treats as the defect.
    */
@@ -1278,7 +1278,7 @@ export function readSample(ctx, now) {
  *
  * EVERY FIELD IS REQUIRED and there are no defaults. A missing one is a `TypeError` at the first
  * read rather than a panel drawn from `undefined`, which is the failure this shape exists to make
- * loud -- a view that silently drew a blank band is the defect `top` and `xray` both shipped once.
+ * loud -- a view that silently drew a blank band is the defect `top` and `strace` both shipped.
  *
  * The top level of this module MUST stay cheap. Every process preloads it (`PROGRAM_IMPORTS` in
  * `src/kernel/exec.mjs` requires it), and 331 KB of function bodies costs 0.16 ms per process

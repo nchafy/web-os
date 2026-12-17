@@ -1,8 +1,8 @@
 // M24's FIRST QUESTION, AND THE ONE THE WHOLE INSTALLER RESTS ON:
 // CAN A PROGRAM CREATE A FILE THE KERNEL WILL EXECUTE, AND IS THE REFUSAL REAL?
 //
-//    node bench/m24-pkg/probe.mjs
-//    node bench/m24-pkg/probe.mjs --control    # ...and the worlds that must refuse
+//    node bench/m24-dpkg/probe.mjs
+//    node bench/m24-dpkg/probe.mjs --control    # ...and the worlds that must refuse
 //
 // UNDER PLAIN NODE, because `src/fs/` is pure (CLAUDE.md) and this question is entirely the
 // filesystem's. No browser, no kernel, no SAB — so it runs in milliseconds and can be fuzzed.
@@ -79,7 +79,7 @@ function main(control) {
   add("a file that is not there is refused ENOENT", goneSaid === "ENOENT",
       `exec decision on a missing path said ${goneSaid || "nothing"}`);
 
-  /* 5. CHMOD IS THE OTHER ROUTE, for a file already written — `pkg` needs it when a payload's
+  /* 5. CHMOD IS THE OTHER ROUTE, for a file already written — `dpkg` needs it when a payload's
    *    bytes and its mode arrive separately. */
   const chmodSaid = refusal(() => vfs.chmod(ROOT, "/opt/data", X_MODE));
   const afterChmod = refusal(() => execDecision(vfs, ROOT, "/opt/data"));
@@ -120,7 +120,8 @@ if (control) {
    * refusal clauses MUST hold — that is what shows the positive run is reading the MODE and not a
    * filesystem that accepts everything. */
   const execClause = clauses.find((c) => c.tag === "the exec check accepts it");
-  const userClause = clauses.find((c) => c.tag === "a non-root user can execute the installed file");
+  const userClause = clauses.find(
+    (c) => c.tag === "a non-root user can execute the installed file");
   if (execClause.ok) {
     console.error("CONTROL FAILED: a 0o644 payload was still executable, so the positive run "
       + "proves nothing about the mode");

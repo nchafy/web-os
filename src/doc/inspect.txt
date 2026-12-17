@@ -1,6 +1,6 @@
 inspect -- the four observability windows as one window.
 
-A tab strip over syscount, debugfs, wchan and xray. It reads nothing itself and
+A tab strip over syscount, debugfs, wchan and strace. It reads nothing itself and
 draws nothing itself: each tab's bytes are read by that view's own reader and
 drawn by that view's own renderer, so a subject has exactly one definition and
 this program owns only the window, the loop and the cursor.
@@ -21,7 +21,7 @@ THE TABS
   wait channels         who is parked, in which call, and on whom, with both
                         ends of a blocking relationship joined -- `wchan`
   syscall trace         a frozen view of a growing trace history, stepped one
-                        record at a time -- `xray`
+                        record at a time -- `strace`
 
 A tab is named for the thing it observes and not for the program behind it.
 The programs keep their own names, which are the Unix ones a reader may
@@ -194,7 +194,7 @@ runs the command, which is why the commands were kept.
 
 OPTIONS
 
-  -t ID        open on a named tab: syscount, debugfs, wchan or xray.
+  -t ID        open on a named tab: syscount, debugfs, wchan or strace.
                An unknown name is refused, naming the four, rather than
                falling back to a default a reader did not ask for
   -c MS        how long an idle window stays open before it closes itself
@@ -222,7 +222,7 @@ SEE ALSO
   /usr/doc/syscount.txt   the kernel activity tab, as a command
   /usr/doc/debugfs.txt    the filesystem metadata tab
   /usr/doc/wchan.txt      the wait channels tab
-  /usr/doc/xray.txt       the syscall trace tab
+  /usr/doc/strace.txt       the syscall trace tab
   /usr/doc/top.txt        what this family refuses to show, and why
 
 This window holds no privilege any of those four lacks. It opens one window and

@@ -9,7 +9,7 @@ import { SYS_NAME, MAX_INLINE } from "../abi.mjs";
 
 /** THE WIDEST ROW THIS RENDERER CAN EMIT, as a row it actually BUILDS rather than a sum of field
  *  widths. The first attempt at this added up eight guessed widths and came out 6 bytes short per
- *  row, which `bench/m32-xray/probe.mjs` caught by constructing the string — a limit derived from
+ *  row, which `bench/m32-strace/probe.mjs` caught by constructing the string — a limit derived from
  *  it then exceeded `MAX_INLINE` by 7.3% with nothing in the kernel noticing. So the derivation is
  *  the renderer's own field list, in the renderer's own order, at each field's widest.
  *

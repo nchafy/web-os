@@ -56,7 +56,7 @@ export const SAMPLE_MS = 1000;
 /** Where the trace is. `src/kernel/devfs.mjs`' own row, and this program holds no other route to
  *  It.
  *
- *  A second copy of A path `src/bin/xray.mjs` ALSO spells, and the move is blocked for the reason
+ *  A second copy of A path `src/bin/strace.mjs` ALSO spells, and the move is blocked for the reason
  *  `CLAUDE.md` §Known second copies gives for `UNKNOWN_CELL`: The one definition belongs in
  *  `src/libos/std.mjs`, no program may import that statically (`PROGRAM_IMPORTS` in
  *  `src/kernel/exec.mjs` has one entry), and this is needed at module scope. `/usr/doc` is the
@@ -140,7 +140,7 @@ export function bindPalette(scheme, prefersDark = false) {
   HEAD_INK = pal.HEAD_INK;
   RULE = pal.RULE;
   CURSOR_FILL = pal.SELECT_PLATE;
-  /** A loss's ink, and `src/bin/top.mjs`' zombie ink and `src/bin/xray.mjs`' failed-call ink
+  /** A loss's ink, and `src/bin/top.mjs`' zombie ink and `src/bin/strace.mjs`' failed-call ink
    *  are the Same colour for the same reason: It is the one thing in the window a reader scans
    *  for, and a colour is the only way a table says that at a glance. */
   LOSS_INK = pal.FAIL_INK;
@@ -154,8 +154,8 @@ export function bindPalette(scheme, prefersDark = false) {
 bindPalette(SCHEME_DEFAULT);
 
 /** The mark for A figure that was NOT measured, and it is `src/bin/files.mjs`', `src/bin/top.mjs`'
- *  And `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and a
- *  `0` reads as a measurement. `CLAUDE.md` §Known second copies carries the copy and what blocks
+ *  And `src/bin/strace.mjs`' mark for the same question. An empty cell reads as a broken column and
+ *  a `0` reads as a measurement. `CLAUDE.md` §Known second copies carries the copy and what blocks
  *  the move; this is the fourth site and the block is unchanged — no program imports
  *  `src/libos/` statically, and this is needed at module scope by `COLUMNS`. */
 const UNKNOWN_CELL = "—";
@@ -631,8 +631,8 @@ function seamFrameOf(box, off, cols = COLUMNS) {
    * figure column where the undragged pane left it, which is the defect this view's sibling shipped
    * with (`bench/seams/probe.mjs --control track-ignores-the-seam`).
    *
-   * The resolved edge rides ON the box, which is how `src/views/xray.mjs` carries `bandH` into its
-   * own frame: a seam's `of` is handed the box and nothing else, so a stage that depends on an
+   * The resolved edge rides ON the box, which is how `src/views/strace.mjs` carries `bandH` into
+   * its own frame: a seam's `of` is handed the box and nothing else, so a stage that depends on an
    * earlier stage has to be told through it. `colHeads` rides the same way and carries the DRAWN
    * set, which the column rows resolve their divisions over: a content-sized table closes up over a
    * withheld column, so a row resolved against `COLUMNS` publishes a position the budget does not
@@ -722,13 +722,13 @@ const METER_OPS = METERS.length * (1 + SPARK_COLS + textOpCount(METER_LABEL_MAX)
   + textOpCount(16 + METERS.reduce((n, m) => n + m.label.length + 2, 0));
 
 /* ── the table's columns, as data ───────────────────────────────────────────────────────────────
- * A column is a header, a character budget and a function of a row — `top`'s and `xray`'s shape, so
- * a header cannot drift from the cell under it. It declares no position: `src/views/columns.mjs`
+ * A column is a header, a character budget and a function of a row — `top`'s and `strace`'s shape,
+ * so a header cannot drift from the cell under it. It declares no position: `src/views/columns.mjs`
  * sizes each box from its own `max` and lays them out left to right.
  *
  * `max` is in characters and is what `SYSCOUNT_METRICS.cellFits` prices the grid against; the
  * renderer does not clip, so a cell longer than its room overruns its neighbour in silence
- * (`src/bin/xray.mjs`' `clipTo` carries the measurement behind that). It is also the box's width,
+ * (`src/bin/strace.mjs`' `clipTo` carries the measurement behind that). It is also the box's width,
  * so a `max` wider than the widest cell is paper a reader scans across.
  *
  * `TIMED` is NOT A spare column. It is how many of `CALLS` had a measurable duration, so it is the
@@ -953,7 +953,7 @@ export const SORTS = Object.freeze([
 const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 1;
 /** The most rows the pane will draw, so the op budget is bounded by a constant and not by the
  *  Process count. A pane that drew one op per live process would put the table's own ops at the
- *  mercy of how many processes the desktop happens to have — which is `src/bin/xray.mjs`'
+ *  mercy of how many processes the desktop happens to have — which is `src/bin/strace.mjs`'
  *  `TICK_OPS_MAX` incident, where the step list went blank because the ticks were unbounded. */
 const PANE_ROWS_CAP = 24;
 /**
@@ -1343,7 +1343,7 @@ export function applyVerb(st, verb) {
  *
  * It parses the served text and never A structure, because the text is the only thing a process can
  * see — which is also what makes this program evidence about the boundary rather than a view with a
- * private channel. `src/bin/xray.mjs` parses the same bytes with the same six lines, and the copy
+ * private channel. `src/bin/strace.mjs` parses the same bytes with the same six lines, and the copy
  * is forced by the same allowlist: A shared parser would have to live somewhere both programs may
  * import. Since 446 that place exists -- a view module -- and this copy is left standing until the
  * two programs are unified rather than closed as a side effect of the directory appearing.
@@ -1394,9 +1394,9 @@ const newTally = () => ({ calls: 0, fails: 0, timed: 0, untimed: 0, latMs: 0, ma
  * It holds a tally per syscall NAME and an open-enter map, and nothing else — no record history. A
  * window left open for an hour therefore costs memory bounded by the ABI's syscall table and the
  * live process count, where keeping records would grow without bound inside a process whose whole
- * premise is that it holds only integers (constraint 15). `src/bin/xray.mjs` keeps records because
- * it must — a reader steps through them — and pays `HISTORY_MAX` for it; this program needs the
- * sums, so it keeps the sums.
+ * premise is that it holds only integers (constraint 15). `src/bin/strace.mjs` keeps records
+ * because it must — a reader steps through them — and pays `HISTORY_MAX` for it; this program needs
+ * the sums, so it keeps the sums.
  *
  * **the join is `seq` and nothing else.** It is monotonic and survives the ring's wrap
  * (`src/kernel/trace.mjs`), so "new" is exactly `seq > seenSeq` — no timestamps, no content
@@ -1511,7 +1511,7 @@ export function makeCounter({
       seenSeq = rows[rows.length - 1].seq;
       /* The naive world's basis, and it is the oldest record of the reading rather than of the
        * History: That is what a reader writes first, and it is the figure
-     * `bench/m32-xray/probe.mjs`
+     * `bench/m32-strace/probe.mjs`
        * measured as producing `0.0 us` for a record at the window's edge. Computed here so the
        * control's arithmetic is in one place and cannot drift from the honest branch beside it. */
       const t0 = fresh.length ? fresh[0].t : 0;
@@ -1679,7 +1679,7 @@ export function parkedSince(open, newestT, pid, nr) {
 
 /**
  * This program's geometry and its arithmetic, exported, in CSS pixels — for the reason
- * `FILES_METRICS`, `TOP_METRICS` and `XRAY_METRICS` are: A driver outside the process has to know
+ * `FILES_METRICS`, `TOP_METRICS` and `STRACE_METRICS` are: A driver outside the process has to know
  * where a row is, and a copy of these numbers is a copy that drifts.
  *
  * `makeCounter`, `parseTrace`, `parkedSince`, `fmtUs` and `fmtPct` are here because A clause MUST
@@ -1738,7 +1738,7 @@ export const SYSCOUNT_METRICS = Object.freeze({
    *  drawing and every geometry above read this one answer. */
   /* The FOURTH position is reserved and ignored, and the drawn column set is the FIFTH. The three
      views' fourth arguments already mean three different things -- `wchan`'s is the rows it drew
-     and `xray`'s is which band is drawn -- and `bench/seams/probe.mjs` drives all three from one
+     and `strace`'s is which band is drawn -- and `bench/seams/probe.mjs` drives all three from one
      loop by passing a fourth that two of them ignore. Taking that position for `cols` made the
      probe hand this view the number 10 as a column table, which threw `cols.map is not a
      function` from inside the frame. */
@@ -1789,8 +1789,8 @@ export function statusOf(env, pid) {
     /* The call this process is parked in, or -1. `src/kernel/procfs.mjs` publishes it precisely
      * Because `state` is `running` for everything that is not a zombie, so without it "blocked in
      * `read`" is indistinguishable from "has not exited". `src/bin/ps.mjs` derives its `S`/`R`
-     * column from it and `src/bin/xray.mjs` prints the number; this is the first reader to resolve
-     * the number to a NAME, which `SYS_NAME` does and no table here. */
+     * column from it and `src/bin/strace.mjs` prints the number; this is the first reader to
+     * resolve the number to a NAME, which `SYS_NAME` does and no table here. */
     syscall: Number(st.syscall ?? -1),
   };
 }
@@ -1810,7 +1810,7 @@ export function statusOf(env, pid) {
    * The order is NOT arbitrary. The walk is one read per live process and the trace is one read
    * full stop, so reading `/proc` first would put this program's own calls into the window it is
    * about to ask for — making the observer the largest thing in its own table. It is
-   * `src/bin/xray.mjs`' ordering and its reason.
+   * `src/bin/strace.mjs`' ordering and its reason.
    *
    * `spent` is counted and NOT estimated. Each `std.readFileText` is an open, at least one read and
    * A close, so three is its floor and the figure is labelled one in the man page rather than
@@ -2146,7 +2146,7 @@ export function render(state) {
     const y = HEAD_H + n * ROW_H + TEXT_DY;
     /* The NAME comes out of `SYS_NAME` and NOT out of A table here, which is what makes this the
      * First view in the system to say which call a process is parked in: `src/bin/ps.mjs` derives
-     * an `S`/`R` letter from the same field and `src/bin/xray.mjs` prints the bare number. A
+     * an `S`/`R` letter from the same field and `src/bin/strace.mjs` prints the bare number. A
      * number with no name attached is the unknown mark, not a guess — `nr` is a u16 and the
      * table has 65 rows, so a number outside it is a record this program cannot read. */
     const call = SYS_NAME[r.syscall] || UNKNOWN_CELL;
@@ -2230,7 +2230,7 @@ export function render(state) {
        measured zero draws a hairline along the bottom -- idle is a reading. Anything above zero
        draws at least a hairline and never more than the track, because a ring holding 5,257 of
        524,288 is 1.0% of the band and rounds to nothing: a column that vanished there would say
-       the ring was EMPTY, which is the reading `src/views/xray.mjs`' census is built to refuse.
+       the ring was EMPTY, which is the reading `src/views/strace.mjs`' census is built to refuse.
        The series is read from its TAIL. A window open for ten seconds draws ten columns against
        the right edge and leaves the rest of the track empty, rather than stretching ten readings
        across a minute's worth of axis -- which would be a graph of a history that does not

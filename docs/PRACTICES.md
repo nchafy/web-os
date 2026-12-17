@@ -463,7 +463,7 @@ M32's `--negative naive-pairing` had stopped failing altogether. Widening `TRACE
 256 to 693 removed the orphan exit the control needed, so the clause it moves became true for a
 reason other than the one it names — and the run reported *it HELD under this control* rather than
 going red. Nothing had provoked anything, and the assertion was satisfied by the absence. The fix is
-the other half: a declared flag that makes the subject exist on demand, `xray --window N`, plus
+the other half: a declared flag that makes the subject exist on demand, `strace --window N`, plus
 `theReadingWasNarrowedOnPurpose`, a clause that refuses to let the flag quietly do nothing.
 
 So the three directions are distinct and no single-clause rule reaches all of them: a control that
@@ -557,9 +557,9 @@ deleted from `CLAUDE.md` outright, taking the table from 86 rows to 85 — the p
 `READ_CONCURRENCY`, `READ_ATTEMPTS`, `RETRY_BASE_MS`, `readRetrying` and `PROBE.UNREACHABLE`, with
 constraints 350 and 357; both `bench/m3-provider` invocations from §Running it; the `--negative
 no-census` and `--negative naive-pairing` commands, one of them D7's own control; the P14 paragraph
-above with its `$3` test and its 86-driver figure; the `xray.mjs` entry in the file map; and **M32's
-entire status row**. Every one of them had entered `main` *after* the branch point, so the original
-base could not see their absence — there was nothing there to go missing from.
+above with its `$3` test and its 86-driver figure; the `strace.mjs` entry in the file map; and
+**M32's entire status row**. Every one of them had entered `main` *after* the branch point, so the
+original base could not see their absence — there was nothing there to go missing from.
 
 **The first external audit also under-reported, for a different reason, and that is the second
 instance.** It ran against the merge-base and found two of the six, because it read its own `MOVED`
@@ -627,9 +627,9 @@ lowercasing `OPFS`. Two were in `MILESTONES.md`, which quoted two verdicts the x
 > control {name}: BROKEN DECLARATION
 > PROVED NOTHING
 
-`bench/m32-xray/drive.py` prints the first and both rigs print the second, so lowercasing them left
-the document quoting output no reader could see and no `grep` over the probes could find. That is
-constraint 380's own subject, committed in the week 380 was written, by a reader who had read it.
+`bench/m32-strace/drive.py` prints the first and both rigs print the second, so lowercasing them
+left the document quoting output no reader could see and no `grep` over the probes could find. That
+is constraint 380's own subject, committed in the week 380 was written, by a reader who had read it.
 **The sweep is the finding and not the five lines** — the one reader most primed for the rule still
 broke it, which is the strongest evidence available that it is not obvious. 380's first clause says
 a string a *program* draws; a document quoting a program's output is the same interface read from
@@ -909,11 +909,47 @@ verdict match a reading of that contract rather than a guess about it.
 
 **Added:** 2026-12-16.
 
+## P25 — A helper that answers a duration must not be read as a boolean
+
+Where a helper answers a measurement with a sentinel for failure, a caller MUST test the sentinel
+explicitly. `if (await helper(...))` MUST NOT be written against one, and a clause MUST NOT compare
+its result with `=== true`.
+
+**Why:** measured 2026-12-16, on `www/m38.html`. `until` in `www/pagekernel.mjs` returns the elapsed
+milliseconds its predicate took, or `-1` if the budget ran out — so a naive reading is wrong in
+both directions at once. `-1` is truthy, so `if (appeared)` ran the drawing wait over a window
+that never came; and a predicate that held on the first poll answers `0`, which is falsy, so the
+same test fails over the fastest possible success. Both bit one page in one afternoon. The second was the
+instructive one: `gone === true` scored a dismissal that had really happened as a failure, while a
+`gone ? 'came down' : 'stayed up'` one line above printed `came down` — the log and the clause
+disagreed, from the same variable, because one read it as a number and the other as a flag. A
+`held(elapsed)` predicate is the fix and it belongs at the call site, since `until`'s own return is
+the more useful of the two: a caller that wants the duration can have it.
+`www/m36.html` carries the same `if (appeared)` shape and is not this change's to fix.
+
+**Stale when:** `until` answers a boolean, or a tuple whose first field is one — then there is no
+sentinel to mistake and the rule has nothing left to protect.
+
+**Added:** 2026-12-16.
+
 ## Retired
 
 None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.
 
 ## Reviews
+
+**2026-12-16, at M38's completion.** All 24 `Stale when:` conditions were checked against the tree.
+**Nothing was deleted; nothing had come true.** Four are worth naming, because each was close
+enough to be worth looking at: P3 still holds — `scripts/check.py` takes per-control `Expect(failed=,
+held=)`, and M38's own control declares ten labels through it. P6 holds and was exercised:
+`scripts/bidi.py` still drives Firefox with trusted input, which is what
+`bench/m38-screensaver/firefox-saver.py` rests on. P13 holds — the suite still serves the live tree,
+so the rule against editing during a run still bites, and this change's gates were run with the tree
+frozen for that reason. P22 holds: `scripts/serve.py` still names a server only when asked.
+
+**One rule was added rather than retired: P25**, on a helper that answers a duration being read as a
+boolean. Its incident is this milestone's own page, which got it wrong in both directions in one
+afternoon.
 
 **2026-12-03, at M25's completion.** All twelve `Stale when:` conditions were checked against the
 tree. Nothing was deleted; nothing had come true. Three worth naming:

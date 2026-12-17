@@ -20,7 +20,7 @@
 //   would put a call that may still fail into the denominator of `FAIL%`. In flight is its own
 //   column.
 //
-//   The open map is keyed by pid alone, which is a deliberate difference from `src/bin/xray.mjs`'
+//   The open map is keyed by pid alone, which is a deliberate difference from `src/bin/strace.mjs`'
 //   `(pid, nr)` join and is strictly more diagnostic. Both rest on the same fact — a process is
 //   parked in the one call it issued (`src/libos/syscall.mjs`) — but a pid-keyed map can see a lost
 //   exit, because a second enter for a pid that already has one open is evidence that the first
@@ -57,7 +57,7 @@
 //                             `overwritten` and the `sampled` meter omits this reader's own
 //                             `missed`, which is D7's own control.
 //
-// Keys are in `/usr/doc/syscount.txt`, for the reason `top`'s and `xray`'s are: a legend that can
+// Keys are in `/usr/doc/syscount.txt`, for the reason `top`'s and `strace`'s are: a legend that can
 // only be written in the space left over is a legend that will be wrong.
 //
 // The contract this program is written against is in src/bin/true.mjs.
@@ -90,8 +90,8 @@ export function run(env) {
   const std = env.std;
   /* The long OPTIONS come off argv before `getopt`, which knows single letters only — a long option
    * Reaching it is refused as an unknown `-`. `src/bin/top.mjs`, `src/bin/files.mjs` and
-   * `src/bin/xray.mjs` strip theirs the same way; `src/bin/term.mjs` is where the convention comes
-   * from. */
+   * `src/bin/strace.mjs` strip theirs the same way; `src/bin/term.mjs` is where the convention
+   * comes from. */
   let naiveLatency = false;
   let zeroUntimed = false;
   let pairByNr = false;

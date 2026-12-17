@@ -172,7 +172,7 @@ is sized to cost a known number of calls rather than however many a naive split 
 A program's numbers are unreachable from outside unless the program exports them. Two patterns in
 use:
 
-- **A frozen metrics object.** `FILES_METRICS` and `XRAY_METRICS` carry the geometry and the
+- **A frozen metrics object.** `FILES_METRICS` and `STRACE_METRICS` carry the geometry and the
   arithmetic a driver needs, so a probe asks rather than restating a figure.
 - **Exported pure functions.** The decision a loop makes — which cell a point is in, whether a hold
   is a drag, what one key press asked for — is a total function over its inputs and lives beside the

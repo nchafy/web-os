@@ -1,4 +1,4 @@
-// `xray`: a FROZEN SNAPSHOT of the running system, stepped through one syscall record at a time.
+// `strace`: a FROZEN SNAPSHOT of the running system, stepped through one syscall record at a time.
 //
 // A userland client of `/dev/trace` and `/proc` with no privilege of its own — `open`/`read`/
 // `close`, the same files `cat` reads. That is the point of it being a program rather than a page:
@@ -7,9 +7,9 @@
 // can be handed whatever the host chooses.
 //
 // **WHAT IT SHOWS, WHY IT IS A SNAPSHOT AND NOT A TAIL, AND WHAT EACH COLUMN MEANS IS IN THE MAN
-// PAGE**, at `/usr/doc/xray.txt` (`std.docPathFor`). It lived in this header until the owner moved
-// it, for `top`'s reason: *"remove the comment about what top is. if anything, that should all be
-// in a man page."*
+// PAGE**, at `/usr/doc/strace.txt` (`std.docPathFor`). It lived in this header until the owner
+// moved it, for `top`'s reason: *"remove the comment about what top is. if anything, that should
+// all be in a man page."*
 //
 // What stays here is what a reader of the CODE needs, beside the code that needs it. Three facts
 // are load-bearing and are commented where they bite rather than summarised here:
@@ -32,27 +32,27 @@
 //
 // USAGE
 //
-//   xray [-c MS]            MS is how long an idle window stays open
-//   xray --pid N            open with the step list filtered to pid N
-//   xray --naive-pairing    A NEGATIVE CONTROL AND NOTHING ELSE: an exit whose enter was lost is
+//   strace [-c MS]            MS is how long an idle window stays open
+//   strace --pid N            open with the step list filtered to pid N
+//   strace --naive-pairing    A NEGATIVE CONTROL AND NOTHING ELSE: an exit whose enter was lost is
 //                           dated from the window's start instead of having its figure withheld,
 //                           which draws it as a 0.0 us call. Measured as the naive reading's real
-//                           output in `bench/m32-xray/probe.mjs`.
-//   xray --paused           open with the live tail STOPPED. The history is captured once and does
+//                           output in `bench/m32-strace/probe.mjs`.
+//   strace --paused           open with the live tail STOPPED. History is captured once and does
 //                           not grow until a reader presses space or the button on the title row.
-//   xray --window N         A NEGATIVE CONTROL AND NOTHING ELSE: keep only the newest N records of
+//   strace --window N         A NEGATIVE CONTROL AND NOTHING ELSE: keep the newest N records of
 //                           each reading, so this reader sits at a window's EDGE on demand. It is
 //                           the only way to get there: a process cannot ask `/dev/trace` for a
 //                           narrower limit. Widening the real window to 693 records (352) made
 //                           every orphan clause depend on how busy the desktop happened to be, and
 //                           `--negative naive-pairing` reported proving nothing over a tree it had
 //                           correctly altered. N must be 2 or more.
-//   xray --no-census        A NEGATIVE CONTROL AND NOTHING ELSE: the census omits `dropped` and
+//   strace --no-census        A NEGATIVE CONTROL AND NOTHING ELSE: the census omits `dropped` and
 //                           `missed`, which is D7's own control — "a trace view that silently drops
 //                           records shows a clean picture of a broken system"
 //                           (`MILESTONES.md` §D7).
 //
-// KEYS are in `/usr/doc/xray.txt` (`std.docPathFor`), for the reason `top`'s are: a legend that
+// KEYS are in `/usr/doc/strace.txt` (`std.docPathFor`), for the reason `top`'s are: a legend that
 // can only be written in the space left over is a legend that will be wrong.
 //
 // The contract this program is written against is in src/bin/true.mjs.
@@ -77,7 +77,7 @@ import {
   LESSON_LINES, NAME, PAD,
   PLAIN_BAND_H, POLL_MS, ROWS_WANTED, ROW_H,
   STEPS_TOP, TABLE_W, TEXT_PX, TRACE_PATH,
-  XRAY_METRICS, applyVerb, maxScrollFor, monoFit, pairCalls,
+  STRACE_METRICS, applyVerb, maxScrollFor, monoFit, pairCalls,
   pressVerb, procListAt, verbOf,
   parseKeyed, parseTrace, readLessons, render,
   readAnatomy as viewReadAnatomy,
@@ -85,7 +85,7 @@ import {
   visibleIn,
   stateAt, wrap,
   bindPalette,
-} from "/src/views/xray.mjs";
+} from "/src/views/strace.mjs";
 
 export function run(env) {
   const std = env.std;
@@ -327,7 +327,7 @@ export function run(env) {
 
   /** THE ROWS THE STEP LIST SHOWS, as indices into `records`: every record, or one process's under
    *  `--pid` or the drill-down. */
-  /* The filter is `visibleIn` in `src/views/xray.mjs`: `capture` needs the same answer about the
+  /* The filter is `visibleIn` in `src/views/strace.mjs`: `capture` needs the same answer about the
    * history it is producing, and two copies would be two answers to which row the cursor is on. */
   const visible = () => visibleIn(records, { mode, intoPid, filterPid });
 
@@ -344,17 +344,17 @@ export function run(env) {
    *  reader has dragged. The offsets ride along for `src/bin/inspect.mjs`'s reason: a divider drawn
    *  where the default was while the hairline sits where the pointer left it is two answers to one
    *  boundary. */
-  const bandTop = () => XRAY_METRICS.bottomTopFor(viewH, bandH, seam.seamOffset);
+  const bandTop = () => STRACE_METRICS.bottomTopFor(viewH, bandH, seam.seamOffset);
   /** The band the rows must clear, which is the drawn one and not the declared one -- the distance
    *  the divider moved from its default, through the clamped answer twice. `inspect`'s `relayout`
    *  carries why it is not the raw offset. */
   const drawnBandH = () => bandH
-    + (XRAY_METRICS.bottomTopFor(viewH, bandH, {}) - bandTop());
+    + (STRACE_METRICS.bottomTopFor(viewH, bandH, {}) - bandTop());
 
   const setScroll = (v) => {
     scroll = v;
     account.scrollCss = scroll;
-    account.firstRow = XRAY_METRICS.firstRowAt(scroll);
+    account.firstRow = STRACE_METRICS.firstRowAt(scroll);
   };
 
   const setLessonScroll = (v) => {
@@ -366,7 +366,7 @@ export function run(env) {
     tableW = Math.max(wCss, TABLE_W);
     viewH = hCss;
     S = dpr;
-    maxRows = XRAY_METRICS.maxRows(hCss, drawnBandH());
+    maxRows = STRACE_METRICS.maxRows(hCss, drawnBandH());
     account.maxRows = maxRows;
     setScroll(clamp(scroll));
   };
@@ -395,7 +395,7 @@ export function run(env) {
    * a kernel structure — the corpus does, beside the prose that explains it. */
   let anatomy = { path: "", lines: [], errno: 0 };
 
-  /* The reading is `readAnatomy` in `src/views/xray.mjs`. The record and the lesson are resolved
+  /* The reading is `readAnatomy` in `src/views/strace.mjs`. The record and the lesson are resolved
    * here, so the view is handed values and never a closure over this window's cursor. */
   const anatomyCtx = { env, std, account, mode, intoPid, anatomy };
   const readAnatomy = () => {
@@ -498,7 +498,7 @@ export function run(env) {
    * comment's claim. Each `std.readFileText` is an open, at least one read and a close, so THREE is
    * its floor — the number is labelled a floor in the doc rather than dressed as exact.
    */
-  /* The reading is `capture` in `src/views/xray.mjs`. It returns WHERE the cursor should go and
+  /* The reading is `capture` in `src/views/strace.mjs`. It returns WHERE the cursor should go and
    * this applies it: a second window over the same readings keeps its own viewport. `publish` and
    * `readAnatomy` stay here too -- the first writes this window's account fields. */
   const captureCtx = {
@@ -545,7 +545,7 @@ export function run(env) {
 
   /* ── THE PAINT ─────────────────────────────────────────────────────────────────────────────── */
 
-  /* The drawing is `render` in `src/views/xray.mjs`: a total function of the
+  /* The drawing is `render` in `src/views/strace.mjs`: a total function of the
    * record below that performs no syscall. This is the ONE place a window fd meets it,
    * which is what lets the unified window draw the same picture into a window of its own.
    */
@@ -612,7 +612,7 @@ export function run(env) {
     }
     /* **THE HISTORY IS TOPPED UP ON A TIMER AND THE CURSOR IS NOT TOUCHED.** This is the only
      * thing here that spends syscalls without a reader asking, and it is what makes "scroll
-     * through all the steps, including the ones since opening xray" possible at all: the ring
+     * through all the steps, including the ones since opening strace" possible at all: the ring
      * renders 256 records and anything nobody collected is gone.
      *
      * IT REPAINTS, because the timeline's extent and the step count changed — and a repaint costs
