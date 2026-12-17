@@ -769,20 +769,20 @@ function runClauses({
      * The renderer does not clip a text run — `DLT_ELLIPSIS` is declared in the ABI and not
      * implemented (`src/bin/xray.mjs`'s `clipTo` carries the measurement) — so an overlap is two
      * figures drawn over each other and a reader who can read neither. */
-    const right = M.tableRightFor(M.GRID_W);
     const size = M.TEXT_PX - 1;
-    const spans = M.COLUMNS.map((c) => {
-      const w = c.max * size * MONO_ADVANCE_PER_PX;
-      const at = M.colX(c, right);
-      return { head: c.head, lo: c.right ? at - w : at, hi: c.right ? at : at + w };
-    }).sort((a, b) => a.lo - b.lo);
+    /* Read off the published BUDGET's own `at`, because a column declares no position: its box is a
+       prefix sum over the table, so only a resolution says where a glyph is. Priced at `max` and
+       not at `chars`, which is the budget already fitted into the box and so cannot overlap. */
+    const spans = M.colBudgetFor(M.GRID_W, 560, {}).map((c) => ({
+      head: c.head, lo: c.at, hi: c.at + c.max * size * MONO_ADVANCE_PER_PX,
+    })).sort((a, b) => a.lo - b.lo);
     const clashes = spans.filter((s, i) => i > 0 && s.lo < spans[i - 1].hi);
     const gaps = spans.slice(1).map((s, i) => s.lo - spans[i].hi);
     ok("no two columns overlap at their declared widest, at the design width",
       clashes.length === 0,
       clashes.length
         ? clashes.map((s) => `${s.head} starts at ${s.lo.toFixed(1)}`).join(", ")
-        : `${spans.length} columns over ${right} CSS px; tightest gap `
+        : `${spans.length} columns over ${M.tableRightFor(M.GRID_W)} CSS px; tightest gap `
           + `${Math.min(...gaps).toFixed(2)} CSS px`);
 
     /* And `rowAt` is the declared inverse of `rowTopAt`, at a scroll offset that is not zero —

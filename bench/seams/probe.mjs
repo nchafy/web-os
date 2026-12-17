@@ -492,7 +492,12 @@ function collisionsIn(ops) {
   return { marks: marks.length, texts: texts.length, bad };
 }
 
-async function wiringClauses(swap) {
+/* `S` is the seams module the clauses read, and it is a parameter for the same reason
+   `runClauses` takes one: a control that patches `src/views/seams.mjs` patches the thing these
+   clauses measure too, and a wiring clause resolved against the unpatched global would be reading
+   a module the control did not break -- attached to nothing, in `CLAUDE.md` §Verification's
+   species. A control over a VIEW passes `swap` and leaves `S` alone. */
+async function wiringClauses(swap, S = SEAMS) {
   const out = [];
   const clause = (name, pass, detail) => out.push({ name, pass: Boolean(pass), detail });
   const put = swap || {};
@@ -522,6 +527,28 @@ async function wiringClauses(swap) {
     clause(`${v.id} publishes a seam frame`,
       Array.isArray(frame) && frame.length >= 1 && frame.every((r) => Number.isFinite(r.pos)),
       JSON.stringify((frame || []).map((r) => [r.id, r.pos])));
+
+    /* ...and a column boundary is marked by its hairline ALONE. A section divider's grip is three
+     * 10 px ticks reaching across the line, which is right in a 40 px floor and wrong in a header
+     * gutter: the gutter is two characters of the table's own text, so a tick spans most of it and
+     * reads as an underscore between two column names. Asserted on the ops the view would DRAW and
+     * not on the flag, because the flag is a declaration and the rectangles are what a reader sees;
+     * `grip-on-a-column-boundary` is the world where the declaration is reversed.
+     *
+     * The section seams keep theirs, which is the half that makes this a shape and not a removal:
+     * the two kinds of divider are told apart by what they divide and not by the view they are in,
+     * so each frame is partitioned here rather than filtered. */
+    const cols = (frame || []).filter((r) => String(r.id).startsWith("col:"));
+    const sections = (frame || []).filter((r) => !String(r.id).startsWith("col:"));
+    const marksFor = (rows) => S.seamOps(rows, { w: W, h: H }, (n) => Math.round(n), null).length;
+    clause(`${v.id} marks a column boundary with its hairline and nothing else`,
+      cols.length >= 1 && marksFor(cols) === cols.length,
+      `${marksFor(cols)} rectangle(s) for ${cols.length} column boundar(ies); a grip here is `
+      + `${S.GRIP_MARKS} ticks of ${S.GRIP_LEN} px in a gutter two characters wide`);
+    clause(`...and ${v.id} keeps the grip on the dividers that have room for one`,
+      sections.length >= 1 && marksFor(sections) === sections.length * S.SEAM_OPS_EACH,
+      `${marksFor(sections)} rectangle(s) for ${sections.length} section divider(s), wanted `
+      + `${sections.length * S.SEAM_OPS_EACH}; a divider over a ${S.SEAM_FLOOR} px floor has room`);
     /* ...and the mark a reader is shown does not sit on the words it divides. The owner's report:
      * *"the icon signifying this is draggable is interfering with the column names"*. A column
      * boundary divides a band that is full of text, so a mark centred in that band crosses every
@@ -610,15 +637,26 @@ async function wiringClauses(swap) {
   const xr = put.xray || await import("/src/views/xray.mjs");
   const XM = xr.XRAY_METRICS;
   const DX = -150;
+  /* A WIDER box than the rest of this file's, and the reason is the content-sized table: the trace
+   * table's columns are sized from their own widest cells, so `SEAM_PANE.lo` is the content's own
+   * width and at 900 px the table is already resting on it. The pane seam cannot move left at all
+   * there, so `rest` and `drag` are the same five numbers and all four clauses pass over a lever
+   * that moved nothing -- the inert species of `CLAUDE.md` §Verification. The guard clause below is
+   * what refuses that world rather than reading it as agreement. */
+  const WX = 1280;
   const at = (off) => ({
-    right: XM.tableRightFor(W, off),
-    track: XM.trackWidthFor(W, off),
-    transport: XM.transportBoxFor(W, off).x,
-    thumb: XM.xOfStep(99, 100, W, off),
-    pane: XM.paneLeftFor(W, off),
+    right: XM.tableRightFor(WX, off),
+    track: XM.trackWidthFor(WX, off),
+    transport: XM.transportBoxFor(WX, off).x,
+    thumb: XM.xOfStep(99, 100, WX, off),
+    pane: XM.paneLeftFor(WX, off),
   });
   const rest = at({});
   const drag = at({ pane: DX });
+  clause("the trace view's pane seam really moves at the width these clauses are asked at",
+    drag.pane - rest.pane === DX,
+    `pane ${rest.pane} -> ${drag.pane} (moved ${drag.pane - rest.pane}, wanted ${DX}); a clamped `
+    + "drag makes every clause below agree in both worlds");
   for (const k of ["right", "track", "transport", "thumb"]) {
     /* The thumb at the LAST step is the one that lands on the track's right edge, so it moves by
      * the whole displacement; a thumb mid-track would move by a fraction and agree with a geometry
@@ -628,7 +666,7 @@ async function wiringClauses(swap) {
       `${k} ${rest[k]} -> ${drag[k]} (moved ${drag[k] - rest[k]}, wanted ${DX})`);
   }
   clause("...and the track still stops short of the pane it was narrowed by",
-    drag.track + SEAMS.SEAM_W <= drag.pane && rest.track + SEAMS.SEAM_W <= rest.pane,
+    drag.track + S.SEAM_W <= drag.pane && rest.track + S.SEAM_W <= rest.pane,
     `track ${drag.track} against pane at ${drag.pane}; a track running under the pane is the `
     + "timeline drawn through the process list");
   /* The band a press is tested against must be the band that is DRAWN. A view handed no `bandH`
@@ -674,9 +712,9 @@ async function wiringClauses(swap) {
       if (!hit || drawn !== hit.pos) {
         teleported.push(`${rows} rows: drawn ${drawn}, grabbable ${hit && hit.pos}`);
       }
-      if (SEAMS.seamAt(frame, W / 2, drawn) !== "band") {
+      if (S.seamAt(frame, W / 2, drawn) !== "band") {
         refused.push(`${rows} rows: a press at the band's own top (${drawn}) answered `
-          + `${JSON.stringify(SEAMS.seamAt(frame, W / 2, drawn))}`);
+          + `${JSON.stringify(S.seamAt(frame, W / 2, drawn))}`);
       }
     }
     clause("wchan's band is drawn exactly where its seam is, at every list length",
@@ -1027,56 +1065,33 @@ const CONTROLS = [
     ],
   },
   {
-    name: "mark-across-the-heads",
-    /* The three views as they SHIPPED: a band with no gutter declared, so the mark is drawn over
-       the whole of it. A VIEW's declaration and not the module's arithmetic, because that is where
-       the fact lives -- `src/views/seams.mjs` cannot know where a band's words are, and a control
-       patching the module would be asserting that `seamOps` reads a field the base run already
-       proves it reads. Three swaps and not one: each view declares its own band, so a control over
-       one would leave the other two correct and score a two-thirds-fixed tree as the broken one. */
-    swap: {
-      syscount: await patchedView(
-        "syscount",
-        "  COLHEAD_Y - 3, RULE_Y + 1, COLHEAD_Y + TEXT_PX - 1, RULE_Y + 1,",
-        "  COLHEAD_Y - 3, RULE_Y + 1,",
-      ),
-      wchan: await patchedView(
-        "wchan",
-        "  COLHEAD_Y - 3, ROWS_TOP - 1, COLHEAD_Y + TEXT_PX - 1, ROWS_TOP - 1,",
-        "  COLHEAD_Y - 3, ROWS_TOP - 1,",
-      ),
-      xray: await patchedView(
-        "xray",
-        "  COLHEAD_Y - 3, STEPS_TOP - 1, COLHEAD_Y + TEXT_PX - 1, STEPS_TOP - 1,",
-        "  COLHEAD_Y - 3, STEPS_TOP - 1,",
-      ),
-    },
-    why: "a column boundary's mark is drawn over the whole head band, so the hairline and the "
-      + "grip's three ticks cross the names the boundary divides -- the defect as it was reported: "
-      + "\"the icon signifying this is draggable is interfering with the column names\". Nothing "
-      + "raises, every geometry is correct, and the boundary is grabbable exactly where it is now.",
-    /* TWO clauses and not three, and the one that left is the measurement. Dropping the gutter
-       changes nothing a press, a drag or a release can see -- `from` and `to` are untouched -- so
-       every wiring clause in all three views holds; a control that moved them too would be breaking
-       the band rather than the mark. What changed is that SYSCOUNT no longer has a collision for
-       the gutter to be hiding. The mark is the hairline plus three ticks, `GRIP_LEN` wide and
-       centred on the boundary, so it crosses a head only where the boundary is inside or within
-       5 px of one -- and under the gutter-midpoint rule in `src/views/columns.mjs` every syscount
-       boundary now sits in a real gap between two heads. Measured at the 900 px fixture, with the
-       band un-guttered so the vertical test cannot be what holds: ticks at 128-138 against `CALL`
-       ending 34.53 and `CALLS` beginning 158.84, 247-257 against 242 and 262.83, 298-308 against
-       296 and 330.20, 375-385 against 370 and 397.57, 523-533 against 514 and 548.84 -- and the
-       two right-aligned pairs touching at exactly 0.00, 192-202 against `CALLS` ending 192.00 and
-       444-454 against `us/CALL` ending 444.00, which `overlapOf` scores as no pixel shared because
-       it is none. Before that rule the boundary was AT the next head's first glyph, which is the
-       18-rectangles-over-six-heads reading `src/views/syscount.mjs`'s `COL_BAND` cites. So the
-       gutter is still load-bearing in wchan and xray, where a declared cell genuinely abuts its
-       neighbour's and the boundary has nowhere clear to go, and in syscount it is now the second
-       of two defences rather than the only one. Re-declaring the third clause would score a world
-       this patch cannot reach. */
+    name: "grip-on-a-column-boundary",
+    /* The grip put back on a column boundary, which is how the three views shipped. A module patch
+       and not a view's, because `grip: false` is a property of a column BOUNDARY and is declared
+       once, in `src/views/columns.mjs`; the views declare only where their band is. */
+    mod: await patched([
+      "    if (s.grip === false) continue;",
+      "    void s.grip;",
+    ]),
+    why: "a column boundary carrying a grip. The marks reach ACROSS the seam -- `GRIP_LEN` wide "
+      + "and centred on the line -- so each is a 10 px horizontal tick in a header gutter a few "
+      + "pixels deep, which is an underscore between two column names. The owner reported it "
+      + "twice: first as \"the icon signifying this is draggable is interfering with the column "
+      + "names\", "
+      + "then, after the band gained its gutter, as marks that \"read as typos\". Nothing raises, "
+      + "every geometry is correct, and the boundary is grabbable exactly where it is now.",
+    /* Three clauses, one per view, and the SECTION half of each pair holding is the finding: the
+       patch puts a grip on every boundary, so a divider that should carry one still does and only
+       the column boundaries change. The wiring clauses hold too, and must -- `from` and `to` are
+       untouched, so nothing a press, a drag or a release can see has moved. The collision clauses
+       hold as well, measured: the half-gutter either side of a boundary is 6.6 px and a tick
+       reaches 5, so a restored grip no longer lands ON a word. That is why the mark is asserted by
+       its op count rather than by an intersection -- the intersection was the 2026-12 defect and
+       the gutter closed it, leaving the ticks legible-looking and still wrong. */
     moves: [
-      "wchan's seam marks are clear of every word it draws",
-      "xray's seam marks are clear of every word it draws",
+      "syscount marks a column boundary with its hairline and nothing else",
+      "wchan marks a column boundary with its hairline and nothing else",
+      "xray marks a column boundary with its hairline and nothing else",
     ],
   },
   {
@@ -1119,7 +1134,7 @@ if (CONTROL) {
        view must leave the module's clauses intact -- neither direction is asserted if the two
        halves are scored separately. */
     const got = runClauses(control.mod || SEAMS, undefined)
-      .concat(await wiringClauses(control.swap));
+      .concat(await wiringClauses(control.swap, control.mod || SEAMS));
     const byName = new Map(got.map((c) => [c.name, c]));
     const red = got.filter((c) => !c.pass).map((c) => c.name);
     const unexpected = red.filter((n) => !control.moves.includes(n) && !wasRed.includes(n));

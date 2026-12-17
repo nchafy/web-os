@@ -702,11 +702,12 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
    * not clip (constraint 355): a cell priced for 26 characters draws all 26 wherever they land.
    * Priced at the size the cells are drawn at, which is one point under the layout's. */
   const perChar = (M.TEXT_PX - 1) * M.MONO_ADVANCE_PER_PX;
-  const right = M.TABLE_W - M.PAD;
-  const spans = M.COLUMNS.map((c) => {
-    const at = M.colX(c, right);
+  /* Read off the published BUDGET's own `at`, because a column declares no position: its box is a
+     prefix sum over the table, so only a resolution says where a glyph is. Priced at `max` and not
+     at `chars`, which is the budget already fitted into the box and so cannot overlap. */
+  const spans = M.colBudgetFor(M.TABLE_W, 520, {}, 1).map((c) => {
     const w = c.max * perChar;
-    return { head: c.head, from: c.right ? at - w : at, to: c.right ? at : at + w };
+    return { head: c.head, from: c.at, to: c.at + w };
   });
   const overlaps = spans.filter((s, i) => i > 0 && s.from < spans[i - 1].to - 0.5)
     .map((s) => s.head);
