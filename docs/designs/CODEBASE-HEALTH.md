@@ -641,7 +641,8 @@ system itself, beside `top` and `xray`.
    `docs/PROGRAMS.md`.
 4. **What it draws.** `DL_LINE` exists — `a0..a3` are two endpoints, `a4` the colour, `a5` the
    width — so a time series is drawable as a run of segments and the dashboard is not forced into
-   bars. `DL_TEXT`, `DL_FILL_RECT`, `DL_STROKE_RECT` and `DL_CLIP` cover the rest. What the plan must price is the op
+bars. `DL_TEXT`, `DL_FILL_RECT`, `DL_STROKE_RECT` and `DL_CLIP` cover the rest. What the plan
+must price is the op
    budget: a batch is bounded by `DL_MAX_OPS`, derived from `MAX_INLINE`, so the number of points
    on screen has a ceiling that must be measured rather than assumed. `src/bin/top.mjs` already
    prices a live sampler and `src/bin/xray.mjs` a frozen history stepped one record at a time;
