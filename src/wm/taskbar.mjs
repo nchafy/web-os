@@ -122,6 +122,11 @@ export class Taskbar {
       // choice. `contextDismissals` counts the GESTURE and `WinHost`'s `menuDismisses` counts the
       // REPORT.
       contextOpens: 0, contextClicks: 0, contextDismissals: 0,
+      /* A Published row'S Own actions — the `WIT_OWNER` menu. Counted apart from `contextOpens`,
+       * which is `win_menu`'s: that one is a menu a PROCESS raised and answers an index into the
+       * menu's own rows, this one is drawn by the shell from rows already published and answers an
+       * index into `items`. A clause about either must not read the other's count. */
+      rowActionOpens: 0, rowActionClicks: 0, rowActionEmpty: 0, touchRowActions: 0,
       // The chord actions, the pinned launches, a click on a tray icon, and a chevron press.
       switches: 0, selects: 0, pinLaunches: 0, trayClicks: 0, bandScrolls: 0,
       /* CHORDS THIS SHELL TOOK, SPLIT BY `isTrusted`, and the split is a harness-honesty
@@ -800,7 +805,9 @@ export class Taskbar {
 
   /** One row of a popup: an icon, a label, and what to do. Returns the button so a caller can mark
    *  it. */
-  #row(parent, { icon, label, disabled = false, onClick = null, data = {}, accel = "" }) {
+  #row(parent, {
+    icon, label, disabled = false, onClick = null, data = {}, accel = "", onContext = null,
+  }) {
     const row = document.createElement("button");
     row.type = "button";
     row.className = "shell-row";
@@ -826,6 +833,38 @@ export class Taskbar {
         e.stopPropagation();
         onClick();
       });
+    }
+    /* A ROW'S Own context menu, Spelled the way this shell already spells one. The taskbar button
+     * is the precedent and these are its four handlers, for its reasons:
+     *
+     *   - The press opens it, not the release — Windows 7's own timing.
+     *   - `contextmenu` is refused and does not open. A right press delivers BOTH events for one
+     *     gesture (constraint 279), so acting on each would open the menu twice. The refusal is
+     *     unconditional, because the browser's own menu over a popup is wrong even on a row that
+     *     owns no actions.
+     *   - Shift+F10 and the Menu key, because every gesture in this shell has a keyboard spelling
+     *     and a `.shell-row` is a real `<button>` that takes focus.
+     *   - A finger's, through `wireLongPress`, which dispatches the right press on this element so
+     *     the press handler above stays the one definition (constraint 373).
+     *
+     * The point is the POINTER's for a press and the ROW's for a key, because a keyboard gesture
+     * has no pointer and a menu at the last mouse position would open away from the focused row. */
+    row.addEventListener("contextmenu", (e) => e.preventDefault());
+    if (onContext && !disabled) {
+      row.addEventListener("pointerdown", (e) => {
+        if (e.button !== 2) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onContext({ x: e.clientX, y: e.clientY }, row);
+      });
+      row.addEventListener("keydown", (e) => {
+        if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const box = row.getBoundingClientRect();
+        onContext({ x: Math.round(box.left + box.width / 2), y: Math.round(box.bottom) }, row);
+      });
+      wireLongPress(row, () => { this.stats.touchRowActions += 1; });
     }
     parent.append(row);
     return row;
@@ -1207,15 +1246,83 @@ export class Taskbar {
     return null;
   }
 
+  /**
+   * The actions A Published row owns, drawn where the reader right-clicked it.
+   *
+   * The rows are already published and the shell only chooses where to put them, which is the whole
+   * of D39's seam and the reason this needs no new syscall: `WIT_OWNER` names the row an action
+   * belongs to (`src/abi.mjs`), the page filters by it, and the answer that goes back is the same
+   * `WITEM_MENU` index an inline row would have sent. The process cannot hear a right-click on a
+   * start-menu row — that row is the page's DOM — and with this it does not need to.
+   *
+   * IT IS NOT `openContextMenu` And must not be merged with it. That one draws the rows of an open
+   * `win_menu` and answers `WITEM_CONTEXT`, which indexes the MENU's rows; this draws rows from
+   * `items` and answers `WITEM_MENU`, which indexes the published list. They are two lists in the
+   * kernel, so one renderer over both would need a parameter telling the cases apart — and getting
+   * it wrong sends an index into the wrong list, which is a row that launches the wrong thing.
+   *
+   * It replaces the start menu rather than nesting inside it, which is where this departs from
+   * Windows 7 and the reason is this file's own: there is ONE popup element, reused by the jump
+   * list, the window list and the start menu, and a second would be a second dismissal path to keep
+   * in step. The reader right-clicks a program, gets its actions at the pointer, and the menu they
+   * came from is gone — one surface at a time, which is also what every row in it already does.
+   *
+   * No dismissal is reported because no process is waiting for one: these rows came from `items`,
+   * which the kernel holds with no open menu to answer. `closePopup` calls `onDismiss` only when a
+   * popup set one, and this one deliberately does not.
+   */
+  openRowActions(desk, owner, at) {
+    const actions = (desk.items || [])
+      .map((row, index) => ({ ...row, index }))
+      .filter((row) => row.owner === owner.index && (row.flags & WITEM_SEPARATOR) === 0);
+    /* Nothing drawn for A Row that owns nothing, and the start menu is left open. An empty popup at
+     * the pointer would read as a menu that failed to load; no popup reads as "this row has no
+     * actions", which is the truth. Counted, so a check can tell the two apart. */
+    if (!actions.length) {
+      this.stats.rowActionEmpty += 1;
+      return null;
+    }
+    this.closePopup();
+    this.stats.rowActionOpens += 1;
+    this.popup.className = "shell-popup";
+    this.popup.dataset.popup = "row-actions";
+    const title = document.createElement("div");
+    title.className = "shell-title";
+    title.textContent = owner.label;
+    this.popup.append(title);
+    for (const row of actions) {
+      this.#row(this.popup, {
+        icon: row.icon,
+        label: row.label,
+        disabled: (row.flags & WITEM_DISABLED) !== 0,
+        data: { actionIndex: row.index, actionOf: owner.index },
+        onClick: () => {
+          this.stats.rowActionClicks += 1;
+          // Through the process that published it, by the index it was published at. The shell does
+          // not pin anything: it reports which row was picked and `src/bin/desktop.mjs` acts.
+          this.host.activateItem(desk.id, row.index, WITEM_MENU);
+          this.closePopup();
+        },
+      });
+    }
+    this.open = { kind: "row-actions", win: desk.id, rows: actions.length };
+    this.#placeAt(at);
+    return this.open;
+  }
+
   openStart() {
     this.closePopup();
     this.stats.menuOpens += 1;
     this.popup.dataset.popup = "start";
     this.popup.className = "shell-popup startmenu";
     const desk = this.dockEntry();
+    /* An owned row is not drawn inline. It is an action ON another row (`WIT_OWNER` in
+     * `src/abi.mjs`) and belongs on that row's right-click, which `openRowActions` draws — so the
+     * pin toggles are published with the menu and are not rows of it. Without this filter they are
+     * both: once here and once in the popup. */
     const rows = (desk ? desk.items : [])
       .map((row, index) => ({ ...row, index }))
-      .filter((row) => (row.flags & WITEM_MENU) !== 0);
+      .filter((row) => (row.flags & WITEM_MENU) !== 0 && row.owner === null);
     const list = document.createElement("div");
     list.className = "start-list";
     /* A MISSING DOCK IS SAID AND NOT DRAWN AS AN EMPTY MENU. Every row in this menu is a process's
@@ -1257,6 +1364,9 @@ export class Taskbar {
             this.host.activateItem(desk.id, row.index, WITEM_MENU);
             this.closePopup();
           },
+          // RIGHT-Click gives the row'S Own actions — Pin or Unpin, published by the desktop as
+          // rows owning this one. A program that owns none opens nothing (`openRowActions`).
+          onContext: (at) => this.openRowActions(desk, row, at),
         });
       }
       if (!shown.length) {

@@ -573,6 +573,10 @@ export function run(env) {
      * launched the wrong row. */
     const next = [];
     const rows = next;
+    /** Which published row each program's menu entry is, by name. The pin toggles are published as
+     *  Actions on those rows (`WIT_OWNER` in `src/abi.mjs`), so each one needs its program's index
+     *  and the index is only known while the row is being pushed. */
+    const menuRowOf = new Map();
     /* FOUR OF THE FIVE SHORTCUTS ARE FILES, AND ONE IS A ROW THIS PROGRAM INVENTS.
      *
      * THE TERMINAL IS THE ONE THAT CANNOT BE A FILE. Its argv carries THIS PROCESS'S park ceiling
@@ -781,6 +785,10 @@ export function run(env) {
       for (const name of names) {
         if (HIDDEN_FROM_MENU.has(name)) continue;
         if (!OPENS_OWN_WINDOW.has(name)) continue;
+        /* The index is taken before the push, because it is what the program's pin toggle carries
+         * as its `owner` and the two must be the same number. `rows` IS `next` — one array under
+         * two names — so this is the index the kernel will validate a `WEV_ITEM` against. */
+        menuRowOf.set(name, rows.length);
         rows.push({
           icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
           flags: WITEM_MENU | (pinned.has(name) ? WITEM_TRAY : 0),
@@ -803,16 +811,23 @@ export function run(env) {
     });
 
     /**
-     * THE PIN GESTURE, AND IT IS A START MENU ROW BECAUSE THAT IS A ROUTE THAT EXISTS.
+     * The pin gesture: One toggle per pinnable program, Published as an action on that program'S
+     * Own row.
      *
-     * The three routes that DO reach this process are the three renderings of its published list:
-     * a start-menu row, a desktop icon, and a tray icon. A pin is a program and not a file, so the
-     * start menu is the one it belongs in.
+     * A pin is a program and not a file, so the start menu is the surface it belongs to — and
+     * Windows 7 keeps "Pin to Taskbar" on the right-click of a Start-menu entry, not as a row of
+     * its own. `WIT_OWNER` (`src/abi.mjs`) is what makes that expressible: the toggle keeps
+     * `WITEM_MENU`, so its index still validates against the published list, and the owner tells
+     * the shell to draw it on the owning row's context menu instead of inline.
      *
-     * ONE TOGGLE PER PINNABLE PROGRAM, AND NOT A SUBMENU ON EACH PROGRAM'S OWN ROW: `win_menu` has
-     * no submenu, and nothing in this ABI can raise a menu over a start-menu row — that row is the
-     * shell's DOM and a program never hears it was hovered. So a flat set is the reachable shape,
-     * and every row names its program and says what pressing it will do.
+     * **A Flat set was the shape until 2026-12-16 And the reason it gave was real**: `win_menu` has
+     * no submenu, and nothing in this ABI lets a PROCESS raise a menu over a start-menu row — that
+     * row is the shell's DOM and a program never hears it was hovered. What that argument missed is
+     * that the process does not have to raise it. The rows are already published and the page
+     * already holds them, so the page can draw them on a right-click without learning anything new
+     * and without a second way to start a program: the activation it sends back is the same
+     * `WITEM_MENU` index it would have sent from an inline row. D39's seam is unmoved — the rows
+     * are still the process's and the drawing is still the page's.
      */
 
     /* A JUMP LIST FOR THIS WINDOW, so the taskbar has something to show for the desktop — and so
@@ -877,15 +892,24 @@ export function run(env) {
      * band's own context menu pins the same program — so it is the one that may go.
      */
     if (pinnables.length) {
-      rows.push({ icon: 0, flags: WITEM_MENU | WITEM_SEPARATOR, label: "", run: null });
       const pinned = new Set(account.pins);
       for (const name of pinnables) {
+        /* No row without its program'S INDEX. `pinnables` is derived from the same `names` the menu
+         * loop walked and `pinnable` already requires `OPENS_OWN_WINDOW`, so a miss here is not a
+         * reachable state — but an owner guessed at would be an action on whatever row happened to
+         * sit at that index, so it is recorded and dropped instead of defaulted. */
+        const owner = menuRowOf.get(name);
+        if (owner === undefined) {
+          account.refusals.push(`pin ${name}: no menu row to hang the toggle on`);
+          continue;
+        }
         rows.push({
           icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
           flags: WITEM_MENU,
           label: `${pinned.has(name) ? "Unpin" : "Pin"} ${name}`,
           run: null,
           pin: name,
+          owner,
         });
       }
     }
@@ -899,8 +923,23 @@ export function run(env) {
         `${next.length} rows is over WIN_ITEM_CAP ${WIN_ITEM_CAP}; ${next.length - capped.length} `
         + "not published");
     }
+    /* The owner survives the cap because it points backwards. A toggle's owner is its program's
+     * menu row, pushed earlier into this same array, so a cut that takes the TAIL can drop a toggle
+     * but never the row it names.
+     *
+     * It is recorded and not filtered, which is the opposite of what this block does for a long
+     * label and is deliberate: removing a row here would shift every index after it away from the
+     * list the kernel is about to validate against, which is this file's own `published = capped`
+     * hazard one line down. So an owner past the end is left in, `encodeWinItems` refuses the list
+     * whole, and the desktop loses every row loudly instead of launching the wrong one quietly. */
+    const orphan = capped.find((row) => row.owner !== undefined && row.owner >= capped.length);
+    if (orphan) {
+      account.refusals.push(
+        `row "${orphan.label}" owns row ${orphan.owner}, which the cap removed; win_items `
+        + "will refuse the whole list");
+    }
     const sent = env.win.items(made.fd, capped.map((row) => ({
-      icon: row.icon, flags: row.flags, label: label(row.label),
+      icon: row.icon, flags: row.flags, label: label(row.label), owner: row.owner,
     })));
     if (sent < 0) {
       account.refusals.push(`win_items: ${env.std.errnoName(sent)}`);

@@ -1791,8 +1791,17 @@ export class WinHost {
     const entry = this.get(m.win | 0);
     if (!entry) { this.stats.unknown += 1; return; }
     this.stats.itemLists += 1;
+    /* `owner` Is carried and normalised to `null`, never left `undefined`. It is the row an action
+     * belongs to (`WIT_OWNER` in `src/abi.mjs`) and `src/wm/taskbar.mjs` filters the start menu on
+     * `row.owner === null` — so a row arriving without the field would read as owned by nothing in
+     * one place and as not-unowned in another, and the strict test would drop EVERY row from the
+     * menu. The kernel's decoder already answers a 0-based index or `null`; this only refuses to
+     * lose it. */
     entry.items = (Array.isArray(m.items) ? m.items : []).map((row) => ({
-      icon: row.icon | 0, flags: row.flags | 0, label: String(row.label || ""),
+      icon: row.icon | 0,
+      flags: row.flags | 0,
+      label: String(row.label || ""),
+      owner: Number.isInteger(row.owner) ? row.owner : null,
     }));
     this.#changed("items");
   }

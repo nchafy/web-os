@@ -3693,6 +3693,24 @@ worth capturing next time: `crumbs` held a single `/` segment while the drawn `t
 `/ usr / share`, which is a sample taken before the crumb row settled rather than a navigation that
 did not happen.
 
+`m32` / `thePaneSaysWhetherAProcessIsIdle` and `m37` / `a paced run met its pace` (with its two
+sibling pace clauses) SEEN TOGETHER, 2026-12-16 22:43, during the pin-gesture slice. One full suite
+red — m32 at 4.57 s over 60 expectations, m37 at 13.46 s over 41 — and `--only m32 --only m37` green
+on the same tree at 3.33 s and 7.25 s. **Recorded and NOT reported as the answer**: the same suite
+was 38 of 38 fifteen minutes earlier, and the only edits between the two runs were three
+comment-case changes and two integer constants in `scripts/check.py`.
+**The cause is NOT established and the isolation pass does not establish it** — P11's own m7 row is
+the case where that test said the wrong thing. What is on the record is the shape. m37's figures are
+the pace itself: `lateFrames` 72 of 72 frames, and the UNPACED run slower than the paced one
+(26.59 fps against 29.38), which inverts the relation two of its three failing clauses assert. m32's
+account carries `procs: 2` with `verdict: 'live'`, so the pane had no idle process to say anything
+about — a clause that needs a second process to be parked, in a suite where what else is running is
+the variable.
+**Neither subsystem is reachable from the slice's diff**, which touches the item record, the two
+`win_items` re-maps, the start menu's rendering and M22's proof; m37's clauses read frame timings and
+m32's reads a process census, and neither reads published rows. That is a plausibility argument and
+is written down as one.
+
 ---
 
 ## M27 — the environment, and the two calls that were NOT added · done · 1 day

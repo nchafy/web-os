@@ -813,6 +813,38 @@ being destroyed.
 start-menu row — so a publisher counting tray activations must count the event's `where` and not the
 row's flags.
 
+### The fourth header field: `WIT_OWNER`, and the row that is an action on another row
+
+**The item header's fourth `u16` was `reserved` and is now `owner`.** It carries `index + 1` of the
+row this row is an **action on**, so `0` means none — row 0 is a real row, and an absent owner and
+an owner of the first row could not both be spelled zero. `encodeWinItems` takes `owner` as a
+0-based index or `null`; `decodeWinItems` hands back the same. No byte moved: the field was already
+in the record and was being written as a literal zero.
+
+**It adds no syscall, no errno and no flag.** An owned row keeps `WITEM_MENU`, and that is the point
+rather than an economy: `WEV_ITEM`'s `where` of `WITEM_CONTEXT` indexes the rows of an **open
+`win_menu`** and not the published list — two lists in the kernel — so an owned row that reported
+`WITEM_CONTEXT` would be an index into the wrong one. **The owner moves where a row is drawn; it
+never moves which list it is indexed in.** The activation a pin toggle sends back is the same
+`WITEM_MENU` index an inline row would have sent.
+
+**What the shell does with it.** A row with an owner is not drawn inline in the surface its flags
+name. `src/wm/taskbar.mjs`'s `openRowActions` draws it when the reader asks the owning row for its
+actions — a right press, Shift+F10, the Menu key, or a long press, which are the four spellings
+every context gesture in this shell already has. `src/bin/desktop.mjs` publishes the Pin/Unpin
+toggles this way, which is where Windows 7 keeps "Pin to Taskbar".
+
+**Why it had to be a field and not a convention.** The alternative was ordering — toggle *n* follows
+program *n* — or matching the label text back to a program name, which would make the row's label a
+contract between the process and the page. The field states the association once, and both the
+encoder and the decoder refuse a list whose owner is out of range or points at itself: a row the
+shell filters out of its own surface and can then find under no owning row is a row no reader can
+ever reach.
+
+**Nesting is carried and not interpreted.** A row owning a row that is itself owned encodes and
+decodes; the shell draws one level. `win_menu` rows may carry the field and nothing reads it — a
+menu is already the popup.
+
 **A14's chord table is not in this document and must not be.** `src/wm/chords.mjs` binds
 `KeyboardEvent.code`, a browser string, and both of its readers are page-side. This file holds what
 the kernel and a process must agree on. Constraints 312 and 313 and `DECISIONS.md` D41 carry it.

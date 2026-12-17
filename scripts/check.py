@@ -8006,17 +8006,23 @@ M22_SHAPE = {
 #: floor for M20's and M21's reason: a `>=` would be green for a drive that died halfway, which is
 #: the failure a control world is otherwise indistinguishable from.
 #:
-#: THREE IN LOAD 1 — the orb, the typed filter, the pin row — and the rest in load 2: the pinned
-#: button, six in the save (the text, the Save As name, Enter, the text after it, the X, the `y`),
-#: the read-only editor's X, two for the switch proof's menu (the orb, Escape), five in the band
-#: (two chevrons, two wheels, the last button) and the tray icon's click. None of M22's three worlds
-#: stops the drive early, so one constant serves all four phases.
-M22_GESTURES = 19
+#: FOUR IN LOAD 1 — the orb, the typed filter, the RIGHT-CLICK on the program row, and the pin row
+#: in the popup that opened — and the rest in load 2: the pinned button, six in the save (the text,
+#: the Save As name, Enter, the text after it, the X, the `y`), the read-only editor's X, two for the
+#: switch proof's menu (the orb, Escape), five in the band (two chevrons, two wheels, the last
+#: button) and the tray icon's click. None of M22's three worlds stops the drive early, so one
+#: constant serves all four phases.
+#:
+#: IT WAS 19 AND THE RIGHT-CLICK IS THE TWENTIETH (constraint 454). A pin used to be one gesture on
+#: a flat `Pin <program>` row; it is now two, because the toggle is an action ON the program's row
+#: and the program has to be right-clicked to offer it.
+M22_GESTURES = 20
 
-#: How many of those happen in LOAD 1: the orb, the typed filter, the pin row. Declared because
-#: `M22.gestureLog` is per DOCUMENT — a navigation starts a new one — so the page's own count is
-#: the total less these three, and the subtraction is written once rather than as a second constant.
-M22_LOAD1_GESTURES = 3
+#: How many of those happen in LOAD 1: the orb, the typed filter, the right-click on the program
+#: row, and the pin row in the popup it opened. Declared because `M22.gestureLog` is per DOCUMENT —
+#: a navigation starts a new one — so the page's own count is the total less these four, and the
+#: subtraction is written once rather than as a second constant.
+M22_LOAD1_GESTURES = 4
 
 #: What A SHELL THAT REMEMBERS ITS TRAY ROWS must break: BOTH readings of the withdrawal.
 #:

@@ -793,9 +793,35 @@ const INTS = {
    * whole thing padded to 4 so the next header is aligned.
    */
 
-  //: `[u16 icon][u16 flags][u16 label bytes][u16 reserved]`, then the label, then padding to 4.
+  //: `[u16 icon][u16 flags][u16 label bytes][u16 owner]`, then the label, then padding to 4.
   WITEM_HEADER: 8,
-  WIT_ICON: 0, WIT_FLAGS: 2, WIT_LEN: 4, WIT_RESERVED: 6,
+  WIT_ICON: 0, WIT_FLAGS: 2, WIT_LEN: 4, WIT_OWNER: 6,
+
+  /**
+   * Which row this row is an action on — the fourth field, and 0 means none.
+   *
+   * STORED 1-Based because row 0 IS A Real row. An absent owner and an owner of the first row
+   * cannot both be spelled `0`, so the field carries `index + 1` and `decodeWinItems` hands back a
+   * 0-based `owner` or `null`.
+   *
+   * What it means: a row with an owner is NOT drawn inline in the surface its flags name. The
+   * shell draws it when a reader asks that surface's owning row for its actions — a right-click —
+   * which is what every desktop calls a context menu on an item, and where Windows 7 keeps "Pin to
+   * Taskbar". `src/bin/desktop.mjs` publishes the pin toggles this way.
+   *
+   * The flags still name the list the index belongs to, which is why an owned row keeps
+   * `WITEM_MENU` instead of taking `WITEM_CONTEXT`. `WEV_ITEM`'s `c` of `WITEM_CONTEXT` indexes the
+   * rows of an OPEN `win_menu` and NOT the published list — two lists in the kernel
+   * (`src/wm/taskbar.mjs`'s `openContextMenu` says so in as many words) — so an owned row that
+   * reported `WITEM_CONTEXT` would be an index into the wrong one. The owner moves WHERE a row is
+   * drawn; it never moves which list it is indexed in.
+   *
+   * Nesting is not interpreted, and that is a stated limit rather than a silent one: the codec
+   * refuses a row that owns ITSELF, but a row owning a row that is itself owned is carried, and
+   * the shell draws one level. `win_menu` rows may carry the field and nothing reads it — a menu
+   * is already the popup.
+   */
+  WIT_OWNER_NONE: 0,
 
   /** Rows one window may publish. A list a shell has to draw is a list a reader has to read, and
    *  64 is already more than a Windows 7 jump list shows. A program with more has a window to put
@@ -1073,7 +1099,7 @@ export const {
   WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_SCREENSAVER, WROLE_LIMIT,
   WCUR_DEFAULT, WCUR_TEXT, WCUR_POINTER, WCUR_CROSSHAIR, WCUR_MOVE, WCUR_PROGRESS,
   WCUR_COL_RESIZE, WCUR_NOT_ALLOWED, WCUR_MAX,
-  WITEM_HEADER, WIT_ICON, WIT_FLAGS, WIT_LEN, WIT_RESERVED,
+  WITEM_HEADER, WIT_ICON, WIT_FLAGS, WIT_LEN, WIT_OWNER, WIT_OWNER_NONE,
   WIN_ITEM_CAP, WITEM_LABEL_MAX,
   WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_SEPARATOR, WITEM_CONTAINER, WITEM_DISABLED,
   WITEM_CONTEXT, WITEM_TRAY, WITEM_FLAGS_ALL,
@@ -1788,8 +1814,12 @@ export function winItemSize(labelBytes) {
 }
 
 /**
- * Encode a list of `{icon, flags, label}` rows. Returns the bytes, or null for a list this ABI
- * cannot carry — too many rows, a label too long, or a flag outside the table.
+ * Encode a list of `{icon, flags, label, owner}` rows. Returns the bytes, or null for a list this
+ * ABI cannot carry — too many rows, a label too long, a flag outside the table, or an `owner` that
+ * is not a row of this same list.
+ *
+ * `owner` IS OPTIONAL and `null`/absent is the ordinary case. See `WIT_OWNER_NONE` for what it
+ * means and why it is stored 1-based.
  */
 export function encodeWinItems(items) {
   if (!Array.isArray(items) || items.length > WIN_ITEM_CAP) return null;
@@ -1803,7 +1833,14 @@ export function encodeWinItems(items) {
     const flags = (item && item.flags) | 0;
     if (icon < 0 || icon > WICON_LIMIT) return null;
     if (flags < 0 || (flags & ~WITEM_FLAGS_ALL) !== 0) return null;
-    rows.push({ icon, flags, label });
+    /* The owner is checked against this list, because a row pointing outside it is a row the shell
+     * could never draw: it would be filtered out of its own surface and then found by no owning
+     * row. A row owning ITSELF is refused for the same reason and is the degenerate case of it. */
+    const raw = item ? item.owner : null;
+    const owner = raw === undefined || raw === null ? WIT_OWNER_NONE : (raw | 0) + 1;
+    if (owner < 0 || owner > items.length) return null;
+    if (owner !== WIT_OWNER_NONE && owner - 1 === rows.length) return null;
+    rows.push({ icon, flags, label, owner });
     total += winItemSize(label.length);
   }
   if (total > MAX_INLINE) return null;
@@ -1814,7 +1851,7 @@ export function encodeWinItems(items) {
     dv.setUint16(at + WIT_ICON, row.icon, true);
     dv.setUint16(at + WIT_FLAGS, row.flags, true);
     dv.setUint16(at + WIT_LEN, row.label.length, true);
-    dv.setUint16(at + WIT_RESERVED, 0, true);
+    dv.setUint16(at + WIT_OWNER, row.owner, true);
     bytes.set(row.label, at + WITEM_HEADER);
     at += winItemSize(row.label.length);
   }
@@ -1823,7 +1860,11 @@ export function encodeWinItems(items) {
 
 /**
  * Decode a whole list. Returns the rows, or null for bytes that are not a list: a truncated row, a
- * label running past the end, a count over the cap, or an icon outside the table.
+ * label running past the end, a count over the cap, an icon outside the table, or an `owner` that
+ * is not a row of the list it arrived in.
+ *
+ * `owner` Comes back 0-Based or `null`, which is the form a caller indexes with — the 1-based form
+ * exists only on the wire, so no reader outside this file does that arithmetic.
  */
 export function decodeWinItems(bytes, length = bytes.length) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, length);
@@ -1846,9 +1887,19 @@ export function decodeWinItems(bytes, length = bytes.length) {
     // A NUL IN A LABEL IS REFUSED, for the reason a title's is: the page renders the rest as text
     // and a reader sees a row whose name stops in the middle.
     if (label.includes("\0")) return null;
-    out.push({ icon, flags, label });
+    const owner = dv.getUint16(at + WIT_OWNER, true);
+    out.push({ icon, flags, label, owner });
     if (out.length > WIN_ITEM_CAP) return null;
     at += size;
+  }
+  /* The owner is range-Checked in A Second pass, because the bound is the list's own length and
+   * that is not known until the last row is read. Refused WHOLE, like every other defect here: a
+   * list carrying one unresolvable owner is a list whose row indices cannot all be trusted. */
+  for (let i = 0; i < out.length; i += 1) {
+    const owner = out[i].owner;
+    if (owner > out.length) return null;
+    if (owner !== WIT_OWNER_NONE && owner - 1 === i) return null;
+    out[i].owner = owner === WIT_OWNER_NONE ? null : owner - 1;
   }
   return out;
 }
@@ -3793,10 +3844,10 @@ export function selfTest() {
   /* THE ITEM RECORD. The header is contiguous and filling, every `WITEM_*` flag is a single bit
    * inside `WITEM_FLAGS_ALL`, the icon table is dense from 0, and the codec round-trips — including
    * the padding, which is where a list of rows comes apart one row in. */
-  if (WIT_ICON + 2 !== WIT_FLAGS || WIT_FLAGS + 2 !== WIT_LEN || WIT_LEN + 2 !== WIT_RESERVED) {
+  if (WIT_ICON + 2 !== WIT_FLAGS || WIT_FLAGS + 2 !== WIT_LEN || WIT_LEN + 2 !== WIT_OWNER) {
     fail("the item header's fields are not contiguous");
   }
-  if (WIT_RESERVED + 2 !== WITEM_HEADER) fail(`an item header is not ${WITEM_HEADER} bytes`);
+  if (WIT_OWNER + 2 !== WITEM_HEADER) fail(`an item header is not ${WITEM_HEADER} bytes`);
   if (WITEM_HEADER % 4 !== 0) fail("an item header that is not 4-byte aligned unaligns the next");
   const itemFlags = [WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_SEPARATOR, WITEM_CONTAINER,
     WITEM_DISABLED, WITEM_CONTEXT, WITEM_TRAY];
@@ -3852,6 +3903,8 @@ export function selfTest() {
     { icon: WICON_FOLDER, flags: WITEM_DESKTOP | WITEM_CONTAINER, label: "Sharé" },
     { icon: WICON_GENERIC, flags: WITEM_SEPARATOR, label: "" },
     { icon: WICON_TERMINAL, flags: WITEM_MENU | WITEM_JUMP, label: "term" },
+    // An owned row, pointing at row 2 — the one surface bit that is not a flag.
+    { icon: WICON_GENERIC, flags: WITEM_MENU, label: "Pin term", owner: 2 },
   ];
   const itemBytes = encodeWinItems(itemsIn);
   if (itemBytes === null) fail("a legal item list was refused by the encoder");
@@ -3860,10 +3913,31 @@ export function selfTest() {
     fail(`an item list round-trips as ${JSON.stringify(itemsOut)}`);
   }
   for (let i = 0; i < itemsIn.length; i += 1) {
+    const wantOwner = itemsIn[i].owner === undefined ? null : itemsIn[i].owner;
     if (itemsOut[i].icon !== itemsIn[i].icon || itemsOut[i].flags !== itemsIn[i].flags
-      || itemsOut[i].label !== itemsIn[i].label) {
+      || itemsOut[i].label !== itemsIn[i].label || itemsOut[i].owner !== wantOwner) {
       fail(`item ${i} round-trips as ${JSON.stringify(itemsOut[i])}`);
     }
+  }
+  /* The owner'S Own refusals. Row 0 is a real row, so an absent owner and an owner OF row 0 must
+   * decode differently — a field that conflated them would silently make every pin toggle an action
+   * on the first program in the menu. The out-of-range and self-owning cases are refused because a
+   * row the shell filters out of its surface and can then find under no owning row is a row no
+   * reader can ever reach. */
+  if (itemsOut[0].owner !== null) fail("an unowned row decoded as owning row 0");
+  const ownsZero = encodeWinItems([
+    { icon: 0, flags: WITEM_MENU, label: "a" },
+    { icon: 0, flags: WITEM_MENU, label: "b", owner: 0 },
+  ]);
+  if (ownsZero === null) fail("a row owning row 0 was refused");
+  if ((decodeWinItems(ownsZero, ownsZero.length) || [])[1].owner !== 0) {
+    fail("a row owning row 0 did not decode as owning row 0");
+  }
+  if (encodeWinItems([{ icon: 0, flags: WITEM_MENU, label: "a", owner: 1 }]) !== null) {
+    fail("an owner past the end of the list was accepted");
+  }
+  if (encodeWinItems([{ icon: 0, flags: WITEM_MENU, label: "a", owner: 0 }]) !== null) {
+    fail("a row owning itself was accepted");
   }
   // AND THE REFUSALS, each for a reason a shell could not recover from: a row too long to lay out,
   // an icon nothing can draw, a flag nothing knows, and a list longer than the cap.

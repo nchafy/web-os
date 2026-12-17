@@ -398,9 +398,17 @@ function aimPopupRow (shell, label, what) {
   }
   const el = hits[0]
   const aim = aimEl(el, `the popup row ${JSON.stringify(label)}`)
+  /* Either index, because both name a row of the SAME published list. An inline start-menu row
+     carries `menuIndex` and a row drawn from `WIT_OWNER` on another row's right-click carries
+     `actionIndex` (`src/wm/taskbar.mjs`), and the clause below asserts the index is real — so a
+     helper that read only the first would report -1 for every pin row and fail on its own blindness
+     rather than on the shell. */
+  const indexAttr = el.dataset.menuIndex !== undefined
+    ? el.dataset.menuIndex
+    : el.dataset.actionIndex
   return {
     label,
-    index: Number(el.dataset.menuIndex !== undefined ? el.dataset.menuIndex : -1),
+    index: Number(indexAttr !== undefined ? indexAttr : -1),
     accel: (el.querySelector('.shell-accel') || {}).textContent || '',
     disabled: el.disabled === true,
     ...aim,
@@ -623,11 +631,12 @@ async function drivePin (k, host, shell) {
     { wait: () => shell.report().popupKind === 'start', ms: 6000 })
   const opened = shellCounts(shell)
 
-  /* THE NAME, TYPED. The search box has the keyboard the moment the menu opens (`openStart` focuses
-   * it), so these keys go where a reader's would. The needle is the ROW's own label, so the filter
-   * leaves exactly one `.shell-row` and `aimPopupRow` throws if it does not. */
-  const needle = `Pin ${PIN_ME}`
-  await gesture({ kind: 'type', name: 'type-the-pin-rows-name', text: needle },
+  /* The program'S NAME, TYPED. The search box has the keyboard the moment the menu opens
+   * (`openStart` focuses it), so these keys go where a reader's would. The needle is the PROGRAM
+   * row's own label and no longer the pin row's: a pin is an action ON that row now (`WIT_OWNER`),
+   * so it is not in the list being filtered and a search for it would leave zero rows. */
+  const needle = PIN_ME
+  await gesture({ kind: 'type', name: 'type-the-programs-name', text: needle },
     { wait: () => {
       const list = shell.popup.querySelector('.start-list')
       return Boolean(list) && list.dataset.rows === '1'
@@ -639,8 +648,17 @@ async function drivePin (k, host, shell) {
   const listRows = () => Number(
     (shell.popup.querySelector('.start-list') || { dataset: {} }).dataset.rows)
   const filtered = { ...shellCounts(shell), listRows: listRows() }
-  const row = aimPopupRow(shell, needle, 'the pin gesture')
 
+  /* The pin is A RIGHT-Click on the program, which is where Windows 7 keeps it and what this page
+   * now has to prove. `rightclick` is the driver's own kind and it dispatches the RIGHT button's
+   * press — which is the event `#row` opens on, because a right press delivers `pointerdown` and
+   * `contextmenu` both for one gesture and acting on each would open the menu twice (279). */
+  const progRow = aimPopupRow(shell, needle, 'the program row to pin')
+  await gesture({ kind: 'rightclick', name: 'rightclick-the-program-row', at: progRow.at },
+    { wait: () => shell.report().popupKind === 'row-actions', ms: 6000 })
+  const actions = { ...shellCounts(shell), popupKind: shell.report().popupKind }
+
+  const row = aimPopupRow(shell, `Pin ${PIN_ME}`, 'the pin gesture')
   await gesture({ kind: 'click', name: 'click-the-pin-row', at: row.at },
     { wait: () => (shell.report().pinned || []).some((p) => p.label === PIN_ME), ms: 10000 })
   const after = shellCounts(shell)
@@ -661,7 +679,12 @@ async function drivePin (k, host, shell) {
     path: PINS_PATH,
     orb: { box: orbAim.box, hits: orbAim.hits, found: orbAim.found },
     row: { label: row.label, index: row.index, box: row.box, hits: row.hits, found: row.found },
-    before, opened, filtered, after,
+    /* The program row the pin hangs off, reported beside the pin row so a reader of the account can
+     * see the two are different rows of one list — which is what `WIT_OWNER` carries. */
+    progRow: {
+      label: progRow.label, index: progRow.index, hits: progRow.hits, found: progRow.found,
+    },
+    before, opened, filtered, actions, after,
     file,
     keys: { ...host.keyCounts() },
     gestures: [...globalThis.M22.gestureLog],
@@ -1403,6 +1426,14 @@ function proofPins (load1, load2) {
    * the click went to, and the shell filtered to exactly the row that was clicked. */
   pins.theGestureLandedOnTheRow = load1.orb.hits === true && load1.row.hits === true
     && load1.row.index >= 0 && load1.row.label === `Pin ${PIN_ME}`
+    /* And it came off the program'S Own right-CLICK, which is the gesture that replaced a flat row.
+     * Three readings, because each fails differently: the program row was hit-tested, the shell
+     * opened its `row-actions` popup, and the pin row the click went to is a DIFFERENT row of the
+     * same published list — a pin row whose index equalled the program's would mean the shell drew
+     * the owner rather than the action. */
+    && load1.progRow.hits === true && load1.progRow.index >= 0
+    && load1.actions.popupKind === 'row-actions'
+    && load1.row.index !== load1.progRow.index
     /* THE PROGRAM LIST FILTERED TO ONE ROW, which is the shell's own count on `.start-list` and
      * NOT `popupRows`: that is every row in the popup, and the menu's foot carries three of its
      * own. `aimPopupRow` is the other half — it THROWS unless exactly one row wears the label — so
@@ -2054,7 +2085,7 @@ const M22_HELP = [
   `  press ${SWITCH_NEXT.label} to go to the next window and ${SWITCH_PREV.label} to go back;`,
   `  Alt+1..Alt+${SELECT_SLOTS} pick a taskbar button directly, and every button shows its own`,
   '  accelerator. Alt+Tab is the browser\'s and is deliberately not offered',
-  '  the start menu has a `Pin <program>` row for every program that opens a window: a pinned',
+  '  right-click a program in the start menu to Pin or Unpin it: a pinned',
   `  button stays on the bar across a reload, because the list is a file (${PINS_PATH})`,
   '  the notification area has a Task Manager icon; it goes when the desktop process does',
   '  narrow the browser window until the buttons stop shrinking: the band scrolls, with a',

@@ -1415,8 +1415,21 @@ export class WinMgr {
       this.stats.refusedItems += 1;
       return -EINVAL;
     }
+    /* `owner` IS CARRIED, and this re-map is the second place it was silently dropped. `WIT_OWNER`
+     * (`src/abi.mjs`) is which row an action belongs to, and the shell filters the start menu on
+     * it — so a row rebuilt without the field arrives `undefined`, reads as unowned, and the pin
+     * toggles are drawn inline again with nothing raised anywhere. Measured exactly that way:
+     * `check_m22` found `editor` AND `Pin editor` both in the filtered list.
+     *
+     * It is normalised to `null` rather than passed through, because `decodeWinItems` answers a
+     * 0-based index or `null` and an in-process caller of `wins.items` may hand over neither. */
     win.items = itemsReach
-      ? rows.map((r) => ({ icon: r.icon | 0, flags: r.flags | 0, label: String(r.label) }))
+      ? rows.map((r) => ({
+        icon: r.icon | 0,
+        flags: r.flags | 0,
+        label: String(r.label),
+        owner: Number.isInteger(r.owner) ? r.owner : null,
+      }))
       : [];
     this.stats.itemPublishes += 1;
     if (!itemsReach) this.stats.droppedItems += rows.length;
