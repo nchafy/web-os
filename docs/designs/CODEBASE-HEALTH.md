@@ -6,7 +6,7 @@
 
 **Added:** 2026-12-16, planned against `origin/main` at commit `8fe572d`.
 
-Seven moves, in dependency order. Each one carries what proves it done and the control that proves
+Eight moves, in dependency order. Each one carries what proves it done and the control that proves
 the proof can fail, because a check never shown failing establishes nothing.
 
 **A control is owed only for what is written here.** A rule shipped by a maintained package is
@@ -68,10 +68,12 @@ flowchart TD
     M5["Move 5: size limits<br/>50-line functions first, 500-line files second<br/>afternoon, then a week"]
     M6["Move 6: close the three unchecked rules<br/>scope S4, guard S5, retire S2<br/>half a day"]
     M7["Move 7: snapshot per run,<br/>then run the slow suite off the edit loop<br/>2 to 3 days"]
+    M8["Move 8: deduplicate the test code<br/>jscpd, new clones only<br/>1 day"]
     C["Unlocked: parallel critic agents<br/>on one frozen commit"]
 
     M1 --> M2
     M1 --> M7
+    M1 --> M8
     M2 --> M3
     M2 --> M5
     M2 --> M6
@@ -88,6 +90,7 @@ flowchart TD
 | 5 | Function limit everywhere, file limit where it can reach | afternoon, then ~1 week | 2 | Cheap to add, slow to clean up |
 | 6 | Scope `S4` so a program can decide it, guard `S5`, retire `S2` | half a day | 2 | Three unrelated problems, one of them already solved |
 | 7 | Snapshot the tree per run, then move the slow suite off the edit loop | 2-3 days | 1 | Stops the 7-minute suite blocking work, and makes critics possible |
+| 8 | Close the duplicate definitions in the probes and proof pages | 1 day | 1 | 7 percent of the test code is a second copy of something |
 
 **Start with Moves 1 and 2.** Three days together, and they make everything after them cheaper.
 
@@ -474,6 +477,52 @@ reads from disk per request.
 
 ---
 
+## Move 8: deduplicate the test code
+
+The probes and proof pages are not bloat in the sense of being unused: every one of the 32 proof
+pages is named by a check, and 85 of 86 probe directories are cited from outside `bench/`. What they
+do carry is duplicate *definitions*, which is a different defect with a different remedy. Deleting a
+cited probe loses a measurement; deleting a second copy of one loses nothing.
+
+Counting lines over 25 characters, excluding comments:
+
+| Where | Repeated in 3+ files | Repeated in 10+ files | Share of that tree |
+| --- | --- | --- | --- |
+| `bench/` | 6,944 of 96,808 | 3,264 | 7 percent |
+| `www/*.html` | 1,777 of 32,495 | 418 | 5 percent |
+
+Seven percent is worth recovering and is not the "so much code" the brief started from. The sharpest
+case is a one-source-of-truth violation in this repository's own terms: **`newReport` is
+defined once
+in `www/shell.mjs`, and only 16 of the 32 proof pages import that module.** The other half carry
+their own copy of the report object, which is why 20 pages share a `fetches:` line and 18 share a
+`state: 'starting'` line. The equivalent in `bench/` is much smaller than `CLAUDE.md` implies — 82
+probes already use `scripts/cdp.py` and only three hand-roll the connect sequence.
+
+**jscpd** is the tool: a copy-paste detector covering 224 formats, shipped as a self-contained Rust
+binary, so it needs no Node and settles the open question Move 2 left. It ships a
+`.pre-commit-hooks.yaml`, and `--baseline-from-ref` with `--fail-on-new-clones` gives duplication
+the same changed-files scoping every other limit in this plan has.
+
+### Steps
+
+1. `curl -fsSL https://jscpd.dev/install.sh | bash`, run it over `bench/` and `www/`, and record
+   the baseline.
+2. Point the 16 pages that do not import `www/shell.mjs` at its `newReport`.
+3. Add jscpd to `.pre-commit-config.yaml` with `--fail-on-new-clones`, so the baseline can only
+   fall.
+4. Leave the rest. A clone inside a probe that a passing check still reads is removed when that
+   file is next edited, never as a sweep.
+
+**Done when:** all 32 proof pages share one definition of the report object, and a commit
+introducing a new clone is rejected.
+
+**Negative control:** two halves, because the tool can fail in both directions. Plant a clone and
+confirm jscpd at threshold 0 rejects it. Then confirm `--baseline-from-ref` does **not** report the
+existing clones — if it does, the move has silently become the cleanup project step 4 forbids.
+
+---
+
 ## Don't do these
 
 1. **Don't split the repository up.** The separation you want already exists and is enforced by how
@@ -499,11 +548,18 @@ reads from disk per request.
 3. **Don't hand-fix the 13,659 shouting violations.** They are spread over 461 files, and the worst
    ten are only 30 percent of them. Capital letters for emphasis are this project's writing voice.
    Adopt the standard rule and let it judge only files being changed.
-4. **Don't reformat `src/` as its own task.** It passes its checks today, and reflowing 70,086 lines
-   would bury every change above in noise.
-5. **Don't delete the probes or the proof pages.** Every one of the 32 proof pages is named by a
-   check, and 85 of 86 probe directories are cited from outside `bench/`. The single orphan is
-   `bench/browser-lock/`, and Move 4 removes it.
+4. **Don't *reflow* `src/` as its own task — but do restructure it, which is Move 5.** The two are
+   different operations and only one of them is forbidden here. `src/` is not clean: it holds 23
+   `S1`, 4,279 `S3` and 200 `S6` violations, roughly a third of the tree's shouting. Fixing those
+   as a project means a diff touching 70,086 lines that changes no behaviour, which buries every
+   move above it in noise, and the standard rule judges them for free as files are changed anyway.
+   Breaking up a 3,722-line function is not that. It changes what a reader can find, it lands one
+   function at a time, and it is the point of Move 5.
+5. **Don't delete the probes or the proof pages — deduplicate them, which is Move 8.** Every one of
+   the 32 proof pages is named by a check, and 85 of 86 probe directories are cited from outside
+   `bench/`, so deleting any of them loses a measurement. The single orphan is
+   `bench/browser-lock/`, and Move 4 removes it. The recoverable part is the 7 percent that is a
+   second copy of something, which is a different operation with a different tool.
 
 ---
 
