@@ -82,7 +82,7 @@ from check import (
          "already makes for the same reason.\n"
          "The boot splash is NOT here, and that is deliberate rather than an omission. It lives on "
          "www/index.html, which `check_boot` already drives, and its placement rules (constraint "
-         "458) are about the REFUSAL path - a page that refuses to boot must still show the "
+         "459) are about the REFUSAL path - a page that refuses to boot must still show the "
          "preflight table. Asserting it from this page would be asserting it about a page that is "
          "not the product.",
 )

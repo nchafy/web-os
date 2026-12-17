@@ -841,7 +841,7 @@ for the same reason: a capability a program can already express needs no call of
 | pinned on top | a window raised or created under a live saver is put back below it, before the order is posted. The raise is **granted** — the window is above every other window — and `stats.pinnedSaver` is the reading |
 
 **The geometry is NOT in this document.** `Win.boxForState` answers the whole surface for the role
-(constraint 457), and that is `src/wm/`'s: the kernel orders windows and the page lays them out
+(constraint 458), and that is `src/wm/`'s: the kernel orders windows and the page lays them out
 (constraint 226). The z-index that takes a saver over the taskbar is page-side for the same reason —
 the taskbar is chrome the kernel does not order at all.
 
@@ -855,7 +855,7 @@ program reads it, and this is the one module both may import. **The TIMEOUT is n
 when to blank is a reader's preference and lives in the program.
 
 **What `WinMgr.feed` counts as an input record** is not an ABI fact and is deliberately not listed
-here — it is the kernel's reading of records this document already defines, and constraints 455 and
+here — it is the kernel's reading of records this document already defines, and constraints 456 and
 456 carry it. What belongs here is the consequence: a program MUST NOT assume the count rises with
 every `WEV_POINTER` it receives, because a leave and a buttonless move to an unchanged point are
 both delivered and neither is counted.

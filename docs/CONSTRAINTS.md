@@ -7504,7 +7504,7 @@ and
 
 
 
-455. **THE IDLE CLOCK IS RESET BY AN INPUT RECORD AND NEVER BY A SYSCALL, OR THE SCREEN SAVER
+456. **THE IDLE CLOCK IS RESET BY AN INPUT RECORD AND NEVER BY A SYSCALL, OR THE SCREEN SAVER
     RESETS THE CLOCK IT IS WAITING ON.**
     A screen saver repaints while it is up, and every repaint is a `win_draw`. An idle clock fed by
     syscall activity is therefore moved by the saver's own drawing, so the saver that just blanked
@@ -7527,7 +7527,7 @@ and
     run exited 4. `CLAUDE.md`'s lever species, arriving in the control of a change written against
     that very paragraph.
 
-456. **A BUTTONLESS POINTER MOVE TO THE POINT THE POINTER ALREADY OCCUPIES IS NOT A READER DOING
+457. **A BUTTONLESS POINTER MOVE TO THE POINT THE POINTER ALREADY OCCUPIES IS NOT A READER DOING
     ANYTHING, AND COUNTING ONE MAKES THE SCREEN SAVER DISMISS ITSELF.**
     An element appearing under a stationary cursor makes a browser report that cursor again, and a
     full-screen window appearing under a stationary cursor is precisely what a screen saver blanking
@@ -7554,7 +7554,7 @@ and
     above is of the MECHANISM over a synthetic stream. A claim about the engines would need
     `scripts/cdp.py` and `scripts/bidi.py` and is recorded as owed in `MILESTONES.md` M38.
 
-457. **A SCREEN SAVER'S GEOMETRY IS THE WHOLE SURFACE AND NOT THE WORK AREA, AND NOTHING MAY BE
+458. **A SCREEN SAVER'S GEOMETRY IS THE WHOLE SURFACE AND NOT THE WORK AREA, AND NOTHING MAY BE
     RAISED OVER IT.**
     `Win.workArea` is the desktop MINUS the strip the shell reserved (`WinHost.reserve`), so a saver
     sized to it stops exactly at the top of the taskbar: the bar stays on screen, lit, under a screen
@@ -7580,7 +7580,7 @@ and
     written as "second from the top of the stack", which is the pin measured again under another
     name. Granted is read off `stats.raises` and `stats.blocked`.
 
-458. **THE BOOT'S BLANK GAP IS COVERED, AND THE COVER IS NEVER ON THE REFUSAL PATH.**
+459. **THE BOOT'S BLANK GAP IS COVERED, AND THE COVER IS NEVER ON THE REFUSAL PATH.**
     Between `diag.open = false` and the desktop arriving, `www/index.html` shows nothing: the
     preflight has collapsed itself and `body.live` is not on yet, while the kernel boots, `/usr`
     mounts about 9 MB over the provider interface and `stageDesktop` opens windows one at a time. A

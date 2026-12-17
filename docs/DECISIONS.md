@@ -1654,7 +1654,7 @@ boundary.
 **One measurement chose the mechanism's SHAPE, and it is the entry worth keeping.** The obvious idle
 clock is "time since the last syscall". Under that design the saver's own repaint — a `win_draw`
 every frame — resets the clock it is waiting on, so a blanked saver survives **0 of 1,000 frames**
-(`bench/m38-screensaver/probe.mjs --control idle-from-any-syscall`, constraint 455). Nothing throws
+(`bench/m38-screensaver/probe.mjs --control idle-from-any-syscall`, constraint 456). Nothing throws
 and `/proc/idle` reads correctly throughout. The clock is therefore fed by input RECORDS at
 `WinMgr.feed` and by nothing else.
 

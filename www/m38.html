@@ -276,7 +276,7 @@ function proofCovers(seen, host) {
     + `${work.x},${work.y}; strip ${strip}; z saver ${zOf(seen.el)} vs taskbar ${zOf(bar)}`)
   return {
     /* THE WHOLE DESKTOP AND NOT THE WORK AREA, which is the one word that separates this role from
-     * `WST_MAX` (457). Asserted as a RELATION between two live readings and never against a
+     * `WST_MAX` (458). Asserted as a RELATION between two live readings and never against a
      * constant: a page that spelled 820 would be right at one desktop size and wrong at every
      * other, which is `CLAUDE.md`'s second-engine rule applied to a geometry. */
     itCoversTheWholeDesktopAndNotTheWorkArea: box.h > work.h && box.y <= work.y,
