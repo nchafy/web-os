@@ -65,21 +65,33 @@ to own, and right now they are neither.
 `CLAUDE.md` and remembering to. Four counts are over their limits on the main branch right now, and
 nothing announced it.
 
-**2. Only the cosmetic rules are actually checked.** Of the seven writing rules, three have a
-program behind them: no "I" or "we" (`S1`), no shouting in capitals (`S3`), and wrap at 100
-characters (`S6`). The three that would prevent documents bloating have no program at all:
+**2. The rules that would prevent bloat are neither sharp enough to check nor checked.** Of the
+seven writing rules, three have a program behind them: no "I" or "we" (`S1`), no shouting in
+capitals (`S3`), and wrap at 100 characters (`S6`). All three are cosmetic, and a regular
+expression can decide each one. The three that govern bulk have no program, and as written a
+program could not decide them either:
 
 - `S2` — say a thing once, no restating or padding.
 - `S4` — a document describes how things are now, not how they used to be.
 - `S5` — an error message names what broke and what would fix it.
 
-That gap is how `docs/CONSTRAINTS.md` grew 59 percent in 99 commits, from 4,618 to 7,362 lines,
-until 97 percent of it was a dated diary of past work, without any check objecting.
+Both halves need fixing, in that order: give each rule a test a program can apply, then write the
+program. `S4` is the measured case. It has existed, unenforced, through 99 commits, while
+`docs/CONSTRAINTS.md` grew 59 percent — from 4,618 to 7,362 lines — until 97 percent of it was a
+dated diary of past work. The rule and the thing it forbids sat side by side for three months
+because nothing could tell them apart.
 
-**3. The code is the healthy part.** Nothing in the program directories reaches into the kernel
-directly, and the imports form a clean one-way graph with no cycles. Across 44 documents, only 22
-sentences out of 14,436 are duplicated word for word. The mess is in the prose and the checking
-machinery — **so do not split this into several repositories**, see "Don't do these".
+**3. The boundaries between files are healthy. The insides are not.** Nothing in the program
+directories reaches into the kernel directly, and the imports form a clean one-way graph with no
+cycles. Across 44 documents, only 22 sentences out of 14,436 are duplicated word for word. That is
+the half of modularity that holds — **so do not split this into several repositories**, see "Don't
+do these".
+
+The other half does not hold, and it is the half a person reads. 33 of the 93 files under `src/`
+are over 500 lines, and those 33 hold 83 percent of the product's code. `src/bin/files.mjs` is
+4,987 lines and declares three top-level functions; one of them runs for roughly 3,722 of them. A
+clean import graph says nothing about that, because the monolith is inside a single node of it.
+Move 5 is the answer to this half.
 
 ---
 
