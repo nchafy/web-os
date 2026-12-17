@@ -671,16 +671,23 @@ export function iconArtPath(id) {
  * Who a credential is, by name. A userland convention, like `FORMAT_BY_EXT`: the kernel carries a
  * uid on every path call (constraint 29) and knows no names, so the mapping cannot live there.
  *
- * One row, because this system has one account. `src/kernel/table.mjs` starts every slot at uid 0,
- * `spawn` copies the parent's, and the syscall table has no `setuid`, so every process a reader
- * starts is uid 0. A second row would name an identity nothing here can reach.
+ * One row, because this system has one account, and it is the owner's rather than `root`'s. By
+ * instruction: there is no login and no second identity, so the one account a reader can be is the
+ * one whose home `HOME_DIR` names, and `whoami` answering `root` on a machine whose only home is
+ * `/home/nchafy` names a user that owns nothing here. The name and the home agree deliberately.
  *
- * The home directory is not the account name. `HOME_DIR` below is `/home/nchafy`, and deriving the
- * name from its leaf would report `nchafy` for calls the filesystem authorises as uid 0 — a name
- * contradicting the thing that decides what a reader may touch. The two facts stay separate: one is
- * where a reader's files are, the other is whose credential opened them.
+ * It is still uid 0, and that is the thing the name does not say. `VFS.#may` in `src/fs/vfs.mjs`
+ * lets uid 0 ignore the read and write mode bits — it is the superuser, and the one check it does
+ * not skip is needing an execute bit to run a file. So this account is privileged, and
+ * `src/doc/whoami.txt` states that where a reader meets it rather than leaving the name to imply
+ * otherwise. Giving the session a non-zero uid is a real account system and is not built (D40 is
+ * the nearest thing: one writable copy of the base, no accounts over it).
+ *
+ * `src/kernel/table.mjs` starts every slot at uid 0, `spawn` copies the parent's, and the syscall
+ * table has no `setuid`, so every process a reader starts is this account. A second row would name
+ * an identity nothing here can reach.
  */
-export const USER_BY_UID = Object.freeze({ 0: "root" });
+export const USER_BY_UID = Object.freeze({ 0: "nchafy" });
 
 /**
  * `uid`'s account name, or `null` for a uid no account claims.

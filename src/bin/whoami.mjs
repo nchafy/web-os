@@ -6,10 +6,14 @@
 // three readers. `src/bin/pwd.mjs` is the same shape for the same reason: a fact the kernel already
 // publishes does not earn a syscall of its own.
 //
-// What it reports is the credential and not the home directory. `std.HOME_DIR` is `/home/nchafy`
-// while every process runs as uid 0, so a program deriving the name from the home's leaf would
-// print `nchafy` for calls the filesystem authorises as `root`, a name contradicting what it is a
-// name for. The table is `USER_BY_UID` in `src/libos/std.mjs`, which carries why.
+// What it reports is the credential, and the name for it is `USER_BY_UID`'s in
+// `src/libos/std.mjs` — not the home directory's leaf, even though the two agree. The distinction
+// is not pedantry: the table is what makes a uid nothing claims refusable, and a program reading
+// `std.HOME_DIR` instead would answer for a path rather than for an identity.
+//
+// The account is uid 0, which the name does not say. `VFS.#may` in `src/fs/vfs.mjs` lets uid 0
+// ignore the read and write mode bits, so this account is the superuser; `src/doc/whoami.txt`
+// states that where a reader meets it.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 

@@ -200,7 +200,7 @@ const run = (argv, opts = {}) => drive(argv, { ...opts, ...BREAK });
 // ---- the name, and where it came from ---------------------------------------------------------
 {
   const got = run([]);
-  check("whoami prints the account name of uid 0", got.out, "root\n");
+  check("whoami prints the account name of uid 0", got.out, "nchafy\n");
   check("and it says nothing on stderr and exits 0", [got.err, got.exit], ["", 0]);
   check("the uid it reports is the one the status file carries", got.uid, 0);
 
@@ -275,11 +275,20 @@ const run = (argv, opts = {}) => drive(argv, { ...opts, ...BREAK });
   check("an unknown flag is named, with EXIT_USAGE",
     [bad.err, bad.exit], ["whoami: unknown option -x\n", std.EXIT_USAGE]);
 
-  // An operand is refused and not discarded, which is `ps`' rule here and coreutils' own. `whoami
-  // nchafy` printing `root` and exiting 0 would read as an answer about the name that was typed.
-  const operand = run(["nchafy"]);
+  // An operand is refused and not discarded, which is `ps`' rule here and coreutils' own. The
+  // operand is deliberately NOT the account's own name: `whoami nchafy` printing `nchafy` would be
+  // right by coincidence, so a clause over it passes for a program that discards the word. The one
+  // below asks a name the table does not carry, and the answer must still be a refusal.
+  const operand = run(["somebody"]);
   check("an operand is refused and names itself",
     [operand.out, operand.err, operand.exit],
+    ["", "whoami: somebody: whoami takes no operands\n", std.EXIT_USAGE]);
+
+  // ...and the account's own name as an operand is refused too, which is the clause that would
+  // have been vacuous on its own and is worth having beside the one above.
+  const itsOwn = run(["nchafy"]);
+  check("and the account's own name is an operand like any other",
+    [itsOwn.out, itsOwn.err, itsOwn.exit],
     ["", "whoami: nchafy: whoami takes no operands\n", std.EXIT_USAGE]);
 
   // ...and `--` ends the options without making what follows an operand this program will take.
