@@ -203,7 +203,7 @@ export function run(env) {
     }
     rest.push(arg);
   }
-  const { flags, args, bad, why: badWhy } = env.std.getopt(rest, "f:p:");
+  const { flags, operands, bad, why: badWhy } = env.std.getopt(rest, "f:p:");
   if (bad) {
     return { exit: env.std.complain(env, NAME, bad, badWhy, env.std.EXIT_USAGE), program: NAME };
   }
@@ -221,7 +221,7 @@ export function run(env) {
    */
   const path = typeof flags.f === "string"
     ? flags.f
-    : (args[0] || `${env.std.BASE_DIR}/sample.pdf`);
+    : (operands[0] || `${env.std.BASE_DIR}/sample.pdf`);
   const t0 = performance.now();
   const account = {
     program: NAME, win: 0, fd: 0, path, pages: 0, page: 0, route: "", version: "",

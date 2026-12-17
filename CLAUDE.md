@@ -1592,6 +1592,25 @@ python3 bench/m21-bin/firefox-bin.py             # can a file deleted by mistake
 python3 bench/m22-switch/firefox-shell.py        # the whole shell in a second engine
 python3 bench/m23-blit/firefox-views.py          # the file manager's views, search and trail
 python3 bench/m25-grid/firefox-desk.py           # can a reader drop a file and tidy an icon?
+python3 bench/pdf/firefox-pdf.py                 # Does a PDF read inside a REAL process? The four
+                                                 # things `bench/pdf/probe.mjs` cannot reach: the
+                                                 # stripped realm, the allowlist, the provider
+                                                 # mount, and a second engine. 13 cases -- nine at
+                                                 # a real prompt on `--text`, whose output is WORDS
+                                                 # rather than pixels, and an ink phase opening the
+                                                 # window twice. **Its reading is the PAGE AREA and
+                                                 # not the canvas**: a file with no pages still
+                                                 # draws the status band, so a whole-canvas count
+                                                 # cannot tell a drawn page from a drawn refusal --
+                                                 # 176 colours against 166, a margin the band's own
+                                                 # antialiasing accounts for. Above the band it is
+                                                 # 14,342 px against 0. **The terminal MUST be
+                                                 # re-focused before each command**: opening the
+                                                 # viewer takes focus, and without the click the
+                                                 # second command is typed into a window that reads
+                                                 # `q` and nothing else, which the clause reported
+                                                 # as "no window" over a program never asked to
+                                                 # start
 python3 bench/m37-doom/firefox-doom.py           # Does a Doom map render, and can a reader walk
                                                  # it? 29 of 29 of the page's own clauses at dpr
                                                  # 1 where Chrome drives at 2, and the rates
