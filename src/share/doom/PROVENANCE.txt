@@ -7,8 +7,8 @@ re-derives it and compares bytes, which is the drift gate.
   source   src/share/freedoom/freedoom1.wad
            sha256 7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d
            3163 lumps, 27.46 MB
-  derived  1303 lumps, 7.01 MB
-           sha256 3e906719a37292e28d95cbe0465c34e5981ff46c2023295c1c710da116de0b30
+  derived  1503 lumps, 7.17 MiB
+           sha256 239d45994247dfbb1d47618f6d4cc013eaa91a29b88eee83ddf0d019d89456b3
 
 What was kept. Episode 1, E1M1 through E1M9, which is the nine maps of
 Knee-Deep in the Dead; PLAYPAL, COLORMAP, PNAMES, TEXTURE1 and TEXTURE2
@@ -16,6 +16,13 @@ verbatim; the 343 wall textures those maps name and the 427 patches those
 textures are composed of; the 145 flats; and the sprites for every thing the
 maps place, plus the weapon, muzzle-flash, puff, blood and projectile frames a
 player carries rather than finds.
+
+The interface too: the 177 ST* lumps, which are the status bar, its two digit
+fonts, the face and -- because hu_font is spelled STCFN033 to STCFN095 -- every
+glyph the menu and the message line write with; and seven M_* lumps, which are
+the menu's title, its two cursor frames and its slider. The ST* sweep is by
+prefix and the M_* one is a list, and scripts/trimwad.mjs says why each is the
+shape it is.
 
 PNAMES, TEXTURE1 and TEXTURE2 are kept whole on purpose. TEXTURE1 addresses a
 patch by its index into PNAMES, so dropping an unused name renumbers every

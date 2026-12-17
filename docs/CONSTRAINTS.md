@@ -7359,4 +7359,49 @@ and
     first two and fails the third. `--control no-pin` is the tree as it shipped and moves exactly
     those three.
 
+454. **A program whose only interface is its manual page has controls a reader cannot check, and a
+    pause menu for it MUST pause — which vanilla Doom's does not — because the page that reads the
+    keys is the page that takes them.** `src/bin/doom.mjs` carried every binding in
+    `src/doc/doom.txt` and nowhere a running process could show one, which is how "the controls are
+    not Doom's" (393) became a report nobody could have settled from the screen. §17 is
+    `m_menu.c`: a main page, the skill page New Game is, Options, and a controls page that prints
+    the table and takes a key press into it.
+    **THE PAUSE IS THE PART THAT IS NOT TRANSCRIBED, AND THE REASON IS MEASURED.**
+    `M_StartControlPanel` sets `menuactive` and `G_Ticker` goes on running `P_Ticker` under it — in
+    1993 the monsters kept coming while the menu was up and only `key_pause` stopped them. A rebind
+    prompt SWALLOWS THE NEXT KEY, so a reader reading the controls has given up the controls, and a
+    monster reaching them leaves them dead with no key that answers. So `paused` is transcribed from
+    `G_Ticker` and opening the menu sets it, which is also what every port from Doom 95 on does. A
+    paused frame is still DRAWN: `pausedFrames` rises while `tics` does not, and a port that merely
+    stopped rendering reads identically on frames, pixels and syscalls.
+    **AND OPENING IT MUST RELEASE EVERY HELD KEY, which is the defect the pause HIDES.** §14 holds a
+    direction while `down` is set and clears `down` only on a release that reaches `releaseHold`;
+    the menu swallows keys, the release of whatever was held included. A surviving hold thrusts
+    nothing while the world is not ticking, so every figure taken over the paused frames is
+    identical in both worlds — the symptom appears only on the far side of the close, as a player
+    who walks with no key down, and in a restart that leaves them walking away from the map's own
+    start. `bench/m37-doom/menu.mjs --control holds-survive-the-menu` reads it as `heldThrusts` and
+    `backAtStart`, and the first declaration of that control named a figure that cannot move.
+    **A REBIND IS A REPLACE AND A STEAL, AND ONLY THE SECOND NEEDS PROVING.** `KEYMAP` held
+    characters with the four arrows in a second object beside it, so `forward` could be bound to `w`
+    and never to Up; the table is now keyed by a TOKEN — a lower-cased character, `SPACE`/`TAB`, or
+    an arrow's name — which is one namespace a menu can write into and a config file can spell.
+    Binding a key another action holds TAKES IT, because two rows claiming one key make `actionFor`
+    answer whichever `Object.entries` reaches first: a binding the page shows and the reader cannot
+    use. `wIsNothing` does not separate those worlds — a replace stops `w` naming anything either
+    way — so the reading is `actionFor` on the contested key.
+    **AND THE SHIPPED WAD CARRIED NO MENU ARTWORK AT ALL.** `scripts/trimwad.mjs` sweeps `ST*` by
+    prefix and nothing else outside the marker runs, so all 82 `M_*` lumps were dropped and
+    `blitPatch` answers zero for an absent patch — a menu drawn from them would have been a blank
+    rectangle with nothing raised. Seven are now carried BY NAME and the assembly refuses if one is
+    missing. By name and not by prefix, which is the opposite of the `ST*` rule and for its reason:
+    `st_stuff.c` builds its names with `sprintf` so a list there would copy a generated set, while
+    `m_menu.c`'s are a literal table, and a blanket `M_` prefix also carries Freedoom's fifty-odd
+    Boom and Crispy rows for menus no code here can reach. The seven are the four things with no
+    text form — the title, the cursor's two blink frames, and the slider's three caps and its dot.
+    Every WORD goes through `hu_font`
+    (`STCFN033`–`STCFN095`, which the `ST*` sweep already carried) because `SETUP.EXE` held the key
+    bindings and shipped no artwork for them, so a patch-per-item page beside a text page would be
+    two interfaces in one program.
+
 

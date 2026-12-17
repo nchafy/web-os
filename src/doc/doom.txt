@@ -32,8 +32,9 @@ OPTIONS
   -c MS        how long the process may live, 300000 by default
   -n FRAMES    stop after this many frames; absent means run to the ceiling
   -k SKILL     0 to 4, Hurt Me Plenty by default, as the menu is
-  -M SENS      mouse sensitivity; see MOUSE above for why its default is not
-               Doom's own 5
+  -M SENS      mouse sensitivity, 0 to 47; see MOUSE above for why its default
+               is 26 and not Doom's own 5. The top of the range is the same
+               multiple of that default as Doom's 9 is of its 5
 
 It takes no operands. A map name that is not in the WAD is refused by name,
 as is a WAD whose header is not one.
@@ -60,7 +61,69 @@ KEYS
   1 - 7        select a weapon by slot
   tab          the automap
   f            fire
+  escape       the menu, which pauses
   x            quit
+
+These are the DEFAULTS. Eight of them can be changed from the menu, and the
+menu prints whichever eight are in force -- so this list is where a reader
+starts and not where they look.
+
+
+MENU
+
+`escape` opens it, and opening it PAUSES. Arrows move the cursor, enter
+chooses, backspace goes back a page, escape closes.
+
+  New Game     choose a skill, and start this map again at it
+  Options      messages on or off, and the mouse sensitivity
+  Controls     what every key does, and a way to change eight of them
+  Quit Game    the same thing `x` does
+
+New Game is the restart. It is `M_ChooseSkill` into `G_DeferedInitNew`, so it
+rebuilds the level, its thinkers, its monsters and the player, at whichever
+skill the cursor is on, inside the window that is already open -- the surface
+and its bitmaps are not properties of a level and are not touched. Three
+presses, `escape enter enter`, restart where you are at the skill you were on.
+
+Controls prints every control, including the ones that cannot be changed, and
+says what each is bound to now. Enter on one of the eight asks for a key and
+takes the next one pressed; escape cancels. A rebind REPLACES the row, so
+binding forward to `i` drops both `up` and `w` -- Doom's own table holds one
+key per action and this is the only reading of "forward is now i" that leaves
+the table describing the keyboard. It also takes that key off every other
+action, because two actions sharing a key leaves one of them dead with the
+menu still showing it.
+
+The four that cannot be rebound each have a reason already in this file. Run
+and strafe are MODIFIERS: they ride the `mods` word of the event they modify
+and never arrive as a key of their own, so a page offering to rebind them
+could not read the press that was meant to be the new binding. The automap and
+quit are hardcoded in the original too -- `KEY_TAB` in `AM_Responder`, and
+neither is in `default.cfg` either. The weapon row is `1` to `7` and is Doom's.
+
+Why it pauses, when the original's does not: in 1993 the menu left the game
+running and only the pause key stopped it. A rebind prompt swallows the next
+key, so a reader reading the controls has given up the controls, and a monster
+reaching them in the meantime leaves them dead with no key that answers. The
+frame is still drawn while it is paused -- the world simply stops ticking, so
+a door that was opening stays where it was. Every later port does the same.
+
+The bindings and the two settings are written to `~/.config/doom.cfg` on the
+way out, as `M_SaveDefaults` wrote `default.cfg`, and read at startup. The
+consequence is the original's too: a process that is ENDED rather than quit
+loses the change. A command line beats the file, and the file beats these
+defaults. The grammar is `m_misc.c`'s -- one `name value` row, `#` for a
+comment -- with one departure: a key row's value is a LIST, because an action
+here can carry more than one key where `key_up` carries exactly one scancode.
+A rebind collapses the row to one, so a file a reader has edited through the
+menu looks like Doom's.
+
+The menu is drawn in Doom's own artwork where there is any: the title, the
+skull cursor and the slider come out of the WAD. Every word is `hu_font`,
+which is the font the original writes its save-game strings and its prompts
+with. It is not one patch per item, as `m_menu.c` draws its own pages, because
+`SETUP.EXE` held the key bindings and shipped no artwork at all for them -- a
+page of pictures beside a page of text would be two interfaces in one program.
 
 MOUSE
 

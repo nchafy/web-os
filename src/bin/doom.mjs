@@ -24,7 +24,8 @@
 // that asserts a PIXEL is asserting Freedoom's artwork and not this renderer.
 
 import {
-  DOBJ_BITMAP, EINTR, EHOSTGONE,
+  DOBJ_BITMAP, EINTR, EHOSTGONE, EPERM, ENOENT,
+  O_WRONLY, O_CREAT, O_TRUNC,
   POLLIN, POLLHUP, POLLERR, POLLNVAL,
   WEV_KEY, WEV_CLOSE, WEV_RESIZE, WEV_POINTER,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN,
@@ -7196,8 +7197,8 @@ export function fireHeld(world, player, holds, tic) {
  * Returns what the caller must act on rather than acting on it: `quit` ends the loop and `said`
  * is the status message, both of which belong to the loop's own state.
  */
-export function handleKey(world, player, holds, ev, account) {
-  const want = intentFor(ev);
+export function handleKey(world, player, holds, ev, account, binds = DEFAULT_BINDS) {
+  const want = intentFor(ev, binds);
   if (!want) { account.unknownKeys += 1; return {}; }
   const action = want.action;
 
@@ -7765,41 +7766,128 @@ export function frameToStrips(r, pal, bufs, shape) {
  * process as nothing at all. So fire keeps a byte key as its substitute and `src/doc/doom.txt`
  * says which default it stands in for, on `src/wm/chords.mjs`'s precedent for a chord this shell
  * may not have.
+ *
+ * IT IS A DEFAULT AND NOT THE TABLE. §17 lets a reader rebind these, as `SETUP.EXE` did and as
+ * `M_SaveDefaults` persisted, so this is `m_misc.c`'s `defaults[]` row and the live table is a
+ * copy of it. Nothing reads this at run time except `makeBinds` and the menu's own reset.
  */
-export const KEYMAP = Object.freeze({
-  forward: ["w", "W"],
-  back: ["s", "S"],
-  strafeLeft: ["a", "A", ","],
-  strafeRight: ["d", "D", "."],
-  turnLeft: ["q", "Q"],
-  turnRight: ["e", "E"],
-  use: [" "],
-  fire: ["f", "F"],
-  quit: ["x", "X"],
-  map: ["\t"],
+
+/**
+ * A key, as the one string both the table and the config file spell it with.
+ *
+ * ONE NAMESPACE, because a rebind has to write SOMETHING and the ABI delivers two disjoint kinds of
+ * key: a character in `a`/`b`, or a `WKEY_*` keysym in `c`. The old table held characters and kept
+ * the four arrows in a second object beside it, which meant the arrows could not be named at all --
+ * so `forward` could be bound to `w` and never to Up.
+ *
+ * A LETTER IS LOWER-CASED, because a scancode has no case and Doom's own table is indexed by the
+ * key. The previous table listed `"w"` and `"W"` as two entries of one action, which is the
+ * duplicate this collapses.
+ *
+ * What it does NOT reach: `,` and `.` shifted are `<` and `>`, which are different CHARACTERS and
+ * the same physical key. Telling them apart needs `KeyboardEvent.code`, which the window event ABI
+ * does not carry and constraint 313 keeps off this path on purpose. So shift-strafe works through
+ * the `mods` word and not through the character.
+ */
+export const KEY_TOKENS = Object.freeze({ SPACE: " ", TAB: "\t", ESC: "\u001b" });
+
+/** The keysym tokens: the four arrows, which are Doom's own movement defaults and the only
+ *  non-character keys anything here binds. The values are the ABI's, never restated. */
+export const ARROW_TOKENS = Object.freeze({
+  UP: WKEY_UP, DOWN: WKEY_DOWN, LEFT: WKEY_LEFT, RIGHT: WKEY_RIGHT,
 });
+
+/** The token one key event names, or "" for a key this program has no spelling for. */
+export function tokenOf(ev) {
+  const sym = keysymOf(ev);
+  if (sym) {
+    for (const [name, s] of Object.entries(ARROW_TOKENS)) if (s === sym) return name;
+    return "";
+  }
+  const bytes = keyBytesOf(ev);
+  if (!bytes || !bytes.length) return "";
+  const ch = String.fromCharCode(bytes[0]);
+  for (const [name, c] of Object.entries(KEY_TOKENS)) if (c === ch) return name;
+  if (ch >= "A" && ch <= "Z") return ch.toLowerCase();
+  if (ch < "!" || ch > "~") return "";
+  return ch;
+}
+
+/** What a reader reads for a token: the named keys as they are, a character upper-cased. One
+ *  function, so the menu and the manual cannot disagree about what a binding is called. */
+export function keyLabel(token) {
+  if (!token) return "-";
+  return token.length === 1 ? token.toUpperCase() : token;
+}
+
+export const DEFAULT_BINDS = Object.freeze({
+  forward: Object.freeze(["UP", "w"]),
+  back: Object.freeze(["DOWN", "s"]),
+  turnLeft: Object.freeze(["LEFT", "q"]),
+  turnRight: Object.freeze(["RIGHT", "e"]),
+  strafeLeft: Object.freeze([",", "a"]),
+  strafeRight: Object.freeze([".", "d"]),
+  use: Object.freeze(["SPACE"]),
+  fire: Object.freeze(["f"]),
+  map: Object.freeze(["TAB"]),
+  quit: Object.freeze(["x"]),
+});
+
+/**
+ * Which rows a reader may rebind: exactly the eight `key_*` rows of `m_misc.c`'s `defaults[]` that
+ * carry a key a byte can name.
+ *
+ * `key_speed` and `key_strafe` are absent because they are MODIFIERS here -- they ride the `mods`
+ * word (393) and never arrive as a key of their own, so a row offering to rebind them could not
+ * read the press that was supposed to be the new binding.
+ *
+ * `map` and `quit` are absent for the other reason: vanilla hardcodes `KEY_TAB` in `AM_Responder`
+ * and `KEY_ESCAPE`/`F10` in `M_Responder`, and none of those is in the config file either. They are
+ * still SHOWN -- §17's controls page draws every row and lets the cursor onto these eight.
+ */
+export const BINDABLE = Object.freeze([
+  "forward", "back", "turnLeft", "turnRight", "strafeLeft", "strafeRight", "use", "fire",
+]);
+
+/** A writable copy of the defaults. The menu edits this; `DEFAULT_BINDS` stays what reset means. */
+export function makeBinds() {
+  const out = {};
+  for (const [action, keys] of Object.entries(DEFAULT_BINDS)) out[action] = keys.slice();
+  return out;
+}
+
+/**
+ * Bind one action to one key, and take that key off every other action.
+ *
+ * ONE KEY, replacing the list, because that is what a rebind means and what Doom's own table holds:
+ * `key_up` is one scancode. The defaults ship two per row -- Doom's arrow and the WASD a reader
+ * expects -- so binding `forward` to `i` drops Up AND `w`, which is the only reading of "forward is
+ * now i" that leaves the table describing the keyboard.
+ *
+ * The steal is not optional. Two actions sharing a key makes `actionFor` answer whichever row
+ * `Object.entries` reaches first, which is a binding a reader can see in the menu and cannot use.
+ */
+export function bindTo(binds, action, token) {
+  if (!token || !Object.prototype.hasOwnProperty.call(binds, action)) return false;
+  for (const other of Object.keys(binds)) {
+    if (other === action) continue;
+    const at = binds[other].indexOf(token);
+    if (at >= 0) binds[other].splice(at, 1);
+  }
+  binds[action] = [token];
+  return true;
+}
 
 /** Doom's weapon-select row, `1` to `7`, which is the one default this port can honour verbatim. */
 export const WEAPON_KEYS = Object.freeze(["1", "2", "3", "4", "5", "6", "7"]);
 
-/** The keysyms that are not characters, taken from the ABI's own table rather than named here. */
-const ARROWS = Object.freeze({
-  [WKEY_UP]: "forward",
-  [WKEY_DOWN]: "back",
-  [WKEY_LEFT]: "turnLeft",
-  [WKEY_RIGHT]: "turnRight",
-});
-
-/** A window key event to one of `KEYMAP`'s actions, or null. Modifiers are `intentFor`'s. */
-export function actionFor(ev) {
-  const sym = keysymOf(ev);
-  if (sym && ARROWS[sym]) return ARROWS[sym];
-  const bytes = keyBytesOf(ev);
-  if (!bytes || !bytes.length) return null;
-  const ch = String.fromCharCode(bytes[0]);
-  if (WEAPON_KEYS.includes(ch)) return "weapon";
-  for (const [action, keys] of Object.entries(KEYMAP)) {
-    if (keys.includes(ch)) return action;
+/** A window key event to one of the bind table's actions, or null. Modifiers are `intentFor`'s. */
+export function actionFor(ev, binds = DEFAULT_BINDS) {
+  const token = tokenOf(ev);
+  if (!token) return null;
+  if (WEAPON_KEYS.includes(token)) return "weapon";
+  for (const [action, keys] of Object.entries(binds)) {
+    if (keys.includes(token)) return action;
   }
   return null;
 }
@@ -7820,8 +7908,8 @@ export function weaponSlotFor(ev) {
  * later would need every caller to remember the swap, which is the second definition this file's
  * own rules forbid.
  */
-export function intentFor(ev) {
-  const action = actionFor(ev);
+export function intentFor(ev, binds = DEFAULT_BINDS) {
+  const action = actionFor(ev, binds);
   if (!action) return null;
   const mods = ev.mods >>> 0;
   const run = (mods & WMOD_SHIFT) !== 0;
@@ -8289,6 +8377,729 @@ export function hudOps(player, message) {
   });
 }
 
+/* ---- §17 the menu ----------------------------------------------------------------------------
+ *
+ * `m_menu.c`, and the one place this program stops being an engine and becomes an interface.
+ *
+ * WHAT IT IS FOR. A reader cannot see a binding. Every control this program has was in its manual
+ * page and nowhere a running process could show it, so "the controls are not Doom's" was a report
+ * nobody could have checked from the screen (393 is that report's first half). A page that PRINTS
+ * the table and lets a key be pressed into it is the half the manual cannot be.
+ *
+ * IT PAUSES, AND VANILLA'S DOES NOT. `M_StartControlPanel` sets `menuactive` and `G_Ticker` goes on
+ * running `P_Ticker` under it -- in 1993 the monsters kept coming while the menu was up, and only
+ * `key_pause` stopped them (`G_Ticker`: "if (paused) ... else P_Ticker"). That cannot stand here
+ * for a measured reason and not a taste: a rebind prompt SWALLOWS THE NEXT KEY, so a reader
+ * reading the controls has given up the controls, and a monster hitting them while they do it
+ * leaves them dead with no key that answers. So `paused` is transcribed from `G_Ticker`, and
+ * opening the menu sets it. Which is also what every later port does, Doom 95 onwards.
+ *
+ * AND OPENING IT MUST RELEASE EVERY HELD KEY. §14 keeps a direction held while `down` is set, and
+ * `down` is only ever cleared by a release that reaches `releaseHold`. The menu swallows keys --
+ * including the release of whatever was held when Escape was pressed -- so without this a player
+ * who walks into the menu walks for the rest of the level. Vanilla has the same hole and does not
+ * care, because `gamekeydown` is read against a real keyboard every tic; this port INFERS the hold,
+ * so the inference has to be told.
+ *
+ * EVERY WORD IS `hu_font`. Vanilla draws one patch per item -- `M_NGAME`, `M_OPTION` -- which this
+ * port cannot do for the controls page, because `SETUP.EXE` had the key bindings and shipped no
+ * artwork at all for them. A page of patches beside a page of text is two interfaces in one
+ * program, so all of it is `M_WriteText` over `hu_font`, which Doom already uses for its own
+ * save-game strings and every `M_StartMessage` prompt. Only the four things with no text form
+ * remain patches: the title, the cursor's two frames and the slider.
+ */
+
+/** `hu_stuff.c`: `hu_font` is `STCFN033` to `STCFN095`, one patch per character from `!` to `_`. */
+export const HU_FONTSTART = 33;
+export const HU_FONTSIZE = 63;
+
+/** `M_WriteText`'s two advances for what it cannot draw: a character outside the font moves the pen
+ *  4 pixels, and a newline drops it 12. Both are the original's own literals. */
+export const HU_BLANK_ADVANCE = 4;
+export const HU_LINE_ADVANCE = 12;
+
+/** The font's own row height, read off a glyph rather than stated: `M_StringHeight` takes it from
+ *  `hu_font[0]` for the same reason, and a WAD whose font is a different size still lays out. */
+export function fontHeight(r) {
+  const g = fontPatch(r, HU_FONTSTART);
+  return g ? g.h : 0;
+}
+
+/** One glyph, by character code, or null. `uiPatch` caches, so this is a map lookup per character
+ *  after the first frame. */
+export function fontPatch(r, code) {
+  if (code < HU_FONTSTART || code >= HU_FONTSTART + HU_FONTSIZE) return null;
+  return uiPatch(r, `STCFN${String(code).padStart(3, "0")}`);
+}
+
+/**
+ * `M_StringWidth`: how wide a string is in `hu_font`, counting an unknown character as 4.
+ *
+ * It is the measurement every centred thing on these pages is placed from, so it must agree with
+ * `writeText` glyph for glyph -- a width that over-counts by one glyph puts every heading off
+ * centre by half a glyph, which reads as a layout nobody chose.
+ */
+export function stringWidth(r, s) {
+  let w = 0;
+  for (const ch of String(s)) {
+    const g = fontPatch(r, ch.toUpperCase().charCodeAt(0));
+    w += g ? g.w : HU_BLANK_ADVANCE;
+  }
+  return w;
+}
+
+/** `M_StringHeight`: one row, plus one more per newline. */
+export function stringHeight(r, s) {
+  return fontHeight(r) * String(s).split("\n").length;
+}
+
+/**
+ * `M_WriteText`: draw a string in `hu_font`, upper-cased, left to right.
+ *
+ * The original's three details are all here and none is cosmetic. A character the font has no
+ * glyph for advances 4 and draws nothing, which is what makes a space a space -- `hu_font` starts
+ * at `!`, so there IS no space glyph and a port that skipped unknown characters would run every
+ * word together. A newline returns the pen and drops it 12. And the loop STOPS at the right edge
+ * rather than wrapping, because `V_DrawPatchDirect` in the original would have written past the
+ * row; here `blitPatch` clips, so the stop is what keeps a too-long row from reading as two.
+ */
+export function writeText(r, x, y, s) {
+  let cx = x;
+  let cy = y;
+  let drawn = 0;
+  for (const ch of String(s)) {
+    if (ch === "\n") { cx = x; cy += HU_LINE_ADVANCE; continue; }
+    const g = fontPatch(r, ch.toUpperCase().charCodeAt(0));
+    if (!g) { cx += HU_BLANK_ADVANCE; continue; }
+    if (cx + g.w > W) break;
+    drawn += blitPatch(r, g, cx, cy);
+    cx += g.w;
+  }
+  return drawn;
+}
+
+/** Centred on the view, which is what `M_StartMessage`'s prompt and every heading here are. */
+export function writeCentred(r, y, s) {
+  return writeText(r, Math.floor(HALF_W - stringWidth(r, s) / 2), y, s);
+}
+
+/** `m_menu.c`'s own geometry. `LINEHEIGHT` is 16 and `SKULLXOFF` is -32, both literal there. */
+export const LINEHEIGHT = 16;
+export const SKULLXOFF = -32;
+
+/** The controls page's row pitch, which vanilla has no figure for because vanilla has no such page.
+ *  Eight, so seventeen rows and a heading fit above `ST_Y` -- a page that scrolled would need a
+ *  scroll offset in the responder, which `M_Responder` has nothing resembling. */
+export const LINEHEIGHT_SMALL = 8;
+
+/** `M_Drawer`'s cursor, and `skullAnimCounter` counting down from 8 tics to flip it. */
+export const SKULL_NAMES = Object.freeze(["M_SKULL1", "M_SKULL2"]);
+export const SKULL_BLINK_TICS = 8;
+
+/**
+ * Where the cursor's top row goes, against the row it points at.
+ *
+ * DERIVED AND NOT VANILLA'S `-5`. `M_Drawer` draws the skull at `currentMenu->y - 5` because its
+ * rows are 15-pixel item patches and the skull is 19; every row here is 7-pixel `hu_font` text
+ * instead, so the same literal would hang the cursor a glyph-and-a-half above its own row. Centring
+ * it on the text is the expression that reproduces a cursor sitting ON its row at BOTH of this
+ * file's two line heights, which a constant cannot.
+ */
+export function skullTop(rowY, textH, skull) {
+  return rowY + Math.round((textH - (skull ? skull.h : 0)) / 2);
+}
+
+/** `M_DrawThermo`'s width for the sensitivity slider: ten cells, which is vanilla's own figure
+ *  there and the reason its sensitivity runs 0 to 9. */
+export const THERM_WIDTH = 10;
+
+/** `M_DrawThermo`: a left cap, `width` cells, a right cap, and the dot over the cell it names. */
+export function drawThermo(r, x, y, width, dot) {
+  let xx = x;
+  let drawn = blitPatch(r, uiPatch(r, "M_THERML"), xx, y);
+  xx += 8;
+  for (let i = 0; i < width; i += 1) {
+    drawn += blitPatch(r, uiPatch(r, "M_THERMM"), xx, y);
+    xx += 8;
+  }
+  drawn += blitPatch(r, uiPatch(r, "M_THERMR"), xx, y);
+  drawn += blitPatch(r, uiPatch(r, "M_THERMO"), (x + 8) + dot * 8, y);
+  return drawn;
+}
+
+/**
+ * The top of the sensitivity range, as the same multiple of this port's default that vanilla's 9
+ * is of its 5.
+ *
+ * NOT A ROUND NUMBER AND NOT VANILLA'S 9. `MOUSE_SENSITIVITY_DEFAULT` is 26 here, because a pointer
+ * event is in CSS pixels where `mouse_x` was in mickeys, so a range of 0..9 would put the default
+ * three times off the top of its own slider. The RATIO is what is transcribable; the endpoints are
+ * not.
+ */
+export const MOUSE_SENS_MAX = Math.round(
+  (MOUSE_SENSITIVITY_DEFAULT * 9) / MOUSE_SENSITIVITY_DOOM);
+
+/**
+ * Which cell of the thermo a sensitivity lands on.
+ *
+ * Vanilla's thermo is one cell per value, which cannot hold 48 of them. So the dot is SCALED and
+ * the number is written beside it -- the number is the readout and the thermo is the shape of it,
+ * because a slider whose dot moves once in five presses is a control a reader reports as dead. One
+ * press always moves the number; it moves the dot every fifth time.
+ */
+export function thermoDot(sens) {
+  const span = MOUSE_SENS_MAX || 1;
+  return Math.max(0, Math.min(THERM_WIDTH - 1,
+    Math.round((sens * (THERM_WIDTH - 1)) / span)));
+}
+
+/* ---- the pages, as data ---------------------------------------------------------------------
+ *
+ * `menuitem_t` is `{status, name, routine, alphaKey}` and `menu_t` is `{numitems, prevMenu, items,
+ * routine, x, y, lastOn}`. These rows are those, with `label` where `name` held a patch name and
+ * `act` where `routine` held a function pointer.
+ *
+ * `status` IS VANILLA'S and carries the whole of how the cursor moves: 1 is a row Enter acts on, 2
+ * is a row the left and right arrows change, and anything else is a row the cursor SKIPS. Vanilla
+ * uses `-1` for its spacer rows and this uses it for the rows that only report -- which is how the
+ * controls page can print `RUN  SHIFT` without offering to rebind a modifier it could never read
+ * the press of.
+ */
+export const ITEM_SKIP = -1;
+export const ITEM_ACT = 1;
+export const ITEM_ARROWS = 2;
+
+/** Doom's own skill names, in `m_menu.c`'s order, which is also `-k`'s. */
+export const SKILL_NAMES = Object.freeze([
+  "I'm too young to die", "Hey, not too rough", "Hurt me plenty",
+  "Ultra-Violence", "Nightmare!",
+]);
+
+/** Which rows the controls page may rebind, with the words Chocolate Doom's setup calls them by --
+ *  `m_misc.c` names them `key_up` and a reader does not. */
+export const BIND_LABELS = Object.freeze({
+  forward: "Move forward",
+  back: "Move backward",
+  turnLeft: "Turn left",
+  turnRight: "Turn right",
+  strafeLeft: "Strafe left",
+  strafeRight: "Strafe right",
+  use: "Use",
+  fire: "Fire",
+});
+
+/**
+ * The controls a reader has and cannot rebind, printed so the page answers "what are the controls"
+ * rather than "which eight of them move".
+ *
+ * Each is fixed for a reason already written down: a modifier never arrives as a key of its own
+ * (393), and vanilla hardcodes Tab, Escape and the weapon row rather than putting them in
+ * `default.cfg`. `map` and `quit` read their key out of the live table so a page cannot drift from
+ * what `actionFor` answers.
+ */
+export function fixedRows(binds) {
+  return [
+    ["Run", "SHIFT"],
+    ["Strafe on", "ALT"],
+    ["Select weapon", "1 - 7"],
+    ["Automap", (binds.map || []).map(keyLabel).join("  ")],
+    ["Quit", (binds.quit || []).map(keyLabel).join("  ")],
+    ["Mouse", "TURN / FIRE"],
+  ];
+}
+
+/** `MainDef`, minus the four rows this port has nothing behind. Load and Save need a savegame,
+ *  Read This needs `HELP1`, and a row that opens nothing is the live-looking control this
+ *  repository's own rules forbid. */
+const MAIN_ITEMS = Object.freeze([
+  Object.freeze({ status: ITEM_ACT, label: "New Game", go: "skill", alpha: "n" }),
+  Object.freeze({ status: ITEM_ACT, label: "Options", go: "options", alpha: "o" }),
+  Object.freeze({ status: ITEM_ACT, label: "Controls", go: "controls", alpha: "c" }),
+  Object.freeze({ status: ITEM_ACT, label: "Quit Game", act: () => ({ quit: true }), alpha: "q" }),
+]);
+
+/** `NewDef`: `M_ChooseSkill`, which is `G_DeferedInitNew(skill, ...)`.
+ *
+ *  `M_VerifyNightmare` is NOT transcribed. It exists to warn that nightmare respawns the monsters,
+ *  and this port does not respawn them (`src/doc/doom.txt` SKILL says so), so the prompt would
+ *  promise a difficulty the run will not have. */
+const SKILL_ITEMS = Object.freeze(SKILL_NAMES.map((name, i) => Object.freeze({
+  status: ITEM_ACT, label: name, alpha: name[0].toLowerCase(),
+  act: () => ({ restart: i }),
+})));
+
+/** `OptionsDef`, minus End Game (there is no title screen to end to), Graphic Detail, Screen Size
+ *  and Sound Volume (none of the three is built). The empty row under the slider is vanilla's own
+ *  `option_empty`, and it is there so `M_DrawOptions` has a line to put the thermo on. */
+const OPTION_ITEMS = Object.freeze([
+  Object.freeze({
+    status: ITEM_ACT, label: "Messages", alpha: "m",
+    // What the row READS, beside what it does. Vanilla has two patches, `M_MSGON` and `M_MSGOFF`,
+    // and draws one or the other; here it is the one string both halves are derived from.
+    toggleOf: (ctx) => (ctx.settings.messages ? "ON" : "OFF"),
+    act: (ctx) => {
+      ctx.settings.messages = !ctx.settings.messages;
+      // `M_ChangeMessages` prints its own state, and prints it even with messages turned OFF --
+      // otherwise the one message that says they are off is the one that cannot be shown.
+      return { said: ctx.settings.messages ? "Messages ON" : "Messages OFF", force: true };
+    },
+  }),
+  Object.freeze({
+    status: ITEM_ARROWS, label: "Mouse Sensitivity", alpha: "m", slider: "mouseSens",
+    // `M_ChangeSensitivity`: 0 is the left arrow and 1 the right, each one step, each clamped.
+    act: (ctx, choice) => {
+      const was = ctx.settings.mouseSens;
+      const now = choice === 0 ? Math.max(0, was - 1) : Math.min(MOUSE_SENS_MAX, was + 1);
+      ctx.settings.mouseSens = now;
+      setMouseSensitivity(now);
+      return {};
+    },
+  }),
+  Object.freeze({ status: ITEM_SKIP, label: "" }),
+]);
+
+/** The controls page's rows: the eight bindable ones, a reset, and the fixed ones as report rows.
+ *  Built from the bind tables rather than listed, so a row cannot outlive its binding. */
+export function controlItems() {
+  const rows = BINDABLE.map((action) => Object.freeze({
+    status: ITEM_ACT, label: BIND_LABELS[action], bind: action,
+    alpha: BIND_LABELS[action][0].toLowerCase(),
+  }));
+  rows.push(Object.freeze({ status: ITEM_SKIP, label: "" }));
+  rows.push(Object.freeze({
+    status: ITEM_ACT, label: "Reset to defaults", alpha: "r",
+    act: (ctx) => {
+      for (const [action, keys] of Object.entries(DEFAULT_BINDS)) ctx.binds[action] = keys.slice();
+      return { said: "Controls reset", rebound: true };
+    },
+  }));
+  rows.push(Object.freeze({ status: ITEM_SKIP, label: "" }));
+  return Object.freeze(rows);
+}
+
+/**
+ * The menus. `prev` is `menu_t`'s `prevMenu`, which is what Backspace walks.
+ *
+ * `x` and `y` are vanilla's own for the three pages vanilla has; the controls page has none to
+ * take, and its own are stated against what they must clear -- the heading above and `ST_Y` below.
+ */
+export const MENUS = Object.freeze({
+  main: Object.freeze({
+    prev: null, x: 97, y: 64, lineHeight: LINEHEIGHT, heading: "",
+    // `M_DrawMainMenu`: `V_DrawPatchDirect(94, 2, "M_DOOM")`.
+    titlePatch: "M_DOOM", titleX: 94, titleY: 2,
+    items: () => MAIN_ITEMS,
+  }),
+  skill: Object.freeze({
+    prev: "main", x: 48, y: 63, lineHeight: LINEHEIGHT, heading: "Choose Skill Level",
+    headingY: 38, items: () => SKILL_ITEMS,
+  }),
+  options: Object.freeze({
+    prev: "main", x: 60, y: 48, lineHeight: LINEHEIGHT, heading: "Options",
+    headingY: 24, keyX: 216, items: () => OPTION_ITEMS,
+  }),
+  /* The controls page, whose geometry is its own: `x` leaves room for the cursor at `SKULLXOFF`
+   * and for the longest label, `keyX` starts the second column clear of it, `y` clears the heading,
+   * and the seventeen rows at `LINEHEIGHT_SMALL` end above `ST_Y`. `fixed` is the report rows,
+   * which only this page has. */
+  controls: Object.freeze({
+    prev: "main", x: 72, y: 32, lineHeight: LINEHEIGHT_SMALL, heading: "Controls",
+    headingY: 16, keyX: 200, items: controlItems, fixed: fixedRows,
+  }),
+});
+
+/** Fresh menu state. `at` is `currentMenu`, `itemOn` per page is `menu_t`'s own `lastOn`. */
+export function makeMenu() {
+  const on = {};
+  for (const name of Object.keys(MENUS)) on[name] = 0;
+  // `NewDef.lastOn` is the skill the game is on, so Escape-Enter-Enter restarts at the same skill.
+  return { active: false, at: "main", on, binding: "", skullTics: SKULL_BLINK_TICS, skull: 0 };
+}
+
+/** `M_StartControlPanel`. It does NOT reopen an open menu, which is vanilla's own first line. */
+export function startControlPanel(m) {
+  if (m.active) return false;
+  m.active = true;
+  m.at = "main";
+  m.binding = "";
+  return true;
+}
+
+/** `M_ClearMenus`. */
+export function clearMenus(m) {
+  m.active = false;
+  m.binding = "";
+}
+
+/**
+ * `M_Responder`'s own vocabulary: which of the keys the menu reads this event is.
+ *
+ * Escape, Enter and Backspace arrive as BYTES here and not as keysyms -- 27, 10 and 127 -- because
+ * `src/wm/terminal.mjs`'s `bytesForKey` turns them into bytes before `keysymForKey` is consulted,
+ * and `src/abi.mjs`'s keysym table has no row for any of the three. That is the opposite of the
+ * arrows, which have no byte. A program reading this as an example needs both halves.
+ *
+ * Enter is LINE FEED (10) and Backspace is DEL (127), both of which are that function's own choice
+ * and neither of which is the obvious byte: 13 and 8 never arrive.
+ */
+export const MENU_BYTES = Object.freeze({ 27: "escape", 10: "enter", 127: "backspace" });
+export const MENU_SYMS = Object.freeze({
+  [WKEY_UP]: "up", [WKEY_DOWN]: "down", [WKEY_LEFT]: "left", [WKEY_RIGHT]: "right",
+});
+
+/** `{key, ch}` for one event: the named key the menu acts on, and the character for `alphaKey`
+ *  matching. Exactly one of the two is set, or neither. */
+export function menuKeyOf(ev) {
+  const sym = keysymOf(ev);
+  if (sym) return { key: MENU_SYMS[sym] || "", ch: "" };
+  const bytes = keyBytesOf(ev);
+  if (!bytes || !bytes.length) return { key: "", ch: "" };
+  const named = MENU_BYTES[bytes[0]];
+  if (named) return { key: named, ch: "" };
+  return { key: "", ch: String.fromCharCode(bytes[0]).toLowerCase() };
+}
+
+/** The next row the cursor may land on, walking `by` and wrapping, skipping every `status` the
+ *  cursor does not stop at. Vanilla's own do/while in `M_Responder`'s up and down branches. */
+function nextItem(items, from, by) {
+  let at = from;
+  for (let i = 0; i < items.length; i += 1) {
+    at = (at + by + items.length) % items.length;
+    if (items[at].status !== ITEM_SKIP) return at;
+  }
+  return from;
+}
+
+/**
+ * `M_Responder`. Returns what the caller must act on, and whether the key was taken.
+ *
+ * `took` is vanilla's own return value and it is load-bearing: a key the menu took MUST NOT also
+ * reach `handleKey`, or Escape would open the menu and `w` would both move the cursor and walk the
+ * player. A key it did not take falls through to the game exactly as before, which is the only
+ * reason an open menu can still be closed by the window's own close button.
+ *
+ * A RELEASE IS NOT A KEY HERE. The window asks for releases (389) and every one of them carries the
+ * same bytes as its press, so acting on both would move the cursor two rows per press and bind a
+ * key twice. It is still TAKEN while the menu is up -- swallowing it is the whole reason the holds
+ * are released on open.
+ */
+export function menuResponder(m, ev, ctx) {
+  const released = ((ev.mods >>> 0) & WMOD_RELEASE) !== 0;
+  const { key, ch } = menuKeyOf(ev);
+
+  // The rebind prompt: `M_StartMessage(..., input)`, which takes the next key and nothing else.
+  if (m.active && m.binding) {
+    if (released) return { took: true };
+    if (key === "escape") { m.binding = ""; return { took: true, said: "" }; }
+    const token = tokenOf(ev);
+    if (!token) return { took: true, said: "That key cannot be bound" };
+    const action = m.binding;
+    m.binding = "";
+    if (!bindTo(ctx.binds, action, token)) return { took: true };
+    return { took: true, rebound: true, said: `${BIND_LABELS[action]}: ${keyLabel(token)}` };
+  }
+
+  if (!m.active) {
+    /* `if (key == KEY_ESCAPE) { M_StartControlPanel(); return true; }` -- the one key a closed menu
+     * answers. A release is not it: Escape would then open the menu on the way down and close it
+     * again on the way up, and the menu would never be visible for more than one frame. */
+    if (key === "escape" && !released) {
+      startControlPanel(m);
+      return { took: true, opened: true };
+    }
+    return { took: false };
+  }
+  if (released) return { took: true };
+  if (!key && !ch) return { took: true };
+
+  const menu = MENUS[m.at];
+  const items = menu.items(ctx);
+  if (key === "escape") { clearMenus(m); return { took: true, closed: true }; }
+  if (key === "backspace") {
+    if (menu.prev) m.at = menu.prev; else clearMenus(m);
+    return { took: true };
+  }
+  if (key === "up" || key === "down") {
+    m.on[m.at] = nextItem(items, m.on[m.at], key === "up" ? -1 : 1);
+    return { took: true };
+  }
+  const item = items[m.on[m.at]] || items[0];
+  if (key === "left" || key === "right") {
+    // Vanilla: the arrows reach a routine ONLY on a `status == 2` row. On any other row they are
+    // swallowed, which is why the left arrow does not go back a menu.
+    if (item && item.status === ITEM_ARROWS && item.act) {
+      return { took: true, ...item.act(ctx, key === "left" ? 0 : 1) };
+    }
+    return { took: true };
+  }
+  if (key === "enter") return { took: true, ...choose(m, item, ctx) };
+  if (ch) {
+    /* `alphaKey`: the first row BELOW the cursor whose initial matches, then the first above it.
+     * Vanilla jumps the cursor and does not act, so a reader who types `q` on the main menu has
+     * selected Quit Game and not quit. */
+    for (const pass of [[m.on[m.at] + 1, items.length], [0, m.on[m.at] + 1]]) {
+      for (let i = pass[0]; i < pass[1]; i += 1) {
+        if (items[i].status !== ITEM_SKIP && items[i].alpha === ch) {
+          m.on[m.at] = i;
+          return { took: true };
+        }
+      }
+    }
+  }
+  return { took: true };
+}
+
+/** What Enter on a row does. `M_Responder`'s `routine(itemOn)` branch, with this port's three
+ *  row kinds -- a submenu, a rebind prompt, and a routine -- rather than one function pointer. */
+function choose(m, item, ctx) {
+  if (!item || item.status === ITEM_SKIP) return {};
+  if (item.go) { m.at = item.go; return {}; }
+  if (item.bind) { m.binding = item.bind; return {}; }
+  if (item.act) return item.act(ctx, m.on[m.at]);
+  return {};
+}
+
+/** `skullAnimCounter`: the cursor flips every 8 tics. Driven by the MENU's own tic and not the
+ *  world's, because the world does not tic while the menu is up -- a cursor keyed to `leveltime`
+ *  would stop blinking exactly when it is the only thing on screen that could move. */
+export function tickMenu(m) {
+  if (!m.active) return;
+  m.skullTics -= 1;
+  if (m.skullTics > 0) return;
+  m.skullTics = SKULL_BLINK_TICS;
+  m.skull = 1 - m.skull;
+}
+
+/**
+ * `M_Drawer`. Returns the pixels it wrote, so a clause can tell a drawn menu from a missing one --
+ * an absent `M_SKULL1` draws nothing and leaves a menu with no cursor, which reads as a page that
+ * does not respond rather than as a missing lump.
+ */
+export function drawMenu(r, m, ctx) {
+  if (!m.active) return 0;
+  const textH = fontHeight(r);
+
+  /* `if (messageToPrint) { ... return; }` -- a prompt REPLACES the menu rather than sitting over
+   * it, which is vanilla's own early return. Here that is the rebind prompt, and the return is
+   * what stops a reader pressing a key into a page they can still see the cursor on. */
+  if (m.binding) {
+    const msg = `Press a key for ${BIND_LABELS[m.binding]}`;
+    let drawn = writeCentred(r, Math.floor(HALF_H - textH), msg);
+    drawn += writeCentred(r, Math.floor(HALF_H + textH), "Escape cancels");
+    return drawn;
+  }
+
+  const menu = MENUS[m.at];
+  const items = menu.items(ctx);
+  let drawn = 0;
+  if (menu.titlePatch) {
+    drawn += blitPatch(r, uiPatch(r, menu.titlePatch), menu.titleX, menu.titleY);
+  }
+  if (menu.heading) drawn += writeCentred(r, menu.headingY, menu.heading);
+
+  let y = menu.y;
+  for (const item of items) {
+    if (item.label) drawn += writeText(r, menu.x, y, item.label);
+    // The binding, in its own column, which is the half of this page the reader opened it for.
+    if (item.bind) {
+      drawn += writeText(r, menu.keyX, y, ctx.binds[item.bind].map(keyLabel).join("  "));
+    }
+    if (item.slider) {
+      /* `M_DrawOptions` puts the thermo on the line BELOW its label, which is what the empty row
+       * in `OPTION_ITEMS` is for. The number goes beside it because the dot is scaled; see
+       * `thermoDot`. */
+      const value = ctx.settings[item.slider];
+      drawn += drawThermo(r, menu.x, y + menu.lineHeight, THERM_WIDTH, thermoDot(value));
+      drawn += writeText(r, menu.x + (THERM_WIDTH + 2) * 8, y + menu.lineHeight, String(value));
+    }
+    if (item.toggleOf) drawn += writeText(r, menu.keyX, y, item.toggleOf(ctx));
+    y += menu.lineHeight;
+  }
+
+  /* The fixed rows, after the items and keyed off the same two columns: these are report and not
+   * interface, so they are not `menuitem_t`s and the cursor cannot reach them at all. */
+  if (menu.fixed) {
+    for (const [label, keys] of menu.fixed(ctx.binds)) {
+      drawn += writeText(r, menu.x, y, label);
+      drawn += writeText(r, menu.keyX, y, keys);
+      y += menu.lineHeight;
+    }
+  }
+
+  const skull = uiPatch(r, SKULL_NAMES[m.skull]);
+  drawn += blitPatch(r, skull, menu.x + SKULLXOFF,
+    skullTop(menu.y + m.on[m.at] * menu.lineHeight, textH, skull));
+  return drawn;
+}
+
+/* ---- the config file ------------------------------------------------------------------------
+ *
+ * `M_SaveDefaults` and `M_LoadDefaults`, over `m_misc.c`'s `defaults[]`.
+ *
+ * A rebind that does not survive the process is a control that looks live: the reader presses a
+ * key, sees the page change, quits, and finds the table back where it was. Doom wrote `default.cfg`
+ * on the way out of `I_Quit` and read it at startup, and that is exactly what this does -- which
+ * also means an End Process, like a 1993 crash, loses the change.
+ *
+ * The grammar is `m_misc.c`'s: one `name value` row per setting, `#` comments and blanks ignored.
+ * The one departure is that a key row's value is a LIST, because an action here can carry more than
+ * one key where `key_up` carries exactly one scancode -- the defaults ship Doom's arrow beside the
+ * WASD a reader expects. A rebind collapses the row to one key, so a file a reader has edited
+ * through the menu looks like Doom's.
+ */
+
+/** Where it lives, and what it is called. `doom.cfg` rather than `default.cfg`, because
+ *  `$XDG_CONFIG_HOME` is shared and `default.cfg` names no program. */
+export const CONFIG_LEAF = "doom.cfg";
+export const CONFIG_MODE = 0o644;
+export const CONFIG_MAX = 8 * 1024;
+
+/** This port's action names against `m_misc.c`'s own setting names, in one table read both ways.
+ *  Two tables would be the drift this file's rules forbid; the file is a wire format. */
+export const CONFIG_KEY_ROWS = Object.freeze({
+  key_up: "forward",
+  key_down: "back",
+  key_left: "turnLeft",
+  key_right: "turnRight",
+  key_strafeleft: "strafeLeft",
+  key_straferight: "strafeRight",
+  key_use: "use",
+  key_fire: "fire",
+});
+
+/** Whether a string is a token any key could produce. A file may say anything; `tokenOf` is the
+ *  only thing that produces one, so this is its declared range. */
+export function validToken(token) {
+  if (Object.prototype.hasOwnProperty.call(KEY_TOKENS, token)) return true;
+  if (Object.prototype.hasOwnProperty.call(ARROW_TOKENS, token)) return true;
+  if (token.length !== 1) return false;
+  if (token >= "A" && token <= "Z") return false;   // `tokenOf` lower-cases; this is not its output
+  return token >= "!" && token <= "~";
+}
+
+/** `M_SaveDefaults`. The declared inverse of `parseConfigText`. */
+export function formatConfigText(binds, settings) {
+  const out = ["# doom.cfg -- written by doom on exit, as M_SaveDefaults does."];
+  for (const [name, action] of Object.entries(CONFIG_KEY_ROWS)) {
+    out.push(`${name} ${(binds[action] || []).join(" ")}`);
+  }
+  out.push(`mouse_sensitivity ${settings.mouseSens}`);
+  out.push(`show_messages ${settings.messages ? 1 : 0}`);
+  return `${out.join("\n")}\n`;
+}
+
+/**
+ * `M_LoadDefaults`: `{binds, settings, why}` from the bytes of a config file.
+ *
+ * A ROW THAT DOES NOT PARSE IS NAMED, NOT DROPPED. `M_LoadDefaults` silently ignores anything it
+ * does not recognise, which is the behaviour that makes a hand-edited file read as a file the
+ * program ignored. `why` is non-empty exactly when something in the file was not used, and the
+ * caller reports it -- a setting that failed to load and a setting nobody chose look identical
+ * otherwise, which is `readScheme`'s own rule.
+ */
+export function parseConfigText(text) {
+  const binds = makeBinds();
+  const settings = { mouseSens: MOUSE_SENSITIVITY_DEFAULT, messages: true };
+  const bad = [];
+  for (const raw of String(text).split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split(/\s+/);
+    const name = parts[0];
+    const values = parts.slice(1);
+    if (Object.prototype.hasOwnProperty.call(CONFIG_KEY_ROWS, name)) {
+      const kept = values.filter(validToken);
+      if (kept.length !== values.length) { bad.push(name); continue; }
+      binds[CONFIG_KEY_ROWS[name]] = kept;
+      continue;
+    }
+    if (name === "mouse_sensitivity") {
+      const n = Number(values[0]);
+      if (!Number.isInteger(n) || n < 0 || n > MOUSE_SENS_MAX) { bad.push(name); continue; }
+      settings.mouseSens = n;
+      continue;
+    }
+    if (name === "show_messages") {
+      if (values[0] !== "0" && values[0] !== "1") { bad.push(name); continue; }
+      settings.messages = values[0] === "1";
+      continue;
+    }
+    bad.push(name);
+  }
+  /* A row this file wrote and a row a reader deleted are not the same thing, and neither is an
+   * action left with NO key: an empty `key_fire` is a file that says fire is unbound, which is a
+   * table the menu can show and the reader cannot use. It is kept as written and reported. */
+  const empty = BINDABLE.filter((a) => !binds[a].length);
+  const why = [
+    bad.length ? `${bad.join(" ")} not understood` : "",
+    empty.length ? `${empty.join(" ")} bound to nothing` : "",
+  ].filter(Boolean).join("; ");
+  return { binds, settings, why };
+}
+
+/**
+ * The config, read. An absent file is not an error -- nobody has chosen -- and every other errno
+ * IS a `why`, which is `readScheme`'s rule for the same reason.
+ *
+ * `unInterrupted` for `readScheme`'s reason too: a signal pending at entry answers the FIRST
+ * syscall with EINTR before it has read anything (325).
+ */
+export function readConfig(env, path) {
+  const got = env.std.unInterrupted(() => env.std.readFileText(env, path, CONFIG_MAX));
+  if (typeof got === "number") {
+    const fresh = parseConfigText("");
+    if (got === -ENOENT) return { ...fresh, fromFile: false, why: "" };
+    return { ...fresh, fromFile: false, why: `${path}: ${env.std.errnoName(got)}` };
+  }
+  return { ...parseConfigText(got), fromFile: true };
+}
+
+/** The config, written. Returns 0 or a negative errno. `fsync` is what makes it survive a reload
+ *  (constraint 23): a write is buffered, and a binding lost on reload is the whole of what this is
+ *  for. */
+export function writeConfig(env, path, binds, settings) {
+  const fd = env.std.unInterrupted(
+    () => env.fs.open(path, O_WRONLY | O_CREAT | O_TRUNC, CONFIG_MODE));
+  if (fd < 0) return fd;
+  try {
+    const buf = env.std.bytes(formatConfigText(binds, settings));
+    const w = env.fs.write(fd, buf);
+    if (w < 0) return w;
+    // `env.fs.write` already consumes short counts, so a short return is a sink that stopped taking
+    // bytes rather than a partial call to finish -- `writePins`' reading of that case.
+    if (w !== buf.length) return -EPERM;
+    const synced = env.fs.fsync(fd);
+    if (synced < 0) return synced;
+  } finally {
+    env.fs.close(fd);
+  }
+  return 0;
+}
+
+/**
+ * `P_SetupLevel`'s half of a restart, over a renderer `R_Init` already built.
+ *
+ * The split is vanilla's own and it is the reason this is not `makeRenderer` again. `R_Init` reads
+ * the palette, the colormap, the texture directory and the sprite definitions ONCE per run; only
+ * the level, the things placed in it and the per-frame lists belong to a map. Rebuilding the whole
+ * renderer would re-decode the WAD directory on every restart and throw away every cached texture,
+ * which is a quarter of a second of work to produce a renderer identical in everything but its
+ * caches.
+ *
+ * `placeThings` is re-run because the sectors a thing stands in are the new level's.
+ */
+export function retargetRenderer(r, level) {
+  r.level = level;
+  r.thingsBySector = placeThings(level);
+  r.solid.length = 0;
+  r.planes.length = 0;
+  r.drawsegs.length = 0;
+  r.vissprites.length = 0;
+  r.seenSector.clear();
+  r.stats = null;
+  return r;
+}
+
 const round = (x, p) => Math.round(x * 10 ** p) / 10 ** p;
 
 export async function run(env) {
@@ -8318,7 +9129,10 @@ export async function run(env) {
   /* `-k` is the skill, 0 to 4, defaulting to Hurt Me Plenty as the menu does. It decides which
    * monsters the map places at all (`P_SpawnMapThing`), which is why E1M1 goes from 29 things at
    * the default to 46 at Ultra-Violence. */
-  const skill = got.flags.k === undefined
+  /* `let`, because §17's New Game chooses one: `M_ChooseSkill` is `G_DeferedInitNew(skill, ...)`
+   * and the skill decides what the map SPAWNS, so it is an input to the restart and not a
+   * constant of the run. */
+  let skill = got.flags.k === undefined
     ? SKILL_DEFAULT
     : Math.max(0, Math.min(SKILL.NIGHTMARE, std.wholeNumber(got.flags.k)));
   /* `-M` is the mouse sensitivity, as Doom's own config has. The default is this port's and not
@@ -8326,7 +9140,13 @@ export async function run(env) {
    * remaining gap is the mouse's own counts per inch, which no API publishes. */
   const mouseSens = got.flags.M === undefined
     ? MOUSE_SENSITIVITY_DEFAULT : std.wholeNumber(got.flags.M);
-  setMouseSensitivity(mouseSens);
+  /* The range is checked because §17's slider has one. Without this `-M abc` is `null`, which
+   * `mouseTurnPerPx` adds 5 to and turns into a silent sensitivity of zero -- a mouse that reaches
+   * the program and does not move the player, which is exactly the failure 393 was about. */
+  if (mouseSens === null || mouseSens < 0 || mouseSens > MOUSE_SENS_MAX) {
+    return { exit: std.complain(env, NAME, got.flags.M,
+                                `wants 0 to ${MOUSE_SENS_MAX}`, std.EXIT_USAGE) };
+  }
   if (ceiling === null || ceiling <= 0) {
     return { exit: std.complain(env, NAME, `-c ${got.flags.c}`, "wants a positive number of ms",
                                 std.EXIT_USAGE) };
@@ -8336,9 +9156,27 @@ export async function run(env) {
     return { exit: std.complain(env, NAME, got.flags.n, "not a frame count", std.EXIT_USAGE) };
   }
 
+  /* `M_LoadDefaults` runs before `M_CheckParm`, so a file beats the built-in default and a command
+   * line beats the file. `sessionDir` resolves where: on a volume with no session tree that is the
+   * read-only base, and the write at exit is refused EROFS there rather than landing somewhere
+   * else -- which is `configPathFor`'s own rule and why the directory is not spelled here. */
+  const cfgPath = std.configPathFor(std.sessionDir(env).dir, CONFIG_LEAF);
+  const cfg = readConfig(env, cfgPath);
+  const binds = cfg.binds;
+  const settings = cfg.settings;
+  if (got.flags.M !== undefined) settings.mouseSens = mouseSens;
+  setMouseSensitivity(settings.mouseSens);
+
   const account = {
     program: NAME, wad: wadPath, map: mapName, strips, interval, ceilingMs: ceiling,
-    skill, mouseSens,
+    skill, mouseSens: settings.mouseSens,
+    /* §17's own counters. `menuKeys` against `keys` is what says the menu SWALLOWED what it took --
+     * before `took` was honoured, Escape opened the menu and `w` both moved the cursor and walked
+     * the player, and `keys` alone is identical in both worlds. `pausedTics` is the figure that
+     * separates a paused game from a stopped one: a paused frame is still drawn, so `frames` goes
+     * on rising and `tics` does not. */
+    menuOpens: 0, menuKeys: 0, menuPixels: 0, pausedFrames: 0, rebinds: 0, restarts: 0,
+    configRead: cfg.fromFile ? 1 : 0, configWrote: 0, configWhy: cfg.why,
     bytes: 0, lumps: 0, lines: 0, sectors: 0, things: 0, subsectors: 0, nodes: 0,
     frames: 0, ms: 0, fps: 0, meanMs: 0, p95Ms: 0, maxMs: 0,
     renderMs: 0, callMs: 0, sleepMs: 0, lateFrames: 0,
@@ -8428,8 +9266,15 @@ export async function run(env) {
     + `${account.nodes}-node BSP\n`);
   std.say(env, `${NAME}: ${W}x${H} in ${strips} strips of ${W}x${shape.rows}, ${shape.bytes} B `
     + `each, ${shape.syscallsPerFrame} syscalls/frame derived\n`);
-  std.say(env, `${NAME}: arrows turn and walk, WASD moves, comma and period strafe, `
-    + `space opens, x quits\n`);
+  /* The keys are READ OFF THE LIVE TABLE and not spelled, because a reader may have rebound them:
+   * a startup line naming `w` for a session where forward is on `i` is the live-looking control
+   * this file's own rules forbid. Escape is named because it is the one key that reaches the page
+   * carrying all the others. */
+  std.say(env, `${NAME}: `
+    + `${BINDABLE.map((a) => `${BIND_LABELS[a].toLowerCase()} `
+      + `${binds[a].map(keyLabel).join("/")}`).join(", ")}; `
+    + `escape for the menu, ${binds.quit.map(keyLabel).join("/")} quits\n`);
+  if (cfg.why) std.warn(env, `${NAME}: ${cfgPath}: ${cfg.why}\n`);
 
   /* `WINF_KEY_RELEASE`: this program is the reason constraint 389's deferral was lifted, so it is
    * the one window that asks. Everything else goes on seeing presses only. */
@@ -8483,9 +9328,73 @@ export async function run(env) {
    * the way the real game's does rather than for one frame nobody can read. */
   let said = "";
   let saidAt = 0;
+  /* `message_dontfuckwithme`: the one message that is shown with messages turned OFF, because the
+   * notice saying they are off would otherwise be the notice that cannot be shown. */
+  let saidForced = false;
   /* Which directions are held, and the repeat interval measured from the reader's own keyboard.
    * §14 carries why a hold is inferred at all. */
   const holds = makeHolds();
+  /* §17. `menuCtx` is what `m_menu.c`'s routines read as file-scope globals: a module that may hold
+   * no run state has to be handed them, and one object means the responder and the drawer cannot
+   * be looking at two different tables. */
+  const menu = makeMenu();
+  const menuCtx = { binds, settings };
+  let paused = false;
+
+  /** Every hold dropped, which `M_StartControlPanel` must do here and does not in vanilla. §17
+   *  carries why: the menu swallows the RELEASE of whatever was held when Escape arrived, and
+   *  `down` is cleared by nothing else, so the direction would stay held for the rest of the
+   *  level. `player.mouseFire` is the same state one input over. */
+  const dropHolds = () => {
+    for (const a of [...HELD_ACTIONS, ...BUTTON_ACTIONS]) releaseHold(holds, a);
+    player.mouseFire = 0;
+    lastPointer = null;
+  };
+
+  /**
+   * `G_DoNewGame`: `P_SetupLevel` at `want`, over the renderer `R_Init` already built.
+   *
+   * This is the whole of "restart without exiting": the window, its surface, the four data objects
+   * and the display list are untouched, because none of them is a property of the level. What is
+   * rebuilt is exactly what `P_SetupLevel` rebuilds -- the level, the thinkers, the things and the
+   * player -- and `retargetRenderer` points the renderer at it.
+   *
+   * A level that will not load does NOT tear the running one down. `readLevel` throws on a map the
+   * WAD has not got, and assigning `level` before that throw would leave a renderer addressing a
+   * half-built world with no way back; so the new one is built whole, and only then swapped in.
+   */
+  /* The fight's counters are read off `world.stats` AT EXIT and not summed per tic, so a restart
+   * that installs a fresh world silently discards every shot fired before it -- a run that killed
+   * nine monsters and then restarted would report zero. The outgoing world's tally is banked here
+   * and the exit adds the live one to it. */
+  const banked = { shots: 0, shotHits: 0, woke: 0, killed: 0, hits: 0, damage: 0 };
+  const bank = () => {
+    for (const k of Object.keys(banked)) banked[k] += world.stats[k] || 0;
+  };
+
+  const restartAt = (want) => {
+    let built = null;
+    try {
+      const lvl = readLevel(wad, mapName);
+      const wrld = makeWorld(lvl, want);
+      const who = spawnPlayer(lvl);
+      wrld.player = who;
+      if (who.sector < 0) return `${mapName}: the player start is outside every sector`;
+      built = { lvl, wrld, who };
+    } catch (e) {
+      return String(e && e.message ? e.message : e);
+    }
+    bank();
+    skill = want;
+    account.skill = want;
+    level = built.lvl;
+    world = built.wrld;
+    player = built.who;
+    retargetRenderer(r, level);
+    dropHolds();
+    account.restarts += 1;
+    return "";
+  };
 
   for (;;) {
     const now = performance.now();
@@ -8518,6 +9427,13 @@ export async function run(env) {
                * being sampled: taking `a`/`b` from it would turn a pointer going out of the frame
                * into one enormous turn. */
               if ((ev.mods >>> 0) & WPTR_LEAVE) { lastPointer = null; continue; }
+              /* AND THE MENU ENDS THE GESTURE THE SAME WAY, which the key path's `took` does not
+               * cover: `applyMotion` writes `player.angle` DIRECTLY, outside the tic gate, so a
+               * mouse moved over a paused game turns a view the world has stopped under -- and a
+               * mouse button still set `mouseFire`, so closing the page fired the shot. It is
+               * `WPTR_LEAVE`'s treatment and for its reason: the next sample after the page closes
+               * must establish a baseline rather than deliver the whole travel as one turn. */
+              if (menu.active) { lastPointer = null; player.mouseFire = 0; continue; }
               const m = pointerIntent(lastPointer, ev);
               lastPointer = m.at;
               /* `G_BuildTiccmd`: `if (gamekeydown[key_fire] || mousebuttons[mousebfire]) cmd->
@@ -8537,8 +9453,38 @@ export async function run(env) {
             }
             if (ev.type !== WEV_KEY) continue;
             account.keys += 1;
-            const outcome = handleKey(world, player, holds, ev, account);
-            if (outcome.said) { said = outcome.said; saidAt = account.tics; }
+            /* `D_ProcessEvents`: `if (M_Responder(ev)) continue;` -- the menu is asked FIRST and a
+             * key it took never reaches the game. Without the `continue` Escape opens the menu and
+             * every letter both moves the cursor and does whatever it is bound to. */
+            const seen = menuResponder(menu, ev, menuCtx);
+            if (seen.took) {
+              account.menuKeys += 1;
+              if (seen.opened) {
+                account.menuOpens += 1;
+                // The pause, and vanilla does NOT do this; §17 carries the measured reason.
+                paused = true;
+                dropHolds();
+              }
+              if (seen.closed) paused = false;
+              if (seen.rebound) account.rebinds += 1;
+              if (seen.said !== undefined) {
+                said = seen.said;
+                saidAt = account.tics;
+                saidForced = Boolean(seen.force);
+              }
+              if (seen.quit) { quit = true; break; }
+              if (seen.restart !== undefined) {
+                const why = restartAt(seen.restart);
+                if (why) { said = why; saidAt = account.tics; saidForced = true; } else {
+                  clearMenus(menu);
+                  paused = false;
+                  said = "";
+                }
+              }
+              continue;
+            }
+            const outcome = handleKey(world, player, holds, ev, account, binds);
+            if (outcome.said) { said = outcome.said; saidAt = account.tics; saidForced = false; }
             if (outcome.quit) { quit = true; break; }
           }
           if (closing) { account.why = "the window was closed"; break; }
@@ -8546,6 +9492,23 @@ export async function run(env) {
       }
     }
 
+    /* `G_Ticker`: "if (paused) ... else P_Ticker()" and `P_Ticker`'s own first line, "if (paused)
+     * return;". EVERYTHING below this gate is `P_Ticker` and `P_PlayerThink` -- the thinkers, the
+     * held directions, the trigger, the move, the pickups, the fall, the special sector, the eye
+     * and the gun. None of it runs while the menu is up, and the frame below it still DRAWS: that
+     * is the difference between a paused game and a stopped program, and `pausedFrames` against
+     * `tics` is where a reader sees it.
+     *
+     * `account.tics` therefore does not advance either, which is `leveltime` not advancing. It is
+     * load-bearing twice over: the hold window is measured in tics, so a paused frame must not age
+     * a hold, and a pickup message must not expire while the reader is in the menu. */
+    /* Where the eye is, which is the one thing the gate's two sides must BOTH leave set: a paused
+     * frame is still rendered, from the `viewz` the last live tic computed. */
+    let eye = player.viewz;
+    if (paused) {
+      account.pausedFrames += 1;
+      tickMenu(menu);
+    } else {
     // One tic of the world per frame: the pace IS Doom's tic, which is what `INTERVAL_MS_DEFAULT`
     // being 28 ms means. A door that took 62 tics to open takes 62 frames.
     const live = runTic(world);
@@ -8620,7 +9583,7 @@ export async function run(env) {
     /* `P_PlayerThink` branches here: a living player gets `P_MovePlayer` then `P_CalcHeight`, a
      * dead one gets `P_DeathThink`, which sinks the eye and then calls `P_CalcHeight` itself. Both
      * leave the answer on `player.viewz`, so the renderer reads one field (433). */
-    const eye = player.health > 0
+    eye = player.health > 0
       ? calcHeight(world, player, player.z <= player.floorZ)
       : deathView(world, player);
     account.viewBobPeak = Math.max(account.viewBobPeak, player.bob);
@@ -8628,6 +9591,7 @@ export async function run(env) {
      * `bob` that call just computed, so the order is load-bearing and not alphabetical (434). */
     weaponSway(world, player);
     account.gunSwayPeak = Math.max(account.gunSwayPeak, Math.abs(player.psx - WEAPON_REST_SX));
+    }
 
     const a = performance.now();
     const st = renderFrame(r, {
@@ -8654,6 +9618,11 @@ export async function run(env) {
     account.sprites += st.sprites;
     account.missingFlats += st.missingFlats;
     account.planeSpanClobbers += st.planeSpanClobbers;
+    /* `D_Display`'s own order: the view, then the status bar, then `M_Drawer`. It goes into the
+     * palette-indexed frame and not into the display list beside `hudOps`, because the menu IS
+     * Doom's own artwork and its own font -- drawing it with the shell's text ops would be a
+     * second renderer for the one interface `blitPatch` already draws. */
+    account.menuPixels += drawMenu(r, menu, menuCtx);
     frameToStrips(r, pal, bufs, shape);
     const b = performance.now();
 
@@ -8674,9 +9643,12 @@ export async function run(env) {
      * expression deciding whether it is still up. */
     /* A death notice does not time out, because it is a state and not an event: a message that
      * expired would leave a dead player with a frozen view and nothing saying why. */
-    const fresh = player.health <= 0
-      ? DEAD_MESSAGE
-      : (said && (account.tics - saidAt) < MESSAGE_TICS ? said : "");
+    /* `HU_Ticker`: "if (showMessages || message_dontfuckwithme)". A reader who turned the messages
+     * off still gets the notice saying so, and still gets a rebind's confirmation -- which is the
+     * only feedback a key press into the controls page has. */
+    const upNow = said && (account.tics - saidAt) < MESSAGE_TICS
+      && (settings.messages || saidForced);
+    const fresh = player.health <= 0 ? DEAD_MESSAGE : (upNow ? said : "");
     const dr = env.win.draw(made.fd, ops.concat(hudOps(player, fresh)));
     if (dr < 0) {
       account.refusals += 1;
@@ -8713,13 +9685,32 @@ export async function run(env) {
   account.weapon = player.weapon;
   account.bullets = player.ammo.bull;
   account.keysHeld = Object.values(player.keys).filter(Boolean).length;
-  account.shots = world.stats.shots;
-  account.shotHits = world.stats.shotHits;
-  account.monstersWoke = world.stats.woke;
-  account.monstersKilled = world.stats.killed;
-  account.monsterHits = world.stats.hits;
-  account.damageTaken = world.stats.damage;
+  account.shots = banked.shots + world.stats.shots;
+  account.shotHits = banked.shotHits + world.stats.shotHits;
+  account.monstersWoke = banked.woke + world.stats.woke;
+  account.monstersKilled = banked.killed + world.stats.killed;
+  account.monsterHits = banked.hits + world.stats.hits;
+  account.damageTaken = banked.damage + world.stats.damage;
   account.died = player.health <= 0 ? 1 : 0;
+  account.mouseSens = settings.mouseSens;
+  account.messages = settings.messages ? 1 : 0;
+  /* `I_Quit` calls `M_SaveDefaults`, so this is where the bindings become durable -- and the
+   * consequence is vanilla's too: a process that is ENDED rather than quit loses the change, the
+   * same way a 1993 crash did. Written unconditionally, as `M_SaveDefaults` is, and not only when
+   * something changed: a file a reader deleted comes back, which is what makes the default
+   * sensitivity readable from disk rather than only from the manual. */
+  {
+    const wrote = writeConfig(env, cfgPath, binds, settings);
+    account.configWrote = wrote === 0 ? 1 : 0;
+    if (wrote < 0) {
+      /* NAMED AND NOT SWALLOWED. A config that failed to write and a config that was never
+       * changed are indistinguishable on the next run, and an EROFS here is the ordinary case on a
+       * volume with no session tree -- so it is reported and the exit stays 0, because the run
+       * itself succeeded. */
+      account.configWhy = `${cfgPath}: ${std.errnoName(wrote)}`;
+      std.warn(env, `${NAME}: ${account.configWhy}\n`);
+    }
+  }
   account.ms = round(performance.now() - t0, 3);
   const sorted = frameMs.slice().sort((p, q) => p - q);
   account.fps = account.ms > 0 ? round((account.frames * 1000) / account.ms, 2) : 0;
@@ -8742,6 +9733,9 @@ export async function run(env) {
   std.say(env, `${NAME}: ${account.keys} keys, ${account.unknownKeys} not understood; `
     + `${account.moves} moves (${account.slides} slid, ${account.refusedMoves} refused), `
     + `${account.uses} uses (${account.usesFired} fired), ${account.crossed} triggers crossed\n`);
+  std.say(env, `${NAME}: the menu opened ${account.menuOpens} time(s) and took `
+    + `${account.menuKeys} of those keys; ${account.pausedFrames} frames drawn paused, `
+    + `${account.restarts} restart(s), ${account.rebinds} rebind(s)\n`);
   if (account.missingFlats || account.planeSpanClobbers) {
     std.say(env, `${NAME}: ${account.missingFlats} planes named a flat this WAD does not carry, `
       + `${account.planeSpanClobbers} visplane spans were written over\n`);
