@@ -1960,7 +1960,7 @@ through the page's supervisor path, and a person reaches them by typing.
     and `WEV_RESIZE` is cells. One renderer in `src/wm/winhost.mjs`, beside the hit test that
     produced it. A consequence: **a text window cannot be a drag SOURCE**, because only a surface
     delivers pointer events to a process. It can be a TARGET, because the page hit-tests any frame.
-    A terminal reaches the clipboard instead, which is what `clip` is for.
+    A terminal reaches the clipboard instead, which is what `xclip` is for.
 
 ## M10's critic — six findings, six fixes
 

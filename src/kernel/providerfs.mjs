@@ -117,7 +117,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/winopen", path: "src/bin/winopen.mjs" }),
   Object.freeze({ name: "bin/paint", path: "src/bin/paint.mjs" }),
   Object.freeze({ name: "bin/editor", path: "src/bin/editor.mjs" }),
-  Object.freeze({ name: "bin/clip", path: "src/bin/clip.mjs" }),
+  Object.freeze({ name: "bin/xclip", path: "src/bin/xclip.mjs" }),
   Object.freeze({ name: "bin/color-scheme", path: "src/bin/color-scheme.mjs" }),
   Object.freeze({ name: "bin/control", path: "src/bin/control.mjs" }),
   Object.freeze({ name: "bin/files", path: "src/bin/files.mjs" }),
@@ -160,7 +160,7 @@ export const USR_ENTRIES = Object.freeze([
    * a page about no program, are both otherwise silent. */
   Object.freeze({ name: "doc/arena.txt", path: "src/doc/arena.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/cat.txt", path: "src/doc/cat.txt", mode: DATA_MODE }),
-  Object.freeze({ name: "doc/clip.txt", path: "src/doc/clip.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/xclip.txt", path: "src/doc/xclip.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/control.txt", path: "src/doc/control.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/cp.txt", path: "src/doc/cp.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/df.txt", path: "src/doc/df.txt", mode: DATA_MODE }),

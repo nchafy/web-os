@@ -57,8 +57,8 @@ function titleOf(text) {
 /**
  * `-k`: the pages whose name or description matches ANY of `keywords`, case-insensitively.
  *
- * Several keywords are a union and never one joined needle. `apropos clip sort` answers the clip
- * hits and the sort hits; joining them searches for the literal "clip sort", which is installed
+ * Several keywords are a union and never one joined needle. `apropos xclip sort` answers the xclip
+ * hits and the sort hits; joining them searches for the literal "xclip sort", which is installed
  * nowhere, so a reader who types two words is told "nothing appropriate" about two pages that are
  * both mounted and each findable alone. The defect hid behind a plausible pass: `man -k file
  * manager` printed `files` anyway, because "file manager" happens to be a substring of that one
@@ -70,7 +70,7 @@ function titleOf(text) {
  *
  * A PAGE THAT CANNOT BE READ IS STILL LISTED, by its name, with the errno where its description
  * would be. Skipping it would make an installed page invisible to the one command that searches
- * for pages — so a reader looking for `clip` would be told "nothing appropriate" about a page that
+ * for pages — so a reader looking for `xclip` would be told "nothing appropriate" about a page that
  * is mounted and right there, which is the swallowed failure docs/STYLE.md S5 is about. The NAME
  * comes from the listing and needs no read, so it is still matched against every keyword; the
  * description cannot be. Testing it against only the first would make an unreadable page invisible

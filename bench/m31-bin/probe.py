@@ -84,7 +84,7 @@ ARGV = {
     "kill": ["-0", "1"],
     "sleep": ["0.1"],
     "echo": ["m31"],
-    "clip": ["show"],
+    "xclip": ["show"],
     "dpkg": ["list"],
 }
 

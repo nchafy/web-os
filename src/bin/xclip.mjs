@@ -1,12 +1,12 @@
-// `clip`: the typed clipboard, from a prompt.
+// `xclip`: the typed clipboard, from a prompt.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-//   clip copy FILE...     publish a data object. A PATH LIST always, and the file's own format too
+//   xclip copy FILE...     publish a data object. A PATH LIST always, and the file's own format too
 //                         when there is exactly one file
-//   clip copy -           the bytes on stdin, as TEXT. `echo hi | clip copy -`
-//   clip paste [-f FMT]   write one format's bytes to stdout
-//   clip list             what the clipboard offers, and how big each one is
+//   xclip copy -           the bytes on stdin, as TEXT. `echo hi | xclip copy -`
+//   xclip paste [-f FMT]   write one format's bytes to stdout
+//   xclip list             what the clipboard offers, and how big each one is
 //
 // One object, two formats, and the receiver picks (constraint 240).
 
@@ -15,7 +15,7 @@ import {
   fmtsOf, fmtName,
 } from "/src/abi.mjs";
 
-const NAME = "clip";
+const NAME = "xclip";
 
 const BY_NAME = Object.fromEntries(
   [DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP].map((f) => [fmtName(f), f]),

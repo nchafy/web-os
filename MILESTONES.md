@@ -1262,12 +1262,12 @@ extend the next time a milestone is reported done and a reader finds something i
 
 ## M10 — a typed clipboard and drag-and-drop · done · 0.5 days · ~3,400 LoC
 
-**ACCEPT.** `clip copy /usr/share/logo.rgba` at a real prompt, `imgview &`, press `v` — and the logo
-is on the canvas, drawn one `DL_FILL_RECT` per pixel from bytes the kernel carried. `files &` beside
-it, and a real mouse drags a file row from one process's window into another's: the title reads
-"dragging logo.rgba", the kernel names the target, the page draws the highlight, and the receiver
-reports a 16x16 bitmap and paints it. Drag `readme.txt` instead and it refuses by name rather than
-drawing a filename as a picture. 37 expectations over five fresh kernels in 5.3 s.
+**ACCEPT.** `xclip copy /usr/share/logo.rgba` at a real prompt, `imgview &`, press `v` — and the
+logo is on the canvas, drawn one `DL_FILL_RECT` per pixel from bytes the kernel carried. `files &`
+beside it, and a real mouse drags a file row from one process's window into another's: the title
+reads "dragging logo.rgba", the kernel names the target, the page draws the highlight, and the
+receiver reports a 16x16 bitmap and paints it. Drag `readme.txt` instead and it refuses by name
+rather than drawing a filename as a picture. 37 expectations over five fresh kernels in 5.3 s.
 
 Controls: `text-only` 17 red / 20 intact, `no-drop` 7 / 30. `node bench/m10-data/probe.mjs` is 164
 host checks over the lifetimes, the refusals and the edges; `bench/m10-data/controls.py` is 11
@@ -1294,14 +1294,14 @@ inheritance and reap teardown already release it and a process still holds only 
 **Built.** `src/kernel/dataobj.mjs` (the objects, the clipboard slot, the drag session, the budget),
 five handlers in `src/kernel/calls.mjs`, the `F_DATA` row in `src/kernel/files.mjs`, the format
 table and codecs in `src/abi.mjs`, `/proc/dataobj`, `env.data` in the libos, the page's half of the
-gesture in `src/wm/winhost.mjs`, `Surface.clientAt`, `/usr/bin/clip`, `/usr/bin/files`,
+gesture in `src/wm/winhost.mjs`, `Surface.clientAt`, `/usr/bin/xclip`, `/usr/bin/files`,
 `/usr/bin/imgview`, the first three data files in `/usr/share`, and `www/m10.html`.
 
 ### The four proofs
 
 | | Proof | |
 | --- | --- | --- |
-| 1 | the clipboard carries an IMAGE across processes | `clip` publishes a path list AND a bitmap, is KILLED with End Process, and a third process pastes and draws it — the logo's amber corner pixel beside its blue neighbour, read back out of the canvas |
+| 1 | the clipboard carries an IMAGE across processes | `xclip` publishes a path list AND a bitmap, is KILLED with End Process, and a third process pastes and draws it — the logo's amber corner pixel beside its blue neighbour, read back out of the canvas |
 | 2 | a real mouse drags a row between two processes' windows | one session, one enter, one drop; the bytes arrive under the IMAGE format, the receiver draws them, the source is told the effect, and the payload is released when the receiver closes its fd |
 | 3 | a text-only object offered to an image view is refused by name | -ENOTSUP, naming what the object did offer, and NOTHING is drawn as an image |
 | 4 | the payload is accounted and the page cannot forge a drop | a PNG is carried without being decoded (its IHDR is read back), the budget holds while anything references it, and two `WEV_DROP` records fed through the page's own route are refused and counted |
@@ -1315,8 +1315,8 @@ clipboard half. A control that broke both gestures could not say which one it re
 ### What the controls found, and the first one broke the world
 
 **The first `text-only` run turned 21 OF 25 clauses red, and that was a defect in two programs
-rather than a control working.** `clip` and `files` treated a refused format as fatal, so under
-text-only `clip` published nothing and `files` never started a drag: the clipboard was empty, the
+rather than a control working.** `xclip` and `files` treated a refused format as fatal, so under
+text-only `xclip` published nothing and `files` never started a drag: the clipboard was empty, the
 gesture never ran, and the control was satisfied by a world with no clipboard in it. Both programs
 **write what the kernel GRANTED, not what they asked for** now — `dataobj_create` returns the offer
 it settled on and it may be narrower — and they never SUBSTITUTE: writing the path as TEXT because
