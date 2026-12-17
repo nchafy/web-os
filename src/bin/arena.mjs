@@ -748,8 +748,9 @@ const FOOT_H = 16;
 const PAD = 8;
 const TEXT_PX = 12;
 
-/** The sequence pane on the right. Fixed rather than proportional, for `strace`'s reason: the glyphs
- *  do not shrink with the box, so a pane that narrowed would draw its rows over each other. */
+/** The sequence pane on the right. Fixed rather than proportional, for `strace`'s reason: the
+ *  glyphs do not shrink with the box, so a pane that narrowed would draw its rows over each
+ *  other. */
 const PANE_W = 210;
 const PANE_GAP = 10;
 const PANE_LEAD = 14;

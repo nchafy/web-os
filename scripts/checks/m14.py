@@ -207,7 +207,7 @@ def check_m14(env: Env) -> None:
                     {"drawn": i.get("labels"), "grid": i.get("grid"),
                      "surfaced": i.get("surfaced"), "dockRows": i.get("deskRowsPublished"),
                      "aimError": i.get("aimError")})
-    env.expect_that("the start menu is a listing of /usr/bin",
+    env.expect_that("the start menu lists programs read from the filesystem",
                     i.get("menuListsPrograms") is True,
                     {"rows": i.get("menuRows"), "published": i.get("menuRowsPublished")})
     env.expect_that("and a real double-click started the program a row names",

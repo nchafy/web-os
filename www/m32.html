@@ -116,10 +116,10 @@ const CFG = Object.freeze({
 const STRACE_URL = '/src/bin/strace.mjs'
 
 /** THE SHORT CEILING PHASE 1 USES. It must be long enough for the program to open its window, read
- * the trace, read the anatomy and paint — one `REFRESH_MS` plus slack — and short enough that the
- * page is not waiting on it. `strace` breaks out of its loop at `ceiling` ms of IDLE, and a page
- * that sends it no events is idle from its first poll, so this is very nearly the whole lifetime.
- * */
+ *  the trace, read the anatomy and paint — one `REFRESH_MS` plus slack — and short enough that the
+ *  page is not waiting on it. `strace` breaks out of its loop at `ceiling` ms of IDLE, and a page
+ *  that sends it no events is idle from its first poll, so this is very nearly the whole
+ *  lifetime. */
 const SHORT_CEILING_MS = 1200
 
 /** How many lessons the base carries. `USR_ENTRIES`' `lessons/*.txt` rows in
@@ -189,7 +189,7 @@ const drawnText = (entry) => {
  *  which is `undefined` on every frame, so the search reported three windows with empty names and
  *  the phase failed with `drew nothing readable`. `src/wm/window.mjs:130` is where it is set and
  *  `setTitle` is its one writer. */
-const xrayEntry = (host) => {
+const straceEntry = (host) => {
   for (const entry of host.frames.values()) {
     if (entry && entry.win && entry.win.titleText === 'strace') return entry
   }
@@ -207,7 +207,8 @@ const xrayEntry = (host) => {
 async function phaseOne(k) {
   M.phase = 'account'
   const { pid } = await spawnProgram(k, STRACE_URL, argvFor(SHORT_CEILING_MS))
-  say(`strace spawned as pid ${pid} with a ${SHORT_CEILING_MS} ms ceiling; waiting for its account…`)
+  say(`strace spawned as pid ${pid} with a ${SHORT_CEILING_MS} ms ceiling; `
+    + 'waiting for its account…')
   const row = await resultOf(k, pid, 30000)
   if (!row) throw new Error(`strace (pid ${pid}) filed no result row`)
   M.readings.account = row
@@ -227,10 +228,10 @@ async function phaseTwo(host, k) {
   const { pid } = await spawnProgram(k, STRACE_URL, argvFor(300000))
   say(`strace spawned as pid ${pid} and left running; waiting for its window to paint…`)
   const ok = await until(() => {
-    const entry = xrayEntry(host)
+    const entry = straceEntry(host)
     return Boolean(entry) && drawnText(entry).some((t) => t.includes('call'))
   }, 20000)
-  const entry = xrayEntry(host)
+  const entry = straceEntry(host)
   if (!ok || !entry) {
     throw new Error(`strace (pid ${pid}) drew nothing readable; frames: `
       + `${[...host.frames.values()].map((e) => (e.win ? e.win.titleText : '?')).join(', ')}`)
@@ -323,10 +324,10 @@ function proofCensus(account, runs) {
      * and so stops asserting anything at all. The honest shape is two clauses, and each is scored
      * where its world exists:
      *
-     * LOUD — here. `--window` cuts the reading, so records really do go past between captures and
-     * the banner MUST be on screen. That direction had no clause at all before. SILENT —
-     * `bench/m32-strace/drive.py`, over the BARE URL, where `www/shell.mjs` spawns `strace` with no
-     * cap, nothing is lost, and the banner must be absent.
+     *   LOUD — here. `--window` cuts the reading, so records really do go past between captures
+     *   and the banner MUST be on screen. That direction had no clause at all before.
+     *   SILENT — `bench/m32-strace/drive.py`, over the BARE URL, where `www/shell.mjs` spawns
+     *   `strace` with no cap, nothing is lost, and the banner must be absent.
      *
      * **NEITHER HALF COMPARES ONE PHASE'S FIGURES TO ANOTHER'S PIXELS**, which the biconditional
      * this replaced did: the account is phase 1's process and the runs are phase 2's, and
@@ -600,8 +601,9 @@ async function runLive() {
     into: desktop, report: M, say, label: 'm32', liveClass: 'live',
     programs: ['strace'],
     help: [...DESKTOP_HELP,
-      '  THIS PAGE OPENS `strace` FOR YOU. Select a call in the stream and read the principle under',
-      '  it; `]` and `[` step the lessons, including the ones about what this OS does NOT have'],
+      '  THIS PAGE OPENS `strace` FOR YOU. Select a call in the stream and read the principle',
+      '  under it; `]` and `[` step the lessons, including the ones about what this OS does NOT',
+      '  have'],
   })
   M.state = 'done'
   M.verdict = 'live'

@@ -84,7 +84,10 @@ ARGV = {
     "kill": ["-0", "1"],
     "sleep": ["0.1"],
     "echo": ["m31"],
-    "xclip": ["show"],
+    # `list` AND NOT `show`: `show` is not a verb this program has (`copy`, `paste`, `list` are its
+    # three), so the row was measuring the usage-error path rather than the program. `list` is the
+    # one verb that neither reads fd 0 nor writes anything, which is what this table needs.
+    "xclip": ["list"],
     "dpkg": ["list"],
 }
 

@@ -3304,14 +3304,14 @@ are quoted only as ratios at equal area — see 266.
     329's own: `rename` and `link` answer -EXDEV through a crossing, so `mv /bin/x y` is refused
     where the narrower EROFS would be the better reason. **`/var` is empty and that is the clause**:
     nothing here writes system-wide variable data and `src/bin/dpkg.mjs` keeps its database
-    per-session under `<home>/var/lib/dpkg`, mirroring `/var/lib/dpkg`. **`/etc` is a second provider
-    mount and so is `MNT_RO`** — `mkdir /etc/x` answers EROFS — which is honest about a system with
-    no writable system configuration; the route was chosen because `/etc/skel`'s two `.desktop`
-    files are provider-served bytes, and a writable `/etc` would need them COPIED into the volume at
-    boot, asking constraint 28's question a second time. `bench/m31-fhs/probe.py` is the gate: 30
-    clauses and 7 controls, `--control bin-as-a-directory` and `--control etc-unmounted` each moving
-    exactly its declared set. `/opt` and `/usr/local` are still absent and are recorded in that
-    probe's own spec table as measured absences rather than oversights.
+    per-session under `<home>/var/lib/dpkg`, mirroring `/var/lib/dpkg`. **`/etc` is a second
+    provider mount and so is `MNT_RO`** — `mkdir /etc/x` answers EROFS — which is honest about a
+    system with no writable system configuration; the route was chosen because `/etc/skel`'s two
+    `.desktop` files are provider-served bytes, and a writable `/etc` would need them COPIED into
+    the volume at boot, asking constraint 28's question a second time. `bench/m31-fhs/probe.py` is
+    the gate: 30 clauses and 7 controls, `--control bin-as-a-directory` and `--control
+    etc-unmounted` each moving exactly its declared set. `/opt` and `/usr/local` are still absent
+    and are recorded in that probe's own spec table as measured absences rather than oversights.
 
 341. **The deployed origin and `scripts/serve.py` must read one `_headers` file, and the branch that
     did it cannot be merged as it stands — measured, 24 of 34 checks.**
@@ -4482,8 +4482,8 @@ and
     **One: a lesson invited a reader to a path that does not exist.**
     `src/lessons/virtual-memory.txt:6`'s `try:` read `cat /usr/doc/lessons/virtual-memory.txt`.
     `LESSON_DIR` is `/usr/lessons` and `/usr/doc/lessons/` has no row in `USR_ENTRIES`, so the one
-    command that lesson offered answered ENOENT. `src/bin/strace.mjs:806` parses the field and `:1840`
-    draws it as `try it:  <try>`. It is the same defect M32's critic found and fixed in
+    command that lesson offered answered ENOENT. `src/bin/strace.mjs:806` parses the field and
+    `:1840` draws it as `try it:  <try>`. It is the same defect M32's critic found and fixed in
     `/usr/doc/strace.txt`, surviving in a second file — a fixed instance is not a fixed class.
     **Two: 7 of the 12 `try:` lines could not be typed into this system's own shell.**
     `src/libos/shlex.mjs` takes one pipeline per line; six lessons joined their steps with `&&` and

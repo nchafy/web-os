@@ -3289,9 +3289,8 @@ run's would answer the same way.
 
 **The format is Debian's, and a reader that was not written here says so.** `src/libos/deb.mjs`
 reads and writes **Debian's own container** — `ar` wrapping `ustar`, with an RFC822 control stanza —
-and `bench/m24-dpkg/crosscheck.sh` hands the bytes to **the system's own `ar` and `tar`**, which read
-it.
-**That script caught the one bug a round trip could not:** `writeAr` appended GNU `ar`'s
+and `bench/m24-dpkg/crosscheck.sh` hands the bytes to **the system's own `ar` and `tar`**, which
+read it. **That script caught the one bug a round trip could not:** `writeAr` appended GNU `ar`'s
 trailing-slash name terminator, which `readAr` stripped and BSD `ar` did not.
 
 **Three facts measured before anything was built on them.**
@@ -3727,7 +3726,7 @@ than asserted.
 
 ---
 
-## M32 — `strace`: the teaching arm is a PROCESS, and it is a snapshot you step through · done · 1 day
+## M32 — `strace`: the teaching arm is a PROCESS, a snapshot you step through · done · 1 day
 
 **The second ask replaced the first design, AND `top` is why.** The window shipped as a live tail
 that refreshed every second, and the owner's correction was *"i want strace to be human readable. we
@@ -4047,8 +4046,8 @@ forging evidence. They say `top` and they are right to.
 steps, including the ones since opening strace. we should have a timeline bar that let's us scrub
 through time."*
 
-1. **`WHAT HAPPENED` -> `OPERATION`.** The column header and the man page, and `src/doc/strace.txt` is
-   where the sentence grammar is documented.
+1. **`WHAT HAPPENED` -> `OPERATION`.** The column header and the man page, and
+   `src/doc/strace.txt` is where the sentence grammar is documented.
 2. **The history grows and the view stays frozen, which is NOT a contradiction but it had to be
    built as one.** `/dev/trace` renders only the newest 256 records, so a program that read once
    could never show the step a reader was on a minute ago — the records are *gone from the

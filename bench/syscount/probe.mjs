@@ -706,8 +706,8 @@ const CONTROLS = [
   {
     name: "pair-by-nr",
     opts: { pairByNr: true },
-    why: "the open map is keyed by `(pid, nr)` — `src/bin/strace.mjs`' join — which stores a second "
-      + "enter beside the first and so cannot see that an exit record went missing.",
+    why: "the open map is keyed by `(pid, nr)` — `src/bin/strace.mjs`' join — which stores a "
+      + "second enter beside the first and so cannot see that an exit record went missing.",
     /* The mismatch clause moves too, and it is a second fact about the same key rather than a
      * Side-effect: Under `(pid, nr)` an exit that does not match its process's open enter is
      * reported as a lost enter, because the key it looks up was never opened. The loss is still

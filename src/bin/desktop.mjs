@@ -865,9 +865,13 @@ export function run(env) {
     /* The pin toggles come last because the cap cuts the tail, and that makes the casualty a
      * choice rather than an accident. This list carries five surfaces — desktop icons, the start
      * menu, these toggles, the jump list and the tray — through one `WIN_ITEM_CAP`, so on a
-     * system with enough programs the sum overflows while no single surface does. Measured at 44
-     * programs in `/usr/bin`: 65 to 68 rows against a cap of 64, bounded by driving `check_m22`
-     * at 64, 68, 72 and 256. When the tray was pushed last it was the first row cut, so the
+     * system with enough programs the sum overflows while no single surface does. It was measured
+     * overflowing at 44 menu rows: 65 to 68 rows against a cap of 64, bounded by driving
+     * `check_m22` at 64, 68, 72 and 256. **That condition no longer obtains and the order is kept
+     * anyway**: constraint 290 cut the menu to the 14 programs that draw a window, so the list
+     * publishes 31 rows (measured by `check.py --only landing`, `menuRows`) and nothing is cut.
+     * The order is what the cap costs WHEN it binds, and the next surface or the next dozen
+     * programs bring it back. When the tray was pushed last it was the first row cut, so the
      * notification area emptied and `check_m22`'s three tray clauses went red while every menu
      * row still drew. A toggle is the only one of the five that is reachable another way — the
      * band's own context menu pins the same program — so it is the one that may go.

@@ -33,20 +33,26 @@
 //
 // USAGE
 //
-// strace [-c MS]            MS is how long an idle window stays open strace --pid N            open
-// with the step list filtered to pid N strace --naive-pairing    A NEGATIVE CONTROL AND NOTHING
-// ELSE: an exit whose enter was lost is dated from the window's start instead of having its figure
-// withheld, which draws it as a 0.0 us call. Measured as the naive reading's real output in
-// `bench/m32-strace/probe.mjs`. strace --paused           open with the live tail STOPPED. The
-// history is captured once and does not grow until a reader presses space or the button on the
-// title row. strace --window N         A NEGATIVE CONTROL AND NOTHING ELSE: keep only the newest N
-// records of each reading, so this reader sits at a window's EDGE on demand. It is the only way to
-// get there: a process cannot ask `/dev/trace` for a narrower limit. Widening the real window to
-// 693 records (352) made every orphan clause depend on how busy the desktop happened to be, and
-// `--negative naive-pairing` reported proving nothing over a tree it had correctly altered. N must
-// be 2 or more. strace --no-census        A NEGATIVE CONTROL AND NOTHING ELSE: the census omits
-// `dropped` and `missed`, which is D7's own control — "a trace view that silently drops records
-// shows a clean picture of a broken system" (`MILESTONES.md` §D7).
+//   strace [-c MS]            MS is how long an idle window stays open
+//   strace --pid N            open with the step list filtered to pid N
+//   strace --naive-pairing    A NEGATIVE CONTROL AND NOTHING ELSE: an exit whose enter was lost is
+//                             dated from the window's start instead of having its figure withheld,
+//                             which draws it as a 0.0 us call. Measured as the naive reading's real
+//                             output in `bench/m32-strace/probe.mjs`.
+//   strace --paused           open with the live tail STOPPED. The history is captured once and
+//                             does not grow until a reader presses space or the button on the
+//                             title row.
+//   strace --window N         A NEGATIVE CONTROL AND NOTHING ELSE: keep only the newest N records
+//                             of each reading, so this reader sits at a window's EDGE on demand. It
+//                             is the only way to get there: a process cannot ask `/dev/trace` for a
+//                             narrower limit. Widening the real window to 693 records (352) made
+//                             every orphan clause depend on how busy the desktop happened to be,
+//                             and `--negative naive-pairing` reported proving nothing over a tree
+//                             it had correctly altered. N must be 2 or more.
+//   strace --no-census        A NEGATIVE CONTROL AND NOTHING ELSE: the census omits `dropped` and
+//                             `missed`, which is D7's own control — "a trace view that silently
+//                             drops records shows a clean picture of a broken system"
+//                             (`MILESTONES.md` §D7).
 //
 // KEYS are in `/usr/doc/strace.txt` (`std.docPathFor`), for the reason `top`'s are: a legend that
 // can only be written in the space left over is a legend that will be wrong.

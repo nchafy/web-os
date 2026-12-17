@@ -176,9 +176,10 @@ LANDING_MENU = """(() => {
 #: What is asserted is the CLICK: the row is hit-tested at the pixel the click is dispatched to,
 #: so a row rendered outside its own menu (constraint 285's defect) still fails.
 #:
-#: THE LABEL MUST BE THE BARE PROGRAM NAME. A program outside `OPENS_OWN_WINDOW` gets
-#: `<name> (in a terminal)` from src/bin/desktop.mjs:255, so an `includes` test would accept the
-#: row that opens a console instead of the program's own window.
+#: The match is on the whole label and not an `includes`. A program outside `OPENS_OWN_WINDOW` has
+#: no row at all now (constraint 290), so there is no console row left for a substring test to pick
+#: up by mistake — but `term` is a prefix of nothing here only by luck, and the exact test is what
+#: keeps that luck from mattering.
 LANDING_ROW = """(() => {
   const want = %s
   const rows = [...document.querySelectorAll('.start-list .shell-row')]
@@ -324,8 +325,8 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
     this replaced required every installed page's program to call `std.docPathFor` in its own
     source, which was right while nothing could FIND a page — a program had to advertise its own.
     With 38 pages that requirement is a line added to 33 programs to satisfy a check rather than a
-    reader. The five programs that still print their path (`editor`, `files`, `man`, `top`, `strace`)
-    keep doing so as a courtesy; nothing here asserts it.
+    reader. The five programs that still print their path (`editor`, `files`, `man`, `top`,
+    `strace`) keep doing so as a courtesy; nothing here asserts it.
 
     REFUSES rather than shrinking, for `_landing_shortcuts`' reason: a doc row whose file cannot be
     read, one whose table this cannot find, and one whose table holds a row the predicate SKIPS are

@@ -577,9 +577,9 @@ node -e "import('./src/libos/shlex.mjs').then(m=>m.parse('df && echo hi > ~/note
 
 `src/libos/shlex.mjs` accepts ONE pipeline per line, and six lessons join their steps with `&&`
 (`durability`, `file-descriptors`, `pipes-and-tty`, `process-lifecycle`, `the-namespace`, and
-`virtual-memory` until this slice) while `windows-are-files` uses `;`. **`strace` renders the field to
-the reader** — `src/bin/strace.mjs:1840` draws `try it:  <try>` — so the teaching arm is inviting a
-reader to type something the shell refuses, in seven of twelve lessons.
+`virtual-memory` until this slice) while `windows-are-files` uses `;`. **`strace` renders the field
+to the reader** — `src/bin/strace.mjs:1840` draws `try it:  <try>` — so the teaching arm is
+inviting a reader to type something the shell refuses, in seven of twelve lessons.
 
 **Two fixes exist and the choice is the owner's**, because one of them costs the lessons something:
 split each into a single pipeline, which turns a three-step demonstration into one step; or let

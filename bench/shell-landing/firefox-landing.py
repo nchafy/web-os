@@ -147,8 +147,6 @@ def _launchable():
     # being absent is the point: it is `HIDDEN_FROM_MENU`'s one member and has no row.
     names = set(re.findall(r'"([A-Za-z0-9_-]+)"', owns.group(1)))
     names -= set(re.findall(r'"([A-Za-z0-9_-]+)"', hid.group(1)))
-    if re.search(r"\bNAME\b", hid.group(1)):
-        names.discard(re.search(r'const NAME = "([^"]+)"', src).group(1))
     if not names:
         raise SystemExit("firefox-landing: the launchable set came back empty")
     return sorted(names)

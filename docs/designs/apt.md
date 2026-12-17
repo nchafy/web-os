@@ -62,11 +62,12 @@ to draw the line here.
 `Depends` is parsed and ignored; installing twice is an upgrade by name and never by version order;
 there is no `dpkg update` and nothing fetches."*
 
-**And there is a defect behind that, which this design's first step removes.** `dpkg install` reports
-`upgraded hello 0.9` when 0.9 is installed over 1.0-1 — the database is keyed by name only
-(`src/bin/dpkg.mjs:168`, `db.stanzas.filter((s) => s.Package !== name)`), so a downgrade succeeds and
-calls itself an upgrade. A reader is told their package moved forward while it moved back. That is
-not a missing feature; it is a false success, and it is the thing a version comparator fixes first.
+**And there is a defect behind that, which this design's first step removes.** `dpkg install`
+reports `upgraded hello 0.9` when 0.9 is installed over 1.0-1 — the database is keyed by name only
+(`src/bin/dpkg.mjs:168`, `db.stanzas.filter((s) => s.Package !== name)`), so a downgrade succeeds
+and calls itself an upgrade. A reader is told their package moved forward while it moved back. That
+is not a missing feature; it is a false success, and it is the thing a version comparator fixes
+first.
 
 **A second false success is in the same function.** `readDeb` returns `controlFiles`, and
 `doInstall` ignores it. A `.deb` carrying a `postinst` therefore installs and reports success,
@@ -177,8 +178,8 @@ And the lexical comparison is not ASCII order:
 > part."* — ibid.
 
 dpkg implements that modification as one integer map, which is the clearest statement of the rule
-and the thing to transcribe
-([dpkg 1.22.22, `lib/dpkg/version.c`, `order()`, lines 66-79](https://sources.debian.org/src/dpkg/1.22.22/lib/dpkg/version.c/)):
+and the thing to transcribe ([dpkg 1.22.22, `lib/dpkg/version.c`, `order()`, lines
+66-79](https://sources.debian.org/src/dpkg/1.22.22/lib/dpkg/version.c/)):
 
 | Character class | `order()` returns |
 | --- | --- |
@@ -398,8 +399,8 @@ the usual `#!` convention"*
 ([Policy §6.1](https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html)). They are
 arbitrary code, run by the package manager, chosen by whoever built the package.
 
-**`dpkg` does not run them and `apt` MUST NOT start.** There is no credible way to: a program's realm
-is stripped before its text is evaluated and a program may import only `/src/abi.mjs`
+**`dpkg` does not run them and `apt` MUST NOT start.** There is no credible way to: a program's
+realm is stripped before its text is evaluated and a program may import only `/src/abi.mjs`
 (`PROGRAM_IMPORTS`, one entry), so running a `postinst` means handing a package's bytes to `sh` as a
 new process — the installer electing to execute a stranger's program, inside a lockdown whose entire
 point is that it did not.
@@ -612,8 +613,8 @@ The one-line move §7 forces, before there is a second reader.
   program that reads it and exits non-zero naming ENOENT without it. Then the dependency is felt and
   not merely recorded.
 - **Proof, driven through `sh`:** `b` cannot run before anything is installed (the clause that makes
-  the rest evidence — M24's own shape); `apt install b` installs **both**; `dpkg list` names both with
-  their versions; `b` runs by name and prints the greeting; the order printed matches the order
+  the rest evidence — M24's own shape); `apt install b` installs **both**; `dpkg list` names both
+  with their versions; `b` runs by name and prints the greeting; the order printed matches the order
   `dpkg` was spawned in.
 - **Negative control** `--negative no-deps`: the resolver returns only the requested package. Moves
   the clause that `a` is listed **and** the clause that `b` prints the greeting — the second only

@@ -123,9 +123,9 @@ export const PROGRAMS = Object.freeze({
    * NOT IN THE LANDING PAGE'S STAGED LIST, and that is deliberate rather than an omission. The
    * default is `programs = ["term"]` and a third window on a first-run desktop would sit on the
    * icon column it is there to show (constraint 289's lesson, which `term`'s own `box` already
-   * answers for one window). It is reachable from the Start menu — the menu is a listing of
-   * `/usr/bin` and `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs` now names it, so it spawns as its
-   * own window rather than inside a terminal — and from a prompt. The row is HERE so a page or a
+   * answers for one window). It is reachable from the Start menu — `OPENS_OWN_WINDOW` in
+   * `src/bin/desktop.mjs` names it, which is both what puts a row in the menu and what makes that
+   * row spawn its own window (constraint 290) — and from a prompt. The row is HERE so a page or a
    * bench can stage it by name, and so the ceiling rule below covers it when one does.
    *
    * THE CEILING, for `top`'s reason and against `strace`'s own default of 600000: its flag is
@@ -214,8 +214,8 @@ export const DESKTOP_HELP = Object.freeze([
   "  double-click an icon — the desktop is ~/Desktop drawn by `files --desktop`, so an icon is a",
   "  file and a shortcut is a .desktop entry you can open in the editor and edit",
   "  drag an icon anywhere on the desktop and it stays on the square you dropped it on",
-  "  use the Start orb — those rows are the `desktop` process's, read from the filesystem, so the",
-  "  menu is a listing of /usr/bin",
+  "  use the Start orb — those rows are the `desktop` process's, read from the filesystem; it",
+  "  lists the programs that draw a window, and the rest of /usr/bin is a prompt away",
   "  drag a caption to an edge to snap, to the top to maximize; 20 px of drag-out releases",
   "  drag a window's edge or corner to resize it; the surface follows in device pixels",
   "  right-click a taskbar button for its jump list; hover one for a thumbnail",

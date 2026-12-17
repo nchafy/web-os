@@ -138,7 +138,7 @@ def _m25_record(env: Env, got: Dict[str, Any], proof: str,
          "wears the whole strip, which is why every aim on this page accounts for it; the cost at "
          "1280x760 was measured at 50 CSS px at the top and 26 at the bottom, one whole icon row.\n"
          "AND THE SHELL'S CONTENT IS STILL A PROCESS, WHICH IS ASSERTED WHERE IT LIVES RATHER THAN "
-         "TWICE. `check_m14` carries `the start menu is a listing of /usr/bin` and `the jump list "
+         "TWICE. `check_m14` carries `the start menu lists programs read from the filesystem` and `the jump list "
          "shows the rows the program published`, and `--negative no-items` is the run that tells "
          "those apart from a page drawing a hard-coded menu (constraint 275). No clause here reads a "
          "published row, nothing this slice owns touches `src/bin/desktop.mjs`, and `www/m25.html` "

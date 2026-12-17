@@ -4819,7 +4819,7 @@ M14_LABELS = (
     # it asserts: the base's shortcuts on screen under the `Name` their `.desktop` entries carry.
     "icons ok",
     "the icons drawn are the desktop folder's own files",
-    "the start menu is a listing of /usr/bin",
+    "the start menu lists programs read from the filesystem",
     "and a real double-click started the program a row names",
     # PROOF 7. Every mouse action on the desktop. EVERY CLAUSE SURVIVED THE MOVE and only the
     # READING changed: a cell is `cellBox`'s rectangle, a selection is the fill `cellItem` drew it
@@ -4971,7 +4971,7 @@ _NO_GROUP_FAILS = (
 #:
 #: WHAT IS LEFT IS THE DIVISION D39 IS ABOUT — the start menu, the jump lists and the tray are a
 #: process's rows rendered page-side, and this is the world where that mechanism carries nothing.
-#: PROOF 6 KEEPS ONE CLAUSE IN THE SET, `the start menu is a listing of /usr/bin`, which is a
+#: PROOF 6 KEEPS ONE CLAUSE IN THE SET, `the start menu lists programs read from the filesystem`, which is a
 #: start-menu reading that happens to live there; so `icons ok` falls with it while the two clauses
 #: about the DRAWING hold. That asymmetry is the measurement and not an oversight.
 _NO_ITEMS_FAILS = (
@@ -4979,7 +4979,7 @@ _NO_ITEMS_FAILS = (
     "the jump list shows the rows the program published, plus the shell's own Close",
     "and a real click on one reached the program, which spawned",
     "icons ok",
-    "the start menu is a listing of /usr/bin",
+    "the start menu lists programs read from the filesystem",
     "verdict is ok",
 )
 
@@ -5891,14 +5891,22 @@ _MENU_FILTER = """        if (!OPENS_OWN_WINDOW.has(name)) continue;
           label: name,
           run: () => [name],
         });"""
+#: The `sh` branch is part of the old loop and is carried here for that reason. Dropping it was a
+#: silent lie in a control that advertises itself as the old product: `term --run sh` nests a second
+#: shell inside the first, which is exactly what that branch existed to prevent. No clause clicks
+#: `sh`, so nothing went red either way -- which is why the claim, not the behaviour, was the defect.
 _MENU_FILTER_GONE = """        const ownWindow = OPENS_OWN_WINDOW.has(name);
         rows.push({
           icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
           flags: WITEM_MENU | (pinned.has(name) ? WITEM_TRAY : 0),
           label: ownWindow ? name : `${name} (in a terminal)`,
+          /* `sh` IS THE ONE PROGRAM A TERMINAL RUNS BY DEFAULT, so a row for it needs no --run:
+           * asking the shell to run `sh` would nest a second one inside the first for nothing. */
           run: () => (ownWindow
             ? [name]
-            : ["term", "--ceiling", String(ceiling), "--run", name]),
+            : name === "sh"
+              ? ["term", "--ceiling", String(ceiling)]
+              : ["term", "--ceiling", String(ceiling), "--run", name]),
         });"""
 
 
@@ -13531,10 +13539,12 @@ CONTROLS: Dict[str, NegativeControl] = {
             "**IT DECLARED THE TWO LOSS LABELS AND THAT DECLARATION WENT STALE, WHICH THE CONTROL "
             "ITSELF CAUGHT.** `RECORDS LOST` is now silent on a run that lost nothing, which is "
             "the correct picture rather than a missing figure, so a browser proof cannot assert it "
-            "— the loss SEMANTICS are scored in `bench/m32-strace/probe.mjs`, which drives a reader "
+            "— the loss SEMANTICS are scored in `bench/m32-strace/probe.mjs`, which drives a "
+            "reader "
             "past its own window (256 records missed while the ring's `dropped` reads 0) and an "
             "undersized ring (1,952 dropped). `bench/m32-strace/drive.py` reported BROKEN "
-            "DECLARATION and exited 4; `bench/m32-strace/firefox-strace.py` reported PROVED NOTHING "
+            "DECLARATION and exited 4; `bench/m32-strace/firefox-strace.py` reported PROVED "
+            "NOTHING "
             "and exited 4. Neither was found by reading.\n"
             "WHAT MUST HOLD, and it is the informative half: EVERYTHING ELSE. The trace is still "
             "read, still paired, still drawn; the corpus still loads; the anatomy pane still "
