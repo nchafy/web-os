@@ -175,3 +175,157 @@ carry `"scope": "Main"` so the exemption is a property of the rule
 A ceiling defended as "fewer bugs" would not survive Koru; one defended as "a reader can hold it"
 needs no study. The agent-comprehension case is not available and is not used.
 
+
+---
+
+## What was measured in this repository
+
+Every figure below was taken against `origin/main` at commit `8fe572d` on 16 December 2026. The
+plan that acts on them is `docs/designs/CODEBASE-HEALTH.md`.
+
+### What the repository already carries
+
+Seven writing rules in `docs/STYLE.md`, numbered `S1` to `S7`. Twenty-four working practices in
+`docs/PRACTICES.md`. 451 numbered constraints in `docs/CONSTRAINTS.md`, cited by number from code
+comments. Five static checks in `scripts/`. That is more written-down standard than most projects
+of this size carry, so a missing rulebook is not the problem.
+
+### Finding 1: nothing runs the checks
+
+No continuous-integration workflow, no `.pre-commit-config.yaml`, no installed git hook, no
+`Makefile`, and nothing committed under `.claude/`. Whether a check runs depends on a person or an
+agent reading 1,635 lines of `CLAUDE.md` and remembering to.
+
+Four counts are over their recorded limits on the main branch: `S1` 238 against 225, `S3` 13,659
+against 12,528, `S6` 3,255 against 3,105, and the documents-only `S6` 1,759 against 1,751.
+
+### Finding 2: the rules that govern bulk are neither sharp nor checked
+
+Three of the seven rules have a scanner: `S1`, `S3` and `S6`. All three are decidable by a regular
+expression. The three that govern bulk have none, and as written a program could not decide them.
+
+`S4` has no scope, which is why it cannot be checked. `MILESTONES.md` carries 41 headings naming a
+past milestone and that is the file working correctly. `docs/CONSTRAINTS.md` carries 25 and is
+meant to be a numbered rulebook. Dated headings in documents meant to describe the present:
+`docs/CONSTRAINTS.md` 25, `docs/ABI.md` 9, `PLAN.md` 7, `docs/DECISIONS.md` 4 — 45 in total.
+
+Retrospective prose is not the signal. `docs/CONSTRAINTS.md` alone carries 304 lines with a phrase
+such as "measured" beside a number, which is the citation convention this repository requires. A
+checker keying on prose would report the convention as the violation.
+
+`S5` is already satisfied. Of 124 sites in `src/` and `scripts/` that raise an error, zero carry a
+contentless message. Seventy are plain string literals with no value substituted, and those are the
+good ones — `no PLAYPAL: this WAD cannot be drawn` names what broke and what it costs. A checker
+demanding a substituted value would report 70 correct messages as failures.
+
+`S2` is not decidable by any program, because "say a thing once" is a judgement about meaning.
+
+### Finding 3: the boundaries between files hold, the insides do not
+
+Zero imports from the program directories into the kernel. The import graph is acyclic and
+one-way. Of 14,436 sentences across 44 documents, 22 are duplicated word for word. That is the
+structural half of modularity, and it is the reason not to split the repository.
+
+The other half fails. 33 of the 93 files under `src/` are over 500 lines, holding 83 percent of the
+product's 68,253 lines. Lines sitting inside files longer than 500, by directory:
+
+| Directory | Lines | Files | Can splitting reach it |
+| --- | --- | --- | --- |
+| `src/bin/` | 30,671 | 13 | no — `src/kernel/exec.mjs:42` freezes a program's imports to one entry |
+| `scripts/` | 18,951 | 6 | yes |
+| `src/kernel/` | 12,497 | 11 | yes |
+| `src/wm/` | 6,630 | 5 | yes |
+| `src/abi.mjs` | 3,960 | 1 | yes — 168 exports, a catalogue |
+| `scripts/checks/` | 2,498 | 3 | yes |
+| `src/libos/` | 2,132 | 2 | yes |
+| `src/fs/` | 1,173 | 1 | yes |
+| `www/` | 1,119 | 1 | yes |
+
+30,671 of 76,014 — two fifths — cannot be reached by splitting files.
+
+File length and function length catch different defects:
+
+| File | Lines | Top-level functions | Functions over 50 lines |
+| --- | --- | --- | --- |
+| `src/bin/doom.mjs` | 8,751 | 168 | 34 |
+| `src/bin/files.mjs` | 4,987 | 3 | 11, one of them at roughly 3,722 lines |
+| `src/bin/editor.mjs` | 3,630 | 35 | 10 |
+| `src/abi.mjs` | 3,960 | 74 | few |
+
+Functions in `src/` longer than N lines, out of 1,771: 40 lines, 204 (12 percent); 50 lines, 145
+(8 percent); 60 lines, 118 (7 percent); 100 lines, 67 (4 percent); 300 lines, 21 (1 percent).
+
+### Hand-written lines, by purpose
+
+Binary game assets (937,213 lines) and recorded benchmark results (52,628) are excluded, because
+nobody typed them.
+
+| Purpose | Where | Lines |
+| --- | --- | --- |
+| Probe code | `bench/` | 98,104 |
+| Product code | `src/`, `www/` | 70,086 |
+| Written prose | `*.md` | 36,051 |
+| Proof pages | `www/*.html` | 32,495 |
+| Check programs | `scripts/` | 21,963 |
+| Check bodies | `scripts/checks/` | 10,276 |
+| Manual pages | `src/doc/` | 3,133 |
+
+The code that tests the product is 2.32 times the size of the product, 162,838 lines against
+70,086. That is not wrong on its own. It is the reason the checks have to be cheap to run and
+cheap to own.
+
+Proof pages and probes are not dead weight: all 32 `www/m*.html` pages are named by a check in
+`scripts/`, and 85 of 86 `bench/` directories are referenced from outside `bench/`. The single
+orphan is `bench/browser-lock/`, at 246 lines.
+
+### What the five static checks cost
+
+| Check | Seconds |
+| --- | --- |
+| `check_practices.py` | 0.07 |
+| `check_modules.py` | 0.33 |
+| `check_pages.py` | 1.41 |
+| `check_links.py` | 3.82 |
+| `check_style.py` | 6.93 |
+
+All five total 12.56 seconds. `check_style.py` cannot be narrowed: one file takes 6.95 seconds
+against 6.98 for the whole tree, because its path argument only applies in auto-fix mode. Profiling
+records 15.4 million function calls, 2.3 seconds in regular-expression replacement and 2.4 seconds
+in Python's tokenizer. A limit written as a tree-wide total can only be checked by reading the
+whole tree, so carrying debt as one number and checking one commit quickly cannot both be true.
+
+### Prose, classified by tense
+
+| Class | Lines | Share |
+| --- | --- | --- |
+| Current-state prose | 20,796 | 57 percent |
+| Append-only research | 6,405 | 18 percent |
+| Candidate designs and reviews | 6,241 | 17 percent |
+| Explicitly superseded | 2,331 | 6 percent |
+| Handoff note | 564 | 2 percent |
+
+`docs/CONSTRAINTS.md` sits in the first row while being 97 percent chronological. Counting its
+7,167 chronological lines where they belong, 62 percent of the prose records the past and 38
+percent describes the present. It grew from 4,618 to 7,362 lines across 99 commits, and was touched
+in 59 of them — more than any source file.
+
+### Citations, which decide what may be deleted
+
+| File | Lines | Cited by |
+| --- | --- | --- |
+| `docs/CONSTRAINTS.md` | 7,362 | 1,515 citations naming 195 distinct constraints, across 493 files, none dangling |
+| `docs/PLAN-SHELL.md` | 1,467 | 21 files, including `src/kernel/wins.mjs` and four check modules |
+| `docs/PRD-SHELL.md` | 864 | 8 files, including `src/bin/editor.mjs` citing `R25` |
+| `docs/research/` | 6,405 | 43 citations from `docs/CONSTRAINTS.md` alone |
+| Candidate architectures in `docs/designs/` | 3,492 | prose only, 2 to 5 files each |
+| `docs/handoff/CONTINUE-HERE.md` | 564 | nothing |
+| `bench/browser-lock/` | 246 | nothing |
+
+### Hypotheses that measurement killed
+
+Three plausible-sounding problems do not exist here, and are recorded so nobody re-opens them.
+
+- Copied proof pages. Only 2 percent of eight-line windows recur across three or more
+  `www/m*.html` pages.
+- Documents repeating each other. 22 verbatim sentences out of 14,436.
+- Broken module boundaries. Zero imports from `src/bin/` into `src/kernel/`, and no cycles.

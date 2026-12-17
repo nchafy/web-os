@@ -1,11 +1,16 @@
-# Codebase health: what to do
+# Codebase health: the plan
 
 **Why:** The automated style checks fail on the main branch, and nothing is set up to run them.
 
 **Stale when:** the checks run without being asked, and `check_style.py` passes on a fresh clone.
 
-**Added:** 2026-12-16, measured against `origin/main` at commit `8fe572d`. Sources for every
-published claim: `docs/research/codebase-health.md`. Unfamiliar word? See **Terms** at the end.
+**Added:** 2026-12-16, planned against `origin/main` at commit `8fe572d`.
+
+Seven moves, in dependency order. Each one carries what proves it done and the control that proves
+the proof can fail, because a check never shown failing establishes nothing.
+
+Every measurement this plan rests on is in `docs/research/codebase-health.md`, with the published
+sources for each practice it borrows. Unfamiliar word? See **Terms** at the end.
 
 ---
 
@@ -22,7 +27,7 @@ repository runs it automatically. Move 1 fixes that in half a day.
 
 ## What this repository already has
 
-Worth stating plainly, because the findings below only make sense against it.
+Worth stating plainly, because none of the moves below make sense against a blank slate.
 
 - **Seven writing rules** in `docs/STYLE.md`, numbered `S1` to `S7`. They ban things like writing
   "I" or "we", shouting in capital letters, and lines longer than 100 characters.
@@ -32,66 +37,9 @@ Worth stating plainly, because the findings below only make sense against it.
 - **Five automated checks** in `scripts/`, each a Python program that scans the tree and exits
   non-zero when something is wrong.
 
-That is more written-down standards than most projects this size carry. The problem is not a missing
-rulebook.
-
----
-
-## The problem in one picture
-
-Hand-written lines, grouped by what they are for. Binary game assets (937,213 lines) and recorded
-benchmark results (52,628) are left out, because nobody typed them.
-
-```
-Probe code      bench/              ████████████████████████████████████████████████  98,104
-Product code    src/, www/          ███████████████████████████████████               70,086
-Written prose   *.md                ██████████████████                                36,051
-Proof pages     www/*.html          ████████████████                                  32,495
-Check programs  scripts/            ███████████                                       21,963
-Check bodies    scripts/checks/     █████                                             10,276
-Manual pages    src/doc/            █                                                  3,133
-```
-
-**The code that tests the product is 2.32 times the size of the product** — 162,838 lines against
-70,086. That is not wrong on its own. It is the reason the checks have to be cheap to run and cheap
-to own, and right now they are neither.
-
----
-
-## Three findings
-
-**1. Nothing runs the checks.** There is no continuous-integration workflow, no git hook, and no
-`Makefile`. Whether the checks run depends on a person or an agent reading 1,635 lines of
-`CLAUDE.md` and remembering to. Four counts are over their limits on the main branch right now, and
-nothing announced it.
-
-**2. The rules that would prevent bloat are neither sharp enough to check nor checked.** Of the
-seven writing rules, three have a program behind them: no "I" or "we" (`S1`), no shouting in
-capitals (`S3`), and wrap at 100 characters (`S6`). All three are cosmetic, and a regular
-expression can decide each one. The three that govern bulk have no program, and as written a
-program could not decide them either:
-
-- `S2` — say a thing once, no restating or padding.
-- `S4` — a document describes how things are now, not how they used to be.
-- `S5` — an error message names what broke and what would fix it.
-
-Both halves need fixing, in that order: give each rule a test a program can apply, then write the
-program. `S4` is the measured case. It has existed, unenforced, through 99 commits, while
-`docs/CONSTRAINTS.md` grew 59 percent — from 4,618 to 7,362 lines — until 97 percent of it was a
-dated diary of past work. The rule and the thing it forbids sat side by side for three months
-because nothing could tell them apart.
-
-**3. The boundaries between files are healthy. The insides are not.** Nothing in the program
-directories reaches into the kernel directly, and the imports form a clean one-way graph with no
-cycles. Across 44 documents, only 22 sentences out of 14,436 are duplicated word for word. That is
-the half of modularity that holds — **so do not split this into several repositories**, see "Don't
-do these".
-
-The other half does not hold, and it is the half a person reads. 33 of the 93 files under `src/`
-are over 500 lines, and those 33 hold 83 percent of the product's code. `src/bin/files.mjs` is
-4,987 lines and declares three top-level functions; one of them runs for roughly 3,722 of them. A
-clean import graph says nothing about that, because the monolith is inside a single node of it.
-Move 5 is the answer to this half.
+That is more written-down standard than most projects this size carry. The problem is not a missing
+rulebook. It is that nothing runs the rules, and the three rules that would prevent bulk are not
+written in a form a program could run.
 
 ---
 
@@ -107,7 +55,6 @@ flowchart TD
     M6["Move 6: close the three unchecked rules<br/>scope S4, guard S5, retire S2<br/>half a day"]
     M7["Move 7: snapshot per run,<br/>then run the slow suite off the edit loop<br/>2 to 3 days"]
     C["Unlocked: parallel critic agents<br/>on one frozen commit"]
-    D["Deferred: label checks by subject"]
 
     M1 --> M2
     M1 --> M7
@@ -116,22 +63,23 @@ flowchart TD
     M2 --> M6
     M3 --> M4
     M7 --> C
-    M5 -.-> D
 ```
 
 | # | Move | Time | Needs | Why here |
 | --- | --- | --- | --- | --- |
 | 1 | Make the checks run automatically, on changed files only | half a day | — | Nothing else is enforced without it |
-| 2 | Swap hand-written checks for standard tools, delete the originals | 2-3 days | Move 1 | Makes every later check fast and unowned |
-| 3 | Cut `CLAUDE.md` under 400 lines: commands become targets, judgement becomes the skill | 1 day | Move 2 | Needs the targets Move 1 adds |
-| 4 | Shrink the prose to what is cited or currently true; delete the rest | 3 days | Move 3 | Most likely to lose something; do it rested |
-| 5 | Add the 50-line function limit everywhere, the 500-line file limit where it can reach | afternoon, then ~1 week | Move 2 | Closes the second half of finding 3 |
-| 6 | Scope `S4` so a program can decide it, guard `S5`, retire `S2` | half a day | Move 2 | Closes finding 2 |
-| 7 | Snapshot the tree per run, then move the slow suite off the edit loop | 2-3 days | Move 1 | Stops the 7-minute suite blocking work, and makes critics possible |
+| 2 | Swap hand-written checks for standard tools, delete the originals | 2-3 days | 1 | Makes every later check fast and unowned |
+| 3 | Cut `CLAUDE.md` under 400 lines: commands become targets, judgement becomes the skill | 1 day | 2 | Needs the targets Move 1 adds |
+| 4 | Shrink the prose to what is cited or currently true; delete the rest | 3 days | 3 | Most likely to lose something; do it rested |
+| 5 | Function limit everywhere, file limit where it can reach | afternoon, then ~1 week | 2 | Cheap to add, slow to clean up |
+| 6 | Scope `S4` so a program can decide it, guard `S5`, retire `S2` | half a day | 2 | Three unrelated problems, one of them already solved |
+| 7 | Snapshot the tree per run, then move the slow suite off the edit loop | 2-3 days | 1 | Stops the 7-minute suite blocking work, and makes critics possible |
 
 **Start with Moves 1 and 2.** Three days together, and they make everything after them cheaper.
 
-### Move 1 in detail: three artifacts, not one
+---
+
+## Move 1: make the checks run automatically
 
 Nobody should have to remember any of this, including an agent. That takes three pieces, and they
 are not interchangeable.
@@ -139,60 +87,48 @@ are not interchangeable.
 | Artifact | Where | What it removes |
 | --- | --- | --- |
 | **A git hook** | `.githooks/pre-commit` | Having to remember. Git runs it whether anyone chose to or not. |
-| **A skill** | `.claude/skills/validate/SKILL.md` | Having to re-derive the procedure: which checks exist, what order, how to read the output, how to prove one can fail. |
-| **A workflow** | `.github/workflows/` | Trusting that the hook was installed on the machine that made the commit. |
+| **A skill** | `.claude/skills/validate/SKILL.md` | Having to re-derive the procedure: which checks exist, in what order, how to read the output, how to prove one can fail. |
+| **A workflow** | `.github/workflows/check.yml` | Trusting that the hook was installed on the machine that made the commit. |
 
-The distinction between the first two is the whole point, and the published guidance is explicit
-about it: instruction files "aren't enforced configuration. To block an action regardless of what
-Claude decides, use a PreToolUse hook instead". A skill is *invoked*, so an agent must still choose
-to load it. A hook is not invoked. **The skill carries how to validate; the hook carries that you
+The distinction between the first two is the point, and the published guidance is explicit about it:
+instruction files "aren't enforced configuration. To block an action regardless of what Claude
+decides, use a PreToolUse hook instead". A skill is *invoked*, so an agent must still choose to load
+it. A hook is not invoked. **The skill carries how to validate; the hook carries that you
 validated.** Writing only the skill leaves the remembering exactly where it is today.
 
-Nothing under `.claude/` is committed in this repository today, and the directory is empty, so all
-three pieces are new.
-
-The split between the fast and the slow checks falls out of the budget rather than being chosen. The
+The split between fast and slow checks falls out of the time budget rather than being chosen. The
 five static checks are mechanical and fit in a second when scoped, so they go in the hook. The
-browser-driven suite in `scripts/check.py` needs a server, two browsers and about seven minutes, and
-it needs judgement about which pages to open and how to shut things down safely — none of which a
-hook can hold. That goes in the skill, and in Move 7.
+browser suite needs a server, two browsers and about seven minutes, and it needs judgement about
+which pages to open and how to shut things down safely. That goes in the skill, and in Move 7.
 
-### Move 3 in detail: where the 709 lines of commands go
+### Steps
 
-`CLAUDE.md` is 1,635 lines and 43 percent of it is command recipes, paid for on every single
-invocation including ones that touch only a stylesheet. Three destinations, ranked by what they cost
-an agent to have:
+1. `pipx install pre-commit`, then write `.pre-commit-config.yaml` with the two checks that are
+   already under a second: `check_practices.py` and `check_modules.py`.
+2. Write `.githooks/pre-commit` and set `git config core.hooksPath .githooks`. Commit both — nothing
+   under `.claude/` or `.githooks/` is committed in this repository today.
+3. Write `.claude/skills/validate/SKILL.md`: which checks exist, the order, how to read a failure,
+   and how to run a negative control.
+4. Write `.github/workflows/check.yml` running the same set on push.
 
-| Destination | Context cost | When it loads |
-| --- | --- | --- |
-| **A `make` target** | **none** — an agent runs `make check-fast` and never reads the file | always available |
-| **The `validate` skill** | paid once, on demand | when its description matches the task |
-| **Deleted** | none | — |
+**Done when:** a commit touching one document with a 101-column line is rejected without anyone
+running a command, and the same commit, pushed from a machine where the hook was never installed, is
+rejected by the workflow.
 
-Most of those 709 lines are a single command with flags, and those should become targets and cease
-to exist as prose. Only the judgement goes in the skill. There is no third document: a file nothing
-points at has no trigger, so an agent reads it only when told, which is the problem being fixed
-rather than a fix.
-
-One rule governs the skill's shape, and it is about retrieval rather than tidiness. A skill is
-selected by matching its description, so a skill described as validating *and* serving matches both
-queries and loads the whole thing for either. Splitting is worth doing when it changes **when**
-something loads, and is not worth doing to organise — reorganising long context measurably does not
-help (`docs/research/codebase-health.md`).
+**Negative control:** make that commit again with `--no-verify`, push it, and confirm the workflow
+still rejects it. If the workflow passes, it is not reading what the hook reads, and the third
+artifact is decoration.
 
 ---
 
-## Why Move 2 matters most
+## Move 2: swap the hand-written checks for standard tools
 
 Every job the hand-written checks do has a maintained tool that already does it. In one case, the
 *identical* pattern.
 
-**The tools**, in a line each:
-
 - **Vale** — a prose checker. Ships rule packs from Microsoft and Google, and reads code comments
   too, not just documents.
-- **lychee** — a link checker. Confirms that every file path and web address mentioned in a document
-  actually exists.
+- **lychee** — a link checker. Confirms that every file path and web address in a document exists.
 - **pre-commit** — a runner that fires checks on the files you are about to commit, nothing more.
 - **markdownlint** — a Markdown checker; the piece wanted here is its line-length rule.
 
@@ -200,7 +136,7 @@ Every job the hand-written checks do has a maintained tool that already does it.
 | --- | --- | --- |
 | No "I" or "we" (`S1`) | Vale's `Microsoft.FirstPerson` and `Microsoft.We` | fully |
 | No shouting (`S3`) | Vale's `Microsoft.Uppercase` | **the same pattern, already written** |
-| Say it once (`S2`) — **no check today** | Vale's `proselint` and `write-good` packs | partly, which beats nothing |
+| Say it once (`S2`) — no check today | Vale's `proselint` and `write-good` packs | partly, which beats nothing |
 | Wrap at 100 (`S6`) | markdownlint, plus an 8-line Vale rule for comments | fully |
 | `check_links.py`, 468 lines | lychee | fully |
 | The count file (see Terms) | Checking only changed files | replaced, not carried over |
@@ -208,193 +144,83 @@ Every job the hand-written checks do has a maintained tool that already does it.
 | `check_practices.py` | **keep it** — specific to this project, and takes 0.07s | — |
 
 Vale and lychee are each a single downloaded program, so they add nothing to the repository itself.
-markdownlint needs Node packages, and this repository deliberately has none — decide that one later,
-when Move 5 needs it.
+markdownlint needs Node packages, and this repository deliberately has none — decide that one when
+Move 5 needs it.
 
-### The checks are too slow to run on every commit
+**The 7-second check does not get made faster. It gets deleted**, which is the same action as
+adopting the standard tool. It cannot be narrowed to one file, and that is a consequence of the
+count file rather than an oversight: a limit written as a tree-wide total can only be checked by
+reading the whole tree. Carrying debt as one number and checking one commit quickly cannot both be
+true.
 
-```
-budget for a commit   1.00s █████                 ← the target
-check_practices.py    0.07s ▏                       under it
-check_modules.py      0.33s ██                      under it
-check_pages.py        1.41s ████████                over
-check_links.py        3.82s ██████████████████████  over
-check_style.py        6.93s ████████████████████████████████████████  over, and unfixable
-```
+### Steps
 
-All five together take 12.56 seconds. Worse, the slow one **cannot be pointed at a single file**:
-`check_style.py` on one file still takes 6.95 seconds, the same as scanning all 710, because the
-file argument only works in its auto-fix mode.
+1. Write `.vale.ini` pulling the Microsoft, proselint and write-good packs.
+2. Map `S1`, `S3` and `S6` onto Vale rules. Run Vale and `check_style.py` side by side over a
+   20-file sample and diff the line numbers they report.
+3. Replace `check_links.py` with lychee once lychee reproduces its findings on the same sample.
+4. Delete `check_style.py`, `check_links.py` and `scripts/check_style_budget.json`.
 
-This is the count file's fault, not an oversight. A limit written as a total for the whole tree can
-only be checked by counting the whole tree. **Carrying debt as one big number and running fast on
-one commit cannot both be true.** It is not cheap to fix either: profiling shows 15.4 million
-function calls, with 2.3 seconds spent in regular-expression replacement and 2.4 seconds in Python's
-tokenizer.
+**Done when:** Vale reports the same `S1` and `S3` lines the old checker reported on the sample, and
+both old programs and the count file are gone from the tree.
 
-So the 7-second check does not get made faster. It gets deleted, which is the same action as
-adopting the standard tool.
+**Negative control:** plant a line reading "we should probably" and a shouted word, and confirm Vale
+flags both. Then rename `.vale.ini` and confirm the check **errors** rather than reporting zero
+findings. A configuration file that is not found and a tree with no violations produce the same
+green, and this repository has already shipped that failure under the name "attached to nothing".
 
 ---
 
-## Size limits (Move 5)
+## Move 3: cut `CLAUDE.md` under 400 lines
 
-### Functions: 50 lines, blocking
+`CLAUDE.md` is 1,635 lines and 43 percent of it is command recipes, paid for on every invocation
+including ones that touch only a stylesheet. Three destinations, ranked by what they cost an agent
+to have:
 
-Fifty is the default that ESLint ships, and sits between similar tools' 60 and Google's advisory 40,
-so it is not a number invented here. The codebase can afford it:
+| Destination | Context cost | When it loads |
+| --- | --- | --- |
+| **A `make` target** | **none** — an agent runs `make check-fast` and never reads the file | always available |
+| **The `validate` skill** | paid once, on demand | when its description matches the task |
+| **Deleted** | none | — |
 
-```
-functions in src/ longer than N lines, out of 1,771
+Most of those 709 lines are a single command with flags, and those become targets and cease to exist
+as prose. Only the judgement goes in the skill. There is no third document: a file nothing points at
+has no trigger, so an agent reads it only when told, which is the problem being fixed rather than a
+fix.
 
- 40 lines  ████████████████████████████████████████  204   (12%)
- 50 lines  ████████████████████████████            145   ( 8%)  ← the limit
- 60 lines  ███████████████████████                 118   ( 7%)
-100 lines  █████████████                            67   ( 4%)
-300 lines  ████                                     21   ( 1%)
-```
+One rule governs the skill's shape, and it is about retrieval rather than tidiness. A skill is
+selected by matching its description, so a skill described as validating *and* serving matches both
+queries and loads the whole thing for either. Splitting is worth doing when it changes **when**
+something loads, and is not worth doing to organise — reorganising long context measurably does not
+help.
 
-145 functions are over, and the count barely moves between 40 and 60, so the exact threshold is not
-critical. One file, the Doom renderer, holds 27 of them; the file manager holds 11. Because the
-check only looks at files you are changing, those 145 come due one at a time, whenever a function is
-next edited for some other reason — **this must not be turned into a cleanup project.**
+### Steps
 
-### Files: 500 lines, a warning only
+1. Write a `Makefile` with a target per command recipe currently in `CLAUDE.md`, starting with
+   `check-fast`.
+2. Move the judgement — which pages to open, how to serialise a browser run, how to kill only what
+   you started — into the `validate` skill.
+3. Delete the recipes from `CLAUDE.md`.
 
-A warning rather than an error, because the evidence does not justify an error. No widely-used
-checker turns a file-length limit on by default, and the research literature does not show that
-smaller files have fewer bugs — two studies point mildly the other way. So 500 is a reasonable pick
-between ESLint's 300 and SonarQube's 750, justified as a nudge toward "one file, one subject" and
-nothing stronger. Test files are exempt, which is what SonarQube does too.
+**Done when:** `CLAUDE.md` is under 400 lines and contains no `python3 scripts/` invocation, and
+`make check-fast` runs the static checks.
 
-```
-lines sitting inside files longer than 500, by directory
-
-src/bin/      30,671  ████████████████████████████████████████  cannot be split — see below
-scripts/      18,951  █████████████████████████
-src/kernel/   12,497  ████████████████
-src/wm/        6,630  █████████
-src/abi.mjs    3,960  █████
-src/libos/     2,132  ███
-src/fs/        1,173  ██
-```
-
-**Two fifths of that — 30,671 lines of 76,014 — cannot be fixed by splitting files up.** Every
-program in `src/bin/` is one file on purpose. The rule is stated in `src/bin/true.mjs`: a program
-may import only the shared constants file, and `src/kernel/exec.mjs:42` is where that list is frozen
-to a single entry. `src/libos/process.mjs:91` explains why — a program is handed to the browser as
-an anonymous bundle under a security policy that blocks further loading, so a second file per
-program would not merely be slow, it would fail to load at all. Widening that list is a change to
-the security work of milestone 6, and `CLAUDE.md` records that the owner was asked for exactly that
-widening once and declined. So `src/bin/` is exempt from the file limit with the reason written
-down, rather than quietly skipped.
-
-The real trouble there is function size anyway. All 45 programs expose a single `run` entry point,
-and each has had its entire body written inside that one function. The file manager declares **three
-top-level functions across 4,987 lines**, with `run` alone at roughly 3,722. Splitting that file
-would scatter one enormous function across ten files and read worse than it does now.
-
-### The two limits are not equally important, and the weaker one is the famous one
-
-The two limits catch different defects, and a file can fail either without the other:
-
-| File | Lines | Top-level functions | Fails the file limit | Fails the function limit |
-| --- | --- | --- | --- | --- |
-| `src/bin/doom.mjs` | 8,751 | 168 | yes, and cannot be fixed | 34 functions |
-| `src/bin/files.mjs` | 4,987 | 3 | yes, and cannot be fixed | 11 functions, one at ~3,722 lines |
-| `src/abi.mjs` | 3,960 | 74 | yes, and separates cleanly | few |
-
-The Doom renderer is a long file that is well divided; the file manager is a short file that is not
-divided at all. A reader opening the first can find the piece they want. A reader opening the second
-cannot, and no amount of file-splitting changes that, because the problem is one function.
-
-**So the function limit is the one that closes finding 3, and it goes first.** It applies
-everywhere, including the 40 percent of the problem the file limit cannot reach, and it is what
-makes a file navigable. The file limit is a warning that follows behind it.
-
-Order of work:
-
-1. Turn on the function limit, changed files only. Nothing to clean up on day one.
-2. Split the shared constants file — a plain list of 168 items that separates cleanly. Time a
-   program launch before and after, because every program depends on it.
-3. Turn on the file limit as a warning, with `src/bin/` exempt and the reason recorded.
-4. Then the kernel, then the window manager.
-5. The programs in `src/bin/` come last, and that job is breaking up `run`, never splitting files.
+**Negative control:** plant a violation and run `make check-fast`; it must exit non-zero. A target
+that silently succeeds is worse than the prose it replaced, because the prose at least had to be
+read.
 
 ---
 
-## Closing the three unchecked rules (Move 6)
+## Move 4: shrink the prose to what is cited or currently true
 
-The three rules behind finding 2 turned out to be three unrelated problems, and only one of them is
-a missing program.
-
-| Rule | State on the main branch | What it needs | Cost |
-| --- | --- | --- | --- |
-| `S4` | 45 dated headings in files meant to describe the present | A scope decision, then a short checker | half a day |
-| `S5` | 0 of 124 error sites carry an empty message | A guard that keeps it at zero | an hour |
-| `S2` | No program can decide it | Advisory warnings, or retirement | folded into Move 2 |
-
-### S4 cannot be checked because the rule has no scope
-
-`S4` says a document describes how things are now. `MILESTONES.md` has 41 headings naming a past
-milestone, and that is the file doing its job — it exists to record what each milestone measured.
-`docs/CONSTRAINTS.md` has 25 such headings and is meant to be a numbered rulebook. The identical
-sentence is correct in the first file and a defect in the second, so no program can judge `S4` until
-somebody says which files are which. That decision is the actual missing piece, not the scanner.
-
-1. Add a table to `docs/STYLE.md` marking every authored document either *present* or *record*.
-2. The checker rejects, in a *present* document only, a heading that names a milestone or a date.
-   That is 25 lines in `docs/CONSTRAINTS.md`, 9 in `docs/ABI.md`, 7 in `PLAN.md` and 4 in
-   `docs/DECISIONS.md`.
-3. It must ignore retrospective *prose*. A phrase like "measured on 11 December 2026" beside a
-   number is the citation style this repository requires, and `docs/CONSTRAINTS.md` alone has 304
-   lines carrying one. A checker keying on prose would report the house convention as the violation
-   and bury the 25 real ones.
-
-### S5 is already satisfied, so guard it rather than cleaning it
-
-There are 124 places in `src/` and `scripts/` that raise an error. None carries an empty message.
-Seventy of them are plain strings with no value substituted in, and those are the good ones:
-`no PLAYPAL: this WAD cannot be drawn` names what broke and what it costs. So a checker demanding a
-substituted value would report 70 correct messages as failures.
-
-The check is a short list of contentless words — *error*, *failed*, *invalid*, *assertion failed* —
-rejected when they are the whole message. Its value is not that it finds anything. It is that the
-count stays at zero once nobody is looking.
-
-### S2 is not decidable, and the rule should say so
-
-"Say a thing once" needs a judgement about meaning, and no linter makes one. The nearest published
-substitute is the wordiness and metadiscourse warning set that ships with Vale, which Move 2 brings
-in anyway. Take those as warnings and strike `S2` from the numbered rules, or keep `S2` as written
-guidance and record in `docs/STYLE.md` that it is reviewed by a person. Either is honest. What is
-not honest is leaving it numbered beside six rules a program enforces.
-
----
-
-## Shrinking the prose (Move 4)
-
-There are 36,337 lines of written prose. Classified by whether it describes how things are now:
-
-```
-Current-state prose                     20,796  ████████████████████████████████████████  57%
-Append-only research (docs/research/)    6,405  ████████████                              18%
-Candidate designs and reviews            6,241  ████████████                              17%
-Explicitly superseded                    2,331  ████                                       6%
-Handoff note                               564  █                                          2%
-```
-
-`docs/CONSTRAINTS.md` sits in that top bar while being 97 percent diary. Counting its 7,167
-chronological lines where they belong: **62 percent of the prose records the past, and 38 percent
-describes the present.**
+62 percent of the 36,337 lines of prose records the past rather than describing the present.
 
 ### Delete, do not deprecate
 
 Marking a stale document deprecated is the worst of the three options for an agent, and the reason
 is retrieval. A banner sits at the top of a file; an agent searching for how something works matches
-the
-*body* and never reads the header. Deprecation protects the human reading top to bottom, who needed
-it least, and fails the agent entirely. A deleted file cannot be matched by accident, and git
+the *body* and never reads the header. Deprecation protects the human reading top to bottom, who
+needed it least, and fails the agent entirely. A deleted file cannot be matched by accident, and git
 returns it when somebody deliberately asks. Staleness should cost effort to surface.
 
 Append-only is also doing work git already does. The policy exists to stop a finding being quietly
@@ -402,10 +228,9 @@ edited to match a later belief, but `git log -p` makes that tamper-evident regar
 
 ### The classification is by citation, not by age
 
-The distinction that decides each file is whether something cites it. A document that code cites by
-number is an identifier namespace: deleting `docs/PRD-SHELL.md` leaves `src/bin/editor.mjs` pointing
-at a requirement `R25` that no longer exists, the same failure as deleting `CONSTRAINTS.md` with
-1,515 live constraint citations in the source.
+A document that code cites by number is an identifier namespace. Deleting `docs/PRD-SHELL.md` leaves
+`src/bin/editor.mjs` pointing at a requirement `R25` that no longer exists, the same failure as
+deleting `docs/CONSTRAINTS.md` with 1,515 live citations in the source.
 
 | Case | Operation |
 | --- | --- |
@@ -413,30 +238,159 @@ at a requirement `R25` that no longer exists, the same failure as deleting `CONS
 | Describes how something works, uncited | **Delete.** Git has it |
 | A measurement, cited as evidence | **Keep, but route no reader to it.** It is a bibliography |
 
-Applied here, with the citation counts that decide each row:
+| File | Lines | Operation |
+| --- | --- | --- |
+| `docs/CONSTRAINTS.md` | 7,362 | shrink to the 451 numbered rows |
+| `docs/PLAN-SHELL.md` | 1,467 | shrink to its numbered requirements |
+| `docs/PRD-SHELL.md` | 864 | shrink to its numbered requirements |
+| `docs/research/` | 6,405 | keep, drop from the onboarding path |
+| Candidate architectures in `docs/designs/` | 3,492 | fold to one line each in `docs/DECISIONS.md` |
+| `docs/handoff/CONTINUE-HERE.md` | 564 | delete |
+| `bench/browser-lock/` | 246 | delete |
 
-| File | Lines | Cited by | Operation |
-| --- | --- | --- | --- |
-| `docs/CONSTRAINTS.md` | 7,362 | 1,515 citations in source | shrink to the 451 numbered rows |
-| `docs/PLAN-SHELL.md` | 1,467 | 21 files, including `src/kernel/wins.mjs` | shrink to its numbered requirements |
-| `docs/PRD-SHELL.md` | 864 | 8 files, including `src/bin/editor.mjs` | shrink to its numbered requirements |
-| `docs/research/` | 6,405 | 43 citations from `CONSTRAINTS.md` alone | keep, drop from the onboarding path |
-| `docs/designs/` candidate architectures | 3,492 | prose only, 2 to 5 files each | fold to one line each in `DECISIONS.md` |
-| `docs/handoff/CONTINUE-HERE.md` | 564 | nothing | delete |
-| `bench/browser-lock/` | 246 | nothing | delete |
+**One caveat on parity.** Parity is only real if something checks it. A link checker proves every
+path reference resolves, which is parity for *references*. Nothing can verify that a paragraph
+describing the window manager still matches `src/wm/`. That asymmetry is the argument for deleting
+narrative prose rather than maintaining it: a deleted paragraph cannot drift, and a kept one has no
+gate.
 
-The two outright deletions are the only ones safe to do today; the rest need their citations moved
-first, which is why this move is three days rather than one.
+### Steps
 
-**One caveat on keeping documents in parity with the code.** Parity is only real if something checks
-it. `check_links.py` proves every path reference resolves, which is parity for *references*. Nothing
-can verify that a paragraph describing the window manager still matches `src/wm/`. That asymmetry is
-the argument for deleting narrative prose rather than maintaining it: a deleted paragraph cannot
-drift, and a kept one has no gate.
+1. Delete the two uncited items. They are the only ones safe to do on day one.
+2. Prove the citation net works before deleting anything cited — see the control below.
+3. Shrink `docs/CONSTRAINTS.md` to its 451 numbered rows.
+4. Shrink the two shell documents to their numbered requirements.
+5. Fold the candidate architectures into one line each in `docs/DECISIONS.md`.
+
+**Done when:** all 1,515 constraint citations still resolve, and `docs/CONSTRAINTS.md` is under
+1,000 lines.
+
+**Negative control:** before step 3, delete a single numbered row that code cites and confirm the
+link checker fails on it. If it passes, the citations are not actually checked and every deletion in
+this move is unsafe to perform.
 
 ---
 
-## Getting the slow suite off the edit loop (Move 7)
+## Move 5: size limits, the function limit first
+
+### Functions: 50 lines, blocking
+
+Fifty is the default ESLint ships, and sits between similar tools' 60 and Google's advisory 40, so
+it is not a number invented here. 145 functions of 1,771 are over it, and the count barely moves
+between 40 and 60, so the exact threshold is not critical. One file, the Doom renderer, holds 27;
+the file manager holds 11.
+
+Because the check only looks at files being changed, those 145 come due one at a time, whenever a
+function is next edited for another reason — **this must not become a cleanup project.**
+
+### Files: 500 lines, a warning only
+
+A warning rather than an error, because the evidence does not justify an error. No widely-used
+checker turns a file-length limit on by default, and the research literature does not show smaller
+files have fewer bugs — two studies point mildly the other way. So 500 is a reasonable pick between
+ESLint's 300 and SonarQube's 750, justified as a nudge toward "one file, one subject" and nothing
+stronger. Test files are exempt, which is what SonarQube does too.
+
+**Two fifths of the oversized code — 30,671 lines of 76,014 — cannot be fixed by splitting files.**
+Every program in `src/bin/` is one file on purpose. The rule is stated in `src/bin/true.mjs`: a
+program may import only the shared constants file, and `src/kernel/exec.mjs:42` is where that list
+is frozen to a single entry. `src/libos/process.mjs:91` explains why — a program is handed to the
+browser as an anonymous bundle under a security policy that blocks further loading, so a second file
+per program would not merely be slow, it would fail to load at all. Widening that list is a change
+to the security work of milestone 6, and `CLAUDE.md` records that the owner was asked for exactly
+that widening once and declined. So `src/bin/` is exempt from the file limit with the reason written
+down, rather than quietly skipped.
+
+### The weaker limit is the famous one
+
+The two limits catch different defects, and a file can fail either without the other. The Doom
+renderer is a long file that is well divided: 8,751 lines across 168 top-level functions. The file
+manager is a shorter file that is not divided at all: 4,987 lines across **three**, one of them
+running for roughly 3,722. A reader opening the first can find the piece they want. A reader opening
+the second cannot, and no amount of file-splitting changes that, because the problem is one
+function.
+
+**So the function limit is the one that closes the readability finding, and it goes first.** It
+applies everywhere, including the two fifths the file limit cannot reach.
+
+### Steps
+
+1. Turn on the function limit, changed files only. Nothing to clean up on day one.
+2. Split `src/abi.mjs` — a plain list of 168 exports that separates cleanly. Time a program launch
+   before and after, because every program depends on it.
+3. Turn on the file limit as a warning, with `src/bin/` exempt and the reason recorded.
+4. Then `src/kernel/`, then `src/wm/`.
+5. The programs in `src/bin/` come last, and that job is breaking up `run`, never splitting files.
+
+**Done when:** a commit adding a 51-line function is rejected, `src/abi.mjs` is under 500 lines, and
+a program launch is no slower than the baseline recorded in step 2.
+
+**Negative control:** add a 51-line function to a file the commit does not otherwise touch, and
+confirm it is **not** reported. If it is, the limit is not scoped to changed files, and the 145
+existing ones become a blocking cleanup on the first commit anybody makes.
+
+---
+
+## Move 6: close the three unchecked rules
+
+They turned out to be three unrelated problems, and only one of them is a missing program.
+
+| Rule | State on the main branch | What it needs | Cost |
+| --- | --- | --- | --- |
+| `S4` | 45 dated headings in documents meant to describe the present | A scope decision, then a short checker | half a day |
+| `S5` | 0 of 124 error sites carry an empty message | A guard that keeps it at zero | an hour |
+| `S2` | No program can decide it | Advisory warnings, or retirement | folded into Move 2 |
+
+### `S4` cannot be checked because the rule has no scope
+
+`S4` says a document describes how things are now. `MILESTONES.md` has 41 headings naming a past
+milestone, and that is the file doing its job — it exists to record what each milestone measured.
+`docs/CONSTRAINTS.md` has 25 such headings and is meant to be a numbered rulebook. The identical
+sentence is correct in the first file and a defect in the second, so no program can judge `S4` until
+somebody says which files are which. **That decision is the missing piece, not the scanner.**
+
+The checker must ignore retrospective *prose*. A phrase like "measured on 11 December 2026" beside a
+number is the citation style this repository requires, and `docs/CONSTRAINTS.md` alone has 304 lines
+carrying one. A checker keying on prose would report the house convention as the violation and bury
+the 45 real ones.
+
+### `S5` is already satisfied, so guard it rather than cleaning it
+
+There are 124 places in `src/` and `scripts/` that raise an error. None carries an empty message.
+Seventy are plain strings with no value substituted in, and those are the good ones:
+`no PLAYPAL: this WAD cannot be drawn` names what broke and what it costs. A checker demanding a
+substituted value would report 70 correct messages as failures.
+
+The check is a short list of contentless words — *error*, *failed*, *invalid*, *assertion failed* —
+rejected when they are the whole message. Its value is not that it finds anything. It is that the
+count stays at zero once nobody is looking.
+
+### `S2` is not decidable, and the rule should say so
+
+"Say a thing once" needs a judgement about meaning, and no linter makes one. The nearest published
+substitute is the wordiness and metadiscourse warning set that ships with Vale, which Move 2 brings
+in anyway. Take those as warnings and strike `S2` from the numbered rules, or keep it as written
+guidance and record in `docs/STYLE.md` that a person reviews it. Either is honest. What is not
+honest is leaving it numbered beside six rules a program enforces.
+
+### Steps
+
+1. Add a table to `docs/STYLE.md` marking every authored document either *present* or *record*.
+2. Write the heading checker. It rejects, in a *present* document only, a heading naming a milestone
+   or a date.
+3. Write the `S5` denylist guard.
+4. Retire `S2` from the numbered rules, or record that a person reviews it.
+
+**Done when:** the `S4` checker reports the 45 dated headings in *present* documents and none of the
+41 in `MILESTONES.md`.
+
+**Negative control:** add a milestone-named heading to `docs/CONSTRAINTS.md` and an identical one to
+`MILESTONES.md`. The first must fail and the second must pass. A checker that flags both has no
+scope, which is the rule's original defect rewritten as code.
+
+---
+
+## Move 7: get the slow suite off the edit loop
 
 The browser suite takes about seven minutes and issues roughly 17,000 requests. Today an agent must
 either wait for it or skip it, and both are bad.
@@ -465,7 +419,15 @@ actionable if its address still means something when it arrives; a frozen commit
 and revision that cannot have moved underneath it. Once feedback is off the edit loop, several
 reviewers can read the *same* snapshot at once — one for correctness, one for style, one adversarial
 — and none of them needs the author's reasoning, which is the condition that stops a critic from
-simply agreeing with whatever it was handed.
+agreeing with whatever it was handed.
+
+**Done when:** a suite run is started, the tree is edited while it runs, and the run reports the
+same
+result as a run with no edit.
+
+**Negative control:** reproduce the 2026-12-03 incident with the snapshot disabled — edit a served
+file mid-run and confirm the run breaks. If it still passes, the suite is not reading the snapshot
+and is serving the live tree regardless.
 
 ---
 
@@ -502,10 +464,13 @@ should not be built.
    and that file exists precisely so both sides agree on every number. No study supports splitting
    at this size.
 2. **Don't hand-fix the 13,659 shouting violations.** They are spread over 461 files, and the worst
-   ten are only 30 percent of them. Capital letters for emphasis are simply this project's writing
-   voice. Adopt the standard rule and let it judge only files being changed.
+   ten are only 30 percent of them. Capital letters for emphasis are this project's writing voice.
+   Adopt the standard rule and let it judge only files being changed.
 3. **Don't reformat `src/` as its own task.** It passes its checks today, and reflowing 70,086 lines
    would bury every change above in noise.
+4. **Don't delete the probes or the proof pages.** Every one of the 32 proof pages is named by a
+   check, and 85 of 86 probe directories are cited from outside `bench/`. The single orphan is
+   `bench/browser-lock/`, and Move 4 removes it.
 
 ---
 
@@ -536,8 +501,7 @@ Install the runner and watch it reject something on purpose:
 pipx install pre-commit && pre-commit sample-config > .pre-commit-config.yaml
 ```
 
-Then add Vale, and deliberately break a rule to confirm the check can fail. This project already
-requires that of every other check, and calls it a negative control.
+Then add Vale, and deliberately break a rule to confirm the check can fail.
 
 ---
 
