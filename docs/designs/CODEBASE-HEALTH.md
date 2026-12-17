@@ -474,44 +474,34 @@ reads from disk per request.
 
 ---
 
-## Two kinds of agent
-
-**The architect** builds a feature and everything that proves it works. It owns correctness. It is
-allowed to add documentation.
-
-**The maintainer** builds nothing. It runs on a schedule and only ever produces changes that cannot
-alter behaviour — rewrapping a line, deleting a stale paragraph, lowering a limit the code has
-already met. Three hard rules, each taken from something that already went wrong here:
-
-1. **It may never raise a limit.** All three recorded failures of the count file were a limit being
-   raised. Given the option, it will raise the limit, because that is the fastest route to a green
-   check.
-2. **It is given the file and the standard, never the architect's reasoning.** An agent handed a
-   conclusion tends to agree with it.
-3. **Neither kind may invent a new rule.** That stays a human decision.
-
-Two safeguards make it safe to leave running, both copied from published systems. **Every change
-must move a number that already exists** — a violation count that dropped, a line count that dropped
-— or it is thrown away unread. That is what stops "tidy things up", a job with no finish line. And
-**the expected kind of change is approved by its shape**, with only the odd ones read by a human.
-Scoped like that it resembles the one version of this that demonstrably works: the bots that open
-pull requests to update dependencies. Scoped as "improve code quality" it has no precedent and
-should not be built.
-
----
-
 ## Don't do these
 
 1. **Don't split the repository up.** The separation you want already exists and is enforced by how
    the code loads. Splitting would mean several copies of the shared constants file drifting apart —
    and that file exists precisely so both sides agree on every number. No study supports splitting
    at this size.
-2. **Don't hand-fix the 13,659 shouting violations.** They are spread over 461 files, and the worst
+2. **Don't build a maintenance agent that crawls the tree and improves it.** If the harness holds
+   the bar at the moment code is written, there is nothing left for a crawler to find. Every
+   backlog in this plan is drained by checking changed files, not by a sweep: the 145 long
+   functions come due one at a time as each is next edited, the 13,659 shouting violations are
+   judged only in files being changed, and the count file — the one artifact a cleaner would have
+   existed to service — is deleted outright in Move 2. A scheduled agent with a mandate to
+   "improve quality" has no finish line and no published precedent. The scoped version that
+   demonstrably works is narrower than anything wanted here: the bots that open pull requests to
+   update dependencies.
+
+   What survives from the idea is a property of the harness rather than a second kind of agent.
+   **A limit may never be raised to make a check pass** — all three recorded failures of the count
+   file were exactly that — and Move 2 settles it structurally, because a tree with no limit file
+   has no limit to raise. **A critic is handed the file and the standard, never the author's
+   reasoning**, which Move 7 already states as the condition that stops a reviewer agreeing with
+   whatever it was given. **Neither kind of agent invents a rule**; that stays a human decision.
+3. **Don't hand-fix the 13,659 shouting violations.** They are spread over 461 files, and the worst
    ten are only 30 percent of them. Capital letters for emphasis are this project's writing voice.
    Adopt the standard rule and let it judge only files being changed.
-3. **Don't reformat `src/` as its own task.** It passes its checks today, and reflowing 70,086 lines
+4. **Don't reformat `src/` as its own task.** It passes its checks today, and reflowing 70,086 lines
    would bury every change above in noise.
-4. **Don't delete the probes or the proof pages.** Every one of the 32 proof pages is named by a
+5. **Don't delete the probes or the proof pages.** Every one of the 32 proof pages is named by a
    check, and 85 of 86 probe directories are cited from outside `bench/`. The single orphan is
    `bench/browser-lock/`, and Move 4 removes it.
 
