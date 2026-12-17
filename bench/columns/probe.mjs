@@ -1409,10 +1409,8 @@ const CONTROLS = [
   {
     name: "boundary-at-the-anchor",
     ...await patchedViews([
-      "    const atLeast = prev.right ? inkHiOf(prev, right, size) : -Infinity;\n"
-      + "    const atMost = here.right ? Infinity : inkLoOf(here, right, size);\n"
-      + "    div[i] = Math.min(atMost, Math.max(mid, atLeast));",
-      "    void mid;\n"
+      "    div[i] = safeLo <= safeHi ? Math.min(safeHi, Math.max(want, safeLo)) : want;",
+      "    void mid; void want; void safeLo; void safeHi;\n"
       + "    div[i] = !here.right ? anchorOf(here, right)\n"
       + "      : (prev.right ? anchorOf(prev, right)\n"
       + "        : anchorOf(here, right) - needOf(here, size));",
@@ -1443,10 +1441,8 @@ const CONTROLS = [
   {
     name: "gutter-midpoint-unbounded",
     ...await patchedViews([
-      "    const atLeast = prev.right ? inkHiOf(prev, right, size) : -Infinity;\n"
-      + "    const atMost = here.right ? Infinity : inkLoOf(here, right, size);\n"
-      + "    div[i] = Math.min(atMost, Math.max(mid, atLeast));",
-      "    div[i] = mid;",
+      "    div[i] = safeLo <= safeHi ? Math.min(safeHi, Math.max(want, safeLo)) : want;",
+      "    void want; void safeLo; void safeHi; div[i] = mid;",
     ]),
     why: "the gutter midpoint with no flush-edge bound -- the repair for the anchor rule, stopped "
       + "one step short. Where two columns' DECLARED ink overlaps there is no gutter to find a "

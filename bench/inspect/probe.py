@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import re
 import sys
 import threading
 import time
@@ -511,6 +512,140 @@ def transport_box(page, title: str):
     }})""", await_promise=True)
 
 
+#: `SEAM_INK`'s three colours from `src/views/seams.mjs`, as the bytes a canvas reads back, and
+#: `DLT_RIGHT`/`DLT_CENTER` from `src/abi.mjs`. Read out of the files for `MONO_ADVANCE_PER_PX`'s
+#: reason: a second copy here would agree with a renderer that had stopped using them.
+SEAM_FILE = (REPO / "src" / "views" / "seams.mjs").read_text()
+SEAM_RGB = tuple(
+    tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    for h in re.findall(r"(?:LINE|HELD|GRIP):\s*0x([0-9a-f]{8})", SEAM_FILE))
+DLT_RIGHT, DLT_CENTER = (
+    int(next(l.split(":")[1].strip().rstrip(",")
+             for l in (REPO / "src" / "abi.mjs").read_text().splitlines()
+             if l.strip().startswith(f"{name}:")))
+    for name in ("DLT_RIGHT", "DLT_CENTER"))
+
+#: One scan line of the window's own canvas, as the x of every pixel drawn in a seam's colour. The
+#: hairline is read as PIXELS because a boundary is a `DL_FILL_RECT` and `Surface.runs` records text
+#: only -- `METER_BAND` reads the census the same way and for the same reason.
+SEAM_PIXELS = r"""((title, want) => {
+  const host = (globalThis.INDEX || {}).host;
+  let entry = null;
+  for (const e of host.frames.values()) {
+    if (e && e.win && e.win.titleText === title) { entry = e; break; }
+  }
+  if (!entry || !entry.surface || !entry.surface.el) return { error: 'no surface for ' + title };
+  const s = entry.surface;
+  const dpr = globalThis.devicePixelRatio || 1;
+  const d = s.el.getContext('2d', { willReadFrequently: true })
+    .getImageData(0, 0, s.w, s.h).data;
+  const hit = (i) => {
+    for (const c of want) if (d[i] === c[0] && d[i + 1] === c[1] && d[i + 2] === c[2]) return true;
+    return false;
+  };
+  /* The row carrying the most SEPARATE marks, found rather than derived. A column boundary is
+     drawn across the head gutter only -- two device pixels deep in one view -- and each of the four
+     tabs puts that gutter at its own y, so a probe spelling the row would be spelling four numbers
+     out of three modules. The count is of groups and not of pixels, because a long horizontal rule
+     in the same palette would otherwise win every row. */
+  let best = { row: -1, groups: 0 };
+  for (let y = 0; y < s.h; y += 1) {
+    let groups = 0;
+    let prev = -9;
+    for (let x = 0; x < s.w; x += 1) {
+      if (!hit((y * s.w + x) * 4)) continue;
+      if (x - prev > 2) groups += 1;
+      prev = x;
+    }
+    if (groups > best.groups) best = { row: y, groups };
+  }
+  const xs = [];
+  if (best.row >= 0) {
+    for (let x = 0; x < s.w; x += 1) {
+      if (hit((best.row * s.w + x) * 4)) xs.push(x / dpr);
+    }
+  }
+  return { xs, row: best.row, groups: best.groups, dpr,
+    runs: s.runs.map((r) => ({ text: String(r.text), x: r.x | 0,
+      y: r.y | 0, size: r.size | 0, flags: r.flags | 0 })) };
+})"""
+
+
+#: How far above the boundary gutter a column's own head sits, in CSS px. One number rather than
+#: four: `COLHEAD_H` is 15 in `debugfs` and the siblings are within a few pixels of it, and this
+#: bound only has to separate the column heads from the view-name row above them.
+HEAD_BAND_CSS = 20
+
+
+def boundary_clearance(page, title, bottom_css):
+    """Each drawn boundary's x, and the paper between it and the ink on either side, in CSS px.
+
+    The reading the owner's report is about, and the drag is not: a boundary resting ON the first
+    glyph of the column beside it is what "these two columns are together" means, and one resting in
+    the middle of a gap belonging to neither is what they called a phantom. Both worlds answer a
+    drag, measured over a pre-fix checkout, so a clause scoring movement says nothing about either.
+
+    The lines come off the CANVAS and the ink off `Surface.runs`, so neither reading is the
+    geometry's own arithmetic: a boundary placed by a correct rule over the wrong column table still
+    lands on a glyph here, where a rule and a picture that merely agree with each other cannot.
+
+    A run's `x` is its ANCHOR and not its left edge -- `Surface.replay` sets `textAlign` from
+    `DLT_RIGHT`, and a right-flush column's head is drawn with it -- so the ink of a right-aligned
+    run extends LEFT. Reading every run as `[x, x + w]` put five of the owner's thirteen boundaries
+    inside a glyph that was nowhere near them.
+
+    The band it reads ink in bounds what counts as the table: the tab strip is drawn BELOW the view
+    and carries four labels on one line, each spanning most of the width, so a row-count test alone
+    admits them and they cross every boundary there is.
+    """
+    got = page.evaluate(f"({SEAM_PIXELS})({json.dumps(title)},"
+                        f" {json.dumps([list(c) for c in SEAM_RGB])})") or {}
+    if got.get("error"):
+        return None, got
+    dpr = got.get("dpr") or 1
+    groups = []
+    for x in got.get("xs") or []:          # one hairline is several pixels wide above dpr 1
+        if not groups or x - groups[-1][-1] > 2:
+            groups.append([x])
+        else:
+            groups[-1].append(x)
+    lines = [sum(g) / len(g) for g in groups]
+    #: The table starts just above the gutter the boundaries are drawn in, and `HEAD_BAND_CSS` is
+    #: how far above. `debugfs` draws its own five view names in a row of their own ABOVE the column
+    #: heads, each spanning a tab's whole pitch, so a top bound of zero admits `1 Mount table` as
+    #: table ink and it crosses every boundary in the table.
+    top = max(0.0, (got.get("row") or 0) / dpr - HEAD_BAND_CSS)
+    per_y = {}
+    for r in got.get("runs") or []:
+        per_y[r["y"]] = per_y.get(r["y"], 0) + 1
+    spans = []
+    for r in got.get("runs") or []:
+        #: A row of the table, told from the title, the tabs and the footer by how many runs
+        #: share its y: a cell row has one run per column and the prose lines have one or two.
+        if per_y[r["y"]] < 3 or not top <= r["y"] / dpr <= bottom_css:
+            continue
+        w = len(r["text"]) * MONO_ADVANCE_PER_PX * r["size"] / dpr
+        at = r["x"] / dpr
+        lo = at - w if r["flags"] & DLT_RIGHT else (
+            at - w / 2 if r["flags"] & DLT_CENTER else at)
+        spans.append((lo, lo + w, r["text"]))
+    rows = []
+    for c in lines:
+        ends = [(hi, t) for lo, hi, t in spans if hi <= c + 0.5]
+        starts = [(lo, t) for lo, hi, t in spans if lo >= c - 0.5]
+        left = max(ends, default=(None, None), key=lambda p: p[0])
+        right = min(starts, default=(None, None), key=lambda p: p[0])
+        rows.append({
+            "at": round(c, 1),
+            "left": None if left[0] is None else round(c - left[0], 1),
+            "right": None if right[0] is None else round(right[0] - c, 1),
+            "between": [left[1], right[1]],
+            "over": sorted({t for lo, hi, t in spans if lo + 0.5 < c < hi - 0.5}),
+        })
+    return rows, {"row": got.get("row"), "groups": got.get("groups"), "top": round(top, 1),
+                  "lines": len(lines), "inked": len(spans)}
+
+
 def settle(page, ms: int = 400) -> None:
     page.evaluate(f"new Promise(r=>setTimeout(r,{ms}))", await_promise=True)
 
@@ -541,15 +676,19 @@ CONTROLS = {
         "moves": {"aDoubleClickOpensAWindow", "everyTabLabelIsDrawnInIt",
                   "andEveryViewNameShownFitsSideBySide",
                   "andTheViewBehindItDrewAsWell", "andNoLabelSpillsItsStrip",
-                  "theSyscallsTabDrawsNoColumnItCannotFill",
                   "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt",
                   "theRowsReachTheBandBelowThem", "aDragAlongTheTimelineScrubs",
                   "theTraceNamesAProcessWhereItChanges",
                   "everyCensusMeterIsDrawnWhereTheViewSaysItIs",
                   "aNearlyEmptyBarStillDrawsItsFill",
-                  "theParkedPaneStillHasRoomForItsRows",
-                  "aDragOnTheTraceTabsBandSeamRefitsTheRows",
-                  "aDragOnTheSeamMovesBothSections"},
+                  "theSyscallsTabDrawsNoColumnItCannotFill"},
+        #: Four clauses this control does NOT move, and the reason is the same for all four:
+        #: `run` returns early when no window opens, so `aDragOnTheSeamMovesBothSections`,
+        #: `aDragOnTheTraceTabsBandSeamRefitsTheRows`, `theParkedPaneStillHasRoomForItsRows` and
+        #: `everyColumnBoundaryRestsClearOfTheInkBesideIt` are never RECORDED -- and an absent
+        #: clause is not a failed one. Naming them read as a declaration the control could not
+        #: honour, and it was wrong in that direction at every revision this gate has had:
+        #: measured BAD at a87ae55 with the same three missing, before this clause existed.
     },
     #: The only control that reaches the ICON, and it stands for three defects with one picture: an
     #: `Icon=` name no id claims, a `providerfs` mount row that was never added, and a PNG that was
@@ -587,7 +726,10 @@ CONTROLS = {
                     "        const verb = tab.spec.view.pressVerb(tab, at.x, at.y, down);",
                     "        const verb = tab.spec.view.pressVerb("
                     "{ ...tab, tableW: undefined }, at.x, at.y, down);", 1),
-        "moves": {"aPressOnTheTransportHitsIt"},
+        #: TWO presses and not one, measured: `pressVerb` is handed the tab object for every
+        #: target it tests, so the pane grip is resolved from the same missing width. It was
+        #: declared as one and has been BAD since the pane clause existed -- at a87ae55 too.
+        "moves": {"aPressOnTheTransportHitsIt", "aDragOnTheSeamMovesBothSections"},
     },
     #: The world this rename came from, twice over. Both caps were hand-set numbers that happened to
     #: fit the names of the day, so neither could fail until a name grew -- which is the whole class
@@ -639,6 +781,27 @@ CONTROLS = {
                     "  ofUnread: (box) => box.h - FOOT_H - PANE_GAP / 2 - Math.min(", 1),
         "moves": {"theParkedPaneStillHasRoomForItsRows"},
     },
+    #: The boundary clause's own world, and the only control here that patches `src/views/`
+    #: arithmetic rather than a program: `src/views/columns.mjs` holds the mark off the ink it came
+    #: to rest against, and this is that line without the hold. A BOUND is not a resting place --
+    #: where a flush edge wins, the division lands exactly ON it -- so the served tree then draws
+    #: `names`' `col:SIZE` through `FOUND`'s last digit at every width, which is the owner's "these
+    #: two columns are together" at the one pair where the bound bites.
+    #:
+    #: It must move ONE clause, and `aDragOnAColumnBoundaryNarrowsThatColumn` is the informative
+    #: half it leaves alone: the boundary still moves, and the tree the owner reported answered
+    #: every drag too. Measured over a pre-fix checkout, 12 of 13 boundaries they named moved a
+    #: clean 24 px while 8 of them rested against a glyph -- which is why a drag clause cannot
+    #: stand in for this one.
+    "bound-is-a-resting-place": {
+        "why": "a column boundary is left resting exactly on the flush edge that bounded it, so "
+               "the hairline is drawn through the first or last glyph of that column",
+        "replace": ("/src/views/columns.mjs",
+                    "    div[i] = safeLo <= safeHi ? Math.min(safeHi, Math.max(want, safeLo))"
+                    " : want;",
+                    "    void safeLo; void safeHi;\n    div[i] = want;", 1),
+        "moves": {"everyColumnBoundaryRestsClearOfTheInkBesideIt"},
+    },
     "seam-press-only": {
         "why": "the host takes only the DOWN record and drops every motion sample while the "
                "button is held, which is the bare `continue` this branch was before the seams "
@@ -653,7 +816,12 @@ CONTROLS = {
         #: held move, so the timeline's scrub dies with the seam's -- and that breadth is the
         #: finding: one branch carries every drag in this window, which is why it is worth a
         #: control at all.
-        "moves": {"aDragOnTheSeamMovesBothSections", "aDragAlongTheTimelineScrubs"},
+        #: EVERY drag in this file, which is what dropping the motion samples means. Two of the
+        #: four were declared and the set has been BAD since the other two were written -- at
+        #: a87ae55 as well, with the same two missing.
+        "moves": {"aDragOnTheSeamMovesBothSections", "aDragAlongTheTimelineScrubs",
+                  "aDragOnAColumnBoundaryNarrowsThatColumn",
+                  "aDragOnTheTraceTabsBandSeamRefitsTheRows"},
     },
     "learning-views-always-shown": {
         "why": "the metadata tab draws all five view tabs with no `--learn`, which is the tree as "
@@ -766,7 +934,11 @@ CONTROLS = {
                     #: refusal above is what caught it.
                     "      const want = tab.spec.metrics.maxRows(viewHOf(), bandH);",
                     "      const want = tab.spec.metrics.maxRows(viewHOf());", 1),
-        "moves": {"theRowsReachTheBandBelowThem"},
+        #: And the band seam's own drag, because a band drawn under the rows is a band whose
+        #: seam the rows are measured against. Declared as one clause; measured as two here and as
+        #: THREE at a87ae55, where it also took the pane seam.
+        "moves": {"theRowsReachTheBandBelowThem",
+                  "aDragOnTheTraceTabsBandSeamRefitsTheRows"},
     },
     #: `drag-samples-dropped` was here and is DELETED rather than repointed. Its needle --
     #: `if (!down && !held) continue;` -- stopped matching when that branch grew the release body,
@@ -884,6 +1056,10 @@ def run(headed: bool, control: str = "") -> dict:
                                 f"Names on the desktop: {got.get('names')}")
                 return out
             box = got["box"]
+            #: Kept under its own name: `box` is rebound to the transport's box
+            #: further down, and the last clause opens a second window from the
+            #: icon.
+            icon_box = dict(box)
             out["clauses"]["theBaseInstallsTheIcon"] = True
 
             cell = page.evaluate(
@@ -1272,7 +1448,16 @@ def run(headed: bool, control: str = "") -> dict:
             #: the clause reads as a seam that did not track the pointer when in fact the view
             #: refused correctly. Deriving the drag FROM `lo` would hide a floor that rose wrongly,
             #: so the rig refuses a window it cannot drag the whole distance in and says so.
-            DRAG_CSS = 80
+            #: 60 and the direction chosen by where the room IS, which is a change of rig and not a
+            #: weakened clause: the assertion is still that EVERY label moves by the whole drag
+            #: within one device pixel. Since the table's right-anchored columns are packed off the
+            #: window's edge, the seam RESTS at the table's own content width -- 44 CSS px above
+            #: `SEAM_PANE.lo`, where it used to rest 97 above it -- so the leftward travel this
+            #: clause was written around no longer exists at any window width. `lo` is the table's
+            #: minimum and `pos` is its resting width, and neither grows with the window; only `hi`
+            #: does. Deriving the distance FROM the room would hide a floor that rose wrongly, which
+            #: is why it is a constant and only the SIDE is chosen.
+            DRAG_CSS = 60
             DRAG_MARGIN_CSS = 8
             focus_window(page, LABEL)
             settle(page, 300)
@@ -1280,7 +1465,9 @@ def run(headed: bool, control: str = "") -> dict:
             label_names = [m["label"] for m in meters]
             drawn_x = lambda runs: {r["text"]: r["x"] for r in runs if r["text"] in label_names}
             before_x = drawn_x(sc_runs)
-            room = (grip["pos"] - grip["lo"]) if grip and grip.get("lo") is not None else None
+            rooms = ((grip["pos"] - grip["lo"], -1), (grip["hi"] - grip["pos"], 1)) if (
+                grip and grip.get("lo") is not None and grip.get("hi") is not None) else ()
+            room, way = max(rooms, default=(None, -1))
             if not grip or not before_x or room is None or room < DRAG_CSS + DRAG_MARGIN_CSS:
                 out["clauses"]["aDragOnTheSeamMovesBothSections"] = False
                 out["readings"]["seamClauseRefused"] = (
@@ -1292,11 +1479,11 @@ def run(headed: bool, control: str = "") -> dict:
                 settle(page, 300)
                 for n in (1, 2, 3, 4):
                     page.call("Input.dispatchMouseEvent", type="mouseMoved",
-                              x=grip["x"] - DRAG_CSS * n // 4, y=grip["y"],
+                              x=grip["x"] + way * DRAG_CSS * n // 4, y=grip["y"],
                               button="left", buttons=1)
                 settle(page, 500)
                 page.call("Input.dispatchMouseEvent", type="mouseReleased",
-                          x=grip["x"] - DRAG_CSS, y=grip["y"], button="left",
+                          x=grip["x"] + way * DRAG_CSS, y=grip["y"], button="left",
                           clickCount=1, buttons=0)
                 settle(page, 600)
                 after_runs = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})")
@@ -1304,7 +1491,10 @@ def run(headed: bool, control: str = "") -> dict:
                 after_x = drawn_x(after_runs)
                 dpr = band.get("dpr") or 1
                 want = round(DRAG_CSS * dpr)
-                shifts = {k: before_x[k] - after_x[k] for k in before_x if k in after_x}
+                #: Signed BY the direction dragged, so the wanted figure stays positive whichever
+                #: side the room was on. Leaving it as `before - after` would compare a rightward
+                #: drag's -120 against a wanted +120 and report a tracking seam as a dead one.
+                shifts = {k: way * (after_x[k] - before_x[k]) for k in before_x if k in after_x}
                 out["readings"]["seamDrag"] = {
                     #: What the press actually landed on, recorded beside the figure. Without it a
                     #: seam that did not move and a press that reached another window are the same
@@ -1314,7 +1504,7 @@ def run(headed: bool, control: str = "") -> dict:
                         f" return el ? `${{el.tagName}}.${{el.className}}`.slice(0, 48) : null;"
                         f" }})({json.dumps({'x': grip['x'], 'y': grip['y']})})"),
                     "grip": grip, "wantPx": want, "dpr": dpr, "shifts": shifts,
-                    "roomCss": room,
+                    "roomCss": room, "way": way,
                     "labelsBefore": len(before_x), "labelsAfter": len(after_x),
                 }
                 #: EVERY label moves by the drag, within one device pixel -- not "something moved".
@@ -1627,6 +1817,62 @@ def run(headed: bool, control: str = "") -> dict:
                 out["readings"]["traceBandSeam"]["lostRows"] = rows_before - rows_after
                 out["clauses"]["aDragOnTheTraceTabsBandSeamRefitsTheRows"] = (
                     0 < rows_after < rows_before)
+
+            # ── where every boundary RESTS, in all four tabs ────────────────────────────────
+            #: A FRESH window, because this clause is about the resting layout and the clauses
+            #: above have dragged three seams in it. `q` ends the process, so the re-open is the
+            #: same gesture a reader makes.
+            press_key(page, "q")
+            settle(page, 900)
+            double_click(page, int(icon_box["x"] + icon_box["w"] / 2),
+                         int(icon_box["y"] + icon_box["h"] / 2))
+            settle(page, 2500)
+            #: Each view's own table, reached the way a reader reaches it: Tab walks the strip and
+            #: a digit picks a view inside the filesystem tab. The three `debugfs` tables are
+            #: separate readings -- `names` and `blobs` end in a left-anchored column where
+            #: `mounts` ends in a `fromRight: 0` one, and that is the pair `colSeams` bounds
+            #: differently.
+            TABLES = (("syscalls", 0, None), ("fs/mounts", 1, "1"), ("fs/names", 1, "2"),
+                      ("fs/blobs", 1, "3"), ("parked", 2, None), ("trace", 3, None))
+            rest = {}
+            tight = {}
+            at_tab = 0
+            for name, tab_i, digit in TABLES:
+                focus_window(page, LABEL)
+                while at_tab != tab_i:
+                    press_key(page, TAB_KEY)
+                    at_tab = (at_tab + 1) % len(WANT_TABS)
+                    settle(page, 400)
+                if digit:
+                    press_key(page, digit)
+                    settle(page, 600)
+                view_h = page.evaluate(
+                    "import('/src/bin/inspect.mjs').then((m) => {"
+                    " const host = (globalThis.INDEX || {}).host;"
+                    f" for (const e of host.frames.values()) {{ if (e && e.win"
+                    f" && e.win.titleText === {json.dumps(LABEL)}) {{"
+                    " const el = (e.surface && e.surface.el) || e.win.bodyEl;"
+                    " return m.INSPECT_METRICS.viewHFor(el.getBoundingClientRect().height); } }"
+                    " return null; })", await_promise=True)
+                rows, how = boundary_clearance(page, LABEL, view_h or 1e9)
+                rest[name] = {"how": how, "bounds": rows}
+                #: A boundary is TIGHT when a glyph is within a pixel of it on either side, or over
+                #: it. One pixel and not zero: a line resting exactly on a column's first glyph
+                #: reads as the two columns having no boundary at all, which is the owner's report,
+                #: and the arithmetic that places it has no reason to land on 0.0 rather than -0.2.
+                tight[name] = [b for b in (rows or [])
+                               if b["over"] or any(g is not None and g < 1
+                                                  for g in (b["left"], b["right"]))]
+            out["readings"]["restingBoundaries"] = {
+                k: {"row": v["how"].get("row") if v["how"] else None,
+                    "lines": len(v["bounds"] or []), "tight": tight[k]}
+                for k, v in rest.items()}
+            #: Every table must HAVE boundaries and none of them may touch. The first half is not
+            #: decoration: a view that drew none at all would otherwise pass this with nothing to
+            #: measure, which is the lever-attached-to-nothing `CLAUDE.md` names.
+            out["clauses"]["everyColumnBoundaryRestsClearOfTheInkBesideIt"] = (
+                all(len(v["bounds"] or []) >= 3 for v in rest.values())
+                and not any(tight.values()))
     finally:
         httpd.shutdown()
     return out

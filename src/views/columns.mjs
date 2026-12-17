@@ -381,7 +381,25 @@ function restDivisions(columns, right, size) {
        declared 12 that the table has ever had room for. */
     const atLeast = prev.right ? inkHiOf(prev, right, size) : -Infinity;
     const atMost = here.right ? Infinity : inkLoOf(here, right, size);
-    div[i] = Math.min(atMost, Math.max(mid, atLeast));
+    const want = Math.min(atMost, Math.max(mid, atLeast));
+    /* ...and then held off the ink it came to rest against, by the mark's OWN reach, wherever the
+       other bound leaves room for it. A bound is a limit and not a resting place: where a flush
+       edge wins, the division lands exactly ON it and the hairline is drawn through the first or
+       last glyph of that column, which is the "these two columns are together" this derivation
+       exists to remove -- just moved to the one pair where the bound bites. Measured in Chrome on
+       the `names` table: `FOUND` is right-flush at 238 and `SIZE`'s declared twelve characters
+       begin at 230.4, so the midpoint falls inside `FOUND` and `atLeast` wins; the mark then rests
+       0.2 px off `FOUND`'s last digit at every width, with nothing in the arithmetic to say so.
+       `COL_GRAB_MIN` and not a new constant: it is `SEAM_W` plus one pixel of reach on each side,
+       so this is the ink staying out of the zone the mark is grabbed in, and the two numbers
+       cannot drift apart.
+       Clamped INSIDE both bounds and skipped when they cannot both be honoured, so a doubly
+       over-subscribed pair keeps the answer above rather than being pushed through a flush edge --
+       pushing left off `atMost` takes the room out of the previous column's own ink, which is the
+       one outcome this derivation may not produce. */
+    const safeLo = atLeast + COL_GRAB_MIN;
+    const safeHi = atMost - COL_GRAB_MIN;
+    div[i] = safeLo <= safeHi ? Math.min(safeHi, Math.max(want, safeLo)) : want;
   }
   div[n] = right;
   for (let i = 1; i <= n; i += 1) if (div[i] < div[i - 1]) div[i] = div[i - 1];
