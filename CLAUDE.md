@@ -1544,6 +1544,34 @@ python3 bench/theme/firefox-switch.py            # can a reader change the appea
                                                  # proof world that wrote a bad word into the
                                                  # setting was overwritten by the first switch and
                                                  # so reached nothing (449)
+python3 bench/m38-screensaver/firefox-saver.py   # does the screen saver come up in a second engine,
+                                                 # and does a REAL key take it down? 15 of 15 at
+                                                 # dpr 1 where the suite drives at 2. Two of the
+                                                 # four defects `www/m38.html` found are
+                                                 # engine-shaped — the saver's layer is a cascade
+                                                 # question between a stylesheet rule and an inline
+                                                 # style, and its geometry comes from a measured
+                                                 # rect at a ratio the two engines disagree about.
+                                                 # It is also the only rig that can deliver a
+                                                 # TRUSTED key: the page dispatches a synthetic
+                                                 # `KeyboardEvent`, which proves the route from
+                                                 # `WinHost` inwards and nothing about the route
+                                                 # from a keyboard. The key is aimed at the
+                                                 # TERMINAL and never at the saver — a click lands
+                                                 # on the saver because it covers everything, so a
+                                                 # saver dismissed by its own event would satisfy
+                                                 # the clause while the keystroke case stayed
+                                                 # broken. Measured: `inputs: 97` over one run, so
+                                                 # the kernel counted every trusted press the rig
+                                                 # made
+python3 bench/m38-screensaver/firefox-saver.py --prove-failure   # ...the z-index lift removed from
+                                                 # BOTH its writers. It moves EXACTLY ONE clause and
+                                                 # the narrowness is the value: the saver still
+                                                 # appears, draws, repaints, covers the whole
+                                                 # desktop by geometry and is still dismissed by a
+                                                 # real key, and paints UNDER the taskbar. A proof
+                                                 # that moved the geometry too would mean the two
+                                                 # were never separate readings
 node bench/m35-touch/probe.mjs       # M35: can a finger reach any of this? 57 clauses under plain
                                   # node over the real src/wm/touch.mjs — the edges a browser cannot
                                   # cheaply reach: a 7 px wander is still a hold, an 8 px one is a

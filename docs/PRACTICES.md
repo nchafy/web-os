@@ -905,11 +905,47 @@ verdict match a reading of that contract rather than a guess about it.
 
 **Added:** 2026-12-16.
 
+## P25 — A helper that answers a duration must not be read as a boolean
+
+Where a helper answers a measurement with a sentinel for failure, a caller MUST test the sentinel
+explicitly. `if (await helper(...))` MUST NOT be written against one, and a clause MUST NOT compare
+its result with `=== true`.
+
+**Why:** measured 2026-12-16, on `www/m38.html`. `until` in `www/pagekernel.mjs` returns the elapsed
+milliseconds its predicate took, or `-1` if the budget ran out — so a naive reading is wrong in
+both directions at once. `-1` is truthy, so `if (appeared)` ran the drawing wait over a window
+that never came; and a predicate that held on the first poll answers `0`, which is falsy, so the
+same test fails over the fastest possible success. Both bit one page in one afternoon. The second was the
+instructive one: `gone === true` scored a dismissal that had really happened as a failure, while a
+`gone ? 'came down' : 'stayed up'` one line above printed `came down` — the log and the clause
+disagreed, from the same variable, because one read it as a number and the other as a flag. A
+`held(elapsed)` predicate is the fix and it belongs at the call site, since `until`'s own return is
+the more useful of the two: a caller that wants the duration can have it.
+`www/m36.html` carries the same `if (appeared)` shape and is not this change's to fix.
+
+**Stale when:** `until` answers a boolean, or a tuple whose first field is one — then there is no
+sentinel to mistake and the rule has nothing left to protect.
+
+**Added:** 2026-12-16.
+
 ## Retired
 
 None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.
 
 ## Reviews
+
+**2026-12-16, at M38's completion.** All 24 `Stale when:` conditions were checked against the tree.
+**Nothing was deleted; nothing had come true.** Four are worth naming, because each was close
+enough to be worth looking at: P3 still holds — `scripts/check.py` takes per-control `Expect(failed=,
+held=)`, and M38's own control declares ten labels through it. P6 holds and was exercised:
+`scripts/bidi.py` still drives Firefox with trusted input, which is what
+`bench/m38-screensaver/firefox-saver.py` rests on. P13 holds — the suite still serves the live tree,
+so the rule against editing during a run still bites, and this change's gates were run with the tree
+frozen for that reason. P22 holds: `scripts/serve.py` still names a server only when asked.
+
+**One rule was added rather than retired: P25**, on a helper that answers a duration being read as a
+boolean. Its incident is this milestone's own page, which got it wrong in both directions in one
+afternoon.
 
 **2026-12-03, at M25's completion.** All twelve `Stale when:` conditions were checked against the
 tree. Nothing was deleted; nothing had come true. Three worth naming:

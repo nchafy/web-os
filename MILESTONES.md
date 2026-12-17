@@ -4475,6 +4475,38 @@ the one that ships. The batch is priced from the EMITTER against the program's o
 `OPS_PER_FRAME`, with no `??` fallback: an absent constant fails loudly rather than being scored
 against a literal written in the probe, which would be a second definition of the thing under test.
 
+**And the page, `www/m38.html?proofs=1`, which is `check_m38` — 16 clauses over a real frame, a real
+renderer and a real desktop, because that is the half the probe cannot have. RUNNING IT FOUND FOUR
+DEFECTS THE PROBE COULD NOT, and that is the strongest thing to say for it.** (1) `boxForState`
+spread `surface()`, which answers `{w, h}` and no origin, so `Win.apply` wrote `data-x="undefined"`
+and every reader of the frame's published geometry got `NaN` — while the frame still LOOKED right,
+because `style.left` was `"undefinedpx"` and the browser kept the previous value. (2)
+`WinHost.#stack` writes an INLINE `z-index` from the kernel's order, and an inline style outranks
+every stylesheet rule, so the role's `.is-screensaver` layer was overridden on every stack post and
+the saver painted at depth 3 UNDER a taskbar at 2147482000 — the kernel's order was right and the
+paint was not. (3) `WinMgr.setRole` raises and posts the stack BEFORE it posts `win-role`, so the
+lift was applied against the role the window used to have; `WinHost.#depth` is re-applied when the
+role arrives for that reason. (4) the page's own key was dispatched at `win.bodyEl`, which carries
+no keydown listener in either content mode — the surfaced one is on the canvas and a terminal's on
+its widget's `pre` — and the kernel's input count read `0 -> 0` over a key the page believed it had
+sent.
+
+**`Surface.lines` is this milestone's addition to the renderer, and the gap is the finding.** `rects`,
+`runs`, `clips`, `blits` and `text` each carry what they drew; `DL_LINE` was counted only in `ops`,
+which cannot tell a picture made of lines from the same number of `DL_CLEAR`s. So a line drawing was
+unassertable from a page, and a screen saver is the purest case of an inert frame and a working one
+being the same picture — a full-screen black rectangle either way.
+
+**The second engine: `bench/m38-screensaver/firefox-saver.py`, 15 of 15 at dpr 1** where the suite
+drives Chrome at 2. Two of the four defects above are engine-shaped — a cascade question and a
+geometry off a measured rect — and it is the only rig that can deliver a TRUSTED key, which is the
+whole subject: the page's synthetic `KeyboardEvent` proves the route from `WinHost` inwards and
+nothing about the route from a keyboard. Measured over one run: `/proc/idle` read `inputs: 97`, so
+the kernel counted every trusted press the rig made. Its proof world removes the lift from BOTH
+writers and moves EXACTLY ONE clause — the saver still appears, draws, repaints, covers the whole
+desktop by geometry and is still dismissed — which is what says the geometry and the layer are two
+readings.
+
 **Negative controls.** Four, each declaring the clause subset it moves, and each run scored BOTH
 ways
 — the declared clauses must move and every other clause must hold.
@@ -4486,6 +4518,15 @@ ways
 - `saver-sized-to-the-work-area` — `Win.boxForState` answers the work area, so the taskbar stays lit
   under a blank screen. Moves 2: 780 px of an 820 px surface, with a 40 px strip uncovered.
 - `no-raise-pin` — a window raised under a live saver is left above it. Moves 2.
+
+The page's own is `scripts/check.py --negative saver-draws-nothing`: `screensaver` spawned with
+`--draw-nothing`, a flag it does not have, so it refuses its own argv and exits and no window takes
+the role. Moves 10 of 23 and leaves 13, and what it leaves is the point — the three `boundary`
+clauses (a program that refused a flag still got a pid and still ran under the stripped realm), two
+clauses about the DESKTOP rather than the saver, and one about the idle counter still being readable
+with nothing to dismiss. **That last one moved on the first run and the control is what found it**:
+the page's `why` was carrying the "nothing to dismiss" skip as well as a real reading failure, so it
+could not tell "the counter cannot be read" from "there was nothing to come down".
 
 **Two of the four controls were themselves defective and the gate caught both, which is the half
 worth recording.** `idle-from-any-syscall` first renamed `noteInput` and defined an identical one
