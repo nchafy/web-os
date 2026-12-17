@@ -670,13 +670,27 @@ can be raised is the artifact Move 2 deletes.
 
 ## Next action
 
-Install the runner and watch it reject something on purpose:
+Half an hour, and it ends in a commit being refused. `pre-commit sample-config` is deliberately not
+used: it writes hooks for trailing whitespace and large files, none of which is a rule this
+repository has.
 
 ```sh
-pipx install pre-commit && pre-commit sample-config > .pre-commit-config.yaml
+pipx install pre-commit
 ```
 
-Then add Vale, and deliberately break a rule to confirm the check can fail.
+Then write `.pre-commit-config.yaml` with the two checks already under a second — `check_practices`
+at 0.07s and `check_modules` at 0.33s — as `repo: local` entries, and run:
+
+```sh
+pre-commit install
+```
+
+**Then prove it can refuse.** Stage a document with a 101-column line and commit it. The commit must
+fail, and the output must name `S6` and the line. A hook that accepts that commit is installed and
+inert, which looks identical to one that works.
+
+That is Move 1 steps 1 and 2. The rest of Move 1 is the skill and the workflow; Move 2 opens by
+running `check_style.py --fix --apply` for the 10,599 repairs, as its own commit.
 
 ---
 
@@ -692,6 +706,11 @@ Then add Vale, and deliberately break a rule to confirm the check can fail.
 | **negative control** | Deliberately breaking something to prove a check can actually fail. A check never shown failing proves nothing. |
 | **`--prove-failure`** | The mode that does the above automatically for every check. |
 | **gate / check** | A program that inspects the tree and exits non-zero on a problem. |
+| **`--fix`** | `scripts/check_style.py --fix` lists the repairs it would make and writes nothing; `--apply` writes them. `S3` is the only rule it may touch, because de-shouting is a case transform and the other two need a sentence rewritten. |
+| **clone** | jscpd's word for a block of code that appears in more than one file. Not a copied *file* — a repeated passage inside otherwise different files. |
+| **baseline** | A recorded list of the violations that already exist, so a check can pass on them and fail on anything new. The modern replacement for a tree-wide total, because it is keyed by file and rule. |
+| **present / record document** | The split Move 6 introduces. A *present* document describes how things are now and may not carry dated headings; a *record* — `MILESTONES.md`, `docs/research/` — exists to say what happened and may. |
+| **display list** | How a program draws. It sends the kernel a batch of numbered operations — `DL_LINE`, `DL_FILL_RECT`, `DL_TEXT` — rather than touching the page, because a process holds only integers. |
 | **changed-files checking** | Inspecting only the files in the current commit, not the whole tree. The published name is "clean as you code". |
 | **CI / workflow** | A check that runs on a server when code is pushed. None exists here yet. |
 | **git hook** | A script git runs automatically, for instance just before a commit is created. |
