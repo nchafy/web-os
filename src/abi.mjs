@@ -626,7 +626,8 @@ const INTS = {
    * sets the timeout in the server, the server counts the idle time, and MIT-SCREEN-SAVER publishes
    * that count to a client through `XScreenSaverQueryInfo`'s `idle` field
    * (<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>). The division is kept
-   * here: the KERNEL counts idle because it is the one place input enters (`WinMgr.feed`), it
+   * here: the KERNEL counts idle because it is the one place a WINDOW'S input enters
+   * (`WinMgr.feed`), it
    * publishes the count on `/proc/idle`, and the thing that DRAWS is an ordinary process holding an
    * ordinary window fd. The role is what the kernel enforces about that window, and nothing else.
    *

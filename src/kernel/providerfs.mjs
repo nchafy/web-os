@@ -122,7 +122,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/man", path: "src/bin/man.mjs" }),
   Object.freeze({ name: "bin/doom", path: "src/bin/doom.mjs" }),
   /* The screen saver, as the ordinary process X11 makes one: it polls `/proc/idle` — which is the
-   * kernel's count, because `WinMgr.feed` is the one place input arrives — and takes a
+   * kernel's count, because `WinMgr.feed` is the one place a window's input arrives — and takes a
    * `WROLE_SCREENSAVER` window when the count crosses its timeout. It holds no privilege and asks
    * for no capability `winopen` does not, so it belongs here and not anywhere near the shell. */
   Object.freeze({ name: "bin/screensaver", path: "src/bin/screensaver.mjs" }),

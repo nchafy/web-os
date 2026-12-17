@@ -793,12 +793,25 @@ export class WinMgr {
     /**
      * WHEN A READER LAST DID ANYTHING, on the kernel's own clock, and HOW MANY TIMES THEY HAVE.
      *
-     * IT LIVES HERE FOR `this.pointer`'S REASON: `feed` is the one place an input event enters the
-     * kernel, so a second counter anywhere else would be the same fact with two writers. X11 keeps
-     * it in the same place for the same reason — the server sees every event, which is why
-     * MIT-SCREEN-SAVER's `idle` is the server's number and not a client's
+     * IT LIVES HERE FOR `this.pointer`'S REASON: `feed` is the one place a WINDOW'S input event
+     * enters the kernel, so a second counter anywhere else would be the same fact with two writers.
+     * X11 keeps it in the same place for a stronger version of the reason — the server sees every
+     * event, which is why MIT-SCREEN-SAVER's `idle` is the server's number and not a client's
      * (`WROLE_SCREENSAVER` in `src/abi.mjs` carries the citation). `/proc/idle` is the publication
      * and `/usr/bin/screensaver` the reader.
+     *
+     * AND THE X11 PARALLEL IS NOT EXACT, WHICH IS A LIMITATION AND NOT A DETAIL. An X server sees
+     * every event on the display; `feed` sees only what is routed to a window. A gesture on the
+     * SHELL'S OWN CHROME is page-side from end to end (constraint 233) and reaches the kernel as
+     * `win-raise`, `win-geom` or `win-show` — never as `win-in` — so a caption drag, a grip resize,
+     * a taskbar press and the start menu are all invisible here. A reader who spends the whole
+     * timeout dragging one window by its title bar is counted as idle and the saver blanks under
+     * their hand, which at the 600 s default needs ten minutes of dragging and at `-t 20` does not.
+     *
+     * CLOSING IT IS A DECISION ABOUT WHICH PAGE MESSAGES COUNT AS A READER, and that is why it is
+     * recorded rather than guessed at: `win-geom` is also posted after a PROGRAM's `setBox`, so
+     * counting it would hand a program the ability to hold the desktop awake — the hazard
+     * `#readerMoved` exists to refuse. `MILESTONES.md` M38 carries it as owed.
      *
      * `lastInputAt === 0` MEANS NO INPUT HAS EVER ARRIVED, and `idleMs()` then answers `K.now()` —
      * which in the kernel worker is `performance.now()`, so it IS the milliseconds since the kernel

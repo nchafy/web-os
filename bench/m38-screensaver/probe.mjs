@@ -97,7 +97,7 @@ const CONTROLS = {
        + "blank. It is the single word that separates this role from a maximized window",
     patch: {
       at: "src/wm/window.mjs",
-      find: "    if (this.role === WROLE_SCREENSAVER) return { ...this.surface() };",
+      find: "    if (this.role === WROLE_SCREENSAVER) return { x: 0, y: 0, ...this.surface() };",
       with: "    if (this.role === WROLE_SCREENSAVER) return { ...wa };",
     },
     moves: [
@@ -189,6 +189,52 @@ async function loadModules() {
     throw e;
   }
 }
+
+/**
+ * Every control's needle is checked on every run, and not only the one being used.
+ *
+ * `loadModules` already refuses a needle it cannot find exactly once — but only for the control it
+ * was asked for, so a control nobody ran could rot indefinitely while the plain run stayed 65 of 65
+ * green. That is what happened: `--control saver-sized-to-the-work-area` was written against
+ * `return { ...this.surface() };`, the fix for a separate defect made that line
+ * `return { x: 0, y: 0, ...this.surface() };`, and the control exited 2 for two days of commits
+ * with nothing saying so. `--controls` only LISTS them and `scripts/check_probes.py` runs this file
+ * without `--control`, so neither could see it.
+ *
+ * A clause with a dead negative control is a clause with no negative control, and inversion alone
+ * does not close that (`CLAUDE.md` §Verification). So the plain run now refuses to report a verdict
+ * while any control is unrunnable: it is the control ON the controls that this file's own header
+ * asks of every other rig.
+ */
+async function auditControls() {
+  const { readFileSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const bad = [];
+  for (const [name, spec] of Object.entries(CONTROLS)) {
+    let text = "";
+    try {
+      text = readFileSync(join(root, spec.patch.at), "utf8");
+    } catch (e) {
+      bad.push(`${name}: ${spec.patch.at} could not be read (${e.code || e.message})`);
+      continue;
+    }
+    const hits = text.split(spec.patch.find).length - 1;
+    if (hits !== 1) {
+      bad.push(`${name}: its needle appears ${hits} time(s) in ${spec.patch.at}, wanted exactly `
+        + `1\n      needle: ${JSON.stringify(spec.patch.find)}`);
+    }
+  }
+  if (bad.length) {
+    console.error("STALE AS A RIG: %d of %d control(s) cannot run, so the clauses they declare "
+      + "have no negative control:", bad.length, Object.keys(CONTROLS).length);
+    for (const row of bad) console.error("  - " + row);
+    process.exit(2);
+  }
+}
+
+await auditControls();
 
 const loaded = await loadModules();
 const { Window, WinMgr, installWindowKernel } = loaded.wins;
@@ -553,10 +599,17 @@ function spawnWin(mgr, slot, opts = {}) {
   /* `workArea` is the prototype's TOO AND NOT A STUB, because `boxForState` calls it and it is
    * where the `noWorkArea` geometry control and the positive-extent guard live. Stubbing it would
    * leave this measuring an expression one call shallower than the one that ships. */
+  /* `surface()` ANSWERS `{w, h}` and no origin, because that is what the real one answers
+   * (`src/wm/window.mjs`'s `surface()` returns `{w: …, h: …}` off a bounding rect and nothing
+   * else). A double that handed back an origin would be gentler than the thing it stands for,
+   * which is constraint 98 — and specifically gentler about the defect this clause is now the guard
+   * for: `boxForState` spread `surface()` bare, so the box had no `x`/`y`, `Win.apply` wrote
+   * `data-x="undefined"` and every reader of the frame's geometry got `NaN`. With an origin in the
+   * double, reverting that fix leaves this probe 65 of 65 green. */
   const receiverFor = (role) => ({
     role,
     state: 0,
-    surface: () => ({ ...SURFACE }),
+    surface: () => ({ w: SURFACE.w, h: SURFACE.h }),
     workAreaOf: () => ({ ...WORK }),
     workArea: Win.prototype.workArea,
   });

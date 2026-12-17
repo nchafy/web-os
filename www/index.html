@@ -120,6 +120,12 @@
      shift the layout for the duration of the boot and `WinHost.relayout` would measure it. */
   #splash[hidden] { display: none }
   #splash {
+    /* 2147483600 IS `SPLASH_Z` IN `src/wm/aero.mjs`, SPELLED AGAIN HERE BECAUSE IT MUST BE.
+       This document is copied byte for byte by `scripts/publish.py` and its `<style>` cannot
+       import, so the number is a second copy by construction -- `CLAUDE.md`'s known-second-copies
+       list carries it as one. What the declaration closes is the ORDER: it is asserted above
+       `SCREENSAVER_Z` at module load, because a saver cannot exist before the kernel the splash is
+       waiting on, so a saver over the splash would be a picture of an impossible state. */
     position: fixed; inset: 0; z-index: 2147483600;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 2.2rem;

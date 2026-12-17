@@ -4528,6 +4528,23 @@ with nothing to dismiss. **That last one moved on the first run and the control 
 the page's `why` was carrying the "nothing to dismiss" skip as well as a real reading failure, so it
 could not tell "the counter cannot be read" from "there was nothing to come down".
 
+**A critic found a fifth control defect that no gate could, and the fix closes the class.**
+`saver-sized-to-the-work-area` was written against `return { ...this.surface() };`, and the fix for
+the missing-origin defect above made that line `return { x: 0, y: 0, ...this.surface() };` — so the
+control exited 2 with `STALE AS A RIG` for several commits while the plain run stayed 65 of 65
+green. Nothing could see it: `--controls` only LISTS them, and `scripts/check_probes.py` runs this
+probe without `--control`. A clause whose negative control is dead has no negative control, and
+inversion alone does not close that. The probe now audits EVERY control's needle on every run and
+refuses to report a verdict while any of them cannot run — the control ON the controls this file's
+own header asks of every other rig. Shown able to fail: reverting the origin fix makes it exit 2
+naming the stale needle.
+
+**And the geometry double was gentler than the thing it stands for**, which is constraint 98 and
+which hid the very defect the clause is now the guard for. `receiverFor`'s `surface()` returned
+`{x, y, w, h}` where the real `Win.surface()` returns `{w, h}` — so with the origin fix reverted the
+probe read 65 of 65. With the double corrected it fails that one clause by name:
+`got {"w":1280,"h":820}, want {"x":0,"y":0,"w":1280,"h":820}`.
+
 **Two of the four controls were themselves defective and the gate caught both, which is the half
 worth recording.** `idle-from-any-syscall` first renamed `noteInput` and defined an identical one
 beside it: it patched a real file, matched its needle exactly once, and changed nothing. Two
@@ -4553,6 +4570,18 @@ cannot be satisfied by a zero gap, which would make it true of an input record t
   `XScreenSaverSuspend`, so a video player or a slide deck can say "not now". Nothing here can, and a
   reader watching `doom` stand still will be blanked. It needs a channel — a syscall, or a file a
   process writes — so it is a decision about the ABI and not an addition to the program.
+- **Owed: a gesture on the shell's own chrome is not counted as a reader.** `feed` sees what is
+  routed to a WINDOW; a caption drag, a grip resize, a taskbar press and the start menu are
+  page-side from end to end (constraint 233) and reach the kernel as `win-raise`, `win-geom` or
+  `win-show`, never as `win-in`. So a reader who spends the whole timeout dragging one window by its
+  title bar is counted as idle and the screen blanks under their hand — ten minutes of dragging at
+  the 600 s default, and twenty seconds at `-t 20`. **X11 has no such hole**, because an X server
+  really does see every event on the display, and the parallel this milestone rests on is therefore
+  not exact. It is stated where every claim about it is made rather than left to be discovered.
+  Closing it is a decision about WHICH page messages count as a reader, and the obvious one is
+  wrong: `win-geom` is also posted after a PROGRAM's `setBox`, so counting it would hand a program
+  the power to hold the desktop awake — which is exactly what `#readerMoved` exists to refuse. Found
+  by a critic, not by a gate.
 - **Owed: the engine claim behind 456.** No measurement in this repository establishes that any
   particular engine emits a move record for a layout change under a stationary cursor. The guard is
   justified on its own terms — a move that did not move is not a movement — and the measurement is of
