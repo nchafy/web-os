@@ -92,16 +92,53 @@ def wire_probe(port: int) -> dict:
         return {"status": None, "doc": None, "why": str(e)}
 
 
+def serve_tree(root: pathlib.Path) -> tuple[object, int]:
+    """`scripts/serve.py`'s own handler over an arbitrary root, on a free port.
+
+    `M26.serve_repo` is hardcoded to the repository, and the published-bundle world needs a
+    DIFFERENT tree: the whole question there is what a bundle does, and a bundle is an assembled
+    directory, not this one.
+    """
+    import functools
+    import threading
+    handler = functools.partial(serve_mod.Handler, directory=str(root))
+    httpd = serve_mod.Server(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, httpd.server_address[1]
+
+
+def publish_bundle() -> pathlib.Path:
+    """Assemble the product into a scratch directory, with `scripts/publish.py` and not by hand."""
+    import shutil
+    import subprocess
+    import tempfile
+    out = pathlib.Path(tempfile.mkdtemp(prefix="edit-mode-bundle-")) / "site"
+    r = subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "publish.py"), "--out", str(out)],
+        capture_output=True, text=True, cwd=str(REPO))
+    if r.returncode != 0:
+        shutil.rmtree(out.parent, ignore_errors=True)
+        raise SystemExit(f"drive.py: publish.py failed:\n{r.stderr[-800:]}")
+    return out
+
+
 def run(headed: bool, control: str | None) -> tuple[dict, dict]:
-    target = REPO / TARGET_REL
+    bundle = publish_bundle() if control == "published-bundle" else None
+    root = bundle if bundle is not None else REPO
+    target = root / TARGET_REL
     before_bytes = target.read_bytes()
     before = digest(target)
 
     # The one switch between the world and its control. `Handler.edit` is `--edit`; `serve_repo`
     # subclasses `Handler`, so the attribute is inherited rather than reimplemented.
+    #
+    # THE PUBLISHED-BUNDLE WORLD PASSES `--edit` ON PURPOSE. It is the combination the kernel's own
+    # comment says must never write — a published page against an origin that offers edit mode —
+    # and the refusal is `cfg.ephemeral`'s, not the server's. Asserting it needs the server to be
+    # OFFERING, or the clause would pass for the wrong reason.
     serve_mod.Handler.edit = control != "no-edit"
 
-    httpd, port = M26.serve_repo({})
+    httpd, port = serve_tree(root) if bundle is not None else M26.serve_repo({})
     clauses: dict[str, bool] = {}
     readings: dict[str, object] = {
         "control": control, "target": TARGET_REL, "digestBefore": before,
@@ -118,7 +155,11 @@ def run(headed: bool, control: str | None) -> tuple[dict, dict]:
         with cdp.Browser(extra_args=args) as browser:
             page = browser.page()
             page.emulate_device(width=M26.VIEW_W, height=M26.VIEW_H, scale_factor=2, mobile=False)
-            page.navigate(f"http://127.0.0.1:{port}/www/")
+            # THE BUNDLE'S PAGE IS AT `/`, which is the whole point of `publish.py` (`PAGE_AS`).
+            # Navigating to `/www/` there would 404 and the world would score a dead page as a
+            # refusal to write.
+            page.navigate(f"http://127.0.0.1:{port}/" if bundle is not None
+                          else f"http://127.0.0.1:{port}/www/")
 
             # Polled to a deadline and then SCORED. Under the control the desktop still comes up, so
             # an early exit here would score none of the clauses the control is supposed to move.
@@ -169,10 +210,13 @@ def run(headed: bool, control: str | None) -> tuple[dict, dict]:
         return clauses, readings
     finally:
         # RESTORED FROM THE BYTES READ AT THE TOP, not from git: this must put the tree back even in
-        # a worktree with other uncommitted work in it.
+        # a worktree with other uncommitted work in it. Harmless for the bundle, which is deleted.
         target.write_bytes(before_bytes)
         httpd.shutdown()
         serve_mod.Handler.edit = False
+        if bundle is not None:
+            import shutil
+            shutil.rmtree(bundle.parent, ignore_errors=True)
 
 
 #: Which clauses each world must satisfy. A clause absent from a world is not scored there — the
@@ -185,6 +229,14 @@ WORLDS = {
     ),
     "no-edit": (
         "theDesktopCameUp", "theShellRefusedTheWrite", "theDiskIsUnchanged",
+    ),
+    # THE COMBINATION THAT MUST NEVER WRITE. The origin OFFERS edit mode and the page is a published
+    # bundle, so `cfg.ephemeral` is true and the kernel never asks. `/usr` is still writable there —
+    # that is 397's RAM tree — so the shell write SUCCEEDS and the disk must not move: the bytes
+    # live in the tab and a reload throws them away.
+    "published-bundle": (
+        "theOriginOffersEditMode", "theDesktopCameUp", "theShellAcceptedTheWrite",
+        "theOsReadsItBack", "theDiskIsUnchanged",
     ),
 }
 
