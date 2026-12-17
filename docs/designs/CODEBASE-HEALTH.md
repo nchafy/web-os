@@ -102,9 +102,9 @@ flowchart TD
     M1["Move 1: make the checks run<br/>git hook plus CI, on changed files only<br/>half a day"]
     M2["Move 2: adopt off-the-shelf tools<br/>Vale and lychee, delete what they replace<br/>2 to 3 days"]
     M3["Move 3: shrink CLAUDE.md<br/>1,635 lines to under 400<br/>1 day"]
-    M4["Move 4: split CONSTRAINTS.md<br/>rules in one file, history in another<br/>2 days"]
-    M5["Move 5: size limits<br/>50-line functions, 500-line files<br/>afternoon, then a week"]
-    M6["Move 6: write the missing checks<br/>for S4 and S5, and drop S2<br/>1 day"]
+    M4["Move 4: shrink the prose<br/>keep what is cited or currently true<br/>3 days"]
+    M5["Move 5: size limits<br/>50-line functions first, 500-line files second<br/>afternoon, then a week"]
+    M6["Move 6: close the three unchecked rules<br/>scope S4, guard S5, retire S2<br/>half a day"]
     M7["Move 7: snapshot per run,<br/>then run the slow suite off the edit loop<br/>2 to 3 days"]
     C["Unlocked: parallel critic agents<br/>on one frozen commit"]
     D["Deferred: label checks by subject"]
@@ -125,8 +125,8 @@ flowchart TD
 | 2 | Swap hand-written checks for standard tools, delete the originals | 2-3 days | Move 1 | Makes every later check fast and unowned |
 | 3 | Cut `CLAUDE.md` under 400 lines: commands become targets, judgement becomes the skill | 1 day | Move 2 | Needs the targets Move 1 adds |
 | 4 | Shrink the prose to what is cited or currently true; delete the rest | 3 days | Move 3 | Most likely to lose something; do it rested |
-| 5 | Add the 50-line function and 500-line file limits | afternoon, then ~1 week | Move 2 | Cheap to add, slow to clean up |
-| 6 | Write checks for `S4` and `S5`; retire `S2` | 1 day | Move 2 | Closes finding 2 |
+| 5 | Add the 50-line function limit everywhere, the 500-line file limit where it can reach | afternoon, then ~1 week | Move 2 | Closes the second half of finding 3 |
+| 6 | Scope `S4` so a program can decide it, guard `S5`, retire `S2` | half a day | Move 2 | Closes finding 2 |
 | 7 | Snapshot the tree per run, then move the slow suite off the edit loop | 2-3 days | Move 1 | Stops the 7-minute suite blocking work, and makes critics possible |
 
 **Start with Moves 1 and 2.** Three days together, and they make everything after them cheaper.
@@ -279,21 +279,96 @@ src/libos/     2,132  ███
 src/fs/        1,173  ██
 ```
 
-**More than half of that cannot be fixed by splitting files up.** Every program in `src/bin/` is one
-file on purpose. The rule is stated in `src/bin/true.mjs`: a program may import only the shared
-constants file. `src/libos/process.mjs:91` explains why — a program is handed to the browser as an
-anonymous bundle under a security policy that blocks further loading, so a second file per program
-would not merely be slow, it would fail to load at all.
+**Two fifths of that — 30,671 lines of 76,014 — cannot be fixed by splitting files up.** Every
+program in `src/bin/` is one file on purpose. The rule is stated in `src/bin/true.mjs`: a program
+may import only the shared constants file, and `src/kernel/exec.mjs:42` is where that list is frozen
+to a single entry. `src/libos/process.mjs:91` explains why — a program is handed to the browser as
+an anonymous bundle under a security policy that blocks further loading, so a second file per
+program would not merely be slow, it would fail to load at all. Widening that list is a change to
+the security work of milestone 6, and `CLAUDE.md` records that the owner was asked for exactly that
+widening once and declined. So `src/bin/` is exempt from the file limit with the reason written
+down, rather than quietly skipped.
 
 The real trouble there is function size anyway. All 45 programs expose a single `run` entry point,
 and each has had its entire body written inside that one function. The file manager declares **three
 top-level functions across 4,987 lines**, with `run` alone at roughly 3,722. Splitting that file
 would scatter one enormous function across ten files and read worse than it does now.
 
-Order of work: the shared constants file first, since it is a plain list of 168 items that separates
-cleanly — but time a program launch before and after, because every program depends on it. Then the
-kernel, then the window manager. The programs in `src/bin/` come last, and that job is breaking up
-`run`, not splitting files.
+### The two limits are not equally important, and the weaker one is the famous one
+
+The two limits catch different defects, and a file can fail either without the other:
+
+| File | Lines | Top-level functions | Fails the file limit | Fails the function limit |
+| --- | --- | --- | --- | --- |
+| `src/bin/doom.mjs` | 8,751 | 168 | yes, and cannot be fixed | 34 functions |
+| `src/bin/files.mjs` | 4,987 | 3 | yes, and cannot be fixed | 11 functions, one at ~3,722 lines |
+| `src/abi.mjs` | 3,960 | 74 | yes, and separates cleanly | few |
+
+The Doom renderer is a long file that is well divided; the file manager is a short file that is not
+divided at all. A reader opening the first can find the piece they want. A reader opening the second
+cannot, and no amount of file-splitting changes that, because the problem is one function.
+
+**So the function limit is the one that closes finding 3, and it goes first.** It applies
+everywhere, including the 40 percent of the problem the file limit cannot reach, and it is what
+makes a file navigable. The file limit is a warning that follows behind it.
+
+Order of work:
+
+1. Turn on the function limit, changed files only. Nothing to clean up on day one.
+2. Split the shared constants file — a plain list of 168 items that separates cleanly. Time a
+   program launch before and after, because every program depends on it.
+3. Turn on the file limit as a warning, with `src/bin/` exempt and the reason recorded.
+4. Then the kernel, then the window manager.
+5. The programs in `src/bin/` come last, and that job is breaking up `run`, never splitting files.
+
+---
+
+## Closing the three unchecked rules (Move 6)
+
+The three rules behind finding 2 turned out to be three unrelated problems, and only one of them is
+a missing program.
+
+| Rule | State on the main branch | What it needs | Cost |
+| --- | --- | --- | --- |
+| `S4` | 45 dated headings in files meant to describe the present | A scope decision, then a short checker | half a day |
+| `S5` | 0 of 124 error sites carry an empty message | A guard that keeps it at zero | an hour |
+| `S2` | No program can decide it | Advisory warnings, or retirement | folded into Move 2 |
+
+### S4 cannot be checked because the rule has no scope
+
+`S4` says a document describes how things are now. `MILESTONES.md` has 41 headings naming a past
+milestone, and that is the file doing its job — it exists to record what each milestone measured.
+`docs/CONSTRAINTS.md` has 25 such headings and is meant to be a numbered rulebook. The identical
+sentence is correct in the first file and a defect in the second, so no program can judge `S4` until
+somebody says which files are which. That decision is the actual missing piece, not the scanner.
+
+1. Add a table to `docs/STYLE.md` marking every authored document either *present* or *record*.
+2. The checker rejects, in a *present* document only, a heading that names a milestone or a date.
+   That is 25 lines in `docs/CONSTRAINTS.md`, 9 in `docs/ABI.md`, 7 in `PLAN.md` and 4 in
+   `docs/DECISIONS.md`.
+3. It must ignore retrospective *prose*. A phrase like "measured on 11 December 2026" beside a
+   number is the citation style this repository requires, and `docs/CONSTRAINTS.md` alone has 304
+   lines carrying one. A checker keying on prose would report the house convention as the violation
+   and bury the 25 real ones.
+
+### S5 is already satisfied, so guard it rather than cleaning it
+
+There are 124 places in `src/` and `scripts/` that raise an error. None carries an empty message.
+Seventy of them are plain strings with no value substituted in, and those are the good ones:
+`no PLAYPAL: this WAD cannot be drawn` names what broke and what it costs. So a checker demanding a
+substituted value would report 70 correct messages as failures.
+
+The check is a short list of contentless words — *error*, *failed*, *invalid*, *assertion failed* —
+rejected when they are the whole message. Its value is not that it finds anything. It is that the
+count stays at zero once nobody is looking.
+
+### S2 is not decidable, and the rule should say so
+
+"Say a thing once" needs a judgement about meaning, and no linter makes one. The nearest published
+substitute is the wordiness and metadiscourse warning set that ships with Vale, which Move 2 brings
+in anyway. Take those as warnings and strike `S2` from the numbered rules, or keep `S2` as written
+guidance and record in `docs/STYLE.md` that it is reviewed by a person. Either is honest. What is
+not honest is leaving it numbered beside six rules a program enforces.
 
 ---
 
