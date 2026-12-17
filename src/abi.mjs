@@ -155,7 +155,8 @@ const INTS = {
   // truncated value; an ABI in milliseconds would be a second unit for one fact.
   SYS_utimes: 61,
   // `realpath` answers in the BYTE REGION with the length in r0, exactly as `readlink` does and for
-  // the same reason: a path is not an integer, and a process may hold only integers (constraint 15).
+  // the same reason: a path is not an integer, and a process may hold only integers (constraint
+  // 15).
   SYS_realpath: 62,
   // THE ENVIRONMENT, and it is KERNEL-HELD because a process holds only integers (constraint 15).
   //
@@ -3733,7 +3734,8 @@ export function selfTest() {
   }
   if (SURFACE_MAX_PX > SURFACE_BUDGET_PX) fail("one surface may exceed the whole budget");
 
-  // The modality axes. DENSE AND DISTINCT, each from 0, because they are read out of the same call's
+  // The modality axes. DENSE AND DISTINCT, each from 0, because they are read out of the same
+  // call's
   // arguments and a gap would make an unset argument mean something.
   const scopes = [WMODAL_NONE, WMODAL_WINDOW, WMODAL_APP, WMODAL_SYSTEM];
   const modes = [WMODE_MODELESS, WMODE_PASSIVE, WMODE_RENDER_ABOVE, WMODE_BLOCKING];

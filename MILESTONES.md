@@ -4388,17 +4388,22 @@ see.
 ## M38 — a screen saver as a PROCESS, the kernel's idle count, and a loading screen · done · 1 day
 
 **The ask was "implement screensaver and loading screen for web-os", and it had two readings.** A
-screen saver has to cover the taskbar, which `WST_MAX` is clamped out of, and something has to notice
+screen saver has to cover the taskbar, which `WST_MAX` is clamped out of, and something has to
+notice
 the desktop went idle — and a process cannot see input that is not its own window's. So it is either
 page-side shell chrome beside `src/wm/taskbar.mjs`, or a process plus whatever the kernel has to
 publish for it. Those are different mechanisms, which is `docs/PRACTICES.md` P23's test, so it was
-put to the owner before either was built. They chose the process. `docs/DECISIONS.md` D49 carries the
+put to the owner before either was built. They chose the process. `docs/DECISIONS.md` D49 carries
+the
 decision and what it rejected.
 
-**The division is X11's and not invented.** The X server counts idle time because it is the one place
+**The division is X11's and not invented.** The X server counts idle time because it is the one
+place
 every input event passes through, and MIT-SCREEN-SAVER publishes that count to a client as
-`XScreenSaverInfo.idle`; xscreensaver is then a daemon that polls it. `WinMgr.feed` is that one place
-here. So the kernel counts, `/proc/idle` publishes, `/usr/bin/screensaver` reads and decides, and the
+`XScreenSaverInfo.idle`; xscreensaver is then a daemon that polls it. `WinMgr.feed` is that one
+place
+here. So the kernel counts, `/proc/idle` publishes, `/usr/bin/screensaver` reads and decides, and
+the
 kernel knows nothing about screen savers. The TIMEOUT stays in the program, because when to blank is
 a reader's preference and not a fact the two sides must agree on — `src/wm/chords.mjs`' rule.
 
@@ -4409,10 +4414,13 @@ count is a `read` of a `/proc` file, which is what `cat` does, so the program ho
 three by construction, which is the shape that rule was written for and the clearest payoff this
 milestone had from an earlier decision.
 
-**One measurement chose the mechanism's shape, and it is the finding worth having.** The obvious idle
-clock is "time since the last syscall". Under it a screen saver repaints — a `win_draw` every frame —
+**One measurement chose the mechanism's shape, and it is the finding worth having.** The obvious
+idle
+clock is "time since the last syscall". Under it a screen saver repaints — a `win_draw` every frame
+—
 and so resets the clock it is waiting on: a blanked saver survives **0 of 1,000 frames**, with
-nothing thrown and `/proc/idle` reading correctly the whole time. The clock is therefore fed by input
+nothing thrown and `/proc/idle` reading correctly the whole time. The clock is therefore fed by
+input
 RECORDS at `WinMgr.feed` and by nothing else (455).
 
 **A still pointer was the second, and it is the one a browser would have found embarrassingly.** An
@@ -4433,7 +4441,8 @@ over one record, and the answers come apart in both directions.
 area, which is the whole difference from `WST_MAX`: a saver sized to the work area stops exactly at
 the top of the taskbar and leaves the bar on screen, lit, under a screen that is otherwise blank
 (457). That is also why a saver is a role and not a show state — `WST_MAX` means "as big as a window
-may be" and a saver is not a window in that sense. The z-index that takes it over the bar and over an
+may be" and a saver is not a window in that sense. The z-index that takes it over the bar and over
+an
 open start menu is page-side, because that chrome is the page's and the kernel does not order it.
 
 **The pin is reachable without a reader, which is why it exists.** A click is input and input takes
@@ -4447,8 +4456,10 @@ the saver, and a refusal would also leave it where it was once the saver came do
 `diag.open = false` and the desktop arriving, which is a gap in the PAGE's own lifetime: there is no
 kernel for part of it, no `/usr`, and no process that could draw. A process cannot cover the moment
 before processes exist. It is raised only after `requireIsolation` has already returned true, and
-taken down by three paths — after `stageDesktop`, by the `catch` before the panel is reopened, and by
-`alertReader` — because a cover over a refusal is a cover over the only thing a reader has (458). Its
+taken down by three paths — after `stageDesktop`, by the `catch` before the panel is reopened, and
+by
+`alertReader` — because a cover over a refusal is a cover over the only thing a reader has (458).
+Its
 duration is `report.splash.ms`, measured per load on the reader's own machine, and is deliberately
 not a figure in any document.
 
@@ -4464,7 +4475,8 @@ the one that ships. The batch is priced from the EMITTER against the program's o
 `OPS_PER_FRAME`, with no `??` fallback: an absent constant fails loudly rather than being scored
 against a literal written in the probe, which would be a second definition of the thing under test.
 
-**Negative controls.** Four, each declaring the clause subset it moves, and each run scored BOTH ways
+**Negative controls.** Four, each declaring the clause subset it moves, and each run scored BOTH
+ways
 — the declared clauses must move and every other clause must hold.
 
 - `idle-from-any-syscall` — the design this one replaced. Patches `WinMgr.draw` to call `noteInput`,
@@ -4477,14 +4489,17 @@ against a literal written in the probe, which would be a second definition of th
 
 **Two of the four controls were themselves defective and the gate caught both, which is the half
 worth recording.** `idle-from-any-syscall` first renamed `noteInput` and defined an identical one
-beside it: it patched a real file, matched its needle exactly once, and changed nothing. Two declared
+beside it: it patched a real file, matched its needle exactly once, and changed nothing. Two
+declared
 clauses held and the run exited 4 — `CLAUDE.md`'s INERT species, arriving in the control of a change
 written against that very paragraph. And `no-raise-pin` read as wider than its declaration because a
-clause named "the raise was granted" had been written as "second from the top of the stack", which is
+clause named "the raise was granted" had been written as "second from the top of the stack", which
+is
 the pin measured again under another name; granted is now read off `stats.raises` and
 `stats.blocked`. Neither is catchable by running the control and reading the number.
 
-**And three clauses failed over correct code before the probe was right.** The "what is not a reader"
+**And three clauses failed over correct code before the probe was right.** The "what is not a
+reader"
 block first asserted `idleMs() === <the clock>`, which assumes `lastInputAt` is 0 — but each earlier
 clause in that block legitimately resets it. The clauses are now before/after pairs, which is also
 the sharper assertion: it says the record changed nothing, where equality with the clock only says

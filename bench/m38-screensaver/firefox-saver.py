@@ -45,7 +45,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 import bidi   # noqa: E402
 import serve  # noqa: E402
 
-#: `WROLE_SCREENSAVER`. READ OUT OF THE ABI AT RUN TIME AND NOT SPELLED HERE, which is constraint
+#: `WROLE_SCREENSAVER`. Read out of the ABI at run time and not spelled here, which is constraint
 #: 380's rule: a number this rig uses to FIND something must come from the thing it names, or a
 #: renumbered role would make the search return nothing — and "no saver was found" is exactly what a
 #: saver that never came up looks like.
@@ -58,9 +58,9 @@ ROLE = """(async () => {
 #: four, because a saver can be dismissed between two of them and a half-read state reads as a
 #: layering defect.
 STATE = """JSON.stringify((() => {
-  const I = globalThis.INDEX || {}
-  const host = I.host
-  const out = { phase: String(I.phase || ''), state: String(I.state || ''),
+  const IDX = globalThis.INDEX || {}
+  const host = IDX.host
+  const out = { phase: String(IDX.phase || ''), state: String(IDX.state || ''),
                 saver: null, ordinary: null, strip: -1, work: null, desktopH: -1,
                 taskbarZ: -1, windows: 0 }
   if (!host) return out
@@ -111,7 +111,7 @@ PROMPT = """JSON.stringify((() => {
 
 
 def state(ff, role: int) -> dict:
-    # `bidi.evaluate` ALREADY PARSES a `JSON.stringify` result, so there is no second `json.loads`.
+    # `bidi.evaluate` already parses a `JSON.stringify` result, so there is no second `json.loads`.
     return ff.evaluate(STATE.replace("SAVER_ROLE", str(role)))
 
 
@@ -197,7 +197,7 @@ def run(headed: bool, url: str) -> tuple[dict, dict]:
         # aims at a measured rect — so one surfaced window keeps the target single.
         typed(ff, "files &")
         time.sleep(2.0)
-        # THE PROMPT IS RECLAIMED, which is `bench/theme/firefox-switch.py`'s measured note: a
+        # the prompt is reclaimed, which is `bench/theme/firefox-switch.py`'s measured note: a
         # program that opens its own window takes the keyboard, so the NEXT line is typed into it.
         # Without this the `screensaver` line went to the file manager, which read the letters as
         # its own keys and answered `files: no row is focused` — and every clause about a saver then
@@ -222,7 +222,7 @@ def run(headed: bool, url: str) -> tuple[dict, dict]:
         clauses["andItRepaints"] = (saver.get("batches") or 0) >= 2
 
         work = up.get("work") or {}
-        # A RELATION BETWEEN TWO MEASURED READINGS AND NEVER A CONSTANT. Firefox renders at dpr 1
+        # A relation between two measured readings and never A CONSTANT. Firefox renders at dpr 1
         # here and Chrome at 2, and a clause spelling a pixel height would be right in one engine.
         clauses["theShellReservedAStrip"] = (up.get("strip") or 0) > 0
         clauses["theSaverCoversTheWholeDesktopAndNotTheWorkArea"] = bool(
@@ -240,7 +240,7 @@ def run(headed: bool, url: str) -> tuple[dict, dict]:
         readings["aimedAt"] = other
         clauses["thereIsAnotherWindowToAimAKeyAt"] = bool(other)
         if other:
-            # THE KEY GOES WHERE THE FOCUS ALREADY IS, WHICH IS THE TERMINAL, and that is the
+            # The key goes where the focus already is, which is the terminal, and that is the
             # reader's own case rather than a shortcut: the last thing typed at was the prompt, so
             # the keyboard is there and the saver — which came up over it — has never had it. No
             # click is made first, deliberately: a click is input too, and it would dismiss the
@@ -249,7 +249,7 @@ def run(headed: bool, url: str) -> tuple[dict, dict]:
             gone, downTook = wait_for(ff, role, lambda s: not s.get("saver"), 15.0)
             readings["dismissTook"] = downTook
             readings["after"] = gone
-            # `up.get("saver")` IS IN THE TEST AND THE FIRST RUN IS WHY. With no saver ever up,
+            # `up.get("saver")` is in the test and the first run is why. With no saver ever up,
             # `not gone.get("saver")` is trivially true — so this clause reported a trusted key
             # dismissing a screen saver that had never appeared, beside four reds saying it had
             # not. A clause that cannot fail over the absence of its own subject is `CLAUDE.md`'s
@@ -257,7 +257,7 @@ def run(headed: bool, url: str) -> tuple[dict, dict]:
             clauses["aTrustedKeyTakesTheSaverDown"] = bool(up.get("saver")) and not gone.get("saver")
             clauses["andTheDesktopIsStillThereAfterwards"] = (gone.get("windows") or 0) > 0
 
-            # AND THE KERNEL COUNTED IT, read back through a process because `/proc/idle` is a file
+            # And the kernel counted it, read back through a process because `/proc/idle` is a file
             # and a page is not a process. `screensaver -c` reads the counter once and exits, and
             # the count is MONOTONIC — so this is exact and carries no timing bound, which is the
             # mistake `www/m38.html` made first.
@@ -272,20 +272,21 @@ def run(headed: bool, url: str) -> tuple[dict, dict]:
                     tail = row.split(":", 1)[1].strip()
                     inputs = int(tail) if tail.isdigit() else -1
             readings["inputs"] = inputs
-            # A REAL READER HAS BEEN COUNTED. Every press and click this rig made is trusted input,
+            # A real reader has been counted. Every press and click this rig made is trusted input,
             # so a zero here means the kernel saw none of them — which is the world where the saver
             # came down for some other reason entirely.
             clauses["andItCountedTheRealInputThisRigMade"] = inputs > 0
     return clauses, readings
 
 
-#: WHAT `--prove-failure` BREAKS ON DISK, reverted in a `finally`.
+#: WHAT `--prove-failure` breaks on disk, reverted in a `finally`.
 #:
-#: PATCHED ON DISK AND NOT SERVED FROM MEMORY, because `scripts/serve.py`'s handler reads the file
-#: per request and `scripts/bidi.py` has no override hook — which is `bench/theme/firefox-switch.py`'s
+#: Patched on disk and not served from memory, because `scripts/serve.py`'s handler reads the file
+#: per request and `scripts/bidi.py` has no override hook — which is
+#: `bench/theme/firefox-switch.py`'s
 #: arrangement, in a git worktree, so a crash leaves a one-line `git diff`.
 #:
-#: THE PATCH IS THE LIFT AND NOT THE ROLE. Removing the role would take every clause and prove only
+#: The patch is the lift and not the role. Removing the role would take every clause and prove only
 #: that a saver with no role is not a saver. Removing the LIFT leaves a saver that is created,
 #: pinned to the top of the kernel's stack, drawing Mystify at the right size — and painting under
 #: the taskbar, which is the defect that actually shipped and the one a second engine is here for.
@@ -296,9 +297,9 @@ PROOF_PATCHES = (
     ("src/wm/aero.mjs", "  z-index: ${SCREENSAVER_Z};", "  z-index: 1;"),
 )
 
-#: WHAT IT MUST MOVE, declared, so a proof that merely produced failures does not count.
+#: What it MUST move, declared, so a proof that merely produced failures does not count.
 #:
-#: ONE CLAUSE, AND THE NARROWNESS IS THE VALUE. The saver still appears, still draws, still
+#: One clause, and the narrowness is the VALUE. The saver still appears, still draws, still
 #: repaints, still covers the whole desktop by GEOMETRY, and a real key still takes it down — every
 #: one of those must hold, because the patch touches the layer and nothing else. A proof that moved
 #: the geometry too would mean the two were never separate readings.
