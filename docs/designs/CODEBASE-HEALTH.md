@@ -175,11 +175,27 @@ count file rather than an oversight: a limit written as a tree-wide total can on
 reading the whole tree. Carrying debt as one number and checking one commit quickly cannot both be
 true.
 
+**The `S3` count also cannot reach zero, which is the deeper reason the file has to go.** Of the
+13,659, the fixer repairs 10,599 and refuses 4,328: 2,566 inside a verbatim quotation, because a
+quotation carries the cited thing's capitals, and 1,762 because they are text the program draws on
+screen. Both are exempt from the rule and counted anyway, deliberately — `docs/STYLE.md` says a
+lint cannot tell a drawn string from a shouted sentence, and nothing could without knowing what the
+program emits. So the floor is about 4,328 and the ceiling is 12,528, and a reader adding a drawn
+string has to de-shout something unrelated to afford it. `docs/STYLE.md` reached that conclusion
+independently about `docs/CONSTRAINTS.md`'s shouted headlines: a convention whose canonical form is
+unaffordable is not a convention any more. Scoping to changed files removes the toll; the exempt
+4,328 then simply never come up.
+
 ### Steps
 
+0. `python3 scripts/check_style.py --fix --apply`, as its own commit touching nothing else. That
+   is 10,599 repairs across 377 files, and it drops the `S3` count to roughly its exempt floor
+   before any tool is swapped, so the side-by-side in step 2 compares two readings of a small
+   number rather than two readings of a backlog.
 1. Write `.vale.ini` pulling the Microsoft, proselint and write-good packs.
 2. Map `S1`, `S3` and `S6` onto Vale rules. Run Vale and `check_style.py` side by side over a
-   20-file sample and diff the line numbers they report.
+   20-file sample and diff the line numbers they report. Vale reads prose and code comments, so
+   confirm it leaves the 1,762 rendered-text runs alone rather than reporting them.
 3. Replace `check_links.py` with lychee once lychee reproduces its findings on the same sample.
 4. Delete `check_style.py`, `check_links.py` and `scripts/check_style_budget.json`.
 
@@ -532,9 +548,9 @@ existing clones — if it does, the move has silently become the cleanup project
 2. **Don't build a maintenance agent that crawls the tree and improves it.** If the harness holds
    the bar at the moment code is written, there is nothing left for a crawler to find. Every
    backlog in this plan is drained by checking changed files, not by a sweep: the 145 long
-   functions come due one at a time as each is next edited, the 13,659 shouting violations are
-   judged only in files being changed, and the count file — the one artifact a cleaner would have
-   existed to service — is deleted outright in Move 2. A scheduled agent with a mandate to
+   functions come due one at a time as each is next edited, the shouting is repaired by a fixer
+   that already exists, and the count file — the one artifact a cleaner would have existed to
+   service — is deleted outright in Move 2. A scheduled agent with a mandate to
    "improve quality" has no finish line and no published precedent. The scoped version that
    demonstrably works is narrower than anything wanted here: the bots that open pull requests to
    update dependencies.
@@ -545,9 +561,13 @@ existing clones — if it does, the move has silently become the cleanup project
    has no limit to raise. **A critic is handed the file and the standard, never the author's
    reasoning**, which Move 7 already states as the condition that stops a reviewer agreeing with
    whatever it was given. **Neither kind of agent invents a rule**; that stays a human decision.
-3. **Don't hand-fix the 13,659 shouting violations.** They are spread over 461 files, and the worst
-   ten are only 30 percent of them. Capital letters for emphasis are this project's writing voice.
-   Adopt the standard rule and let it judge only files being changed.
+3. **Don't hand-fix the 13,659 shouting violations, and don't retire the rule either. Run the
+   fixer.** `scripts/check_style.py --fix` already reports 10,599 repairs across 377 files and
+   writes nothing until `--apply`. `docs/STYLE.md` sanctions exactly this: `S3` is the only scored
+   rule a machine may touch, because de-shouting is a case transform over a span the detector
+   already found, while `S1` needs a sentence rewritten and `S6` needs it rewrapped. This is not
+   the reflow forbidden in the next entry — the fixer refuses every run where judgement is
+   required, and names which. Do it as one commit, alone, before Move 2, so it buries nothing.
 4. **Don't *reflow* `src/` as its own task — but do restructure it, which is Move 5.** The two are
    different operations and only one of them is forbidden here. `src/` is not clean: it holds 23
    `S1`, 4,279 `S3` and 200 `S6` violations, roughly a third of the tree's shouting. Fixing those
@@ -574,6 +594,7 @@ existing clones — if it does, the move has silently become the cleanup project
 | `docs/CONSTRAINTS.md` | 7,362 lines, 97 percent diary | under 1,000 |
 | Writing rules with a check behind them | 4 of 7 | 6 of 7, `S2` retired |
 | Functions over 50 lines | 145 of 1,771 | drops as files are touched |
+| Shouting violations | 13,659, of which 4,328 are exempt and counted anyway | about 4,328, and not counted |
 | Limits raised by a merge | 3 times | never, or no limit file at all |
 
 The first three rows are the ones that matter. A check that runs unasked is the only kind that
