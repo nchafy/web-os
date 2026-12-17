@@ -1240,7 +1240,7 @@ definition this decision removes.
 
 *Evidence: measured. `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `FILES_METRICS`
 on 2026-12-03 — `VIEW_DEFAULT` is `details`, `flow: rows`, `cellAtPoint(...) -> null`, and no row in
-`VIEWS` is a 48 px icon with the label below. `src/wm/aero.mjs:220-222` carries the 48/86/88 the
+`VIEWS` is a 48 px icon with the label below. `src/wm/aero.mjs:257-259` carries the 48/86/88 the
 page-side view used (`ICON_PX`, `ICON_CELL_W`, `ICON_CELL_H`).*
 
 **The two grids were not one grid, which is why a survey ran before any source file was touched.**
@@ -1615,24 +1615,28 @@ LOADING screen is the opposite call and goes page-side, in `www/index.html`.
 mechanism's shape.* The ask had two readings that lead to different mechanisms, so it was put to the
 owner before either was built (`docs/PRACTICES.md` P23), and they chose the process.
 
-**Why a process, and it is `CLAUDE.md`'s architecture rule rather than a preference.** *"The shell is
+**Why a process, and it is `CLAUDE.md`'s architecture rule rather than a preference.** *"The shell
+is
 a userland client of the same ABI — with one stated exception."* That exception is the taskbar, and
 it exists because cross-process window ENUMERATION is a privilege no ordinary client may have. A
 saver needs no such thing: it needs to know the desktop is idle, and to cover it. D43 is the
 precedent pointing the same way — the desktop's icons were page-side chrome and became a
 `files --desktop` process once nothing required them to be chrome.
 
-**The split between the two halves is X11's, not invented.** The X server counts idle time because it
+**The split between the two halves is X11's, not invented.** The X server counts idle time because
+it
 is the one place every input event passes through, and MIT-SCREEN-SAVER publishes that count to a
 client as `XScreenSaverInfo.idle`
 (<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>); xscreensaver is then a daemon
-that polls it (xscreensaver(1)). `WinMgr.feed` is that one place here. So the kernel counts and knows
+that polls it (xscreensaver(1)). `WinMgr.feed` is that one place here. So the kernel counts and
+knows
 nothing about screen savers, and the TIMEOUT stays in the program — `src/wm/chords.mjs`' rule, that
 not every number is a fact the two sides must agree on.
 
 **What that cost the ABI, and what it did not.** One role, `WROLE_SCREENSAVER`, which the kernel
 enforces: unique, un-owned, un-minimizable, the whole surface rather than the work area, and pinned
-to the end of the stack. **No syscall was added.** The idle count is a read of `/proc`, which is what
+to the end of the stack. **No syscall was added.** The idle count is a read of `/proc`, which is
+what
 `cat` does, so the program holds no privilege `winopen` does not — and `inWindowList` being an
 inclusion list (`role === WROLE_NORMAL`) meant the taskbar, Alt+Tab and `appFrames` excluded the new
 role with no edit at all, which is the shape that rule was written for.
@@ -1642,7 +1646,8 @@ taskbar, no ABI change, no kernel edit, idle measured in `WinHost` where browser
 arrive. (The path is written as a directory on purpose: `scripts/check_links.py` resolves every
 backticked path under `src/`, and a rejected design has no file to resolve to.) It was rejected
 because
-it widens the taskbar's stated exception for a thing that does not need it, and because a saver drawn
+it widens the taskbar's stated exception for a thing that does not need it, and because a saver
+drawn
 by the page would be the one full-screen surface in this system that is not evidence for the
 boundary.
 

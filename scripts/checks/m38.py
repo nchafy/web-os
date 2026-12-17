@@ -13,7 +13,8 @@ from check import (
     labels=M38_LABELS,
     requires_isolation=True,
     # Root.REPO: this page imports `/www/shell.mjs`, `/www/pagekernel.mjs` and `/src/abi.mjs` and
-    # spawns a program by ROOT-RELATIVE url, so a server rooted at `www/` 404s every import it makes.
+    # spawns a program by ROOT-RELATIVE url, so a server rooted at `www/` 404s every import it
+    # makes.
     root=Root.REPO,
     document=M38_DOCUMENT,
     ready_expr=M38_READY,

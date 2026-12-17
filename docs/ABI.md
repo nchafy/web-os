@@ -820,12 +820,14 @@ the kernel and a process must agree on. Constraints 312 and 313 and `DECISIONS.m
 ### The fourth role, and the file that needs no call (M38)
 
 **`WROLE_SCREENSAVER: 3`, and `WROLE_LIMIT` becomes 3.** The fourth value of the role axis, which
-stays dense from 0 with `WROLE_NORMAL` as the quiet value — `selfTest` asserts both, because the role
+stays dense from 0 with `WROLE_NORMAL` as the quiet value — `selfTest` asserts both, because the
+role
 is read out of a `win_set` argument and a gap would make an unset one mean something.
 
 **NO NEW SYSCALL AND NO NEW EVENT.** The role is set through `win_set(fd, WIN_SET_ROLE, role)`,
 which already exists, and the idle count a screen saver needs is a `read` of a `/proc` file. So the
-whole feature is one enum value plus a generated row — the same shape M22's eighth item flag had, and
+whole feature is one enum value plus a generated row — the same shape M22's eighth item flag had,
+and
 for the same reason: a capability a program can already express needs no call of its own.
 
 **What the kernel enforces about the role** (`WinMgr.setRole`, `setState`, `#pinScreensaver`):

@@ -1,7 +1,8 @@
-// M38: DOES A DESKTOP NOTICE THAT NOBODY IS THERE, AND DOES THE SAVER STAY UP ONCE IT IS?
+// M38: DOES A desktop notice that nobody is there, and does the saver stay up once it is?
 //
 //   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m38-screensaver/probe.mjs
-//   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m38-screensaver/probe.mjs --controls
+// node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m38-screensaver/probe.mjs
+// --controls
 //   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m38-screensaver/probe.mjs \
 //        --control idle-from-any-syscall
 //
@@ -9,17 +10,17 @@
 // `src/abi.mjs` codec, the REAL `Win.boxForState` expression and the REAL `src/bin/screensaver.mjs`
 // emitter. No browser, no DOM, no kernel worker.
 //
-// WHY A CLOCK CAN BE INJECTED AT ALL: `installWindowKernel` takes `now`, which is what
+// WHY A clock can be injected at all: `installWindowKernel` takes `now`, which is what
 // `bench/m7-win/probe.mjs` already uses — so both edges of a ten-minute timeout are reachable in
 // microseconds instead of being structurally untestable. A probe that had to WAIT for its subject
 // would be a probe nobody runs.
 //
-// THE LOADER IS LOAD-BEARING. `src/bin/screensaver.mjs` imports `/src/abi.mjs` by a server-absolute
+// The loader is load-BEARING. `src/bin/screensaver.mjs` imports `/src/abi.mjs` by a server-absolute
 // path, which node resolves against the filesystem root — so without the hook the program cannot be
 // imported at all and the op-count clauses are silently absent. A plain `node` run of this file
 // fails to resolve rather than reporting a smaller number, which is the honest direction.
 //
-// WHAT THIS CANNOT COVER, and what does: a real surface, a real frame, the z-index that takes the
+// What this cannot cover, and what does: a real surface, a real frame, the z-index that takes the
 // saver over the taskbar, and whether a reader's own mouse dismisses it. Those need a browser and a
 // hand, and `scripts/check.py --only m38` and `bench/m38-screensaver/firefox-saver.py` drive them.
 
@@ -42,14 +43,14 @@ const control = (() => {
 })();
 
 /**
- * WHAT EACH CONTROL BREAKS IN THE REAL SOURCE, and the clauses it declares it must move.
+ * What each control breaks in the real source, and the clauses it declares it must move.
  *
- * THE PATCH IS TO THE SHIPPED FILE, in a copy that is then imported, and no clause below knows which
+ * The patch is to the shipped file, in a copy that is then imported, and no clause below knows which
  * world it is in. A control that re-implemented the broken rule locally would assert against its own
  * copy and would pass over a tree in which the rule had been DELETED — `CLAUDE.md`'s "attached to
  * nothing" species.
  *
- * EVERY NEEDLE MUST APPEAR EXACTLY ONCE OR THE RUN EXITS 2. A half-matched needle scores a
+ * Every needle MUST appear exactly once or the run exits 2. A half-matched needle scores a
  * half-broken tree as the broken one, which is the species that is invisible from the number.
  */
 const CONTROLS = {
@@ -58,7 +59,7 @@ const CONTROLS = {
        + "design, and the one that cannot work. A screen saver repaints every frame and every "
        + "repaint is a `win_draw`, so the saver resets the clock it is waiting on and blanks for "
        + "exactly zero frames. Nothing throws and `/proc/idle` reads correctly the whole time",
-    /* THE PATCH PUTS THE RESET IN `draw`, which is where "any syscall" actually bites. The first
+    /* the patch puts the reset in `draw`, which is where "any syscall" actually bites. The first
      * version of this control renamed `noteInput` and defined an identical one beside it, which
      * changed NOTHING: the gate caught it as two declared clauses that held, which is `CLAUDE.md`'s
      * "inert" species and is invisible from the clause count alone. */
@@ -133,7 +134,7 @@ if (argv.includes("--controls")) {
 /**
  * Import the real modules, or patched copies of them.
  *
- * THE WHOLE GRAPH IS COPIED AND NOT JUST THE PATCHED FILE. `src/kernel/wins.mjs` imports
+ * The whole graph is copied and not just the patched file. `src/kernel/wins.mjs` imports
  * `../abi.mjs` and `../fs/ring.mjs` by relative path, so a copy written to a temp directory cannot
  * resolve them — and a copy written BESIDE the original would overwrite the shipped file. The copy
  * therefore goes in a sibling directory of `src/` with the imports left exactly as they are, under a
@@ -164,7 +165,7 @@ async function loadModules() {
       + `${spec.patch.at} and found ${hits}.\n  needle: ${JSON.stringify(spec.patch.find)}`);
     process.exit(2);
   }
-  /* THE SHIPPED FILE IS EDITED IN PLACE AND REVERTED IN A `finally`, which is what
+  /* the shipped file is edited in place and reverted in A `finally`, which is what
    * `scripts/check_probes.py --prove-failure` and `bench/theme/firefox-switch.py --prove-failure`
    * both do. The alternative — a copy elsewhere — cannot resolve this module's own relative
    * imports, and a copy beside it would not be the module the importers import. The original bytes
@@ -192,7 +193,7 @@ async function loadModules() {
 const loaded = await loadModules();
 const { Window, WinMgr, installWindowKernel } = loaded.wins;
 const { Win } = loaded.window;
-/** The program, imported through the loader hook so it is THE FILE THAT SHIPS. */
+/** The program, imported through the loader hook so it is the file that ships. */
 const saver = await import("/src/bin/screensaver.mjs");
 
 // ---- the harness ------------------------------------------------------------------------------
@@ -232,7 +233,7 @@ function freshMgr() {
   return new WinMgr();
 }
 
-/** Create a window on the manager, as `win_create` does. `create` RETURNS THE `Window` — not a
+/** Create a window on the manager, as `win_create` does. `create` returns the `Window` — not a
  *  `{fd, win}` row, which is `src/kernel/calls.mjs`' shape one layer up — so a probe that indexed
  *  `.win` here would be reading `undefined` and every stack clause would compare `undefined`
  *  against `undefined` and pass. */
@@ -317,8 +318,9 @@ function spawnWin(mgr, slot, opts = {}) {
 
 // What is NOT a reader.
 //
-// EVERY CLAUSE HERE COMPARES IDLE BEFORE AGAINST IDLE AFTER, and never idle against the clock. The
-// first draft did the second and three clauses failed over correct code: each earlier clause in this
+// Every clause here compares idle before against idle after, and never idle against the clock. The
+// first draft did the second and three clauses failed over correct code: each earlier clause in
+// this
 // block legitimately resets `lastInputAt`, so `idleMs()` is the time since the LAST of them and not
 // since zero. A before/after pair is also the sharper assertion — it says the record changed
 // nothing, which is the claim — where equality with the clock only says the clock is where the
@@ -374,7 +376,7 @@ function spawnWin(mgr, slot, opts = {}) {
     `idle ${pressed.before} -> ${pressed.after}`);
 }
 
-// THE DESIGN THE `idle-from-any-syscall` CONTROL RESTORES. A blanked saver repaints; if drawing
+// The design the `idle-from-any-syscall` control restores. A blanked saver repaints; if drawing
 // counted, the clock would never reach the timeout again — so the saver that is up comes straight
 // down. Measured as frames-still-blanked over a thousand frames.
 {
@@ -400,7 +402,7 @@ function spawnWin(mgr, slot, opts = {}) {
   is("...so a saver that has blanked is still blanked a thousand frames later", blankedFrames, 1000);
 }
 
-// A STATIONARY CURSOR REPORTED AGAIN, which is what blanking provokes. One still move per frame for
+// A stationary cursor reported again, which is what blanking provokes. One still move per frame for
 // a simulated minute, and the saver must survive every one of them.
 {
   const mgr = freshMgr();
@@ -476,7 +478,8 @@ function spawnWin(mgr, slot, opts = {}) {
     JSON.stringify(posts.map((m) => m.t)));
 }
 
-// ---- the stack ------------------------------------------------------------------------------------
+// ---- the stack
+// ------------------------------------------------------------------------------------
 
 {
   const mgr = freshMgr();
@@ -499,7 +502,7 @@ function spawnWin(mgr, slot, opts = {}) {
   clause("...and the kernel counts having put it back",
     (mgr.stats.pinnedSaver | 0) === pinnedBefore + 1,
     `pinnedSaver ${pinnedBefore} -> ${mgr.stats.pinnedSaver | 0}`);
-  /* GRANTED IS READ OFF THE COUNTERS AND NOT OFF THE WINDOW'S POSITION, and that is the second
+  /* Granted is read off the counters and not off the window's POSITION, and that is the second
    * thing `--control no-raise-pin` taught. Written as "second from the top" this clause ALSO failed
    * under that control — so the control read as wider than its declaration when in fact the clause
    * was measuring the pin a second time under a different name. The raise being granted and the
@@ -519,7 +522,7 @@ function spawnWin(mgr, slot, opts = {}) {
     mgr.report().screensaver, sav.id);
 }
 
-// WITH NO SAVER THE PIN DOES NOTHING, which is what says the clauses above are about the saver and
+// With no saver the pin does nothing, which is what says the clauses above are about the saver and
 // not about raising in general.
 {
   const mgr = freshMgr();
@@ -536,9 +539,10 @@ function spawnWin(mgr, slot, opts = {}) {
     mgr.stack.indexOf(second.id) === 0, JSON.stringify(mgr.stack));
 }
 
-// ---- the geometry ----------------------------------------------------------------------------------
+// ---- the geometry
+// ----------------------------------------------------------------------------------
 
-// `Win.boxForState` IS CALLED ON ITS OWN PROTOTYPE over a hand-built receiver, because the `Win`
+// `Win.boxForState` is called on its own prototype over a hand-built receiver, because the `Win`
 // constructor builds DOM elements and there is no DOM here. It reads exactly four things — `role`,
 // `state`, `workAreaOf` and `surface` — so the expression under test is the shipped one and not a
 // transcription of it. A probe that recomputed the rule locally would pass over a deleted rule.
@@ -546,7 +550,7 @@ function spawnWin(mgr, slot, opts = {}) {
   const SURFACE = { x: 0, y: 0, w: 1280, h: 820 };
   const STRIP = 40;
   const WORK = { x: 0, y: 0, w: 1280, h: 820 - STRIP };
-  /* `workArea` IS THE PROTOTYPE'S TOO AND NOT A STUB, because `boxForState` calls it and it is
+  /* `workArea` is the prototype's TOO AND NOT A STUB, because `boxForState` calls it and it is
    * where the `noWorkArea` geometry control and the positive-extent guard live. Stubbing it would
    * leave this measuring an expression one call shallower than the one that ships. */
   const receiverFor = (role) => ({
@@ -569,9 +573,10 @@ function spawnWin(mgr, slot, opts = {}) {
     "a maximized window grew past the taskbar, which would break M16");
 }
 
-// ---- the picture ------------------------------------------------------------------------------------
+// ---- the picture
+// ------------------------------------------------------------------------------------
 
-// THE BATCH IS PRICED FROM THE EMITTER AND NOT ESTIMATED. The kernel refuses an oversize batch
+// The batch is priced from the emitter and not estimated. The kernel refuses an oversize batch
 // WHOLE, so a count that disagrees with `paintOps` by one op is a window that draws nothing at all
 // rather than most of itself (M37's own finding). The INEQUALITY against DL_MAX_OPS is not the gate
 // — 2,043 ops of margin cannot be crossed by any plausible edit to that file — so what is asserted
@@ -592,7 +597,7 @@ function spawnWin(mgr, slot, opts = {}) {
   for (let f = 0; f < 40; f += 1) saver.step(shapes, W, H);
 
   const ops = saver.paintOps(shapes, 1);
-  /* NO `??` FALLBACK ON THE CONSTANT. An absent `OPS_PER_FRAME` would then be scored against a
+  /* NO `??` Fallback on the constant. An absent `OPS_PER_FRAME` would then be scored against a
    * literal written here, which is a second definition of the thing under test and would pass over
    * a program that stopped publishing it at all. `undefined` fails loudly instead. */
   is("one frame is the number of ops the program says it is", ops.length, saver.OPS_PER_FRAME);
@@ -602,7 +607,7 @@ function spawnWin(mgr, slot, opts = {}) {
   clause("every other op is a line", ops.slice(1).every((o) => o.op === DL_LINE),
     JSON.stringify([...new Set(ops.map((o) => o.op))]));
 
-  // EVERY POLYGON IS CLOSED. Four vertices and four lines, with the fourth running back to the
+  // Every polygon is closed. Four vertices and four lines, with the fourth running back to the
   // first: a loop that stopped at `VERTICES - 1` draws three sides and looks deliberate.
   const lines = ops.slice(1);
   let closed = 0;
@@ -615,7 +620,7 @@ function spawnWin(mgr, slot, opts = {}) {
   }
   is("every trailed polygon is a closed loop", closed, lines.length / 4);
 
-  // THE TRAIL IS COPIES AND NOT ALIASES. Pushing the live array gives TRAIL views of one polygon,
+  // The trail is copies and not aliases. Pushing the live array gives TRAIL views of one polygon,
   // every entry identical — and it still draws, as a single bright quadrilateral.
   const head = shapes[0].trail[shapes[0].trail.length - 1];
   const tail = shapes[0].trail[0];
@@ -623,7 +628,7 @@ function spawnWin(mgr, slot, opts = {}) {
     head[0].x !== tail[0].x || head[0].y !== tail[0].y,
     `head ${JSON.stringify(head[0])} tail ${JSON.stringify(tail[0])}`);
 
-  // NO VERTEX EVER LEAVES THE BOX, over long enough for every corner to meet every wall.
+  // No vertex ever leaves the box, over long enough for every corner to meet every wall.
   let worst = 0;
   for (let f = 0; f < 4000; f += 1) {
     saver.step(shapes, W, H);
@@ -635,7 +640,7 @@ function spawnWin(mgr, slot, opts = {}) {
   }
   is("no corner ever leaves the screen, over four thousand frames", worst <= 0, true);
 
-  // AND A SHRINKING BOX PULLS THEM BACK IN, which is the resize case: the walls move under a vertex
+  // AND A shrinking box pulls them back in, which is the resize case: the walls move under a vertex
   // that was legally inside the old ones.
   saver.step(shapes, 200, 120);
   const outside = shapes.flatMap((sh) => sh.vertices)
@@ -643,7 +648,8 @@ function spawnWin(mgr, slot, opts = {}) {
   is("a box that shrank under them pulls every corner back inside it", outside.length, 0);
 }
 
-// ---- the report ------------------------------------------------------------------------------------
+// ---- the report
+// ------------------------------------------------------------------------------------
 
 loaded.cleanup();
 
@@ -658,7 +664,7 @@ if (!control) {
   process.exit(failed.length ? 1 : 0);
 }
 
-/* A CONTROL RUN IS SCORED AGAINST ITS OWN DECLARATION, both ways. The declared clauses must have
+/* A control run is scored against its own declaration, both ways. The declared clauses must have
  * moved and every other clause must have HELD — a control satisfied by any failure verifies
  * nothing, and one that takes the whole suite down with it proves only that it broke something. */
 const spec = CONTROLS[control];

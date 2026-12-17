@@ -2,7 +2,7 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// IT IS A DAEMON AND NOT A PICTURE, and that is the whole shape of it. xscreensaver is one
+// IT IS A daemon and not A PICTURE, and that is the whole shape of it. xscreensaver is one
 // long-running process that POLLS the server's idle counter and blanks when it crosses a timeout
 // (xscreensaver(1)); X11 publishes that counter because the server is the one place every input
 // event passes through, and MIT-SCREEN-SAVER's `XScreenSaverQueryInfo` is how a client reads it
@@ -11,7 +11,7 @@
 //
 //   * the KERNEL counts idle time and knows nothing about screen savers;
 //   * this program decides WHEN to blank, because a timeout is a reader's preference;
-//   * while it is not blanked it holds NO WINDOW AT ALL -- it costs one small file read a second
+//   * while it is not blanked it holds no window at all -- it costs one small file read a second
 //     and nothing else, and there is nothing on screen to get wrong.
 //
 //   screensaver              wait for X11's own 600 s (xset(1)) and then blank
@@ -19,7 +19,7 @@
 //   screensaver -n           blank at once, which is Windows 7's Preview button
 //   screensaver -c 60000     give up after a minute, so a harness run ends
 //
-// WHAT DISMISSES IT IS `/proc/idle` FALLING AND NOT AN EVENT THIS WINDOW SAW, and the difference
+// what dismisses it is `/proc/idle` falling and not an event this window saw, and the difference
 // matters: a KEY goes to the focused window, which is whatever the reader was last in, so a saver
 // watching only its own queue would be dismissed by a click and never by a keystroke. The window's
 // events are read all the same -- an unread queue grows `staleMs` and the shell captions the
@@ -36,8 +36,8 @@ import {
 const NAME = "screensaver";
 
 /**
- * HOW LONG A DESKTOP WAITS, in milliseconds. X11's own default, which `xset(1)` documents as
- * `s 600` -- ten minutes. CITED AND NOT MEASURED, which is `src/wm/touch.mjs`' rule for the same
+ * How long A desktop waits, in milliseconds. X11's own default, which `xset(1)` documents as
+ * `s 600` -- ten minutes. Cited and not measured, which is `src/wm/touch.mjs`' rule for the same
  * class of number: a figure measured on this machine would be this machine's patience and not a
  * reader's. `-t` is the override and `src/doc/screensaver.txt` leads with it, because ten minutes is
  * a long time to sit still to see whether a feature works.
@@ -52,7 +52,7 @@ const IDLE_POLL_MS = 1000;
 /**
  * The frame interval while blanked, in milliseconds. 20 fps.
  *
- * A SCREEN SAVER IS THE ONE PROGRAM THAT MUST NOT BE SMOOTH. Nobody is watching it -- that is its
+ * A screen saver is the one program that MUST NOT be smooth. Nobody is watching it -- that is its
  * entry condition -- and every frame is a `win_draw` of ~97 ops plus an idle read. 20 fps is enough
  * for a line to read as moving rather than jumping, and `src/bin/doom.mjs` spends 2.37 ms rendering
  * a frame against a 28 ms budget, so this is deliberately slacker than the one program here that
@@ -73,10 +73,10 @@ const TRAIL = 12;
 const SPEED_CSS = 2.6;
 
 /**
- * ONE `DL_CLEAR` PLUS ONE `DL_LINE` PER EDGE OF EVERY TRAILED POLYGON, derived here and asserted
+ * ONE `DL_CLEAR` plus one `DL_LINE` per edge of every trailed polygon, derived here and asserted
  * against the emitter by `bench/m38-screensaver/probe.mjs`.
  *
- * DERIVED AND NOT ESTIMATED, because an estimate that disagrees with the emitter by one row is how a
+ * Derived and not estimated, because an estimate that disagrees with the emitter by one row is how a
  * sibling session shipped a blank window: the kernel refuses an oversize batch WHOLE, so a batch one
  * op over `DL_MAX_OPS` draws nothing at all rather than drawing most of itself. The inequality is
  * not the gate -- 2,043 ops of ceiling cannot be crossed by any plausible edit to this file -- so
@@ -88,7 +88,7 @@ export const OPS_PER_FRAME = 1 + SHAPES * TRAIL * VERTICES;
  * The ink, and it is NOT `PALETTE`'s.
  *
  * `src/bin/doom.mjs` is outside the scheme because its picture is the IWAD's; this is outside it for
- * `DESKTOP_INK`'s reason instead (constraint 448): a role's floor is against what it is DRAWN ON,
+ * `DESKTOP_INK`'s reason instead (constraint 448): a role's floor is against what it is drawn on,
  * and what this is drawn on is black in both schemes -- the saver's own `DL_CLEAR` and the
  * `.is-screensaver` backstop under it, neither of which a scheme moves. A role whose backdrop no
  * scheme changes has the same ink in both, and a near-black Mystify on a black screen is the defect
@@ -113,7 +113,7 @@ function withAlpha(rgba, alpha) {
  * The polygons, as state. `vertices` is the live position of each corner and `trail` the last
  * `TRAIL` snapshots of it, oldest first.
  *
- * A SNAPSHOT IS A COPY AND NOT A REFERENCE, which is the one thing a trail gets wrong: pushing the
+ * A snapshot is A copy and not A REFERENCE, which is the one thing a trail gets wrong: pushing the
  * live array gives `TRAIL` aliases of one polygon, every entry identical, and the picture is a
  * single bright quadrilateral with no trail at all. It still draws, and it draws plausibly.
  */
@@ -125,7 +125,7 @@ function makeShapes(wCss, hCss, rnd) {
       vertices.push({
         x: rnd() * wCss,
         y: rnd() * hCss,
-        /* NEVER ZERO ON EITHER AXIS. A vertex with `dx === 0` slides up and down one column for the
+        /* never zero on either axis. A vertex with `dx === 0` slides up and down one column for the
          * whole session, which is not what Mystify looks like, and `Math.sign(0)` is 0 -- so the
          * sign is drawn from the random number rather than from a subtraction. */
         dx: (rnd() < 0.5 ? -1 : 1) * SPEED_CSS * (0.6 + rnd() * 0.8),
@@ -140,7 +140,7 @@ function makeShapes(wCss, hCss, rnd) {
 /**
  * Advance every vertex one frame and push a snapshot onto each trail.
  *
- * THE REFLECTION CLAMPS AS WELL AS FLIPPING THE SIGN. Flipping alone leaves a vertex that overshot a
+ * The reflection clamps as well as flipping the sign. Flipping alone leaves a vertex that overshot a
  * long way outside the box, and it then takes as many frames to come back as it took to get out --
  * during which the polygon is partly off screen. A resize is how that happens: the box shrinks under
  * a vertex that was legally inside the old one.
@@ -165,7 +165,7 @@ export function step(shapes, wCss, hCss) {
  * One frame, as a display list. EXPORTED so `bench/m38-screensaver/probe.mjs` prices the batch
  * against `OPS_PER_FRAME` without a kernel, a window or a browser.
  *
- * EVERY POLYGON IS CLOSED, so the last edge runs from the final vertex back to the first. A loop
+ * Every polygon is closed, so the last edge runs from the final vertex back to the first. A loop
  * over `i` to `i + 1` that stops at `VERTICES - 1` draws three sides of a quadrilateral, which looks
  * like a deliberate open figure and not like a bug.
  *
@@ -208,7 +208,7 @@ function rngFrom(seed) {
 /**
  * Read `/proc/idle`. `{idleMs, inputs, why}`, with `why` non-empty for anything that went wrong.
  *
- * A REFUSAL IS NEVER TURNED INTO AN IDLE READING. Every failure path here keeps `idleMs: 0`, which
+ * A refusal is never turned into an idle reading. Every failure path here keeps `idleMs: 0`, which
  * means this program does nothing -- a saver that blanked because it could not read the counter
  * would blank a desktop somebody is using. `parseIdleText` holds the same polarity for the same
  * reason (`src/abi.mjs`), so the two halves agree about which direction is safe.
@@ -252,7 +252,7 @@ export function run(env) {
     blankAfterMs: blankAfter, frameMs: FRAME_MS, opsPerFrame: OPS_PER_FRAME,
     blanks: 0, wakes: 0, frames: 0, idleReads: 0, idleRefusals: 0,
     draws: 0, drawRefused: 0, events: 0, clients: 0, surfaces: 0,
-    /* THE LAST READING OF EACH FIELD, declared here rather than assigned into the object later, so
+    /* the last reading of each field, declared here rather than assigned into the object later, so
      * `--only m38`'s labels read the same shape over a run that never blanked as over one that did.
      * An absent key and a zero are different claims (constraints 353, 354) and a harness comparing
      * `account.idleMs` to a bound cannot tell `undefined` from "nobody has touched it". */
@@ -260,8 +260,8 @@ export function run(env) {
     win: 0, fd: -1, why: "",
   };
 
-  /* THE FIRST READ IS A REFUSAL TEST AND NOT A MEASUREMENT. A kernel with no `/proc/idle` at all --
-   * an older build, a `/proc` that failed to mount -- must make this program EXIT SAYING SO rather
+  /* The first read is A refusal test and not A MEASUREMENT. A kernel with no `/proc/idle` at all --
+   * an older build, a `/proc` that failed to mount -- must make this program EXIT saying so rather
    * than loop for ever reading nothing. The counter is also the only thing it can be dismissed by,
    * so a saver that blanked without it would be one nothing could take down. */
   const first = readIdle(env);
@@ -272,7 +272,7 @@ export function run(env) {
     return { exit: 3, ...account, why: first.why };
   }
 
-  /** The live window, or null. `null` IS THE WHOLE OF "not blanked": there is no hidden frame, no
+  /** The live window, or null. `null` is the whole of "not blanked": there is no hidden frame, no
    *  retained surface and no state to get out of step, so the unblanked case cannot be wrong on
    *  screen. It is also what makes a saver that has never fired cost one file read a second. */
   let live = null;
@@ -291,7 +291,7 @@ export function run(env) {
   };
 
   const blank = () => {
-    /* A FULL-SCREEN BOX IS ASKED FOR AND THE ROLE IS WHAT GRANTS IT. The geometry here is a request
+    /* A FULL-screen box is asked for and the role is what grants it. The geometry here is a request
      * the page overrides: `Win.boxForState` answers the whole surface for `WROLE_SCREENSAVER`
      * whatever was asked, so these numbers only have to be large enough not to be refused, and the
      * REAL box arrives as the first `WEV_CLIENT`. A program cannot ask how big the screen is --
@@ -304,7 +304,7 @@ export function run(env) {
     }
     const role = env.win.setRole(made.fd, WROLE_SCREENSAVER);
     if (role < 0) {
-      /* THE WINDOW GOES WITH THE REFUSAL. Without the role this is an ordinary 640x480 frame with a
+      /* the window goes with the refusal. Without the role this is an ordinary 640x480 frame with a
        * caption and a close box, sitting in the middle of the desktop drawing coloured lines -- and
        * -EBUSY is the reachable case: a second `screensaver` was already running. A frame left
        * behind there is worse than no saver, because it looks like one that half worked. */
@@ -331,7 +331,7 @@ export function run(env) {
     account.frames += 1;
     if (rc < 0) {
       account.drawRefused += 1;
-      /* REPORTED ONCE AND THE LOOP GOES ON. A refused batch is one frame nobody saw, and a saver
+      /* Reported once and the loop goes on. A refused batch is one frame nobody saw, and a saver
        * that exited on it would leave a black full-screen window with no process behind it -- the
        * frame outlives the draw, not the other way round. */
       if (account.drawRefused === 1) {
@@ -342,7 +342,7 @@ export function run(env) {
     account.draws += 1;
   };
 
-  /** Drain the window's queue. Returns false if the window is gone. The EVENTS ARE NOT THE
+  /** Drain the window's queue. Returns false if the window is gone. The events are not the
    *  DISMISSAL -- see the header -- but they must be read, or `staleMs` grows and the shell
    *  captions this process Not Responding over a window it is repainting twenty times a second. */
   const drain = () => {
@@ -364,7 +364,7 @@ export function run(env) {
         account.clients += 1;
         const got = std.resurface(env, live.fd, ev);
         if (!got.ok) {
-          /* A REFUSED SURFACE IS THE END OF THIS BLANK AND NOT OF THIS PROGRAM. -ENOMEM is the
+          /* A refused surface is the end of this blank and not of this program. -ENOMEM is the
            * surface budget and -EINVAL a box no window may have; both are permanent for this box,
            * so retrying every frame would spend a syscall a frame to be refused again. The saver
            * comes down, the desktop is back, and the next timeout tries afresh at whatever size the
@@ -378,14 +378,14 @@ export function run(env) {
         live.scale = got.dpr;
         live.wCss = got.wCss;
         live.hCss = got.hCss;
-        /* THE FIGURES SURVIVE A RESIZE and are not rebuilt from it. `makeShapes` runs once, on the
+        /* The figures survive A RESIZE and are not rebuilt from it. `makeShapes` runs once, on the
          * first box; a later `WEV_CLIENT` only moves the walls, and `step` clamps whatever is now
          * outside them. Rebuilding would restart the picture every time the browser window changed
          * by a pixel. */
         if (isFirstBox) live.shapes = makeShapes(got.wCss, got.hCss, rngFrom(seed));
         continue;
       }
-      /* A CLOSE REQUEST IS HONOURED, even though no frame of this window draws an X: `win_close` has
+      /* A close request is honoured, even though no frame of this window draws an X: `win_close` has
        * other routes -- End Process on the frame, a jump list, a shell that is taking the desktop
        * down -- and a saver that ignored one would be a full-screen window refusing to go away. */
       if (ev.type === WEV_CLOSE) {
@@ -415,7 +415,7 @@ export function run(env) {
     const idle = readIdle(env);
     account.idleReads += 1;
     if (idle.why) {
-      /* A COUNTER THAT STOPPED ANSWERING TAKES THE SAVER DOWN. It is the only thing that can
+      /* A counter that stopped answering takes the saver down. It is the only thing that can
        * dismiss one, so a blank held over an unreadable counter is a blank nothing can end. Counted
        * and said once, then the loop keeps trying: `/proc` is regenerated per read, so a transient
        * refusal is a thing that can pass. */
@@ -426,14 +426,14 @@ export function run(env) {
       account.lastInputs = idle.inputs;
       account.idleMs = idle.idleMs;
       if (live) {
-        /* THE COUNT AND NOT THE CLOCK. `inputs` moving means a reader did something SINCE this
+        /* the count and not the clock. `inputs` moving means a reader did something SINCE this
          * blanked, which is exact; `idleMs < blankAfter` is the same claim through a threshold the
          * reading sits near by construction -- the saver came up the moment it was crossed. The
          * clock is still read, because `inputs` alone cannot say how long. */
         if (idle.inputs !== inputsAtBlank) unblank("a reader came back");
       } else if (idle.idleMs >= blankAfter) {
         if (!blank()) {
-          /* A FAILED BLANK IS FATAL AND NOT A RETRY. Both reachable refusals are permanent --
+          /* A failed blank is fatal and not A RETRY. Both reachable refusals are permanent --
            * -EMFILE on the window table, -EBUSY for a second saver -- so a loop would ask once a
            * second for ever and nothing would ever appear. */
           account.why = account.why || "could not blank";
@@ -444,7 +444,7 @@ export function run(env) {
 
     if (live) {
       frame();
-      /* ONE PRIMITIVE FOR THE FRAME DELAY AND THE WAKE. `poll` returns early when the window has
+      /* One primitive for the frame delay and the wake. `poll` returns early when the window has
        * something to say and after `FRAME_MS` when it does not, so a pointer on the saver is read
        * within a frame without a second timer -- and a parked `poll` is an idle park (constraint
        * 46), so a blanked desktop is not a spinning one. */
@@ -457,7 +457,7 @@ export function run(env) {
       }
       if (r.nready > 0 && !drain()) continue;
     } else {
-      /* `clock_nanosleep` AND NOT A `poll` WITH NO FDS, because there is no fd to poll: an unblanked
+      /* `clock_nanosleep` AND NOT A `poll` with no fds, because there is no fd to poll: an unblanked
        * saver holds nothing. It parks in `Atomics.wait` with a finite re-arm, so this process stays
        * killable and costs no CPU between reads (`src/bin/sleep.mjs`, constraint 46). */
       const sr = env.proc.nanosleep(IDLE_POLL_MS * 1000000);

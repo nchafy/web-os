@@ -2044,7 +2044,8 @@ export class WinHost {
       const scaleX = (far.x - at.x) / WHEEL_SCALE_SPAN_PX;
       const scaleY = (far.y - at.y) / WHEEL_SCALE_SPAN_PX;
       // NO BOX, NO CONVERSION, AND IT SAYS SO. `Surface.pointAt` answers null for a canvas with no
-      // measurable rect, which `#dropPointAt` renders as 0,0 for both probes — a window mid-resurface.
+      // measurable rect, which `#dropPointAt` renders as 0,0 for both probes — a window
+      // mid-resurface.
       // Posting a record from it would be a delta of 0 aimed at 0,0, which is a lie about a gesture
       // the reader made. Counted, like `#wirePointer`'s own unmeasurable pointer.
       if (scaleX === 0 && scaleY === 0) { this.stats.unknown += 1; return; }
