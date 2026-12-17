@@ -610,6 +610,47 @@ ls-config`, and `jscpd`.
 
 ---
 
+## Executing this with parallel agents
+
+The dependency graph admits four waves. Nothing inside a wave depends on anything else inside it.
+
+| Wave | Moves | Why they are together |
+| --- | --- | --- |
+| 1 | 1 | Alone, and blocking. Every other move needs the runner. |
+| 2 | 2, 7, 8 | Each needs only Move 1. They touch `scripts/`, the suite, and `bench/` + `www/` — three disjoint trees. |
+| 3 | 3, 5, 6 | Each needs Move 2's tools. They touch `CLAUDE.md`, `src/`, and the Vale pack. |
+| 4 | 4 | Needs Move 3, because the prose shrink depends on where the commands went. |
+
+**One file is contended and it is the whole merge risk.** `.pre-commit-config.yaml` is written by
+Move 1 and appended by Moves 2, 5, 6 and 8. Move 1 therefore creates it with one commented section
+per later move, in move order, and each later agent fills only its own section. Two agents editing
+adjacent lines of a list is the conflict this avoids.
+
+**A move is not a unit of work.** Move 5 is an afternoon plus a week and Move 4 is three days, so
+each splits further: Move 4 by file, since the operations table already names one per row, and Move
+5 by step, since step 1 is a configuration change and step 2 is a refactor of `src/abi.mjs`. A whole
+move handed to one agent serialises that move's internals and makes a single timeout cost all of it.
+
+**Only one full `scripts/check.py` runs at a time, machine-wide.** The lead owns it. A worker
+proving its own change uses `--only <name>`, which gets a fresh browser and survives what a sweep
+does not. A worker wanting a clean machine asks for it and waits. `pkill -f "showup-chrome-"` is a
+shared weapon that reaches another agent's browser, so no worker runs it;
+`bench/m35-touch/probe.py` and `bench/surface-pin/probe.py` hold the machine like a full sweep and
+are the lead's to schedule. `docs/PRACTICES.md` P14 carries why a pattern must never decide whether
+a run is live.
+
+**Three rules no agent may relax**, because each is an incident here rather than a precaution:
+
+1. **A limit may never be raised to make a check pass.** All three recorded failures of the count
+   file were exactly that.
+2. **Every control must be shown to fire.** A control that reports a clean run having reached
+   nothing is the failure species this repository has shipped six distinct times; `CLAUDE.md`
+   §Verification names all six.
+3. **A number reported is a number a command printed.** No hand-kept figure, per
+   `docs/PRACTICES.md` P9.
+
+---
+
 ## Owed: a plan for a health dashboard inside the operating system
 
 **This is a task to produce a plan, not a plan.** Nothing below is scheduled, and no move above
