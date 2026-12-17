@@ -152,7 +152,7 @@ MAN_DEBT = {
     # tables indent continuations to column 21, so rewrapping the glosses changes what
     # `_doc_table_rows` in `scripts/check.py` parses, and that parse is asserted by `check_landing`
     # — a browser check this change cannot run. The rewrap is owed with that check beside it.
-    "src/doc/xray.txt": 81,
+    "src/doc/strace.txt": 81,
 }
 
 
@@ -712,7 +712,7 @@ def _verbatim_mask(text: str) -> bytearray:
     because both sides read as prose.
 
     The parity is file-wide and MUST NOT be per line. A span that wraps is invisible to a per-line
-    mask: `src/bin/xray.mjs:159` opens a backtick quoting the program's own `STEP SEQ PROCESS
+    mask: `src/bin/strace.mjs:159` opens a backtick quoting the program's own `STEP SEQ PROCESS
     OPERATION RESULT us` header and closes it on the line below, so a per-line reader sees two
     unquoted fragments and rewrites the header's capitals in a comment that claims to quote them.
     """

@@ -324,7 +324,7 @@ const MX = [
  ['grp','Concurrency'],
  ['Threads','inv','◑ inverted','no shared memory ACROSS processes and Worker is stripped (53), so a race is inexpressible','race.check','shipped'],
  ['Locks','part','◐ partial','Atomics.compareExchange is a real CAS in-process; CONTENTION needs a second thread, which M6 removed','lock.check','shipped'],
- ['Condition variables, semaphores','part','◐ partial','Atomics.wait/notify IS the futex the syscall channel parks on — read in xray, not built in a program','cv.check','shipped'],
+ ['Condition variables, semaphores','part','◐ partial','Atomics.wait/notify IS the futex the syscall channel parks on — read in strace, not built in a program','cv.check','shipped'],
  ['Concurrency bugs','live','● live','cause the documented f|g deadlock, inspect who holds what while blocked','deadlock.check','shipped'],
  ['Event-based concurrency','live','● live','web-os is the reference implementation, not a degraded case','—','shipped'],
  ['CPU scheduling, MLFQ, lottery','part','◐ partial','dispatch order is readable today; a QUANTUM and a policy comparison need preemption','sched.check','tier2'],

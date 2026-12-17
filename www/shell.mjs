@@ -128,13 +128,13 @@ export const PROGRAMS = Object.freeze({
    * own window rather than inside a terminal — and from a prompt. The row is HERE so a page or a
    * bench can stage it by name, and so the ceiling rule below covers it when one does.
    *
-   * THE CEILING, for `top`'s reason and against `xray`'s own default of 600000: its flag is
+   * THE CEILING, for `top`'s reason and against `strace`'s own default of 600000: its flag is
    * `-c` and it REFUSES a bad value, so a mistyped ceiling is a usage complaint and not a silent
    * ten minutes.
    */
-  xray: {
-    url: "/src/bin/xray.mjs",
-    argv: (ms) => ["xray", "-c", String(ms)],
+  strace: {
+    url: "/src/bin/strace.mjs",
+    argv: (ms) => ["strace", "-c", String(ms)],
   },
   /** The control panel: one page, Appearance, which is a window over `color-scheme`. Staged by a
    *  page that wants to drive the third switch; the shell reaches it from the desktop's own context
@@ -147,8 +147,8 @@ export const PROGRAMS = Object.freeze({
    * The filesystem's own structure: which inode a name reaches, which names reach one inode, which
    * blob holds its bytes, and what the superblock and the journal said at mount.
    *
-   * Not staged, for `xray`'s reason — a third window on a first-run desktop sits on the icon column
-   * — and reachable the same two ways: the Start menu, because `OPENS_OWN_WINDOW` in
+   * Not staged, for `strace`'s reason — a third window on a first-run desktop sits on the icon
+   * column — and reachable the same two ways: the Start menu, because `OPENS_OWN_WINDOW` in
    * `src/bin/desktop.mjs` names it, and a prompt. The row is here so a page or a bench can stage it
    * by name and be covered by the ceiling rule.
    *
@@ -237,7 +237,7 @@ export const DESKTOP_HELP = Object.freeze([
    * names what it is FOR rather than what it is called — and it names the keys that reach the
    * lessons no syscall can select, because those are the pages that say what this OS does not
    * have. */
-  "  run `xray` to watch the syscalls the desktop is making right now, select one, and read the",
+  "  run `strace` to watch the syscalls the desktop is making right now, select one, and read the",
   "  principle it is an instance of — `]` and `[` step the lessons, including the ones about what",
   "  this system does NOT have (no scheduler, no virtual memory, no fork)",
   /* The filesystem, looked at. The lesson is the separation of a name from an inode, so the line
@@ -246,7 +246,7 @@ export const DESKTOP_HELP = Object.freeze([
   "  run `debugfs` to see the filesystem's own structure — one row per inode and the names that",
   "  reach it, the blob each one's bytes live in, and what the journal did with its tail at mount.",
   "  `ln a b` gives a file a second name; the NAMES view shows one inode with both on it",
-  "  type `files /usr`, `top`, `xray`, `debugfs` or `paint` at the prompt for more to open",
+  "  type `files /usr`, `top`, `strace`, `debugfs` or `paint` at the prompt for more to open",
 ]);
 
 /**

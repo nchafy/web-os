@@ -1,4 +1,4 @@
-// M32's measurement, TAKEN BEFORE `src/bin/xray.mjs` WAS WRITTEN.
+// M32's measurement, TAKEN BEFORE `src/bin/strace.mjs` WAS WRITTEN.
 //
 // FIVE QUESTIONS A SYSCALL TRACE VIEWER CAN GET SILENTLY WRONG, and every one of them produces a
 // clean picture of a broken reading rather than an error:
@@ -24,8 +24,8 @@
 // `src/kernel/devfs.mjs`, because the subject is the renderer's own output format: a probe with its
 // own copy of the row layout would measure a format nothing serves (`docs/PRACTICES.md` P9).
 //
-// Run: node bench/m32-xray/probe.mjs
-//      node bench/m32-xray/probe.mjs --control   (the worlds each clause is about; must move its own)
+// Run: node bench/m32-strace/probe.mjs node bench/m32-strace/probe.mjs --control   (the worlds each
+// clause is about; must move its own)
 
 import { TraceRing, TRACE_RECORD_BYTES, TR_ENTER, TR_EXIT } from "../../src/kernel/trace.mjs";
 import { renderTrace, TRACE_RENDER_LIMIT, TRACE_ROW_MAX } from "../../src/kernel/devfs.mjs";
@@ -211,7 +211,7 @@ function atExitEdge(rows) {
 
 /* ── Q3: PAIRING ACROSS THE WRAP ─────────────────────────────────────────────────────────────────
  * The window's oldest rows are exits whose enters are gone. The algorithm under test is the one
- * `src/bin/xray.mjs` will use, stated here FIRST because that is the order this repo measures in:
+ * `src/bin/strace.mjs` will use, stated here FIRST because that is the order this repo measures in:
  * walk oldest-first, an ENTER opens a call, an EXIT closes the open call with its `callid`, and an
  * EXIT with no open enter is an ORPHAN — reported as such and never given a duration.
  *
@@ -420,7 +420,7 @@ function pairCalls(rows, { naive = false } = {}) {
 /* ── THE REAL MODULE, AND THE CORPUS IT READS ────────────────────────────────────────────────────
  *
  * Everything above measured the RING and the RENDERER, which is what the design was derived from
- * and which needed no program to exist. These clauses score `src/bin/xray.mjs` ITSELF — its own
+ * and which needed no program to exist. These clauses score `src/bin/strace.mjs` ITSELF — its own
  * `pairCalls`, not the copy in this file — and audit the lesson files on disk.
  *
  * IT IS IMPORTED THROUGH `bench/m20-verbs/loader.mjs`, which makes `/src/abi.mjs` mean this repo's,
@@ -428,18 +428,18 @@ function pairCalls(rows, { naive = false } = {}) {
  * loader the import throws ERR_MODULE_NOT_FOUND and these clauses are skipped WITH A REASON — an
  * undeclared skip is the harness-honesty defect `CLAUDE.md` §Verification names.
  */
-let XRAY = null;
+let STRACE = null;
 try {
-  ({ XRAY_METRICS: XRAY } = await import("../../src/bin/xray.mjs"));
+  ({ STRACE_METRICS: STRACE } = await import("../../src/bin/strace.mjs"));
 } catch (error) {
-  XRAY = null;
-  console.log(`\nnote: src/bin/xray.mjs not importable here (${error.code || error.message}).`);
+  STRACE = null;
+  console.log(`\nnote: src/bin/strace.mjs not importable here (${error.code || error.message}).`);
   console.log("      Re-run through the loader to score the real module and the corpus:");
   console.log("      node --experimental-loader ./bench/m20-verbs/loader.mjs "
-    + "bench/m32-xray/probe.mjs");
+    + "bench/m32-strace/probe.mjs");
 }
 
-if (XRAY) {
+if (STRACE) {
   /* ── THE HEADER'S FOUR BANDS, AND THE OP BUDGET THEY SHARE ─────────────────────────────────────
    *
    * **THESE CLAUSES EXIST BECAUSE THE INSTRUMENT THAT FOUND THESE DEFECTS WAS A HUMAN WATCHING A
@@ -459,14 +459,14 @@ if (XRAY) {
    * row occupies `y .. y + size`. Reading it as a baseline is how the first repair came out 3 px
    * short. */
   const bandOf = (top, bottom) => ({ top, bottom });
-  const censusBand = bandOf(0, XRAY.CENSUS_H);
-  const timelineBand = bandOf(XRAY.CENSUS_H, XRAY.CENSUS_H + XRAY.TIMELINE_H);
-  const colheadBand = bandOf(XRAY.CENSUS_H + XRAY.TIMELINE_H, XRAY.STEPS_TOP);
+  const censusBand = bandOf(0, STRACE.CENSUS_H);
+  const timelineBand = bandOf(STRACE.CENSUS_H, STRACE.CENSUS_H + STRACE.TIMELINE_H);
+  const colheadBand = bandOf(STRACE.CENSUS_H + STRACE.TIMELINE_H, STRACE.STEPS_TOP);
   const inside = (y, size, band) => y >= band.top && y + size <= band.bottom;
   const rowsOfCensus = [
-    ["the title", XRAY.TITLE_Y, XRAY.TEXT_PX_TITLE],
-    ["the accounting line", XRAY.STATS_Y, XRAY.TEXT_PX - 2],
-    ["the census", XRAY.CENSUS_Y, XRAY.TEXT_PX - 2],
+    ["the title", STRACE.TITLE_Y, STRACE.TEXT_PX_TITLE],
+    ["the accounting line", STRACE.STATS_Y, STRACE.TEXT_PX - 2],
+    ["the census", STRACE.CENSUS_Y, STRACE.TEXT_PX - 2],
   ];
   const strayCensus = rowsOfCensus.filter(([, y, size]) => !inside(y, size, censusBand));
   ok("the census band holds its three rows without leaning into the timeline",
@@ -491,19 +491,19 @@ if (XRAY) {
   ok("and no two of them share a row",
     overlapping.length === 0,
     overlapping.length ? `overlapping: ${overlapping.join("; ")}`
-      : `${rowsOfCensus.length} rows, ${XRAY.CENSUS_LEAD ?? "derived"} apart, none overlapping`);
+      : `${rowsOfCensus.length} rows, ${STRACE.CENSUS_LEAD ?? "derived"} apart, none overlapping`);
 
   ok("the column header sits in its own band and not on the scrub track",
-    inside(XRAY.COLHEAD_Y, XRAY.TEXT_PX - 1, colheadBand),
-    `header ${XRAY.COLHEAD_Y}..${XRAY.COLHEAD_Y + XRAY.TEXT_PX - 1}, `
+    inside(STRACE.COLHEAD_Y, STRACE.TEXT_PX - 1, colheadBand),
+    `header ${STRACE.COLHEAD_Y}..${STRACE.COLHEAD_Y + STRACE.TEXT_PX - 1}, `
       + `its band ${colheadBand.top}..${colheadBand.bottom}, `
       + `the track's band ${timelineBand.top}..${timelineBand.bottom}`);
 
   /* THE PAUSE BUTTON MUST NOT BE REACHABLE BY THE TITLE'S LONGEST CLIP. The title is clipped to 44
    * characters and the box is right-anchored, so the two can only be proved clear of each other by
    * pricing the clip — which is what `MONO_ADVANCE_PER_PX` is for. */
-  const tbox = XRAY.transportBoxFor(XRAY.TABLE_W);
-  const titleWidest = XRAY.PAD + 44 * XRAY.TEXT_PX_TITLE * XRAY.MONO_ADVANCE_PER_PX;
+  const tbox = STRACE.transportBoxFor(STRACE.TABLE_W);
+  const titleWidest = STRACE.PAD + 44 * STRACE.TEXT_PX_TITLE * STRACE.MONO_ADVANCE_PER_PX;
   ok("the pause button is clear of the title at its longest clip",
     tbox.x > titleWidest && tbox.y >= 0
       && tbox.y + tbox.h <= censusBand.bottom,
@@ -512,15 +512,15 @@ if (XRAY) {
 
   /* ONE PAINT MUST FIT ONE BATCH, WHICH IS WHAT THE BLANK STEP LIST WAS. The tick layers were drawn
    * one op per RECORD, so a full history asked for about ten batches and everything pushed after
-   * them was lost — `src/bin/xray.mjs:271`'s own comment predicted precisely that ("a list over the
-   * limit does not scroll, it goes BLANK") while the layers sat outside the budget it describes.
-   * They are inside `CHROME_OPS` now, and this is the arithmetic that says so. */
-  const worstPaint = XRAY.CHROME_OPS + XRAY.ROWS_CAP * XRAY.OPS_PER_ROW;
+   * them was lost — `src/bin/strace.mjs:271`'s own comment predicted precisely that ("a list over
+   * the limit does not scroll, it goes BLANK") while the layers sat outside the budget it
+   * describes. They are inside `CHROME_OPS` now, and this is the arithmetic that says so. */
+  const worstPaint = STRACE.CHROME_OPS + STRACE.ROWS_CAP * STRACE.OPS_PER_ROW;
   ok("one paint fits one batch, with the timeline's tick layers counted in",
-    XRAY.CHROME_OPS >= XRAY.TICK_LAYERS * XRAY.TICK_OPS_MAX
-      && worstPaint <= DL_MAX_OPS && XRAY.ROWS_CAP > XRAY.ROWS_WANTED,
-    `chrome ${XRAY.CHROME_OPS} of which ${XRAY.TICK_LAYERS * XRAY.TICK_OPS_MAX} is ticks, `
-      + `${XRAY.ROWS_CAP} rows at ${XRAY.OPS_PER_ROW} ops = ${worstPaint} of ${DL_MAX_OPS}`);
+    STRACE.CHROME_OPS >= STRACE.TICK_LAYERS * STRACE.TICK_OPS_MAX
+      && worstPaint <= DL_MAX_OPS && STRACE.ROWS_CAP > STRACE.ROWS_WANTED,
+    `chrome ${STRACE.CHROME_OPS} of which ${STRACE.TICK_LAYERS * STRACE.TICK_OPS_MAX} is ticks, `
+      + `${STRACE.ROWS_CAP} rows at ${STRACE.OPS_PER_ROW} ops = ${worstPaint} of ${DL_MAX_OPS}`);
 
   /* THE SHIPPED PAIRING MUST AGREE WITH THE ONE MEASURED ABOVE. Two implementations of one rule is
    * what this clause exists to refuse: if they ever disagree, the probe's conclusions stop being
@@ -528,18 +528,18 @@ if (XRAY) {
   const { ring } = fixture({ calls: 400 });
   const text = renderTrace(ring, { limit: TRACE_RENDER_LIMIT });
   const mineRows = atExitEdge(parseRendered(text).rows);
-  const theirs = XRAY.pairCalls(atExitEdge(XRAY.parseTrace(text).rows));
+  const theirs = STRACE.pairCalls(atExitEdge(STRACE.parseTrace(text).rows));
   const ours = pairCalls(mineRows);
 
   ok("the SHIPPED `parseTrace` reads the served text the same way this probe does",
-    XRAY.parseTrace(text).rows.length === parseRendered(text).rows.length,
-    `${XRAY.parseTrace(text).rows.length} rows both ways`);
+    STRACE.parseTrace(text).rows.length === parseRendered(text).rows.length,
+    `${STRACE.parseTrace(text).rows.length} rows both ways`);
 
   /* THE SHIPPED PAIRING NOW ANSWERS `tookAt` — A DURATION PER RECORD, ALIGNED BY INDEX — because
-   * the window's unit became a RECORD and not a call (see `src/bin/xray.mjs`' header). The RULE is
-   * unchanged and is what this scores: an exit whose enter was lost gets NO figure. */
+   * the window's unit became a RECORD and not a call (see `src/bin/strace.mjs`' header). The RULE
+   * is unchanged and is what this scores: an exit whose enter was lost gets NO figure. */
   const theirOrphans = theirs.tookAt.filter((v, i) => {
-    const r = atExitEdge(XRAY.parseTrace(text).rows)[i];
+    const r = atExitEdge(STRACE.parseTrace(text).rows)[i];
     return r && r.kind === "exit" && v === null;
   }).length;
   ok("the SHIPPED pairing agrees with the measured rule on orphans",
@@ -549,7 +549,7 @@ if (XRAY) {
 
   ok("every EXIT the shipped pairing could account for carries a POSITIVE duration",
     (() => {
-      const rows = atExitEdge(XRAY.parseTrace(text).rows);
+      const rows = atExitEdge(STRACE.parseTrace(text).rows);
       const dated = theirs.tookAt.filter((v, i) => rows[i] && rows[i].kind === "exit"
         && v !== null);
       return dated.length > 0 && dated.every((v) => v > 0);
@@ -558,7 +558,7 @@ if (XRAY) {
 
   ok("THE SHIPPED NAIVE WORLD INVENTS THE 0 us FIGURE, so `--naive-pairing` is that defect",
     (() => {
-      const n = XRAY.pairCalls(atExitEdge(XRAY.parseTrace(text).rows), { naive: true });
+      const n = STRACE.pairCalls(atExitEdge(STRACE.parseTrace(text).rows), { naive: true });
       return n.orphansDated > 0
         && n.tookAt.filter((v, i) => v === 0).length === n.orphansDated;
     })(),
@@ -575,9 +575,9 @@ if (XRAY) {
       { seq: 1, pid: 3, nr: 45, name: "poll", kind: "enter", r0: 5, extra: 0, t: 1.1 },
       { seq: 2, pid: 2, nr: 17, name: "read", kind: "exit", r0: 64, extra: 0, t: 1.2 },
     ];
-    const at0 = XRAY.stateAt(rows, 0);
-    const at1 = XRAY.stateAt(rows, 1);
-    const at2 = XRAY.stateAt(rows, 2);
+    const at0 = STRACE.stateAt(rows, 0);
+    const at1 = STRACE.stateAt(rows, 1);
+    const at2 = STRACE.stateAt(rows, 2);
     ok("`stateAt` reports a process INSIDE the call it entered, with the step it entered at",
       at0.get(2).inside === "read" && at0.get(2).sinceStep === 0 && at0.size === 1,
       `at step 1: pid 2 inside read since step 1, and it is the only process the trace has seen`);
@@ -603,21 +603,21 @@ if (XRAY) {
     const enterOpen = { seq: 1, pid: 2, nr: 3, name: "open", kind: "enter", r0: 99999, extra: 0, t: 1 };
     const failOpen = { seq: 2, pid: 2, nr: 3, name: "open", kind: "exit", r0: -69, extra: 0, t: 1 };
     const okRead = { seq: 3, pid: 2, nr: 17, name: "read", kind: "exit", r0: 64, extra: 0, t: 1 };
-    const a = XRAY.sentenceFor(enterRead, null);
-    const b = XRAY.sentenceFor(enterOpen, null);
-    const c = XRAY.sentenceFor(failOpen, 10);
-    const d = XRAY.sentenceFor(okRead, 14);
+    const a = STRACE.sentenceFor(enterRead, null);
+    const b = STRACE.sentenceFor(enterOpen, null);
+    const c = STRACE.sentenceFor(failOpen, 10);
+    const d = STRACE.sentenceFor(okRead, 14);
     ok("a step NAMES its first argument where the ABI's own convention is known",
-      a.what === "calls read(fd 7)" && XRAY.ARG0_IS.read === "fd",
+      a.what === "calls read(fd 7)" && STRACE.ARG0_IS.read === "fd",
       `read's enter reads: ${a.what}`);
     ok("and SAYS NOTHING about it where it is a pointer, rather than printing a number",
-      b.what === "calls open" && XRAY.ARG0_IS.open === undefined,
+      b.what === "calls open" && STRACE.ARG0_IS.open === undefined,
       `open's enter reads ${b.what} — the 99999 is a shared-buffer offset and is withheld`);
     ok("a refusal is drawn BY NAME out of the ABI's own errno table",
       c.result === "EROFS" && c.failed === true,
       `-69 reads ${c.result}, and the numbers here are WASI preview1's and not Linux's`);
     ok("a measured duration is a figure and an unmeasured one is the unknown mark",
-      d.took === "14.0" && a.took === XRAY.UNKNOWN_CELL && a.entering === true,
+      d.took === "14.0" && a.took === STRACE.UNKNOWN_CELL && a.entering === true,
       `an exit reads ${d.took} us; an enter has no duration yet and reads ${a.took}`);
   }
 
@@ -629,7 +629,7 @@ if (XRAY) {
   const manifest = fs.readFileSync("src/kernel/providerfs.mjs", "utf8");
 
   const parsedLessons = files.map((f) => ({
-    f, ...XRAY.parseKeyed(fs.readFileSync(path.join(LESSON_DIR, f), "utf8")),
+    f, ...STRACE.parseKeyed(fs.readFileSync(path.join(LESSON_DIR, f), "utf8")),
   }));
 
   ok("every lesson carries a subject, a verdict and an honesty category",
@@ -637,8 +637,8 @@ if (XRAY) {
     `${parsedLessons.length} lesson file(s), all three fields present in each`);
 
   ok("every verdict and honesty value is one the program accepts",
-    parsedLessons.every((l) => XRAY.VERDICTS[l.head.verdict])
-      && parsedLessons.every((l) => XRAY.HONESTIES.includes(l.head.honesty)),
+    parsedLessons.every((l) => STRACE.VERDICTS[l.head.verdict])
+      && parsedLessons.every((l) => STRACE.HONESTIES.includes(l.head.honesty)),
     `verdicts used: ${[...new Set(parsedLessons.map((l) => l.head.verdict))].sort().join(",")}; `
     + `honesty: ${[...new Set(parsedLessons.map((l) => l.head.honesty))].sort().join(",")}`);
 
@@ -731,7 +731,7 @@ if (XRAY) {
   /* THE PROSE MUST FIT THE PANE'S WRAP WITHOUT A WORD BEING BROKEN, which is a readability claim
    * the program cannot make for itself: `wrap` breaks an over-long word rather than overrunning,
    * so a 90-character unbroken token would be split mid-word with nothing refused anywhere. */
-  const cols = XRAY.monoFit(XRAY.TABLE_W - XRAY.PAD * 2, XRAY.TEXT_PX - 2);
+  const cols = STRACE.monoFit(STRACE.TABLE_W - STRACE.PAD * 2, STRACE.TEXT_PX - 2);
   const overlong = [];
   for (const l of parsedLessons) {
     for (const word of l.body.split(/\s+/)) {
@@ -813,7 +813,7 @@ for (const c of clauses) {
  * 18 of 42. The declaration was right and the LAST LINE was the one doing the lying. A footnote a
  * reader has to scroll back for is not a disclosure. */
 console.log(`\n${passed} of ${clauses.length} clauses`
-  + (XRAY ? "" : " — src/bin/xray.mjs and the lesson corpus NOT SCORED, no loader"));
+  + (STRACE ? "" : " — src/bin/strace.mjs and the lesson corpus NOT SCORED, no loader"));
 
 if (CONTROL) {
   /* THE CONTROL IS AIMED AT THE ONE CLAUSE THAT IS ABOUT AN ALGORITHM rather than about a format:

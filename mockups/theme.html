@@ -149,7 +149,7 @@
 
   <div class="note">
     <b>What a reader sees now.</b> Light frame, light taskbar, light terminal — and
-    <code>files</code>, <code>editor</code>, <code>top</code> and <code>xray</code> paint
+    <code>files</code>, <code>editor</code>, <code>top</code> and <code>strace</code> paint
     <code>PAPER = 0x12161cff</code>, <code>0x10151bff</code>, <code>0x0e1217ff</code>. The mismatch
     is the bug this change closes; the dark scheme is what makes it a choice rather than a
     correction.
@@ -218,7 +218,7 @@
   <div class="note">
     <b>Four programs, four papers, and the ladder is deliberate.</b>
     <code>editor</code> 0x12161c, <code>files</code> 0x12161c, <code>top</code> 0x10151b,
-    <code>xray</code> 0x0e1217 — denser views sit on deeper paper. The light column keeps the
+    <code>strace</code> 0x0e1217 — denser views sit on deeper paper. The light column keeps the
     ladder and inverts its direction: a denser view gets a <em>tinted</em> paper, not a whiter one,
     because four near-whites are one white.
   </div>
@@ -484,7 +484,7 @@ const ROLES = [
   { floor:null, role:"paper — editor, files", on:"self", dark:"#12161c", lite:"#fbfdff",
     src:"editor.mjs PAPER, files.mjs PAPER" },
   { floor:null, role:"paper — top", on:"self", dark:"#10151b", lite:"#f7fafd", src:"top.mjs PAPER" },
-  { floor:null, role:"paper — xray", on:"self", dark:"#0e1217", lite:"#f1f5fa", src:"xray.mjs PAPER" },
+  { floor:null, role:"paper — strace", on:"self", dark:"#0e1217", lite:"#f1f5fa", src:"strace.mjs PAPER" },
   { floor:4.5, role:"ink", on:"paper — editor, files", dark:"#e8edf4", lite:"#10212f",
     src:"all four INK; the light value is aero.mjs .window-body color" },
   /* THE WALLPAPER IS NOT A ROLE AND IT IS HERE AS A SURFACE, because the thing drawn on it is.

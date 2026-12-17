@@ -147,7 +147,7 @@ const SKEL_LINKS = Object.freeze([
  * quietly dropping the element it could not read.
  */
 const OPENS_OWN_WINDOW = new Set([
-  "term", "winopen", "files", "imgview", "paint", "editor", "top", "xray",
+  "term", "winopen", "files", "imgview", "paint", "editor", "top", "strace",
   "doom", "syscount", "debugfs", "wchan", "arena", CONTROL_PROG, NAME,
 ]);
 

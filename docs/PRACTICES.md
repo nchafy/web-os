@@ -459,7 +459,7 @@ M32's `--negative naive-pairing` had stopped failing altogether. Widening `TRACE
 256 to 693 removed the orphan exit the control needed, so the clause it moves became true for a
 reason other than the one it names — and the run reported *it HELD under this control* rather than
 going red. Nothing had provoked anything, and the assertion was satisfied by the absence. The fix is
-the other half: a declared flag that makes the subject exist on demand, `xray --window N`, plus
+the other half: a declared flag that makes the subject exist on demand, `strace --window N`, plus
 `theReadingWasNarrowedOnPurpose`, a clause that refuses to let the flag quietly do nothing.
 
 So the three directions are distinct and no single-clause rule reaches all of them: a control that
@@ -553,9 +553,9 @@ deleted from `CLAUDE.md` outright, taking the table from 86 rows to 85 — the p
 `READ_CONCURRENCY`, `READ_ATTEMPTS`, `RETRY_BASE_MS`, `readRetrying` and `PROBE.UNREACHABLE`, with
 constraints 350 and 357; both `bench/m3-provider` invocations from §Running it; the `--negative
 no-census` and `--negative naive-pairing` commands, one of them D7's own control; the P14 paragraph
-above with its `$3` test and its 86-driver figure; the `xray.mjs` entry in the file map; and **M32's
-entire status row**. Every one of them had entered `main` *after* the branch point, so the original
-base could not see their absence — there was nothing there to go missing from.
+above with its `$3` test and its 86-driver figure; the `strace.mjs` entry in the file map; and
+**M32's entire status row**. Every one of them had entered `main` *after* the branch point, so the
+original base could not see their absence — there was nothing there to go missing from.
 
 **The first external audit also under-reported, for a different reason, and that is the second
 instance.** It ran against the merge-base and found two of the six, because it read its own `MOVED`
@@ -623,9 +623,9 @@ lowercasing `OPFS`. Two were in `MILESTONES.md`, which quoted two verdicts the x
 > control {name}: BROKEN DECLARATION
 > PROVED NOTHING
 
-`bench/m32-xray/drive.py` prints the first and both rigs print the second, so lowercasing them left
-the document quoting output no reader could see and no `grep` over the probes could find. That is
-constraint 380's own subject, committed in the week 380 was written, by a reader who had read it.
+`bench/m32-strace/drive.py` prints the first and both rigs print the second, so lowercasing them
+left the document quoting output no reader could see and no `grep` over the probes could find. That
+is constraint 380's own subject, committed in the week 380 was written, by a reader who had read it.
 **The sweep is the finding and not the five lines** — the one reader most primed for the rule still
 broke it, which is the strongest evidence available that it is not obvious. 380's first clause says
 a string a *program* draws; a document quoting a program's output is the same interface read from

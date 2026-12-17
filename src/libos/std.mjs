@@ -452,7 +452,7 @@ export function docPathFor(name) {
 }
 
 /**
- * WHERE THE TEACHING CORPUS IS — one file per subject, read by `src/bin/xray.mjs` (M32).
+ * WHERE THE TEACHING CORPUS IS — one file per subject, read by `src/bin/strace.mjs` (M32).
  *
  * **A TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `doc/`, AND THE REASON IS A CHECKED CONTRACT RATHER
  * THAN TASTE.** `/usr/doc` means "one program's help file, named after the program, carrying a
@@ -465,7 +465,7 @@ export function docPathFor(name) {
  *
  * `DOC_EXT` IS REUSED AND NOT RESPELLED, because the consequence is the same one it was chosen for:
  * a `.txt` lesson opens in `editor` on a double-click (`openerForPath`) and `cat`s at a prompt, so
- * the corpus is reachable without `xray` at all. Read-only like the rest of the base, so an
+ * the corpus is reachable without `strace` at all. Read-only like the rest of the base, so an
  * editor's save is refused EROFS rather than quietly rewriting a lesson.
  */
 export const LESSON_DIR = "/usr/lessons";

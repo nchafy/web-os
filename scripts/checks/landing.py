@@ -324,7 +324,7 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
     this replaced required every installed page's program to call `std.docPathFor` in its own
     source, which was right while nothing could FIND a page — a program had to advertise its own.
     With 38 pages that requirement is a line added to 33 programs to satisfy a check rather than a
-    reader. The five programs that still print their path (`editor`, `files`, `man`, `top`, `xray`)
+    reader. The five programs that still print their path (`editor`, `files`, `man`, `top`, `strace`)
     keep doing so as a courtesy; nothing here asserts it.
 
     REFUSES rather than shrinking, for `_landing_shortcuts`' reason: a doc row whose file cannot be

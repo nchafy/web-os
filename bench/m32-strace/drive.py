@@ -5,17 +5,17 @@
 are the subject; this script is the driver and the scorer, plus the GESTURE pass the page
 deliberately asks for none of.
 
-WHY A DRIVER AND NOT ONLY THE NODE PROBE. `bench/m32-xray/probe.mjs` measures the ring, the
+WHY A DRIVER AND NOT ONLY THE NODE PROBE. `bench/m32-strace/probe.mjs` measures the ring, the
 renderer and the pairing under plain node — the arithmetic. It cannot say whether a process opens a
 window, whether the renderer draws the census, or whether a key reaches the program. Those need a
 kernel in a Worker, a surface on a canvas and real input, which is this file.
 
-    python3 bench/m32-xray/drive.py                    the four proofs
-    python3 bench/m32-xray/drive.py --gestures         ...and the keys, on a live window
-    python3 bench/m32-xray/drive.py --control no-census  D7's world: the census stops reporting
+    python3 bench/m32-strace/drive.py                    the four proofs
+    python3 bench/m32-strace/drive.py --gestures         ...and the keys, on a live window
+    python3 bench/m32-strace/drive.py --control no-census  D7's world: the census stops reporting
                                                        what it lost. MUST move exactly two clauses
-    python3 bench/m32-xray/drive.py --control naive     an orphan dated from the window's start
-    python3 bench/m32-xray/drive.py --prove-failure     every control in turn; exit 0 when each
+    python3 bench/m32-strace/drive.py --control naive     an orphan dated from the window's start
+    python3 bench/m32-strace/drive.py --prove-failure     every control in turn; exit 0 when each
                                                        moved its declared set
 
 EXIT CODES follow `scripts/check.py`'s convention: 0 ok, 1 a clause failed, 3 the page never
@@ -110,8 +110,8 @@ _OVERLAP_PATCH = """        x: px(PAD), y: px(bottomTop + LESSON_LEAD + 3), size
 
 
 def overlap_override():
-    """The pre-fix layout, as the bytes `src/bin/xray.mjs` is served as."""
-    rel = "src/bin/xray.mjs"
+    """The pre-fix layout, as the bytes `src/bin/strace.mjs` is served as."""
+    rel = "src/bin/strace.mjs"
     text = (REPO / rel).read_text()
     if text.count(_OVERLAP_ANCHOR) != 1:
         raise SystemExit(
@@ -196,13 +196,13 @@ LAYOUT_READ = """(() => {
   const host = (globalThis.M32 || {}).host;
   if (!host) return { error: 'no host published' };
   for (const e of host.frames.values()) {
-    if (e && e.win && e.win.titleText === 'X-ray') {
+    if (e && e.win && e.win.titleText === 'strace') {
       if (!e.surface || !Array.isArray(e.surface.runs)) return { error: 'no surface' };
       return {
         runs: e.surface.runs.map((r) => ({
           x: r.x, y: r.y, size: r.size, flags: r.flags, text: String(r.text),
           /* THE CLIP IN FORCE FOR THAT RUN, or null. Carried because x/y alone cannot say
-           * whether a run reached the canvas, and `src/bin/xray.mjs` draws one row MORE than
+           * whether a run reached the canvas, and `src/bin/strace.mjs` draws one row MORE than
            * fits on purpose so a partial row is cut rather than left as a gap. */
           clip: r.clip ? { x: r.clip.x, y: r.clip.y, w: r.clip.w, h: r.clip.h } : null,
           hasClipField: Object.prototype.hasOwnProperty.call(r, 'clip'),
@@ -211,7 +211,7 @@ LAYOUT_READ = """(() => {
       };
     }
   }
-  return { error: 'no X-ray window' };
+  return { error: 'no strace window' };
 })()"""
 
 
@@ -258,7 +258,7 @@ def layout(page, port):
         M26.settle(page, 2500)
         got = page.evaluate(LAYOUT_READ) or {}
         if got.get("error"):
-            print(f"FATAL could not read the {label} X-ray surface:", got["error"])
+            print(f"FATAL could not read the {label} strace surface:", got["error"])
             return {}
         views.append((label, got))
 
@@ -285,9 +285,9 @@ def layout(page, port):
 
         **A PUSHED RUN IS NOT A VISIBLE RUN, AND THIS PASS REPORTED THREE THAT WERE NOT.**
         Measured on the learn view before this existed: `'121'` x=[64,104], `'881'` x=[176,216]
-        and `'xray.mjs(4)'` x=[236,382] were all flagged as overlapping the anatomy line
+        and `'strace.mjs(4)'` x=[236,382] were all flagged as overlapping the anatomy line
         `'/proc/4/fd  4 entries: 0 1 2 3'` at y=726. Every one of the three is a step row drawn
-        INSIDE the clip `src/bin/xray.mjs` sets at `[0, STEPS_TOP, listRight, maxRows * ROW_H]`,
+        INSIDE the clip `src/bin/strace.mjs` sets at `[0, STEPS_TOP, listRight, maxRows * ROW_H]`,
         and all three are past its bottom edge: the program paints `maxRows + 1` rows on purpose
         so the list is cut at the viewport instead of ending in a gap. None of them reached the
         canvas. The report was a defect in the pass and the clip is what tells them apart.
@@ -409,7 +409,7 @@ def gestures(page, port):
       const host = (globalThis.M32 || {}).host;
       if (!host) return { error: 'no host published' };
       for (const e of host.frames.values()) {
-        if (e && e.win && e.win.titleText === 'X-ray') {
+        if (e && e.win && e.win.titleText === 'strace') {
           if (!e.surface || !Array.isArray(e.surface.runs)) return { error: 'no surface' };
           const el = e.surface.el;
           const r = el.getBoundingClientRect();
@@ -424,12 +424,12 @@ def gestures(page, port):
           };
         }
       }
-      return { error: 'no X-ray window' };
+      return { error: 'no strace window' };
     })()"""
 
     first = page.evaluate(read) or {}
     if first.get("error"):
-        print("FATAL could not read the X-ray surface:", first["error"])
+        print("FATAL could not read the strace surface:", first["error"])
         return {}
 
     def joined(x):
@@ -498,13 +498,12 @@ def gestures(page, port):
 
     # **THE DRILL-DOWN MUST STILL DRAW ROWS**, which is the clause the blank step list needed and
     # nobody had. Entering a process was asserted on the drawn TITLE alone, so a body with nothing
-    # in it passed: measured on a real desktop at a full history, the title read
-    # `xray(7) — step 1 of 20000` over an empty list, because the timeline's tick layers were drawn
-    # one op per record and everything pushed after them was past `DL_MAX_OPS`. A title is chrome
-    # and chrome is what survived; the rows are the thing a reader came for.
-    # READ THE SNAPSHOT'S COUNT FIRST, AND NOT `first`'s. The history grows while this pass runs, so
-    # comparing the drill-down against the count read at the top of the function would fail for the
-    # one reason that is not a defect.
+    # in it passed: measured on a real desktop at a full history, the title read `strace(7) — step 1
+    # of 20000` over an empty list, because the timeline's tick layers were drawn one op per record
+    # and everything pushed after them was past `DL_MAX_OPS`. A title is chrome and chrome is what
+    # survived; the rows are the thing a reader came for. READ THE SNAPSHOT'S COUNT FIRST, AND NOT
+    # `first`'s. The history grows while this pass runs, so comparing the drill-down against the
+    # count read at the top of the function would fail for the one reason that is not a defect.
     before_drill = page.evaluate(read) or {}
     page.press("Enter")
     M26.settle(page, 500)
@@ -738,7 +737,7 @@ def main(argv=None):
                     # thing that can say the world was unavailable.
                     print(f"control {name}: UNMEASURABLE here — the window carried no orphan "
                           f"(orphanExits 0), so there was nothing to misdate. "
-                          f"bench/m32-xray/probe.mjs produces that world deterministically.")
+                          f"bench/m32-strace/probe.mjs produces that world deterministically.")
                     for note in st.get("notes") or []:
                         print(f"  page note: {note}")
                     continue

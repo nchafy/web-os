@@ -8,7 +8,7 @@ Scoped as **option D** in `../PLAN.md`.
 > ## AMENDMENT — M32 SHIPPED THIS ARM AS A PROCESS, NOT AS PAGES
 >
 > §7 below specifies a **page template** and §9 budgets 14 days for 35 **pages**. The first slice of
-> this arm shipped instead as `/usr/bin/xray`, a program, and the reason is **§1's own second
+> this arm shipped instead as `/usr/bin/strace`, a program, and the reason is **§1's own second
 > consequence turned on §7**:
 >
 > > "The views prove the boundary. Every view is an ordinary userland process using the same
@@ -18,7 +18,7 @@ Scoped as **option D** in `../PLAN.md`.
 > **A page cannot be evidence for that sentence.** A page runs in the window agent beside the
 > kernel's Worker, holds every window's frame already, and can be handed any structure the host
 > chooses — so a page reading the process table proves nothing about what a *process* may reach.
-> `xray` reads `/dev/trace` and `/proc` with `open`, `read` and `close`, which is what `cat` does,
+> `strace` reads `/dev/trace` and `/proc` with `open`, `read` and `close`, which is what `cat` does,
 > and `check_m32`'s PROOF 4 is that claim as six clauses.
 >
 > **What is kept, exactly.** §2's three honesty categories and §7's six sections are both
@@ -33,13 +33,13 @@ Scoped as **option D** in `../PLAN.md`.
 > `../MILESTONES.md` §M32 carries that as owed, along with the absence of a Firefox gate.
 >
 > **§9's "`top`, `strace` as real programs — 2 d — into M5" is the line this delivers**, late and
-> larger: `src/bin/top.mjs` is the `top` half (M15) and `src/bin/xray.mjs` is the `strace` half
+> larger: `src/bin/top.mjs` is the `top` half (M15) and `src/bin/strace.mjs` is the `strace` half
 > plus the lessons. The `/dev/trace` ring folded into M3 as §9 prescribed and has been there since.
 >
 > **Three of §3's figures were re-measured against the renderer rather than the ring**, and one of
 > them corrects a claim this document implies. The ring affords tracing at 4 ns/record, as §3 says;
 > what §3 does not say is that *reading* it is a 256-record window out of 524,288 — 0.049% — and
-> that the reader's own calls land in the window it reads (measured: 93 of 130). `bench/m32-xray/`
+> that the reader's own calls land in the window it reads (measured: 93 of 130). `bench/m32-strace/`
 > carries both. D7's scrubber is therefore still owed: this is the window, not the scrubber.
 
 ---
@@ -208,9 +208,9 @@ every local check, be absent from the product, and be unreachable by the reader 
 | Part | Where it lives | Address |
 | --- | --- | --- |
 | 1, 2, 5 — prose, verdict, on real hardware | a file in the read-only base | `/usr/lessons/<stem>.txt` — `std.LESSON_DIR`, reached only through `std.lessonPathFor` |
-| 3 — the drill-down | **a program in `/usr/bin`** reading `/dev/trace` and `/proc` with `open`/`read`/`close`, holding no privilege | `src/bin/xray.mjs`, and `src/bin/top.mjs` for the live view |
+| 3 — the drill-down | **a program in `/usr/bin`** reading `/dev/trace` and `/proc` with `open`/`read`/`close`, holding no privilege | `src/bin/strace.mjs`, and `src/bin/top.mjs` for the live view |
 | 4 — try it | commands at a real prompt, which is where a reader already is | `term` |
-| 6 — the check | a registered check with its negative control | `check_m32`, `bench/m32-xray/` |
+| 6 — the check | a registered check with its negative control | `check_m32`, `bench/m32-strace/` |
 
 **`/usr/lessons` and NOT `/usr/share/lessons`**, which is D44's rule and is measured: a new row
 under `share/` shifts that directory's listing, and `www/m10.html` drags a file out of it by NAME
@@ -219,7 +219,7 @@ top-level directory, beside `doc/` and `icons/`.
 
 **A lesson file's head is validated and a bad one is skipped and COUNTED.** `subject`, `verdict` and
 `honesty` are required — the last two being §7's axis and §2's, which is the pairing §2 forbids
-collapsing — and `calls:` names the syscalls the lesson covers, **so `xray` holds no syscall table
+collapsing — and `calls:` names the syscalls the lesson covers, **so `strace` holds no syscall table
 at all**: the stream's annotation map is derived from the corpus, a name the ABI does not know is
 counted as bad, and `lessons.bad` makes a half-installed corpus visible rather than silent.
 
@@ -239,7 +239,7 @@ and `Atomics` survive the realm lockdown — they are not in `TARGETS` — so a 
 real. `Worker` does NOT survive it (53), and no syscall passes a SAB between processes, so there is
 no second party: "build a spinlock, show contention" was not reachable from userland and never will
 be without reverting M6. The primitives are real and the SYSTEM runs on them; a reader observes
-them through `xray` rather than building a two-party lock. §12 carries it.
+them through `strace` rather than building a two-party lock. §12 carries it.
 
 **These figures are DERIVED from the matrix and MUST NOT be hand-kept here.** The five that were —
 22 live, 8 partial, 2 inverted, 3 absent, 35 pages — had three wrong, because they were a prose copy
@@ -301,7 +301,7 @@ Three topics absent from the original list:
 **Spine additions: 3 d. Option D standalone: 54 d. Total: 57 d.**
 
 **Two of those rows are spent and the figures above are the estimate, not the bill.** The
-`/dev/trace` ring landed in M3; `top` and the scrubber landed in **M32** as `top` and `xray`,
+`/dev/trace` ring landed in M3; `top` and the scrubber landed in **M32** as `top` and `strace`,
 with 12 lessons, in 1.5 d — against the 2 d estimated for the programs alone and the 6 d D7
 estimated for a page harness that is not being built. What is left of "the layer itself" is
 **subjects**, not machinery: §12 names the eight the shipped corpus does not reach and why its own
@@ -318,14 +318,14 @@ channel is proven yields an excellent RISC-V machine and no operating system.
 
 Both folds were taken. `/dev/trace` landed in M3 — `src/kernel/trace.mjs`, a 32-byte record, a
 16 MiB floor, a dropped-record counter — and the reader landed in M32 rather than M5, as `top` and
-`xray`.
+`strace`.
 
 **The lessons and the machine are two sequences, and only the machine's is risk-first.** The
 lessons' order is coverage-first, because nothing in it carries a kill criterion.
 
 | | | |
 | --- | --- | --- |
-| ✅ | the trace ring, `top`, `xray`, the corpus vehicle | M3 and M32 |
+| ✅ | the trace ring, `top`, `strace`, the corpus vehicle | M3 and M32 |
 | next | the eight principles the corpus's index cannot reach | §12, **M36**; every one waits on nothing |
 | then | the lessons D5 and D6 unlock | 9 rows, and they arrive with the mechanism |
 
@@ -474,7 +474,7 @@ display list. That is option C, and the layering is the lesson rather than a gap
 
 **The corpus is indexed by syscall and it is complete on that axis.** 12 lessons claim all 65 calls
 the ABI names, each exactly once, so no row the trace can draw is unannotated, and the claim is
-checkable because `xray` derives its map from the files rather than holding a table (M32).
+checkable because `strace` derives its map from the files rather than holding a table (M32).
 
 **This matrix is indexed by principle, and on that axis 10 of the 18 shipped rows are carried.** The
 eight that are not share one property, and it is the index's rather than anyone's oversight:
@@ -514,7 +514,7 @@ has no second party to contend with.
 
 Writing those two lessons as `live` would have specified a demonstration whose only implementation
 is reverting M6. Both rows are `partial` now, and the honest drill-down is the one this system
-actually has: **the futex the syscall channel itself parks on**, read through `xray`'s enter/exit
+actually has: **the futex the syscall channel itself parks on**, read through `strace`'s enter/exit
 pair and `/proc/<pid>/status`'s parked-call field. That is instrumented, not emulated, and it is a
 better lesson than a toy spinlock — it is the lock the whole OS is running on.
 
@@ -525,7 +525,7 @@ a lesson's to assume.
 
 ### A lesson is interactive only where its mechanism is, and five of these eight are not syscalls
 
-**The shipped lessons ARE interactive, and not because a lesson file is.** They ride `xray`: a
+**The shipped lessons ARE interactive, and not because a lesson file is.** They ride `strace`: a
 reader steps one record at a time, `enter`s INTO a process so the list becomes its records alone,
 drags the timeline bar to scrub the whole history, presses `r` to capture now, `space` to stop the
 history growing behind them, and `]`/`[` to walk the corpus including the two lessons no call can
@@ -541,12 +541,12 @@ So each subject MUST be built in the shape its mechanism can be operated in:
 
 | Shape | Subjects | What a reader does |
 | --- | --- | --- |
-| Rides `xray`; a file is the whole build | the futex and context switching, the credential | `sleep 30 &`, then step to the park: two records with a real gap. Already interactive, because the mechanism is already in the stream |
+| Rides `strace`; a file is the whole build | the futex and context switching, the credential | `sleep 30 &`, then step to the park: two records with a real gap. Already interactive, because the mechanism is already in the stream |
 | A program you RUN | the realm, the deadlock, drivers, locks | run it; it attempts the thing and reports per name. The realm's is `bench/m6-realm/`'s attempt made reader-runnable, with `--negative no-lockdown` as the world where it succeeds |
-| ITS OWN surfaced view | **free space (ch.17)** | allocate and free from the keyboard; watch a live fragmentation map; switch first-fit against best-fit and watch one recorded sequence fragment two ways. **The only one that is like `xray` in kind** |
+| ITS OWN surfaced view | **free space (ch.17)** | allocate and free from the keyboard; watch a live fragmentation map; switch first-fit against best-fit and watch one recorded sequence fragment two ways. **The only one that is like `strace` in kind** |
 
 **And the corpus has no route into it except opening a trace viewer.** `]`/`[` is the browser, so a
-reader learns about this system only after knowing to run `xray --learn` first. A desktop shortcut
+reader learns about this system only after knowing to run `strace --learn` first. A desktop shortcut
 or a start-menu row is the fix, and it is what makes *in the operating system itself* true at the
 surface and not only underneath it.
 
@@ -564,8 +564,8 @@ teaching layer.
 **`src/lessons/virtual-memory.txt:6` pointed a reader at a path that does not exist.** `try:` read
 `cat /usr/doc/lessons/virtual-memory.txt`; `LESSON_DIR` is `/usr/lessons` and `/usr/doc/lessons/`
 has no rows in `USR_ENTRIES`, so the one command that lesson invited a reader to type answered
-ENOENT. It is **the same defect M32's critic found and fixed in `/usr/doc/xray.txt`**, surviving in
-a second file. Fixed here: the field reads `ls /proc/$$`, which names six things and no `maps`.
+ENOENT. It is **the same defect M32's critic found and fixed in `/usr/doc/strace.txt`**, surviving
+in a second file. Fixed here: the field reads `ls /proc/$$`, which names six things and no `maps`.
 
 **And it is one instance of a class: 7 of the 12 `try:` lines could not be typed into this system's
 own shell, and 6 still cannot.** Measured by handing each field to the real lexer:
@@ -577,20 +577,20 @@ node -e "import('./src/libos/shlex.mjs').then(m=>m.parse('df && echo hi > ~/note
 
 `src/libos/shlex.mjs` accepts ONE pipeline per line, and six lessons join their steps with `&&`
 (`durability`, `file-descriptors`, `pipes-and-tty`, `process-lifecycle`, `the-namespace`, and
-`virtual-memory` until this slice) while `windows-are-files` uses `;`. **`xray` renders the field to
-the reader** — `src/bin/xray.mjs:1840` draws `try it:  <try>` — so the teaching arm is inviting a
+`virtual-memory` until this slice) while `windows-are-files` uses `;`. **`strace` renders the field to
+the reader** — `src/bin/strace.mjs:1840` draws `try it:  <try>` — so the teaching arm is inviting a
 reader to type something the shell refuses, in seven of twelve lessons.
 
 **Two fixes exist and the choice is the owner's**, because one of them costs the lessons something:
 split each into a single pipeline, which turns a three-step demonstration into one step; or let
-`try:` carry a SEQUENCE of lines and have `xray` draw them, which keeps the demonstrations and
+`try:` carry a SEQUENCE of lines and have `strace` draw them, which keeps the demonstrations and
 costs a format field and a render loop. This slice fixes only the file it broke and records the
 other six, rather than quietly degrading six lessons to fit a limit nobody chose to accept.
 
 **No check ASSERTS `try:` or `check:`, which is why the ENOENT survived a critic pass.** The head's
 other fields are all validated — `subject`, `verdict` and `honesty` are required and checked against
 the two tables, and a `calls:` name the ABI does not know is counted bad. These two are **parsed and
-drawn and never checked** (`src/bin/xray.mjs:806-807`, `:1819`, `:1840`), which is worse than
+drawn and never checked** (`src/bin/strace.mjs:806-807`, `:1819`, `:1840`), which is worse than
 dormant data: a wrong one is shown to the reader in the shipped product. **This is constraint 380**,
 which these two defects and a third in the man pages earned between them. The check is M36's first
 proof: every `try:` parses through `shlex` and runs at a real prompt, and every `check:` names a

@@ -13,7 +13,7 @@ MEASURED, 2026-12-15: FIVE modules in one change. One `let BAND;` placed below t
 call that assigns it took the WHOLE DESKTOP down -- `/www/shell.mjs did not load, so there is no
 desktop` -- and `node --check`, `scripts/check_pages.py`, `scripts/check_links.py` and
 `scripts/fsfuzz.py` were all green over it. Four more of exactly the same shape were behind it
-(`desktop`, `paint`, `xray`), plus one import of an export the ABI does not have (`control`), which
+(`desktop`, `paint`, `strace`), plus one import of an export the ABI does not have (`control`), which
 is the same class: a name error that only a linker sees, and this project's linker is the browser.
 
 A PROGRAM IS LOADED THROUGH THE M20 LOADER AND NOT BY PATH. A program imports `/src/abi.mjs` by a

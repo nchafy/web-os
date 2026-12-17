@@ -475,7 +475,7 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
   clause("...and says why", acct.why, "no enter record held");
   clause("...and names no object, because a0 was in the lost record", acct.object, null);
   /* The number the naive reading would have produced, so the refusal has a figure beside it: dating
-   * the park from the window's own start is `src/bin/xray.mjs`' measured naive pairing, one layer
+   * the park from the window's own start is `src/bin/strace.mjs`' measured naive pairing, one layer
    * up, and here it would be a wait of the whole window's span reported as the process's. */
   ok("the figure withheld would have been wrong, and by how much is measured",
     newestT - enterT > 0,
@@ -628,7 +628,7 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
     + `${M.ROWS_CAP * M.OPS_PER_ROW + M.CHROME_OPS} of 2043`);
   clause("the default height fits exactly the rows it is designed for",
     M.maxRows(M.DEFAULT_H), M.ROWS_WANTED);
-  /* The bands MUST NOT overlap. `src/bin/xray.mjs`' census collided with its own timeline because
+  /* The bands MUST NOT overlap. `src/bin/strace.mjs`' census collided with its own timeline because
    * two facts shared one baseline, and it took a screen recording to see. Four baselines here, one
    * lead apart, and the band's height has to clear the last of them. */
   ok("the four census baselines are one lead apart and inside the band",

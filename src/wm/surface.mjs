@@ -90,7 +90,7 @@ export class Surface {
      *
      * `clip` IS THE RECTANGLE IN FORCE WHEN THAT RUN WAS DRAWN, or `null` for an unclipped one,
      * and it is part of the record because WITHOUT IT THIS LIST CANNOT ANSWER WHETHER A RUN WAS
-     * DRAWN. A pushed run is not a visible run: `src/bin/xray.mjs` paints one row MORE than fits
+     * DRAWN. A pushed run is not a visible run: `src/bin/strace.mjs` paints one row MORE than fits
      * inside a clip bounded to `maxRows * ROW_H`, deliberately, so a partial row is cut rather
      * than left as a gap. A layout pass reading x/y alone sees that row land on the band below it
      * and reports an overlap of pixels that were never on the canvas — measured, three runs on the

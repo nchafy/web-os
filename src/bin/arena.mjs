@@ -26,7 +26,7 @@
 //
 // What it costs the OS: nothing per operation. An allocation is arithmetic plus two `DataView`
 // writes inside this process, so `account.opCalls` is 0 and stays 0 however long a reader works —
-// the same shape as `src/bin/xray.mjs`' `stepCalls`. The only syscalls here are the window's and
+// the same shape as `src/bin/strace.mjs`' `stepCalls`. The only syscalls here are the window's and
 // one `/proc` listing at startup. `bench/m36-arena/probe.mjs` is where the per-operation and
 // per-redraw figures are measured, with the machine named.
 //
@@ -503,7 +503,7 @@ export class Arena {
  * An OP is a record and the sequence is the whole state, including the coalescing mode — so
  * `replay(n)` reconstructs every arena exactly, and a reader can step backward through their own
  * session. A mode held outside the sequence would make a replay of a session that toggled it
- * produce a different arena from the one the reader saw, which is the defect `xray`'s frozen
+ * produce a different arena from the one the reader saw, which is the defect `strace`'s frozen
  * cursor avoids from the other direction. */
 
 /** The verbs. Data, so `applyKey` and the sequence pane cannot disagree about what exists. */
@@ -718,7 +718,7 @@ const DECL_Y = TITLE_Y + LEAD + 1;
 /** The `/proc` evidence line, below both declaration lines. Derived from `DECL`'s own length, so a
  *  third line added to the declaration moves this and the bands rather than drawing over them. */
 const PROC_Y = DECL_Y + LEAD * DECL(0, 0).length;
-/** Where the policy bands start. Derived from the band above it, which is `xray`'s `STEPS_TOP`
+/** Where the policy bands start. Derived from the band above it, which is `strace`'s `STEPS_TOP`
  *  lesson: a band positioned from the band above the band above it drifts the moment either
  *  changes. */
 const BANDS_TOP = PROC_Y + LEAD + 8;
@@ -729,7 +729,7 @@ const BANDS_TOP = PROC_Y + LEAD + 8;
  * with the op at the cursor. **The split into four is arithmetic**: `monoFit` says a band fits 85
  * characters left of the sequence pane, and the rows are 60, 53 and 85 characters of content — one
  * row of all of it is about 200, and `clipTo` would have taken the half a reader came for.
- * `xray`'s census band carries the same correction, found the same way.
+ * `strace`'s census band carries the same correction, found the same way.
  */
 const POLICY_H = 66;
 const FIG_DY = 16;
@@ -748,7 +748,7 @@ const FOOT_H = 16;
 const PAD = 8;
 const TEXT_PX = 12;
 
-/** The sequence pane on the right. Fixed rather than proportional, for `xray`'s reason: the glyphs
+/** The sequence pane on the right. Fixed rather than proportional, for `strace`'s reason: the glyphs
  *  do not shrink with the box, so a pane that narrowed would draw its rows over each other. */
 const PANE_W = 210;
 const PANE_GAP = 10;
@@ -783,7 +783,7 @@ function bindPalette(scheme, prefersDark = false) {
    *  colour of block. */
   HOLE_FILL = pal.PLATE_LIT;
   OUTLINE = pal.FOCUS_RING;
-  /** A refusal's INK, and `xray`'s and `top`'s for the same reason: it is the one thing a reader
+  /** A refusal's INK, and `strace`'s and `top`'s for the same reason: it is the one thing a reader
    *  scans for, so it gets the one warm colour. */
   FAIL_INK = pal.FAIL_INK;
   /** The declaration's INK. Not warm — it is not a failure — and not dim, because a reader must not
@@ -804,7 +804,7 @@ bindPalette(SCHEME_DEFAULT);
  */
 
 /** The mark for a figure that was not measured, and it is `src/bin/files.mjs`', `src/bin/top.mjs`'
- *  and `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and
+ *  and `src/bin/strace.mjs`' mark for the same question. An empty cell reads as a broken column and
  *  a `0` reads as a measurement. `CLAUDE.md` §Known second copies carries the other copies and
  *  what blocks the move. */
 const UNKNOWN_CELL = "—";
@@ -915,7 +915,7 @@ const FOOT_LINE = KEY_DOC_ROWS.map((r) => r.key.replace(/ \/ /g, "/")).join(" ")
 /* ── The op budget ───────────────────────────────────────────────────────────────────────────────
  * `winDraw` splits a batch at `DL_MAX_OPS`, and the kernel refuses a batch whose `DL_TEXT` header
  * is parted from its data (constraint 293) — so a frame over the limit does not draw partially, it
- * goes blank. `src/bin/top.mjs`' `OPS_PER_ROW` and `src/bin/xray.mjs`' `TICK_OPS_MAX` are the
+ * goes blank. `src/bin/top.mjs`' `OPS_PER_ROW` and `src/bin/strace.mjs`' `TICK_OPS_MAX` are the
  * precedent: the unbounded part is bounded by the drawn width rather than by the data, and the
  * ceiling is derived from the budget rather than chosen. */
 
@@ -929,7 +929,7 @@ const CHROME_OPS = 40 + PANE_ROWS_CAP * textOpCount(30) + POLICIES.length * BAND
  * The most sample columns a map MAY have, derived from what is left of the budget.
  *
  * A map is run-length encoded over sample columns, so one op per contiguous run and never one per
- * block: `xray`'s `tickRuns` argument, and the same honesty — two blocks that land on one column
+ * block: `strace`'s `tickRuns` argument, and the same honesty — two blocks that land on one column
  * are one mark to a reader, so drawing them as two ops draws a distinction nobody can see.
  */
 const MAP_COLS_MAX = Math.floor((DL_MAX_OPS - CHROME_OPS) / POLICIES.length);
@@ -942,7 +942,7 @@ const monoFit = (wCss, sizeCss) =>
 /**
  * `text` truncated to `cols` characters with three dots where it was cut.
  *
- * `DLT_ELLIPSIS` is declared in the ABI and not implemented by the renderer — `src/bin/xray.mjs`'
+ * `DLT_ELLIPSIS` is declared in the ABI and not implemented by the renderer — `src/bin/strace.mjs`'
  * `clipTo` carries the measurement and the addresses — so a run carrying the flag is bounded by
  * nothing and overruns its neighbour in silence. Three ASCII dots and not `…`, because
  * `advanceWidth` prices printable ASCII only.
@@ -991,7 +991,7 @@ export function mapRuns(blocks, cols, arenaBytes) {
 
 /**
  * This program's geometry and its algorithms, exported, in CSS pixels — `FILES_METRICS`,
- * `TOP_METRICS` and `XRAY_METRICS`' reason: a driver outside the process has to know where a row
+ * `TOP_METRICS` and `STRACE_METRICS`' reason: a driver outside the process has to know where a row
  * is, and a copy of these numbers is a copy that drifts.
  *
  * `mapRuns`, `Arena`, `World` and `applyKey` are here because a clause MUST NOT restate them. A
@@ -1336,7 +1336,7 @@ export function frameOps(view) {
           : out.why)
         : "not applied";
     /* A walk that could not finish takes the row, rather than being drawn under the outcome. There
-       is ONE row here, and two strings on one baseline is the collision `xray`'s census band
+       is ONE row here, and two strings on one baseline is the collision `strace`'s census band
        records as measured — so the louder fact takes it. */
     line(walk.broken >= 0
       ? `Walk stopped at ${walk.broken}: not a block header, so the figures are partial`
@@ -1427,7 +1427,7 @@ export function frameOps(view) {
 export function run(env) {
   const std = env.std;
   /* The long options come off argv before `getopt`, which knows single letters only.
-     `src/bin/xray.mjs` and `src/bin/top.mjs` strip theirs the same way. */
+     `src/bin/strace.mjs` and `src/bin/top.mjs` strip theirs the same way. */
   let arenaBytes = DEFAULT_BYTES;
   let req = DEFAULT_REQ;
   let wantWorkload = false;
@@ -1500,7 +1500,7 @@ export function run(env) {
     arenaBytes, policies: POLICIES.length, req, coalesceAtStart: coalesce ? 1 : 0,
     /* **The cost to the OS, as a figure a driver can read.** `opCalls` is the syscalls an
        allocation, a free or a coalesce spends, and it is 0 — the allocator is arithmetic over a
-       buffer inside this process. `src/bin/xray.mjs`' `stepCalls` is published for the same
+       buffer inside this process. `src/bin/strace.mjs`' `stepCalls` is published for the same
        reason: a reader should be able to read it off the account rather than take this file's word
        for it. `startupCalls` is the one `/proc` listing, which is the only read here at all. */
     opCalls: 0, startupCalls: procErrno ? 3 : 3, draws: 0,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M32's SECOND ENGINE: does the X-ray open, read the trace and draw its census in Firefox?
+"""M32's SECOND ENGINE: does the strace open, read the trace and draw its census in Firefox?
 
 WHY THIS EXISTS, in `CLAUDE.md`'s own words: "The suite drives Chrome only, and that has now cost
 FIVE milestones." M4a shipped a window that could not be dragged in Firefox, M6 shipped a policy
@@ -18,9 +18,9 @@ them.
 IT ALSO LOADS THE BARE URL, because that is the path a reader takes and `www/m17.html`'s defect was
 invisible to every `?proofs=1` run in both engines (constraint 301).
 
-    python3 bench/m32-xray/firefox-xray.py
-    python3 bench/m32-xray/firefox-xray.py --headed
-    python3 bench/m32-xray/firefox-xray.py --prove-failure   # the no-census world MUST turn two
+    python3 bench/m32-strace/firefox-strace.py
+    python3 bench/m32-strace/firefox-strace.py --headed
+    python3 bench/m32-strace/firefox-strace.py --prove-failure   # the no-census world MUST turn two
 
 KILL FIREFOX BY ITS AUTOMATION PROFILE AND ON ITS OWN LINE — `pkill -9 -f "showup-firefox-"`.
 `pkill -f firefox` matches the shell running it and `pkill -f "Firefox.app"` matches the reader's
@@ -47,8 +47,8 @@ import bidi  # noqa: E402
 #: **IT NAMED THE TWO LOSS CLAUSES UNTIL THE CENSUS WENT SILENT ON A RUN THAT LOST NOTHING**, which
 #: is the correct picture rather than a missing figure — so the browser proof asserts the OBSERVER
 #: figures and the ABSENCE of a loss warning, and the loss semantics are scored where a reader can
-#: be driven past its own window on demand (`bench/m32-xray/probe.mjs`). The stale set was caught by
-#: this gate rather than by a reading of it: the run reported PROVED NOTHING and exited 4.
+#: be driven past its own window on demand (`bench/m32-strace/probe.mjs`). The stale set was caught
+#: by this gate rather than by a reading of it: the run reported PROVED NOTHING and exited 4.
 NO_CENSUS_MOVES = {
     "census.theCensusIsDrawn",
     "census.theCensusNamesTheObserversShare",

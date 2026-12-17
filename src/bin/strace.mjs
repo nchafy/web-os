@@ -1,4 +1,4 @@
-// `xray`: a FROZEN SNAPSHOT of the running system, stepped through one syscall record at a time.
+// `strace`: a FROZEN SNAPSHOT of the running system, stepped through one syscall record at a time.
 //
 // A userland client of `/dev/trace` and `/proc` with no privilege of its own — `open`/`read`/
 // `close`, the same files `cat` reads. That is the point of it being a program rather than a page:
@@ -7,9 +7,9 @@
 // can be handed whatever the host chooses.
 //
 // **WHAT IT SHOWS, WHY IT IS A SNAPSHOT AND NOT A TAIL, AND WHAT EACH COLUMN MEANS IS IN THE MAN
-// PAGE**, at `/usr/doc/xray.txt` (`std.docPathFor`). It lived in this header until the owner moved
-// it, for `top`'s reason: *"remove the comment about what top is. if anything, that should all be
-// in a man page."*
+// PAGE**, at `/usr/doc/strace.txt` (`std.docPathFor`). It lived in this header until the owner
+// moved it, for `top`'s reason: *"remove the comment about what top is. if anything, that should
+// all be in a man page."*
 //
 // What stays here is what a reader of the CODE needs, beside the code that needs it. Three facts
 // are load-bearing and are commented where they bite rather than summarised here:
@@ -23,7 +23,8 @@
 //   block itself for why the cursor is anchored by `seq` and the scroll by its screen row.
 //
 //   THE CENSUS IS NEVER OMITTED. Three losses, counted separately because they have three owners:
-//   the ring's `dropped`, this reader's `missed` between captures, and this history's own `trimmed`.
+//   the ring's `dropped`, this reader's `missed` between captures, and this history's own
+//   `trimmed`.
 //
 // The lesson corpus is files: `/usr/lessons/<subject>.txt` (`std.LESSON_DIR`), each naming the
 // syscalls it covers in its own `calls:` field, so no program carries a syscall-to-subject table.
@@ -32,27 +33,22 @@
 //
 // USAGE
 //
-//   xray [-c MS]            MS is how long an idle window stays open
-//   xray --pid N            open with the step list filtered to pid N
-//   xray --naive-pairing    A NEGATIVE CONTROL AND NOTHING ELSE: an exit whose enter was lost is
-//                           dated from the window's start instead of having its figure withheld,
-//                           which draws it as a 0.0 us call. Measured as the naive reading's real
-//                           output in `bench/m32-xray/probe.mjs`.
-//   xray --paused           open with the live tail STOPPED. The history is captured once and does
-//                           not grow until a reader presses space or the button on the title row.
-//   xray --window N         A NEGATIVE CONTROL AND NOTHING ELSE: keep only the newest N records of
-//                           each reading, so this reader sits at a window's EDGE on demand. It is
-//                           the only way to get there: a process cannot ask `/dev/trace` for a
-//                           narrower limit. Widening the real window to 693 records (352) made
-//                           every orphan clause depend on how busy the desktop happened to be, and
-//                           `--negative naive-pairing` reported proving nothing over a tree it had
-//                           correctly altered. N must be 2 or more.
-//   xray --no-census        A NEGATIVE CONTROL AND NOTHING ELSE: the census omits `dropped` and
-//                           `missed`, which is D7's own control — "a trace view that silently drops
-//                           records shows a clean picture of a broken system"
-//                           (`MILESTONES.md` §D7).
+// strace [-c MS]            MS is how long an idle window stays open strace --pid N            open
+// with the step list filtered to pid N strace --naive-pairing    A NEGATIVE CONTROL AND NOTHING
+// ELSE: an exit whose enter was lost is dated from the window's start instead of having its figure
+// withheld, which draws it as a 0.0 us call. Measured as the naive reading's real output in
+// `bench/m32-strace/probe.mjs`. strace --paused           open with the live tail STOPPED. The
+// history is captured once and does not grow until a reader presses space or the button on the
+// title row. strace --window N         A NEGATIVE CONTROL AND NOTHING ELSE: keep only the newest N
+// records of each reading, so this reader sits at a window's EDGE on demand. It is the only way to
+// get there: a process cannot ask `/dev/trace` for a narrower limit. Widening the real window to
+// 693 records (352) made every orphan clause depend on how busy the desktop happened to be, and
+// `--negative naive-pairing` reported proving nothing over a tree it had correctly altered. N must
+// be 2 or more. strace --no-census        A NEGATIVE CONTROL AND NOTHING ELSE: the census omits
+// `dropped` and `missed`, which is D7's own control — "a trace view that silently drops records
+// shows a clean picture of a broken system" (`MILESTONES.md` §D7).
 //
-// KEYS are in `/usr/doc/xray.txt` (`std.docPathFor`), for the reason `top`'s are: a legend that
+// KEYS are in `/usr/doc/strace.txt` (`std.docPathFor`), for the reason `top`'s are: a legend that
 // can only be written in the space left over is a legend that will be wrong.
 //
 // The contract this program is written against is in src/bin/true.mjs.
@@ -70,7 +66,7 @@ import {
   SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
-const NAME = "xray";
+const NAME = "strace";
 
 const POLL_MS = 100;
 const CEILING_MS = 600000;
@@ -81,7 +77,7 @@ const CEILING_MS = 600000;
  *
  * **IT IS NOT A REFRESH OF THE VIEW AND IT MUST NOT MOVE THE CURSOR.** `/dev/trace` renders only
  * the newest 256 records, so records the program never collects are GONE — and the owner's ask is
- * to be able to scroll "all the steps, including the ones since opening xray", which is only
+ * to be able to scroll "all the steps, including the ones since opening strace", which is only
  * possible if something keeps collecting them. So capture continues and BROWSING stays frozen: a
  * reader's step, scroll and drill-down are untouched by an append.
  *
@@ -176,8 +172,8 @@ const ROW_H = 16;
  * the step's call touched — which is inspector data and not tutorial text.
  *
  * **THE SPLIT IS THE OWNER'S**: *"the info blurb at the bottom should be separated. perhaps we can
- * have a `--learn` view of xray that provides descriptions of things."* So the default window is a
- * tool and `--learn` is the tutorial, and the 150 CSS px the lesson wanted go to the step list —
+ * have a `--learn` view of strace that provides descriptions of things."* So the default window is
+ * a tool and `--learn` is the tutorial, and the 150 CSS px the lesson wanted go to the step list —
  * about nine more steps on screen at the default size.
  *
  * A FIXED height rather than a fraction either way, because prose wrapped to a width that changes
@@ -237,7 +233,7 @@ function bindPalette(scheme, prefersDark = false) {
   pal = paletteFor(scheme, prefersDark);
   /* THE VERDICT TABLE HOLDS ONE SCHEME-DEPENDENT FIELD PER ROW, so it is rebuilt here for
    * `src/bin/files.mjs`'s `BAND` reason. The MARKS are not the scheme's — `●` is `●` in either —
-   * and `XRAY_METRICS` publishes this object, so a reader that cached the old one would draw last
+   * and `STRACE_METRICS` publishes this object, so a reader that cached the old one would draw last
    * scheme's inks beside this scheme's paper. */
   VERDICTS = Object.freeze({
     live: { mark: "●", ink: pal.VERDICT_LIVE },
@@ -261,9 +257,9 @@ function bindPalette(scheme, prefersDark = false) {
    *  scans for, so it gets the one warm colour — `src/bin/top.mjs`' zombie ink, for the same
    *  reason: the colour is the only way a table says that at a glance. */
   FAIL_INK = pal.FAIL_INK;
-  /** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise, so
-   *  they are drawn rather than hidden — but a reader looking for what the SYSTEM did should not have
-   *  to subtract this program by eye. */
+  /** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise,
+   *  so they are drawn rather than hidden — but a reader looking for what the SYSTEM did should
+   *  not have to subtract this program by eye. */
   SELF_INK = pal.SELF_INK;
   /** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
   INSIDE_INK = pal.INSIDE_INK;
@@ -364,10 +360,10 @@ const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
 /**
  * WHERE A SET OF RECORDS FALLS ON THE TRACK, AS CONTIGUOUS RUNS OF PIXEL COLUMNS.
  *
- * **BOUNDED BY THE TRACK AND NEVER BY THE HISTORY**, which is the whole point of it: the caller used
- * to push one `DL_FILL_RECT` per matching record, so a full history asked for `HISTORY_MAX` ops
- * against a batch of `DL_MAX_OPS`, and everything pushed after the ticks was lost. A track is at
- * most a few thousand CSS px wide however long the history gets.
+ * **BOUNDED BY THE TRACK AND NEVER BY THE HISTORY**, which is the whole point of it: the caller
+ * used to push one `DL_FILL_RECT` per matching record, so a full history asked for `HISTORY_MAX`
+ * ops against a batch of `DL_MAX_OPS`, and everything pushed after the ticks was lost. A track is
+ * at most a few thousand CSS px wide however long the history gets.
  *
  * IT IS ALSO THE HONEST RESOLUTION. Two records that land on one pixel column are one mark to a
  * reader, so drawing them as two ops draws a distinction nobody can see — and 20,000 one-pixel
@@ -381,12 +377,12 @@ const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
  */
 function tickRuns(records, keep, wCss, cap = TICK_OPS_MAX) {
   const n = records.length;
-  const width = XRAY_METRICS.trackWidthFor(wCss);
+  const width = STRACE_METRICS.trackWidthFor(wCss);
   if (!n) return { runs: [], merged: 0 };
   const hit = new Uint8Array(width + 1);
   for (let i = 0; i < n; i += 1) {
     if (!keep(records[i])) continue;
-    const col = XRAY_METRICS.xOfStep(i, n, wCss) - PAD;
+    const col = STRACE_METRICS.xOfStep(i, n, wCss) - PAD;
     if (col >= 0 && col <= width) hit[col] = 1;
   }
   const runs = [];
@@ -457,7 +453,7 @@ const clipTo = (text, cols) => {
  *  the citations, "try it" and the line counter — and the prose gets the rest. Getting this wrong
  *  does not throw; it draws prose over the "try it" line, which is why it is spelled out.
  *
- *  IT IS DECLARED ABOVE `XRAY_METRICS`, WHICH PUBLISHES IT, and that is constraint 301 and not a
+ *  IT IS DECLARED ABOVE `STRACE_METRICS`, WHICH PUBLISHES IT, and that is constraint 301 and not a
  *  preference: a `const` read by an object literal above its own declaration is a temporal dead
  *  zone, which `node --check` parses happily and which throws at module load. */
 const LESSON_LEAD = 14;
@@ -701,7 +697,7 @@ export function sentenceFor(r, took) {
  * what a process is doing; one that wrote its own sentence would assert its own belief about what
  * human-readable means.
  */
-export const XRAY_METRICS = Object.freeze({
+export const STRACE_METRICS = Object.freeze({
   CENSUS_H, COLHEAD_H, STEPS_TOP, ROW_H, LEARN_BAND_H, PLAIN_BAND_H, FOOT_H, PAD, TABLE_W,
   /* THE BAND BASELINES, EXPORTED so a check can assert the bands do not overlap without
      re-deriving them. The collision this closes was found by a reader watching a screen
@@ -761,13 +757,13 @@ export const XRAY_METRICS = Object.freeze({
    * every tick and every scrub answer with it.
    */
   transportBoxFor: (wCss) => {
-    const right = XRAY_METRICS.paneLeftFor(wCss) - PANE_GAP;
+    const right = STRACE_METRICS.paneLeftFor(wCss) - PANE_GAP;
     return {
       x: right - TRANSPORT_W, y: TITLE_Y - 1, w: TRANSPORT_W, h: TRANSPORT_H,
     };
   },
   inTransport: (xCss, yCss, wCss) => {
-    const b = XRAY_METRICS.transportBoxFor(wCss);
+    const b = STRACE_METRICS.transportBoxFor(wCss);
     return xCss >= b.x && xCss <= b.x + b.w && yCss >= b.y && yCss <= b.y + b.h;
   },
   xOfStep: (i, n, wCss) => {
@@ -1004,7 +1000,7 @@ export function run(env) {
   }
 
   const made = env.win.create({
-    title: "X-ray", w: TABLE_W + 20, h: DEFAULT_H + 40,
+    title: "strace", w: TABLE_W + 20, h: DEFAULT_H + 40,
     x: std.WIN_ORIGIN_X, y: std.WIN_ORIGIN_Y,
   });
   if (typeof made === "number") {
@@ -1023,7 +1019,7 @@ export function run(env) {
     return { exit: 3, ...account, why: `win_surface: ${std.errnoName(surf)}`, errno: -surf };
   }
 
-  /* ── THE SNAPSHOT: FROZEN STATE ─────────────────────────────────────────────────────────────── */
+  /* ── THE SNAPSHOT: FROZEN STATE ───────────────────────────────────────────────────────────── */
 
   /** Every record of the last reading, oldest first. FROZEN between snapshots. */
   let records = [];
@@ -1092,12 +1088,12 @@ export function run(env) {
 
   const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor(visible().length, maxRows));
   /** The bottom band's top edge, in CSS px, for the band this run is drawing. */
-  const bandTop = () => XRAY_METRICS.bottomTopFor(viewH, bandH);
+  const bandTop = () => STRACE_METRICS.bottomTopFor(viewH, bandH);
 
   const setScroll = (v) => {
     scroll = v;
     account.scrollCss = scroll;
-    account.firstRow = XRAY_METRICS.firstRowAt(scroll);
+    account.firstRow = STRACE_METRICS.firstRowAt(scroll);
   };
 
   const setLessonScroll = (v) => {
@@ -1109,7 +1105,7 @@ export function run(env) {
     tableW = Math.max(wCss, TABLE_W);
     viewH = hCss;
     S = dpr;
-    maxRows = XRAY_METRICS.maxRows(hCss, bandH);
+    maxRows = STRACE_METRICS.maxRows(hCss, bandH);
     account.maxRows = maxRows;
     setScroll(clamp(scroll));
   };
@@ -1146,8 +1142,8 @@ export function run(env) {
 
   /* ── THE ANATOMY PANE ──────────────────────────────────────────────────────────────────────────
    * The kernel structure the step's call touched, read out of `/proc`. The PATH comes from the
-   * lesson's `reads:` field with `<pid>` substituted, so this program holds no map from a syscall to
-   * a kernel structure — the corpus does, beside the prose that explains it. */
+   * lesson's `reads:` field with `<pid>` substituted, so this program holds no map from a syscall
+   * to a kernel structure — the corpus does, beside the prose that explains it. */
   let anatomy = { path: "", lines: [], errno: 0 };
 
   const readAnatomy = () => {
@@ -1186,7 +1182,8 @@ export function run(env) {
       /* **A `/proc` FILE THAT IS NOT `key:\tvalue` IS SHOWN AS ITS ROWS.** `/proc/mounts` is
        * TAB-SEPARATED WITH NO COLON — `type\tpath\tro|rw\tdev=N` (`src/kernel/procfs.mjs`) — so
        * `parseKeyed` returns an empty head for it, and without this branch the two lessons that
-       * point there drew the PATH and nothing else with `anatomyFields: 0` beside `anatomyOk: 1`. */
+       * point there drew the PATH and nothing else with `anatomyFields: 0` beside
+       * `anatomyOk: 1`. */
       const rows = String(text).split("\n").map((l) => l.trim()).filter((l) => l.length);
       anatomy = { path, lines: rows.map((x) => x.replace(/\t+/g, " ")), errno: 0 };
       account.anatomyKind = "file";
@@ -1285,7 +1282,8 @@ export function run(env) {
     let at = rows.indexOf(step);
     if (at < 0) {
       /* THE CURSOR IS OUTSIDE THE FILTER, so a step moves it to the first visible record rather
-       * than refusing: entering a drill-down from a record of another process must land somewhere. */
+       * than refusing: entering a drill-down from a record of another process must land
+       * somewhere. */
       at = 0;
       step = rows[0];
     } else {
@@ -1348,8 +1346,8 @@ export function run(env) {
     traceHead = parsed.head;
 
     /* **THE HISTORY GROWS; A READING DOES NOT REPLACE IT.** The owner's ask is to scroll "all the
-     * steps, including the ones since opening xray", and `/dev/trace` only ever renders the newest
-     * 256 records — so the program keeps what it has already seen and APPENDS what is new.
+     * steps, including the ones since opening strace", and `/dev/trace` only ever renders the
+     * newest 256 records — so the program keeps what it has already seen and APPENDS what is new.
      *
      * THE JOIN IS `seq` AND NOTHING ELSE. It is monotonic and survives the ring's wrap
      * (`src/kernel/trace.mjs`), so "new" is exactly `seq > seenSeq` — no timestamps, no content
@@ -1508,9 +1506,9 @@ export function run(env) {
 
   const paint = () => {
     const rows = visible();
-    const first = XRAY_METRICS.firstRowAt(scroll);
+    const first = STRACE_METRICS.firstRowAt(scroll);
     const shown = rows.slice(first, first + maxRows + 1);
-    const paneLeft = XRAY_METRICS.paneLeftFor(tableW);
+    const paneLeft = STRACE_METRICS.paneLeftFor(tableW);
     const listRight = paneLeft - PANE_GAP;
     const hair = Math.max(1, px(1));
     const bottomTop = bandTop();
@@ -1523,7 +1521,7 @@ export function run(env) {
     /* **THE COUNT IS THE LIST'S, NOT THE HISTORY'S.** It read `step + 1 of records.length` in both
      * modes, and in the drill-down those are two different lists: `step` indexes the whole history
      * and the rows shown are only the focused process's. Measured on a real desktop at a full
-     * history, the title read `xray(7) — step 1 of 20000` over a body with NOTHING in it — a view
+     * history, the title read `strace(7) — step 1 of 20000` over a body with NOTHING in it — a view
      * claiming twenty thousand steps and drawing none. The honest numerator is the cursor's place
      * in the list a reader is looking at, which is what `visible` returns. */
     const at = rows.indexOf(step);
@@ -1550,7 +1548,7 @@ export function run(env) {
      * IT SAYS WHICH STATE IT IS IN AND NOT WHICH ACTION IT OFFERS. A button labelled `pause` while
      * the tail is already stopped is the ambiguity every transport control has; this one reads
      * `live` or `paused`, which is the thing a reader came to the window to find out. */
-    const tbox = XRAY_METRICS.transportBoxFor(tableW);
+    const tbox = STRACE_METRICS.transportBoxFor(tableW);
     ops.push({
       op: DL_FILL_RECT, a0: px(tbox.x), a1: px(tbox.y), a2: px(tbox.w), a3: px(tbox.h),
       a4: paused ? FAIL_INK : TRACK_FILL,
@@ -1616,10 +1614,10 @@ export function run(env) {
      * wrong can see the failures before deciding where to land.
      *
      * THE TICKS ARE DRAWN FROM THE SAME `xOfStep` THE THUMB USES, so a tick cannot sit somewhere a
-     * press would not reach — the pairing `XRAY_METRICS`' own docstring measures. */
+     * press would not reach — the pairing `STRACE_METRICS`' own docstring measures. */
     const trackY = CENSUS_H + 4;
     const trackH = 8;
-    const trackW = XRAY_METRICS.trackWidthFor(tableW);
+    const trackW = STRACE_METRICS.trackWidthFor(tableW);
     ops.push({
       op: DL_FILL_RECT, a0: px(PAD), a1: px(trackY), a2: px(trackW), a3: px(trackH),
       a4: TRACK_FILL,
@@ -1654,7 +1652,7 @@ export function run(env) {
       });
     }
     account.tickRunsMerged = tickMerges;
-    const thumbX = XRAY_METRICS.xOfStep(step, records.length, tableW);
+    const thumbX = STRACE_METRICS.xOfStep(step, records.length, tableW);
     ops.push({
       op: DL_FILL_RECT, a0: px(thumbX - 1), a1: px(trackY - 3), a2: Math.max(1, px(3)),
       a3: px(trackH + 6), a4: OUTLINE,
@@ -1692,7 +1690,7 @@ export function run(env) {
 
     shown.forEach((recordIndex, n) => {
       const i = first + n;
-      const top = XRAY_METRICS.rowTopAt(i, scroll);
+      const top = STRACE_METRICS.rowTopAt(i, scroll);
       const r = records[recordIndex];
       const say = sentenceFor(r, tookAt[recordIndex]);
       const cell = {
@@ -1849,7 +1847,7 @@ export function run(env) {
       /* THE PROSE IS WRAPPED AT THE SIZE IT IS DRAWN AT, and that is a fix the layout pass
        * caught: `bandCols` is priced at `TEXT_PX - 2` for the band's small chrome, and the prose
        * draws one point larger — so every wrapped line was about 10% too long and ran past the
-       * surface edge. Measured by `bench/m32-xray/drive.py`'s layout pass:
+       * surface edge. Measured by `bench/m32-strace/drive.py`'s layout pass:
        * `x=[16,1634] outside [0,1536]`. One size, one width. */
       const proseCols = monoFit(tableW - PAD * 2, TEXT_PX - 1);
       const body = wrap(lesson.body, proseCols);
@@ -1896,7 +1894,7 @@ export function run(env) {
 
     ops.push(...encodeTextRun(clipTo(
       /* THE HINT COMES EARLY, BECAUSE THE LINE IS CLIPPED AND NOT WRAPPED. It sat last and was
-       * cut off at the default width — measured by `bench/m32-xray/drive.py`, whose clause looked
+       * cut off at the default width — measured by `bench/m32-strace/drive.py`, whose clause looked
        * for it and could not find it. A discoverability hint a reader cannot see is the
        * live-looking-button defect in text. */
       (learn ? "" : "--learn for lessons · ")
@@ -1966,7 +1964,7 @@ export function run(env) {
     }
     /* **THE HISTORY IS TOPPED UP ON A TIMER AND THE CURSOR IS NOT TOUCHED.** This is the only
      * thing here that spends syscalls without a reader asking, and it is what makes "scroll
-     * through all the steps, including the ones since opening xray" possible at all: the ring
+     * through all the steps, including the ones since opening strace" possible at all: the ring
      * renders 256 records and anything nobody collected is gone.
      *
      * IT REPAINTS, because the timeline's extent and the step count changed — and a repaint costs
@@ -2125,12 +2123,12 @@ export function run(env) {
          * row by a margin that grows down the list. `std.cssPointAt` is the one converter and it
          * restores the sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
-        const paneLeft = XRAY_METRICS.paneLeftFor(tableW);
+        const paneLeft = STRACE_METRICS.paneLeftFor(tableW);
         /* **THE PAUSE/PLAY BUTTON, AND IT TAKES THE DOWN ONLY.** Every other target in this window
          * accepts a held button so a drag keeps working; a transport control must not, or one drag
          * across it toggles the tail on every motion sample the queue delivers. `inTransport` is
          * the hit test `transportBoxFor` declares, so this cannot drift from what was drawn. */
-        if ((ev.mods & WPTR_DOWN) && XRAY_METRICS.inTransport(at.x, at.y, tableW)) {
+        if ((ev.mods & WPTR_DOWN) && STRACE_METRICS.inTransport(at.x, at.y, tableW)) {
           toggleTail();
           continue;
         }
@@ -2139,8 +2137,8 @@ export function run(env) {
          * (`pointerAt` in src/abi.mjs), so a MOVE with a button still held is a drag and arrives
          * here already — the same field `src/bin/top.mjs` uses to tell a hover from a drag. */
         if (at.y >= CENSUS_H && at.y < STEPS_TOP - COLHEAD_H
-            && at.x >= PAD - 4 && at.x <= PAD + XRAY_METRICS.trackWidthFor(tableW) + 4) {
-          const to = XRAY_METRICS.stepAtX(at.x, records.length, tableW);
+            && at.x >= PAD - 4 && at.x <= PAD + STRACE_METRICS.trackWidthFor(tableW) + 4) {
+          const to = STRACE_METRICS.stepAtX(at.x, records.length, tableW);
           account.scrubs += 1;
           if (setStepTo(to)) paint();
           continue;
@@ -2149,7 +2147,8 @@ export function run(env) {
             && at.y < bandTop()) {
           /* A PRESS IN THE PROCESS PANE MOVES THE MARK, which is the pointer's half of up/down. The
            * arithmetic is the pane's own line stepping — the first process row sits one line below
-           * the heading plus its 2 px gap — so a press lands on the line it looks like it lands on. */
+           * the heading plus its 2 px gap — so a press lands on the line it looks like it lands
+           * on. */
           const firstLineY = CENSUS_H + 6 + LESSON_LEAD + 2;
           const n = Math.floor((at.y - firstLineY) / LESSON_LEAD);
           if (n >= 0 && n < procList().length && n !== paneCursor) {
@@ -2161,7 +2160,7 @@ export function run(env) {
         }
         if (at.y < STEPS_TOP || at.y >= STEPS_TOP + maxRows * ROW_H) continue;
         const rows = visible();
-        const hit = XRAY_METRICS.rowAt(at.y, scroll);
+        const hit = STRACE_METRICS.rowAt(at.y, scroll);
         if (hit < 0 || hit >= rows.length) continue;
         if (setStepTo(rows[hit])) paint();
       } else if (ev.type === WEV_CLIENT) {

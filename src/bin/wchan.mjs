@@ -1,8 +1,8 @@
 // `wchan`: who is parked, in which call, and on whom — live, in a window.
 //
 // A userland client of `/proc` and `/dev/trace` with no privilege of its own: the same files `cat`
-// reads. `top` prices what a process has cost and `xray` steps a frozen trace; neither answers what
-// is blocked on what right now, which is this window's one subject.
+// reads. `top` prices what a process has cost and `strace` steps a frozen trace; neither answers
+// what is blocked on what right now, which is this window's one subject.
 //
 // **What it shows, what it refuses to show, and what every column means is in the man page**, at
 // `/usr/doc/wchan.txt` (`std.docPathFor`) — including why there is no run queue, no time slice and
@@ -162,10 +162,10 @@ function bindPalette(scheme, prefersDark = false) {
   BAND_PAPER = pal.PLATE;
   TRACK_FILL = pal.PLATE_LIT;
   /** A zombie, and a figure that contradicts itself. `src/bin/top.mjs`' zombie ink and
-   *  `src/bin/xray.mjs`' refusal ink are the same warm orange, for the same reason: it is the one
+   *  `src/bin/strace.mjs`' refusal ink are the same warm orange, for the same reason: it is the one
    *  thing in the table a reader scans for. */
   WARN_INK = pal.FAIL_INK;
-  /** A process that is parked — the amber of a thing in flight, `src/bin/xray.mjs`' `INSIDE_INK`. */
+  /** A process that is parked — the amber of a thing in flight, `src/bin/strace.mjs`' `INSIDE_INK`. */
   PARKED_INK = pal.INSIDE_INK;
   /** The observer's own row, dimmer than everything else. It is an honest row and not noise, so it is
    *  drawn rather than hidden — but a reader looking for what the system is waiting on should not
@@ -178,10 +178,10 @@ function bindPalette(scheme, prefersDark = false) {
 bindPalette(SCHEME_DEFAULT);
 
 /** The mark for a figure that is NOT measured, and it is `src/bin/top.mjs`' and
- *  `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and a `0`
- *  reads as a measurement. `CLAUDE.md` §Known second copies carries the copies and what blocks the
- *  move: no program imports `src/libos/` statically — std arrives as `env.std` at run time — and
- *  this copy is needed at module scope, inside the frozen `WCHAN_METRICS`. */
+ * `src/bin/strace.mjs`' mark for the same question. An empty cell reads as a broken column and a
+ * `0` reads as a measurement. `CLAUDE.md` §Known second copies carries the copies and what blocks
+ * the move: no program imports `src/libos/` statically — std arrives as `env.std` at run time — and
+ * this copy is needed at module scope, inside the frozen `WCHAN_METRICS`. */
 const UNKNOWN_CELL = "—";
 
 /** `/proc/<pid>/status` publishes -1 for a process that is in no call. A named constant because the
@@ -243,7 +243,7 @@ const FD_END = Object.freeze({
  * **A row is omitted rather than guessed.** A call with no row here is drawn with its name and an
  * unknown mark where its object would be — the refusal `src/bin/top.mjs` makes for a CPU column.
  *
- * It is a narrower second copy of `src/bin/xray.mjs`' `ARG0_IS`, and the overlap is three rows.
+ * It is a narrower second copy of `src/bin/strace.mjs`' `ARG0_IS`, and the overlap is three rows.
  * `CLAUDE.md` §Known second copies carries it with the blocker: `PROGRAM_IMPORTS` in
  * `src/kernel/exec.mjs` is a one-entry allowlist, so a program may not import another program's
  * exported table, however published. This one is keyed by the calls that can park and carries two
@@ -322,7 +322,7 @@ const monoFit = (wCss, sizeCss) =>
  * `DLT_ELLIPSIS` is declared in the ABI and not implemented by the renderer — `src/wm/surface.mjs`'
  * draw path never reads `op.a5` for a text op — so a run carrying the flag is bounded by nothing
  * and overruns its room, its neighbour and the surface edge in silence (constraint 355).
- * `src/bin/xray.mjs`' `clipTo` carries the full measurement.
+ * `src/bin/strace.mjs`' `clipTo` carries the full measurement.
  *
  * Three ascii dots and NOT `…`: `advanceWidth` prices printable ascii only, so an ellipsis
  * character has no advance and cannot be priced by any caller measuring the result.
@@ -351,7 +351,7 @@ function parseKeyed(text) {
  *
  * It parses the served text and never a structure, because the text is the only thing a process can
  * see — which is also what makes this program evidence about the boundary rather than a view with a
- * private channel. `src/bin/xray.mjs` parses the same bytes with the same fields; the two are
+ * private channel. `src/bin/strace.mjs` parses the same bytes with the same fields; the two are
  * separate readers of one format and neither may import the other (`PROGRAM_IMPORTS`).
  */
 export function parseTrace(text) {
@@ -378,15 +378,15 @@ export function parseTrace(text) {
  *
  * This is the whole of what this program keeps between samples, and it is a map and not a history:
  * a wait channel needs one record per process — the enter of the call it is in now — so keeping
- * twenty thousand of them (`src/bin/xray.mjs`' `HISTORY_MAX`) would be holding records to answer a
- * question nobody asks of them. A map keyed by pid is bounded by the live process count.
+ * twenty thousand of them (`src/bin/strace.mjs`' `HISTORY_MAX`) would be holding records to answer
+ * a question nobody asks of them. A map keyed by pid is bounded by the live process count.
  *
  * `gapSeq` is what makes a held record refusable. `/dev/trace` serves a window: if more records
  * went past between two samples than the window holds, this reader's view of a pid has a hole in
  * it, and the newest record it holds may have been superseded by an enter it never saw. So the
  * highest `seq` at which a gap was detected is kept, and a record at or below it is NOT evidence
  * about the present. `dropped` cannot see this — the ring dropped nothing — which is the loss
- * `src/bin/xray.mjs`' census calls `missed`, one layer down.
+ * `src/bin/strace.mjs`' census calls `missed`, one layer down.
  *
  * It returns the fields a caller needs and nothing else, so the sample loop stays a walk over
  * `/proc`.
@@ -663,7 +663,7 @@ export function treeOrder(rows) {
 
 /**
  * This program's geometry and its algorithms, exported, in CSS pixels — for the reason
- * `FILES_METRICS`, `TOP_METRICS` and `XRAY_METRICS` are: a driver outside the process has to know
+ * `FILES_METRICS`, `TOP_METRICS` and `STRACE_METRICS` are: a driver outside the process has to know
  * where a row is, and a copy of these numbers is a copy that drifts.
  *
  * `rowAt` is the declared inverse of `rowTopAt` and takes the same scroll offset, so a driver that
@@ -697,7 +697,7 @@ export const WCHAN_METRICS = Object.freeze({
    *  inverse of `colX`: a right-aligned cell's x is its anchor, so the match is exact. */
   columnOfX: (xCss, right) => COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5) || null,
   /**
-   * The live/paused box, and its hit test, as a declared pair. `src/bin/xray.mjs`' transport, for
+   * The live/paused box, and its hit test, as a declared pair. `src/bin/strace.mjs`' transport, for
    * its reason: a control drawn in one place and hit-tested in another is a live-looking button
    * that does nothing, which this project treats as the defect.
    */
@@ -716,7 +716,7 @@ export const WCHAN_METRICS = Object.freeze({
 export function run(env) {
   const std = env.std;
   /* The long OPTIONS come off argv before `getopt`, which knows single letters only — a long option
-   * reaching it is refused as an unknown `-`. `src/bin/top.mjs`, `src/bin/xray.mjs` and
+   * reaching it is refused as an unknown `-`. `src/bin/top.mjs`, `src/bin/strace.mjs` and
    * `src/bin/files.mjs` strip theirs the same way. */
   let assumeEnter = false;
   let noPeers = false;
@@ -858,7 +858,7 @@ export function run(env) {
 
   /**
    * One reading of the whole system. The trace first and the `/proc` walk second, which is
-   * `src/bin/xray.mjs`' order and is what makes the skew above a known direction rather than an
+   * `src/bin/strace.mjs`' order and is what makes the skew above a known direction rather than an
    * unknown one: every held record is at least as old as every `syscall:` field read after it.
    *
    * `spent` is counted and NOT estimated. Each `std.readFileText` is an open, at least one read and
@@ -1398,7 +1398,7 @@ export function run(env) {
           account.pauses += 1;
           /* Resuming samples at once rather than waiting out the rest of the interval. The pause
            * costs this reader records the ring never dropped, and `missed` is what says so —
-           * paying for it visibly is the honest behaviour (`src/bin/xray.mjs`' `toggleTail`). */
+           * paying for it visibly is the honest behaviour (`src/bin/strace.mjs`' `toggleTail`). */
           if (!paused) lastSampleAt = 0;
           paint();
           continue;

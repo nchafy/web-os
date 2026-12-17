@@ -138,7 +138,7 @@ src/
     control.mjs   the control panel. One page and so no tab strip; a radio mark is two rectangles,
                   there being no path op. It spawns `color-scheme` and writes nothing itself
     top.mjs       the live sampler, and `makeRates` — the one rate arithmetic
-    xray.mjs      M32: a frozen view of a growing trace history, stepped one record at a time.
+    strace.mjs      M32: a frozen view of a growing trace history, stepped one record at a time.
                   A step is a record, so `stateAt` can say what each process is inside at a step.
                   Stepping costs 0 syscalls; `--learn` adds the lesson band and the census
     doom.mjs      M37: Doom's 1993 renderer. A BSP descent, a solid-range wall clip, visplanes
@@ -164,7 +164,7 @@ src/
                   else, so it holds no privilege `cat` does not
     ln.mjs        a second name for an inode, or a symlink. `SYS_link` had no caller, so every
                   inode had exactly one name and `debugfs`' NAMES view had nothing to show
-    wchan.mjs     who is parked, in which call, and on whom, live. `top` prices cost and `xray`
+    wchan.mjs     who is parked, in which call, and on whom, live. `top` prices cost and `strace`
                   steps a frozen trace; this is the one view that joins both ends of a blocking
                   relationship, through the `pipe:`/`pty:` field `src/kernel/procfs.mjs` publishes
     editor.mjs    a document as a display list, and TWO SURFACED DIALOGS — the close prompt and
@@ -189,7 +189,7 @@ src/
                   FOCUSED window, which is whatever the reader was last typing in
     sh.mjs        the shell
   lessons/        M32: the teaching corpus, one file per subject, mounted at `/usr/lessons`.
-                  `src/bin/xray.mjs` builds its syscall map from these files' own `calls:`
+                  `src/bin/strace.mjs` builds its syscall map from these files' own `calls:`
                   fields, so no program carries a table. A TOP-LEVEL directory and not a `doc/`
                   row, measured: `/usr/doc` means one program's help file with a KEYS block
   share/          the data files /usr/share mounts. M10's proofs need real bytes
@@ -254,10 +254,10 @@ row below rather than restate it.
 | The `filestat`, `statfs`, `dirent`, `termios`, `winsize` and `pollfd` records | `FST_*`, `SFS_*`, `DE_*`/`direntSize`, `TRM_*`, `WS_*`, `PFD_*` and their codecs in `src/abi.mjs` |
 | The longest component a name may be | `NAME_MAX` in `src/abi.mjs`. Every `statfs` publishes it; none restates 255 |
 | The largest inline payload | `MAX_INLINE` in `src/abi.mjs`. Program read buffers are sized from it, never from 65536 |
-| The trace render limit, and what a reader can lose | `TRACE_RENDER_LIMIT` in `src/kernel/devfs.mjs`, **derived from `MAX_INLINE` and `TRACE_ROW_MAX` and never a round number** — any smaller window is a reader's loss and nothing else (352). `/dev/trace` and the page's `trace-read` are one renderer, so one limit, and `www/m32.html` imports it rather than spelling it. N records is N/2 complete calls and not a bound on rows: the window's edge splits pairs, so N records carry between N/2 and N rows. `TRACE_ROW_MAX` is a worst-case row the renderer builds from its own field list, because two derivations that added up field widths were both wrong — `bench/m32-xray/probe.mjs` constructs its own and refuses a narrower kernel bound. Three losses, drawn separately and only when there is one — the ring's `dropped`, a reader's gap between samples that `dropped` cannot see, and a growing history's own trim (352, 353) |
+| The trace render limit, and what a reader can lose | `TRACE_RENDER_LIMIT` in `src/kernel/devfs.mjs`, **derived from `MAX_INLINE` and `TRACE_ROW_MAX` and never a round number** — any smaller window is a reader's loss and nothing else (352). `/dev/trace` and the page's `trace-read` are one renderer, so one limit, and `www/m32.html` imports it rather than spelling it. N records is N/2 complete calls and not a bound on rows: the window's edge splits pairs, so N records carry between N/2 and N rows. `TRACE_ROW_MAX` is a worst-case row the renderer builds from its own field list, because two derivations that added up field widths were both wrong — `bench/m32-strace/probe.mjs` constructs its own and refuses a narrower kernel bound. Three losses, drawn separately and only when there is one — the ring's `dropped`, a reader's gap between samples that `dropped` cannot see, and a growing history's own trim (352, 353) |
 | the durable volume's own state, as a process can read it | `/proc/fsstat`, rendered by `fsstatText` in `src/kernel/procfs.mjs`. The superblock, the journal's verdict and the blob map live in `src/fs/superblock.mjs` and `src/fs/journal.mjs`, and `src/fs/` is pure — so the publishing happens at the kernel edge, by reading `Store`'s own fields, and never by making a codec reach for storage. `fsState()` in `src/kernel/kernel.mjs` is the page's renderer of that same source and this is the process's; neither derives from the other. **Two tenses and the `boot` prefix is the whole rule**: a `boot` key is what this boot found on disk, every other key is now, and `bootinodes`/`inodes` is the pair fsck compares. `groups:` is first and names the halves present, so an absent key is distinguishable from a zero (353, 354). It refuses `store`/`storeWhy` (364) and an fsck problem's paragraph. The blob table's cap is derived from `MAX_INLINE` and a worst-case row, `TRACE_RENDER_LIMIT`'s rule, and is published as `blobslimit` so a reader reads the bound. `src/bin/debugfs.mjs` is the one viewer and `bench/fs-observe/probe.mjs` the gate |
-| Where the teaching corpus is, and the syscall-to-lesson map | `LESSON_DIR` + `lessonPathFor` in `src/libos/std.mjs`, with the `lessons/*.txt` rows of `USR_ENTRIES` as the mount. The map is not written anywhere: `src/bin/xray.mjs` builds it at startup from each file's own `calls:` field, so a lesson is a file plus a manifest row and nothing in any program |
-| The two honesty axes, and the four verdicts | `VERDICTS` and `HONESTIES` in `src/bin/xray.mjs`, on `XRAY_METRICS`, with each lesson's own `verdict:`/`honesty:` field as the datum. Two axes: `verdict` is about the system (live/partial/inverted/absent), `honesty` about the view (instrumented/emulated/simulated). Both are drawn, so a view cannot present a model as a reading |
+| Where the teaching corpus is, and the syscall-to-lesson map | `LESSON_DIR` + `lessonPathFor` in `src/libos/std.mjs`, with the `lessons/*.txt` rows of `USR_ENTRIES` as the mount. The map is not written anywhere: `src/bin/strace.mjs` builds it at startup from each file's own `calls:` field, so a lesson is a file plus a manifest row and nothing in any program |
+| The two honesty axes, and the four verdicts | `VERDICTS` and `HONESTIES` in `src/bin/strace.mjs`, on `STRACE_METRICS`, with each lesson's own `verdict:`/`honesty:` field as the datum. Two axes: `verdict` is about the system (live/partial/inverted/absent), `honesty` about the view (instrumented/emulated/simulated). Both are drawn, so a view cannot present a model as a reading |
 | Which call a process is parked in — the wait channel | `syscall:` in `/proc/<pid>/status`, written by `PID_FILES.status` in `src/kernel/procfs.mjs` from `slot.inflight.nr`, and -1 for a process in no call. It is Linux's `/proc/<pid>/wchan` (proc(5), `ps -o wchan`) with a syscall number where Linux has a kernel symbol, there being nowhere else here for a process to wait. `state` reads `running` for everything that is not a zombie, so it is the only field that separates "blocked in `read`" from "has not exited". `src/bin/wchan.mjs` is the view and treats it as authoritative: the trace's enter record is the only route to the call's first argument and is corroborated against this, never trusted beside it |
 | Which pipe or pty an fd is on, so two processes can be joined to one | `pipe:` and `pty:` in `/proc/<pid>/fd/<n>`, written by `fdLine` in `src/kernel/procfs.mjs` from `Pipe.id`/`Pty.id` (`src/kernel/pipe.mjs`, `src/kernel/pty.mjs`), monotonic and never reused. Linux's `pipe:[inode]`, which is what `lsof` joins pipe ends by. Without it `kind:` says a process is on a pipe and nothing says which, so a parked reader and a parked writer are two unrelated readings — `--control no-pipe-id` in `bench/wchan/probe.mjs` is that world. It adds no capability: the number is opaque, no call takes it, and every fd row under every pid was already readable. **The direction is `FD_END` in `src/bin/wchan.mjs` and the ABI publishes none**: `F_PIPE_R` and `F_PIPE_W` are separate kinds so the ops table can refuse the wrong verb, and pairing the halves is the view's own reading |
 | A window's event queue and its record | `WIN_EVENT_CAP` and `WEV_*` + `encodeWinEvent`/`decodeWinEvent`/`keyBytesOf`/`packKeyBytes` in `src/abi.mjs` |
@@ -418,11 +418,11 @@ time says nothing about a reader who later docks a keyboard (370) |
 count here; three successive hand-kept figures in this section were wrong
 (`docs/PRACTICES.md` P9).
 
-- `UNKNOWN_CELL` in `src/bin/files.mjs`, `src/bin/top.mjs`, `src/bin/xray.mjs` and
+- `UNKNOWN_CELL` in `src/bin/files.mjs`, `src/bin/top.mjs`, `src/bin/strace.mjs` and
   `src/bin/wchan.mjs`. The one definition belongs in `src/libos/std.mjs`. **Blocked, measured**: no
   program imports `src/libos/` statically — std arrives as `env.std` at run time — and every copy
   is needed at module scope (333), each being frozen into its program's exported metrics.
-- `WAITS_ON` in `src/bin/wchan.mjs` overlaps `ARG0_IS` in `src/bin/xray.mjs` by three rows —
+- `WAITS_ON` in `src/bin/wchan.mjs` overlaps `ARG0_IS` in `src/bin/strace.mjs` by three rows —
   `read`, `write` and `waitpid` all say their first argument is an fd or a pid. **Blocked by
   `PROGRAM_IMPORTS`**: `src/kernel/exec.mjs`'s allowlist has one entry, so a program may not import
   another program's exported table however published, and the allowlist's value is that every
@@ -1011,7 +1011,7 @@ others at 34 — and a comment continues across lines at its own column. **A row
 between a comment's head and its continuation.** No gate catches it: a severed comment is prose on
 both sides of the cut, so `check_links.py` and `check_style.py` both pass over the split, and the
 deeper-indented remainder reads as a fragment belonging to nothing. M35's rows split
-`bench/m32-xray/firefox-xray.py`'s four-line entry exactly that way, and the result was then
+`bench/m32-strace/firefox-strace.py`'s four-line entry exactly that way, and the result was then
 misread by its own author as damage that had already been there — the shallower column is what
 manufactured the evidence for that reading.
 
@@ -1302,13 +1302,13 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs scripts/trimwad.mjs --ch
                                      # for byte. It needs the loader because it imports the
                                      # decoders from a program, and a program imports
                                      # `/src/abi.mjs` by a server-absolute path
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-strace/probe.mjs
                                      # M32's measurement, taken before the program existed: five
                                      # ways a trace viewer draws a clean picture of a wrong
                                      # reading, against the real TraceRing and renderTrace. 40
                                      # clauses, and it audits the corpus — 12 lessons claim all 65
                                      # syscalls, each exactly once (352-355)
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs --control
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-strace/probe.mjs --control
                                      # ...the naive pairing beside the honest one; it refuses
                                      # (exit 4) if the two agree, since a fixture with no orphan
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/fs-observe/probe.mjs
@@ -1459,13 +1459,13 @@ python3 bench/surface-pin/probe.py --control no-pin   # ...the tree as it shippe
                                      # doom. It moves exactly three clauses and `doom` is NOT one —
                                      # a control that moved the scaling half would mean the rule
                                      # never separated anything
-python3 bench/m32-xray/drive.py      # the X-ray page driven directly: the account, the drawn
+python3 bench/m32-strace/drive.py      # the strace page driven directly: the account, the drawn
                                      # census, and a layout pass over `Surface.runs` in both
                                      # views — two runs sharing a baseline, or leaving the surface
-python3 bench/m32-xray/drive.py --gestures  # ...and real keys on a live window: 15 clauses.
+python3 bench/m32-strace/drive.py --gestures  # ...and real keys on a live window: 15 clauses.
                                      # Left/Right walk one record, Home/End the ends, Enter goes
                                      # into a process, and a press on the timeline scrubs
-python3 bench/m32-xray/drive.py --control overlap  # the layout pass's own served-bytes control.
+python3 bench/m32-strace/drive.py --control overlap  # the layout pass's own served-bytes control.
                                      # It found a defect in the pass: the lesson band is
                                      # `--learn`'s and the pass read only the bare URL
 python3 bench/m30-term/ctrlc.py      # does a cancelled command leave the next prompt on a line?
@@ -1538,7 +1538,7 @@ python3 bench/m37-doom/firefox-doom.py           # Does a Doom map render, and c
                                                  # the kernel cascades it over the canvas centre.
                                                  # Both reported a dead key path over a product
                                                  # that was fine
-python3 bench/m32-xray/firefox-xray.py           # the X-ray, running the page's own clauses
+python3 bench/m32-strace/firefox-strace.py           # the strace, running the page's own clauses
                                                  # rather than a second opinion: 52 of 52 at
                                                  # dpr 1 where Chrome drives at dpr 2, plus
                                                  # the bare URL (301)

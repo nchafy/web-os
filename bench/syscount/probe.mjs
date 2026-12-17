@@ -84,12 +84,12 @@ const readWindow = (ring) => M.parseTrace(renderTrace(ring));
  * A ring whose render window begins with an EXIT, which is what makes an orphan — and the parity is
  * derived, never a `slice(1)`.
  *
- * The window is the newest `TRACE_RENDER_LIMIT` records, so it starts at index
- * `written - TRACE_RENDER_LIMIT`. With complete calls only, enters sit at even indices — so the
- * edge lands on an exit exactly when that difference is odd. `TRACE_RENDER_LIMIT` is derived from
- * `MAX_INLINE` (`src/kernel/devfs.mjs`) and so may change parity, which is why this adds one
- * leading enter when it must rather than assuming today's figure: `bench/m32-xray/probe.mjs`'s own
- * fixture had exactly that bug and reported `0 orphan exit(s)` over a correct subject.
+ * The window is the newest `TRACE_RENDER_LIMIT` records, so it starts at index `written -
+ * TRACE_RENDER_LIMIT`. With complete calls only, enters sit at even indices — so the edge lands on
+ * an exit exactly when that difference is odd. `TRACE_RENDER_LIMIT` is derived from `MAX_INLINE`
+ * (`src/kernel/devfs.mjs`) and so may change parity, which is why this adds one leading enter when
+ * it must rather than assuming today's figure: `bench/m32-strace/probe.mjs`'s own fixture had
+ * exactly that bug and reported `0 orphan exit(s)` over a correct subject.
  *
  * The extra record goes at the front, where it scrolls out of the window entirely. At the back it
  * would be an in-flight call inside the window, which is a different fact and would move the
@@ -610,8 +610,9 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
   /* ─ the op budget: The one draw-path fact A node probe can reach ───────────────────────────── */
   {
     /* Built from this probe's own arithmetic and NOT from the program's, which is
-     * `bench/m32-xray/probe.mjs`'s rule for `TRACE_ROW_MAX`: Importing the constant would make the
-     * clause an assertion over itself. The program's `ROWS_CAP` must be no larger than what fits.
+     * `bench/m32-strace/probe.mjs`'s rule for `TRACE_ROW_MAX`: Importing the constant would make
+     * the clause an assertion over itself. The program's `ROWS_CAP` must be no larger than what
+     * fits.
      *
      * A batch over `DL_MAX_OPS` does NOT error, the window goes blank — the kernel refuses a batch
      * whose `DL_TEXT` header is parted from its data records (constraint 293), and the refusal
@@ -625,7 +626,7 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
 
     /* The columns MUST NOT overlap at their widest, priced with this probe's own mono arithmetic.
      * The renderer does not clip a text run — `DLT_ELLIPSIS` is declared in the ABI and not
-     * implemented (`src/bin/xray.mjs`'s `clipTo` carries the measurement) — so an overlap is two
+     * implemented (`src/bin/strace.mjs`'s `clipTo` carries the measurement) — so an overlap is two
      * figures drawn over each other and a reader who can read neither. */
     const right = M.tableRightFor(M.GRID_W);
     const size = M.TEXT_PX - 1;
@@ -705,7 +706,7 @@ const CONTROLS = [
   {
     name: "pair-by-nr",
     opts: { pairByNr: true },
-    why: "the open map is keyed by `(pid, nr)` — `src/bin/xray.mjs`' join — which stores a second "
+    why: "the open map is keyed by `(pid, nr)` — `src/bin/strace.mjs`' join — which stores a second "
       + "enter beside the first and so cannot see that an exit record went missing.",
     /* The mismatch clause moves too, and it is a second fact about the same key rather than a
      * Side-effect: Under `(pid, nr)` an exit that does not match its process's open enter is

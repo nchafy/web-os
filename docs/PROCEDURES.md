@@ -97,7 +97,7 @@ import `src/abi.mjs` until they agree.
    reports its absence.
 9. **Claim the call in the lesson corpus** — add the name to a `calls:` field in
    `src/lessons/<subject>.txt`, or add a lesson plus its manifest row. *Gate:* `node
-   --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs` → `1 unclaimed:
+   --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-strace/probe.mjs` → `1 unclaimed:
    65:foo`, exit 1. Claiming it twice fails too. The same fact is a label in `scripts/check.py
    --only m32`.
 10. **Specify it in `docs/ABI.md`**, in the right group section, with args, return and errnos. If
@@ -112,7 +112,7 @@ import `src/abi.mjs` until they agree.
     ```sh
     node -e "import('./src/abi.mjs')"
     node -e "import('./src/kernel/kernel.mjs')"
-    node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs
+    node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-strace/probe.mjs
     python3 scripts/check_links.py
     python3 scripts/check.py --only m32
     python3 scripts/check.py --only syscall
@@ -122,7 +122,7 @@ import `src/abi.mjs` until they agree.
     `syscall` check catches a stale copy of the module at boot rather than a wrong errno later.
 
 **The loader is load-bearing in step 9 and step 12, and omitting it reports a clean pass.** Measured
-2026-12-12: plain `node bench/m32-xray/probe.mjs` prints `16 of 16 clauses` and exits 0, while the
+2026-12-12: plain `node bench/m32-strace/probe.mjs` prints `16 of 16 clauses` and exits 0, while the
 loader run prints `40 of 40`. The 24 skipped clauses include the one that checks every syscall has a
 lesson. `16 of 16` reads as complete, so **use the loader form** — the plain form cannot fail the
 thing step 9 is about.

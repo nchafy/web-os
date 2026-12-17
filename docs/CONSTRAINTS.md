@@ -3669,60 +3669,58 @@ and
     frame that died on file one.
 
 352. **Reading `/dev/trace` is a window, and the window's size is the largest that fits one reply —
-    derived, not chosen. N records is N/2 *complete* calls but not a bound on rows.**
-    The ring holds 524,288 (`TRACE_FLOOR_BYTES / TRACE_RECORD_BYTES`) and one read cannot carry
-    them, so `TRACE_RENDER_LIMIT` (`src/kernel/devfs.mjs`) caps it. Two records per syscall makes
-    N/2 complete calls — but **the window's edge splits pairs**: an exit whose enter was overwritten
-    and an enter whose exit has not happened yet are each one row from one record, so a window of N
-    records carries between N/2 and N rows. Measured on a real desktop through `www/m32.html`:
-    **256 records, 130 rows, 3 enters lost, 3 in flight**, which turned a clause written as
-    `windowCalls <= 128` red. The honest bound is `rows <= records`.
-    **The limit was 256 and is now derived from `MAX_INLINE`, which this entry recorded as owed and
-    is the correction.** 256 was a round number using about a third of the reply; the cost was a
-    reader's, and only a reader's — see 353. It is now
-    `(MAX_INLINE - TRACE_HEAD_MAX) / TRACE_ROW_MAX`, where `TRACE_ROW_MAX` is a worst-case row the
-    renderer BUILDS from its own field list. **693 records, 94 B/row, 346 complete calls: 2.7× the
-    old window at 93.6% of the reply.**
-    **Widening the window is the only fix for 353 that costs no syscalls** — it is more bytes in a
-    read a reader already pays for, where sampling faster adds calls of the observer's own to the
-    trace it is reading (`src/bin/xray.mjs`' census measures that share).
-    **And a row bound MUST be built, not added up: two derivations of it were wrong before one was
-    right.** Summing eight guessed field widths came out 6 B short — `t` is `toFixed(3)` on a month
-    of uptime, 14 B and not the 10 a glance suggests — giving a limit **7.3% past `MAX_INLINE`**.
-    Bounding `nr` and `pid` by the highest syscall number and process id that exist TODAY came out
-    2 B short: right about this system, wrong about the record. Every field is bounded by its
-    record type now. **Both were caught by `bench/m32-xray/probe.mjs`, which constructs its own
-    worst row and does not import the kernel's**, and the clause that keeps them independent is
-    `the kernel's own row bound is not narrower than this measurement`.
-    **Widening it broke two negative controls, and that is the price of a window nothing can
-    outrun.** The orphan clauses were about a window's EDGE, and they had been reaching one by
-    accident: a 256-record window on a live desktop wrapped between captures, so an exit whose
-    enter was gone was always there to be found. At 693 a quiet desktop never gets there.
-    `scripts/check.py --negative naive-pairing` then reported *"it HELD under this control"* over a
-    tree the control had correctly altered, and `bench/m32-xray/probe.mjs`'s own fixture measured
-    `0 orphan exit(s)` — it had been dropping one rendered row to land on an exit, which is only
-    right while `records - limit` is even. **An edge a reader reaches by luck is not a control**, so
-    both ends now ASK for one: the probe lands on an exit by testing the row, and `xray --window N`
-    is a declared control flag that narrows the READER's own window and lands it on an exit too.
-    `www/m32.html` passes `--window 120` in every world, because a control can only move a clause
-    the base world states for a real reason.
+    derived, not chosen. N records is N/2 *complete* calls but not a bound on rows.** The ring holds
+    524,288 (`TRACE_FLOOR_BYTES / TRACE_RECORD_BYTES`) and one read cannot carry them, so
+    `TRACE_RENDER_LIMIT` (`src/kernel/devfs.mjs`) caps it. Two records per syscall makes N/2
+    complete calls — but **the window's edge splits pairs**: an exit whose enter was overwritten and
+    an enter whose exit has not happened yet are each one row from one record, so a window of N
+    records carries between N/2 and N rows. Measured on a real desktop through `www/m32.html`: **256
+    records, 130 rows, 3 enters lost, 3 in flight**, which turned a clause written as `windowCalls
+    <= 128` red. The honest bound is `rows <= records`. **The limit was 256 and is now derived from
+    `MAX_INLINE`, which this entry recorded as owed and is the correction.** 256 was a round number
+    using about a third of the reply; the cost was a reader's, and only a reader's — see 353. It is
+    now `(MAX_INLINE - TRACE_HEAD_MAX) / TRACE_ROW_MAX`, where `TRACE_ROW_MAX` is a worst-case row
+    the renderer BUILDS from its own field list. **693 records, 94 B/row, 346 complete calls: 2.7×
+    the old window at 93.6% of the reply.** **Widening the window is the only fix for 353 that costs
+    no syscalls** — it is more bytes in a read a reader already pays for, where sampling faster adds
+    calls of the observer's own to the trace it is reading (`src/bin/strace.mjs`' census measures
+    that share). **And a row bound MUST be built, not added up: two derivations of it were wrong
+    before one was right.** Summing eight guessed field widths came out 6 B short — `t` is
+    `toFixed(3)` on a month of uptime, 14 B and not the 10 a glance suggests — giving a limit **7.3%
+    past `MAX_INLINE`**. Bounding `nr` and `pid` by the highest syscall number and process id that
+    exist TODAY came out 2 B short: right about this system, wrong about the record. Every field is
+    bounded by its record type now. **Both were caught by `bench/m32-strace/probe.mjs`, which
+    constructs its own worst row and does not import the kernel's**, and the clause that keeps them
+    independent is `the kernel's own row bound is not narrower than this measurement`. **Widening it
+    broke two negative controls, and that is the price of a window nothing can outrun.** The orphan
+    clauses were about a window's EDGE, and they had been reaching one by accident: a 256-record
+    window on a live desktop wrapped between captures, so an exit whose enter was gone was always
+    there to be found. At 693 a quiet desktop never gets there. `scripts/check.py --negative
+    naive-pairing` then reported *"it HELD under this control"* over a tree the control had
+    correctly altered, and `bench/m32-strace/probe.mjs`'s own fixture measured `0 orphan exit(s)` —
+    it had been dropping one rendered row to land on an exit, which is only right while `records -
+    limit` is even. **An edge a reader reaches by luck is not a control**, so both ends now ASK for
+    one: the probe lands on an exit by testing the row, and `strace --window N` is a declared
+    control flag that narrows the READER's own window and lands it on an exit too. `www/m32.html`
+    passes `--window 120` in every world, because a control can only move a clause the base world
+    states for a real reason.
 
 353. **A trace reader loses records the ring never dropped, and `dropped` cannot see it.**
     `TraceRing.dropped` is derived from how far the ring has lapped, so it counts records the RING
     overwrote. A reader that samples slower than its window is wide loses records the ring still
-    holds — measured in `bench/m32-xray/probe.mjs`: **256 records missed between two reads while
+    holds — measured in `bench/m32-strace/probe.mjs`: **256 records missed between two reads while
     `dropped` read 0**, at the 256-record window of the time; 352's widening reduces the rate and
     removes none of the mechanism, because a window of any size can be outrun. The only thing that closes it is `seq`, which is monotonic and survives the
     wrap, so the gap is `thisWindow.oldest.seq - (lastSeen.seq + 1)`.
     **And the loss line owes both directions, each asserted where its world exists.** The page's
     clause was *"no loss is reported when nothing was lost"* — a disjunction that a reader at an
     edge satisfies by its FIRST term, so it stopped asserting anything the moment `www/m32.html`
-    started passing `--window`. The silent half is now `bench/m32-xray/drive.py`'s, over the BARE
+    started passing `--window`. The silent half is now `bench/m32-strace/drive.py`'s, over the BARE
     URL where nothing is lost, and the loud half is the page's, where records provably were. **The
     loud direction had no clause at all before**, and `www/m32.html`'s own reading of the census was
     two captures stale: it took the FIRST line drawn and not the newest, which is the paint from
     before any loss could have happened.
-    **They are two different losses and a view owes both.** `src/bin/xray.mjs`' census publishes
+    **They are two different losses and a view owes both.** `src/bin/strace.mjs`' census publishes
     `ring dropped` and `I missed` as separate figures for that reason, and
     `scripts/check.py --negative no-census` is the world that publishes neither — which is
     `MILESTONES.md` §D7's own negative control: *"a trace view that silently drops records shows a
@@ -3733,13 +3731,13 @@ and
     zero.** The 32-byte record carries `TR_CALLID` (`src/kernel/trace.mjs`) and the rendered row
     does not print it, so two concurrent calls of the same pid and syscall cannot be told apart from
     outside. The join is correct for every overlap this kernel can produce — a process is parked in
-    the one call it issued — and that assumption is DECLARED in `src/bin/xray.mjs` rather than
+    the one call it issued — and that assumption is DECLARED in `src/bin/strace.mjs` rather than
     hidden, because a second kernel-side issuer would break it silently.
     **The orphan is the measured half.** A window's oldest rows can be exits whose enters were
     overwritten. Dating one from the window's own start stamp gives **`0.0 µs`** — the orphan IS the
     window's oldest row, so the subtraction is its own stamp minus itself — and a `0.0 µs` cell
     reads as a call that returned instantly, where a withheld figure reads as one the window cannot
-    account for. `bench/m32-xray/probe.mjs` asserted a POSITIVE invented duration first and was
+    account for. `bench/m32-strace/probe.mjs` asserted a POSITIVE invented duration first and was
     falsified by its own run; `--negative naive-pairing` is that world, scored on `orphansDated`
     rather than `orphanExits` because an orphan EXISTS in both worlds and only one dates it.
 
@@ -3757,10 +3755,10 @@ and
     **MEASURED on `www/m32.html` at dpr 2** before the program clipped its own strings: two runs
     the flag was supposed to keep apart sat on one baseline at x=[479,828] and x=[485,1280] for
     eleven of twelve lessons, and a key line ran 20 px past a 1296 px surface. The only check in
-    this repository that can see the class is `bench/m32-xray/drive.py`'s layout pass, which reads
+    this repository that can see the class is `bench/m32-strace/drive.py`'s layout pass, which reads
     `Surface.runs` — the renderer's own record — and asks whether two runs share a baseline and
     overlap; an account cannot, because the figures are all correct while the pixels are on each
-    other. `src/bin/xray.mjs`' `clipTo` is the per-program answer until the renderer learns the
+    other. `src/bin/strace.mjs`' `clipTo` is the per-program answer until the renderer learns the
     flag, at which point it clips to the same width and nothing moves.
 
 356. **A result row has seven field names the kernel owns, and a program that uses one gets the
@@ -3769,7 +3767,7 @@ and
     FIRST and the kernel's own fields LAST, under its own comment: *"THE KERNEL'S OWN FIELDS GO
     LAST, so a program cannot forge them"*. That is deliberate and correct; what it also means is
     that an account field of the same name is silently replaced.
-    **Measured in M32**: `src/bin/xray.mjs` published `pid` for the process a reader had drilled
+    **Measured in M32**: `src/bin/strace.mjs` published `pid` for the process a reader had drilled
     INTO and `calls` for the number of enters in its snapshot. Both came back as the kernel's —
     `pid` read 3 where the program had set 0, and `calls` read a lifetime syscall count where the
     program meant a window's enter count. **Both are plausible integers standing where the
@@ -3950,7 +3948,7 @@ and
     keysym table has no `Space` row by design, so a press dispatched as `key: "Space"` yields no
     bytes, matches no keysym, and is dropped by `winhost`'s keydown handler before any process
     hears it. No error anywhere; the clause simply never fires.
-    Measured 2026-12-12: `bench/m32-xray/drive.py --gestures` refused LOUDLY with
+    Measured 2026-12-12: `bench/m32-strace/drive.py --gestures` refused LOUDLY with
     `no virtual key code recorded for ' '`, which was the lucky half. The obvious repair — spelling
     the call `press("Space")` — is the silent one, and it is the repair a reader reaches for because
     the table is named that way.
@@ -3967,36 +3965,34 @@ and
     hand-kept map cannot drift from the first.
 
 361. **A pushed text run is not a visible text run, so a layout pass over `Surface.runs` reports
-    overlaps of pixels that were never on the canvas.**
-    `Surface.runs` recorded `{x, y, size, text, flags}` and no clip, so it could not answer the
-    only question a layout check asks. Measured 2026-12-12 on the learn view: `'121'` x=[64,104],
-    `'881'` x=[176,216] and `'xray.mjs(4)'` x=[236,382] were all reported overlapping
-    `'/proc/4/fd  4 entries: 0 1 2 3'` x=[16,378]. All three are step rows inside the clip
-    `src/bin/xray.mjs` sets at `[0, STEPS_TOP, listRight, maxRows * ROW_H]`, all three sit past its
-    bottom edge, and none reached the canvas. The program draws `maxRows + 1` rows DELIBERATELY so
-    the list is cut at its viewport instead of ending in a gap, which means the extra row is not a
-    defect to be removed — the record was the defect.
-    **The clip is recorded in the renderer and not re-derived in the check.** A pass that computed
-    the clip from `XRAY_METRICS` would be a second renderer of one fact, and the first thing it
-    would stop tracking is a program that changed its own viewport.
-    **It is the applied clip and not the requested one**, which is the opposite of `Surface.clip`'s
-    rule and deliberate for the same reason. `Surface.clip` answers what the program ASKED for and
-    is set even when the `noClip` control stops the pixels following; the per-run field answers
-    whether a reader could SEE it, so under `noClip` it stays null and the overlap a clip was hiding
-    becomes real to whoever is reading. That is what keeps `noClip` a negative control for a
-    clip-aware pass rather than a world the pass agrees with silently.
-    **Intersected, never replaced**, because a canvas clip only ever narrows; a second clip stored
-    as a replacement widens the region a run is credited with and hands back the false positives the
-    field exists to remove. An EMPTY clip answers "invisible" and not "unclipped" — a run inside a
-    collapsed viewport is the most invisible run there is.
-    **And the pass refuses rather than reverting.** With the field absent every clipped run reads as
+    overlaps of pixels that were never on the canvas.** `Surface.runs` recorded `{x, y, size, text,
+    flags}` and no clip, so it could not answer the only question a layout check asks. Measured
+    2026-12-12 on the learn view: `'121'` x=[64,104], `'881'` x=[176,216] and `'strace.mjs(4)'`
+    x=[236,382] were all reported overlapping `'/proc/4/fd  4 entries: 0 1 2 3'` x=[16,378]. All
+    three are step rows inside the clip `src/bin/strace.mjs` sets at `[0, STEPS_TOP, listRight,
+    maxRows * ROW_H]`, all three sit past its bottom edge, and none reached the canvas. The program
+    draws `maxRows + 1` rows DELIBERATELY so the list is cut at its viewport instead of ending in a
+    gap, which means the extra row is not a defect to be removed — the record was the defect. **The
+    clip is recorded in the renderer and not re-derived in the check.** A pass that computed the
+    clip from `STRACE_METRICS` would be a second renderer of one fact, and the first thing it would
+    stop tracking is a program that changed its own viewport. **It is the applied clip and not the
+    requested one**, which is the opposite of `Surface.clip`'s rule and deliberate for the same
+    reason. `Surface.clip` answers what the program ASKED for and is set even when the `noClip`
+    control stops the pixels following; the per-run field answers whether a reader could SEE it, so
+    under `noClip` it stays null and the overlap a clip was hiding becomes real to whoever is
+    reading. That is what keeps `noClip` a negative control for a clip-aware pass rather than a
+    world the pass agrees with silently. **Intersected, never replaced**, because a canvas clip only
+    ever narrows; a second clip stored as a replacement widens the region a run is credited with and
+    hands back the false positives the field exists to remove. An EMPTY clip answers "invisible" and
+    not "unclipped" — a run inside a collapsed viewport is the most invisible run there is. **And
+    the pass refuses rather than reverting.** With the field absent every clipped run reads as
     unclipped and the pass returns to its three false positives, green or red for the wrong reason
-    with nothing naming the cause, so `bench/m32-xray/drive.py` prints FATAL and names
+    with nothing naming the cause, so `bench/m32-strace/drive.py` prints FATAL and names
     `src/wm/surface.mjs` instead.
 
 362. **A driver's own tally counted only the clauses the page reported, so its sentence
     contradicted its exit code.**
-    `bench/m32-xray/drive.py` took `good`/`bad` from `report(base, "proofs")` alone, while the
+    `bench/m32-strace/drive.py` took `good`/`bad` from `report(base, "proofs")` alone, while the
     LAYOUT and GESTURE clauses set the exit code directly. Measured 2026-12-12 against a real
     failing layout clause: the run printed `M32 drive: FAILED (54 pass, 0 fail)` — zero failures
     beside the word FAILED. A reader who trusts the figures over the word reads a clean run.
@@ -4486,9 +4482,9 @@ and
     **One: a lesson invited a reader to a path that does not exist.**
     `src/lessons/virtual-memory.txt:6`'s `try:` read `cat /usr/doc/lessons/virtual-memory.txt`.
     `LESSON_DIR` is `/usr/lessons` and `/usr/doc/lessons/` has no row in `USR_ENTRIES`, so the one
-    command that lesson offered answered ENOENT. `src/bin/xray.mjs:806` parses the field and `:1840`
+    command that lesson offered answered ENOENT. `src/bin/strace.mjs:806` parses the field and `:1840`
     draws it as `try it:  <try>`. It is the same defect M32's critic found and fixed in
-    `/usr/doc/xray.txt`, surviving in a second file — a fixed instance is not a fixed class.
+    `/usr/doc/strace.txt`, surviving in a second file — a fixed instance is not a fixed class.
     **Two: 7 of the 12 `try:` lines could not be typed into this system's own shell.**
     `src/libos/shlex.mjs` takes one pipeline per line; six lessons joined their steps with `&&` and
     `windows-are-files` with `;`. Reproduce:
@@ -4504,7 +4500,7 @@ and
     **The test is whether a reader can type it or follow it.** A path, a command, a program name or
     a key drawn on a surface has a reader on the other end. Prose is what cannot be followed. The
     three sightings differ only in which field carried the string.
-    **Derive before asserting: a derivation cannot go stale and an assertion can.** `xray` already
+    **Derive before asserting: a derivation cannot go stale and an assertion can.** `strace` already
     does this correctly one field away — a lesson's `calls:` is resolved against the ABI's own
     names and an unknown one is counted bad, which is why no trace row is unexplained — and
     incorrectly for `try:` and `check:` in the same head, parsed by the same parser in the same
@@ -7263,7 +7259,7 @@ and
     `state: error` with `/www/shell.mjs did not load, so there is no desktop: Cannot access 'BAND'
     before initialization` — while `node --check`, `scripts/check_pages.py`, `scripts/check_links.py`
     and `scripts/fsfuzz.py` were all green over it. **Five modules in one change**, four of exactly
-    that shape (`files`, `desktop`, `paint`, `xray`) and one importing an export the ABI does not
+    that shape (`files`, `desktop`, `paint`, `strace`) and one importing an export the ABI does not
     have (`control`), which is the same class: a name error only a linker sees, and this project's
     linker is the browser.
     `scripts/check_modules.py` evaluates every module under `src/` and `www/*.mjs` in ONE node
@@ -7342,7 +7338,7 @@ and
     an in-page `requestAnimationFrame` recorder: **40 of 136 animation frames scaled, worst 2.10%,
     in ALTERNATING SINGLE FRAMES** — a ~30 Hz pulse through every glyph on the window, which is
     what a reader reported as text undulating. It is every resizable 1:1 surfaced program and not
-    one: `files`, `editor`, `top`, `xray`, `wchan`, `debugfs`, and `inspect` and `syscount` on a
+    one: `files`, `editor`, `top`, `strace`, `wchan`, `debugfs`, and `inspect` and `syscount` on a
     sibling branch.
     **THE RULE IS MEASURED AND NOT DECLARED.** `win-surface` carries a width and a height and has no
     field for intent, so the constructor compares the grant to the box AFTER the append: equal means

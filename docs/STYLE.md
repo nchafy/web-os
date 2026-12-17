@@ -42,7 +42,7 @@ more words than the claim needs.
   reader sees — but rewriting one changes what the program puts on screen while every gate stays
   green and the count falls. So the fixer edits comments only, and inside them never a backtick or
   double-quoted span, because a quotation carries the cited thing's capitals and not this file's.
-  The parity is computed file-wide: `src/bin/xray.mjs:159` opens a quotation of the program's own
+  The parity is computed file-wide: `src/bin/strace.mjs:159` opens a quotation of the program's own
   `STEP SEQ PROCESS / OPERATION RESULT us` header and closes it on the next line, so a per-line
   reader sees two unquoted fragments and silently misquotes the code beside it. Every run the
   fixer refuses is printed with its reason; a silent skip is how a refusal becomes a wrong total.
@@ -138,7 +138,7 @@ cost of leaving it implicit.
 
 So those runs MUST be left exactly as the program spells them, and the budget carries the residue.
 Six sit in `MILESTONES.md` today, each verified against the line that emits it —
-`src/bin/xray.mjs:1352`, `:520`, `bench/m32-xray/drive.py:586`, `:524`,
+`src/bin/strace.mjs:1352`, `:520`, `bench/m32-strace/drive.py:586`, `:524`,
 `bench/mixed-deploy/probe.py:137`. A seventh, `WHAT HAPPENED`, is a renamed column header whose
 only surviving occurrence is the rename sentence itself, so lowercasing one side of
 `` `WHAT HAPPENED` -> `OPERATION` `` would make the pair incoherent. **Clearing a count by editing
@@ -299,7 +299,7 @@ corpus the harness scores at **0**, and would report 46 silent drops that do not
 fix the same confusion ran the other way, 96 against 37.
 
 The figures the rule was written from are kept in the right-hand column rather than deleted,
-because the incident is the evidence. All 37 scoped drops were in `src/doc/xray.txt`, whose
+because the incident is the evidence. All 37 scoped drops were in `src/doc/strace.txt`, whose
 post-table prose was indented two spaces; `check_landing` asserted 32 rows over a page documenting
 69 and was green. The fix was that page's own un-indent, landed on `origin/main`.
 
@@ -332,7 +332,7 @@ table. So a page cannot end its asserted region, and the indent is the whole tes
 (`src/kernel/pty.mjs`), and a page at 100 wraps on the reader's terminal.
 
 `lint_man_pages` in `scripts/check_style.py` is the gate, and it did not exist for the first day
-this rule did — which is why `src/doc/xray.txt` was written to S6's 100 and is 20 columns over on
+this rule did — which is why `src/doc/strace.txt` was written to S6's 100 and is 20 columns over on
 81 lines. The bound is READ OUT OF `src/kernel/pty.mjs` rather than restated: a literal 80 in two
 files is how the two come apart, and a `cols:` default the gate cannot find is a `SystemExit` and
 never a fallback, because a page scored against a width the kernel does not use reports clean and
@@ -344,7 +344,7 @@ rather than spelling it.
 **The remaining debt is a NAMED page and not a count**, in `MAN_DEBT`. A count says the tree owes
 81 lines and not which page owes them. Each row is a ceiling that may only fall and it EXPIRES: a
 page that reaches zero overlong lines fails the gate until its row is deleted, which is
-`scripts/publish.py`'s `UNFETCHED` shape and for the same reason. `xray.txt` is not reflowed here
+`scripts/publish.py`'s `UNFETCHED` shape and for the same reason. `strace.txt` is not reflowed here
 because its KEYS and FIELDS tables indent continuations to column 21, so rewrapping the glosses
 changes what `_doc_table_rows` parses and `check_landing` asserts — a browser check, owed with the
 rewrap beside it.
@@ -379,7 +379,7 @@ satisfiable by the wrong occurrence, and a page whose last line repeats an earli
 arrived before it is.
 
 **Why:** every clause above is a silent failure already present or already reachable. The indent
-is the sharpest: `src/doc/xray.txt` has 37 lines admitted and refused, so `check_landing` asserted
+is the sharpest: `src/doc/strace.txt` has 37 lines admitted and refused, so `check_landing` asserted
 32 rows over a page documenting 69 and was green, measured 2026-12-12 by running
 `_DOC_ROW_OPENER` and `_DOC_KEY_ROW` over all 38 pages. The withdrawn budget is the cost of the
 opposite mistake: this document asserted a ceiling that does not exist, while `_m15_type`'s

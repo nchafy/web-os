@@ -1022,7 +1022,7 @@ class Control:
     NO_CENSUS = "no-census"
     #: M32's second: an exit whose entry was overwritten is dated from the window's own start stamp
     #: instead of having its figure withheld. The invented duration is **0.0 us**, measured in
-    #: `bench/m32-xray/probe.mjs` — a call that reads as having returned instantly, where a
+    #: `bench/m32-strace/probe.mjs` — a call that reads as having returned instantly, where a
     #: withheld figure reads as one the window cannot account for. Scored on `orphansDated`, which
     #: is 0 in every honest run: `orphanExits` moves in BOTH worlds and so cannot tell them apart.
     NAIVE_PAIRING = "naive-pairing"
@@ -9166,7 +9166,7 @@ _M32_ACCOUNT_KEYS = (
 #:
 #: SO THIS CONTROL SUPPRESSES THE WHOLE LINE and is scored on the four labels that read it, all of
 #: which the learn view draws on every run. **THE LOSS SEMANTICS ARE SCORED IN NODE INSTEAD**,
-#: where they can be produced on demand: `bench/m32-xray/probe.mjs` drives a reader past its own
+#: where they can be produced on demand: `bench/m32-strace/probe.mjs` drives a reader past its own
 #: window (256 records missed while `dropped` reads 0) and an undersized ring (1,952 dropped). A
 #: browser clause that waited for a busy desktop to drop a record would be a flake, not a gate.
 #: **AND IT GREW TO FIVE WHEN THE PAGE STARTED READING AT AN EDGE.** `www/m32.html` now passes
@@ -10317,7 +10317,7 @@ CONTROLS: Dict[str, NegativeControl] = {
         ), "m32": Expect(
             UNMEASURABLE,
             why="the same mechanism, and it takes the whole subject: without COOP/COEP there is "
-                "no SAB, so no kernel boots, no `xray` process runs, THERE IS NO TRACE RING TO "
+                "no SAB, so no kernel boots, no `strace` process runs, THERE IS NO TRACE RING TO "
                 "READ and no surface to draw a census on. `www/m32.html` goes through "
                 "`requireIsolation` and reports `aborted` before it boots anything; gate N3 "
                 "asserts that refusal through refusal_expr/refusal_want.\n"
@@ -10325,7 +10325,7 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "its census found wanting — and the census is this check's subject, so that would "
                 "be the most misleading row the suite could print.\n"
                 "AND THE ARITHMETIC IS STILL PROVABLE WITH NO BROWSER AT ALL, which is why this "
-                "declaration is honest rather than a hole: `bench/m32-xray/probe.mjs` drives the "
+                "declaration is honest rather than a hole: `bench/m32-strace/probe.mjs` drives the "
                 "real `TraceRing` and the real `renderTrace` under plain node — the window's size "
                 "in records, the enter/exit pairing across a wrap, the orphan that must be given "
                 "no duration, the gap `dropped` cannot see, and an audit of the whole lesson "
@@ -13531,10 +13531,10 @@ CONTROLS: Dict[str, NegativeControl] = {
             "**IT DECLARED THE TWO LOSS LABELS AND THAT DECLARATION WENT STALE, WHICH THE CONTROL "
             "ITSELF CAUGHT.** `RECORDS LOST` is now silent on a run that lost nothing, which is "
             "the correct picture rather than a missing figure, so a browser proof cannot assert it "
-            "— the loss SEMANTICS are scored in `bench/m32-xray/probe.mjs`, which drives a reader "
+            "— the loss SEMANTICS are scored in `bench/m32-strace/probe.mjs`, which drives a reader "
             "past its own window (256 records missed while the ring's `dropped` reads 0) and an "
-            "undersized ring (1,952 dropped). `bench/m32-xray/drive.py` reported BROKEN "
-            "DECLARATION and exited 4; `bench/m32-xray/firefox-xray.py` reported PROVED NOTHING "
+            "undersized ring (1,952 dropped). `bench/m32-strace/drive.py` reported BROKEN "
+            "DECLARATION and exited 4; `bench/m32-strace/firefox-strace.py` reported PROVED NOTHING "
             "and exited 4. Neither was found by reading.\n"
             "WHAT MUST HOLD, and it is the informative half: EVERYTHING ELSE. The trace is still "
             "read, still paired, still drawn; the corpus still loads; the anatomy pane still "
@@ -13559,7 +13559,7 @@ CONTROLS: Dict[str, NegativeControl] = {
             "the window's own start stamp instead of having its figure withheld. Forwarded to the "
             "program as `--naive-pairing`.\n"
             "THE INVENTED FIGURE IS **ZERO**, AND THAT IS WHY THE CONTROL IS WORTH HAVING. "
-            "`bench/m32-xray/probe.mjs` measured it: the orphan is the oldest row the wrapped "
+            "`bench/m32-strace/probe.mjs` measured it: the orphan is the oldest row the wrapped "
             "window has, so `exit.t - window.start.t` is its own stamp minus itself. A `0.0 us` "
             "cell reads as a call that returned instantly; a withheld one reads as a call the "
             "window cannot account for. The probe's clause asserted a POSITIVE invented duration "
@@ -15197,8 +15197,8 @@ _M15_PROMPT = re.compile(r"\$ $|\$\s*$")
 #: through a real terminal**, so "the old offset would have lost rows from page nine on" is an
 #: inference from the code and not a measurement.
 #:
-#: And one measurement contradicts it. The session that owns `src/doc/xray.txt` reports that at 429
-#: total doc lines the clause lost exactly three rows and at 426 it lost none — a one-line-in,
+#: And one measurement contradicts it. The session that owns `src/doc/strace.txt` reports that at
+#: 429 total doc lines the clause lost exactly three rows and at 426 it lost none — a one-line-in,
 #: one-row-out ratio. A ring lap does not produce that: at 426 the front has already dropped 26
 #: lines and the stale offset should have been losing rows there too. A fixed rendered viewport
 #: would produce it, and that is ruled out — `M15_SCREEN` reads the whole element's `textContent`,
@@ -15327,7 +15327,7 @@ _DOC_KEY_ROW = re.compile(r"^  (\S.*?)\s{2,}(\S.*)$")
 #: installed when this predicate replaced the chord-shaped one, and left at those figures because
 #: it is a comparison between two predicates over one tree rather than a count of the tree now:
 #: 214 rows below a delimiter, of which that predicate matches 24 — the key tables of
-#: `editor`, `files`, `sh`, `top`, `winopen` and `xray` — and none of the 127 rows on the 34 pages
+#: `editor`, `files`, `sh`, `top`, `winopen` and `strace` — and none of the 127 rows on the 34 pages
 #: whose first delimiter is `OPTIONS`, whose labels are flags (`-r`, `-n COUNT`, `--`,
 #: `copy FILE...`). A single space on any of those would have been dropped exactly as
 #: `editor.txt`'s `ctrl-shift-S` was, which is the defect surviving inside the half of the format
@@ -15337,11 +15337,11 @@ _DOC_KEY_ROW = re.compile(r"^  (\S.*?)\s{2,}(\S.*)$")
 #: indented two spaces and is legitimately not a row (`  man -k KEYWORD...` has one space, by the
 #: same predicate `_DOC_KEY_ROW` reads rows with). Measured on this tree: `SYNOPSIS` is on 34 of
 #: the 38 pages and sits ABOVE the first delimiter on all 34, so every one of them is outside the
-#: harvested block; the four without it — `editor`, `files`, `top`, `xray` — carry none at all.
+#: harvested block; the four without it — `editor`, `files`, `top`, `strace` — carry none at all.
 #:
 #: THE FALSE-POSITIVE COUNT IS NOT ZERO AND AN EARLIER FORM OF THIS COMMENT SAID IT WAS. Below a
 #: delimiter there are 251 indented lines and 214 parsed rows, so 37 are admitted here and declined
-#: by `_DOC_KEY_ROW`. All 37 are in `src/doc/xray.txt`, which indents its post-table prose two
+#: by `_DOC_KEY_ROW`. All 37 are in `src/doc/strace.txt`, which indents its post-table prose two
 #: spaces where the other 37 pages put it at column 0. The two causes are not split here because
 #: they are not separable by shape — see `_doc_table_rows`' refusal, which names both and counts
 #: neither. The refusal NAMES the line, which is a loud false alarm a reader

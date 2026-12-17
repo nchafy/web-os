@@ -2029,11 +2029,11 @@ export const TEXT_SIZES = Object.freeze([10, 11, 12, 13, 15, 17, 18, 20, 22, 24,
  * believed it had room for. The cross-engine worst disagreement in `src/kernel/advance.mjs`'s table
  * is 0.0208 px for anything but the space, so three thousandths covers Firefox too.
  *
- * IT MOVED HERE FROM `src/bin/files.mjs` IN M32, WHICH IS THE RULE AND NOT A TIDY-UP: `xray` wraps
- * prose to a pixel width and so became the second reader, and `src/abi.mjs` is the ONLY module two
- * programs may both import (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is `["/src/abi.mjs"]`), so it
- * is the one place the constant can be shared at module scope. `FILES_METRICS` re-exports it under
- * the name its own callers already use.
+ * IT MOVED HERE FROM `src/bin/files.mjs` IN M32, WHICH IS THE RULE AND NOT A TIDY-UP: `strace`
+ * wraps prose to a pixel width and so became the second reader, and `src/abi.mjs` is the ONLY
+ * module two programs may both import (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is
+ * `["/src/abi.mjs"]`), so it is the one place the constant can be shared at module scope.
+ * `FILES_METRICS` re-exports it under the name its own callers already use.
  */
 export const MONO_ADVANCE_PER_PX = 0.603;
 
@@ -2601,7 +2601,7 @@ export function parseIdleText(text) {
  */
 const LIGHT = {
   /* The paper, and it is ONE paper for all four programs. The tree graded it — editor and files
-   * 0x12161c, top 0x10151b, xray 0x0e1217, denser views on deeper paper — and that ladder is what
+   * 0x12161c, top 0x10151b, strace 0x0e1217, denser views on deeper paper — and that ladder is what
    * "the same palette across apps" removes: four near-whites are one white, so the grade had
    * nothing left to say on this side. */
   PAPER: 0xfbfdffff,
@@ -2658,7 +2658,7 @@ const LIGHT = {
   BAR_THUMB: 0x7b8694ff,
   BAR_THUMB_EDGE: 0x5a6a7aff,
 
-  /** A zombie in `top` and a failed call in `xray` are one ink, and were one value in the tree
+  /** A zombie in `top` and a failed call in `strace` are one ink, and were one value in the tree
    *  before they were one name. */
   FAIL_INK: 0xa8431aff,
   SELF_INK: 0x5a6a7aff,

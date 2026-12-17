@@ -87,10 +87,10 @@ export const USR_ENTRIES = Object.freeze([
    * A userland client of `/dev/trace` and `/proc` with no privilege — the same files `cat` reads —
    * and that is the point of it being a program rather than a page: `docs/LEARNING-MODE.md` §1
    * claims these views PROVE the boundary, and a page cannot, because a page is not a process and
-   * can be handed anything the host chooses. See `src/bin/xray.mjs`' header. */
-  Object.freeze({ name: "bin/xray", path: "src/bin/xray.mjs" }),
+   * can be handed anything the host chooses. See `src/bin/strace.mjs`' header. */
+  Object.freeze({ name: "bin/strace", path: "src/bin/strace.mjs" }),
   /* The kernel as the subject: the syscall mix, the trace ring's own health, and which processes
-   * are sitting inside a call. A userland client of the same two files `bin/xray` reads, with no
+   * are sitting inside a call. A userland client of the same two files `bin/strace` reads, with no
    * privilege either — and `bin/top` is deliberately not what it duplicates: that one prices what
    * each process costs, and the one figure both could claim is kernel service time, which this
    * program does not draw. See `src/doc/syscount.txt` §LATENCY. */
@@ -100,7 +100,7 @@ export const USR_ENTRIES = Object.freeze([
    * did with its tail. Named for ext2's `debugfs(8)`. Another userland client of `/proc` with no
    * privilege — the state it draws is published by `/proc/fsstat`, which `cat` can read too. */
   Object.freeze({ name: "bin/debugfs", path: "src/bin/debugfs.mjs" }),
-  /* Who is parked, in which call, and on whom — the same two files `xray` reads, sampled live
+  /* Who is parked, in which call, and on whom — the same two files `strace` reads, sampled live
    * instead of frozen. It joins two processes to one pipe or pty through the `pipe:`/`pty:` field
    * `src/kernel/procfs.mjs` publishes, which is Linux's `pipe:[inode]`; a process holds no
    * privilege for it, the field being readable by anything that can read `/proc`. */
@@ -168,7 +168,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/top.txt", path: "src/doc/top.txt", mode: DATA_MODE }),
-  Object.freeze({ name: "doc/xray.txt", path: "src/doc/xray.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/strace.txt", path: "src/doc/strace.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/syscount.txt", path: "src/doc/syscount.txt", mode: DATA_MODE }),
   /* `lessons/`: THE TEACHING CORPUS. A TOP-LEVEL DIRECTORY, WHICH IS THIS BLOCK'S OWN RULE, AND THE
    * FIRST DRAFT PUT IT UNDER `doc/` AND BROKE A CHECK — measured. `scripts/check.py`'s doc clause
@@ -177,7 +177,7 @@ export const USR_ENTRIES = Object.freeze([
    * no keys and is not a program's help file, so twelve rows under `doc/` made that clause
    * Unmeasurable. `std.LESSON_DIR` is the reader's side of this path.
    *
-   * AND `src/bin/xray.mjs` BUILDS ITS SYSCALL MAP FROM THESE
+   * AND `src/bin/strace.mjs` BUILDS ITS SYSCALL MAP FROM THESE
    * FILES rather than carrying a table. Each one names the calls it covers in a `calls:` field, so
    * a subject cannot come to disagree with the calls it claims — the same rule freedesktop applies
    * to a menu, where "Information about each application (menu item) is stored in a desktop entry"
@@ -254,7 +254,7 @@ export const USR_ENTRIES = Object.freeze([
    * free-space management as the one OSTEP memory chapter an MMU-less system keeps, and had
    * nothing to point at; `bin/arena` above is the mechanism and this is the page. It claims no
    * syscall — allocating inside a process is not one — so it is reached with `]`/`[` in
-   * `xray --learn`, like the other two that no trace row can select. */
+   * `strace --learn`, like the other two that no trace row can select. */
   Object.freeze({
     name: "lessons/free-space.txt", path: "src/lessons/free-space.txt", mode: DATA_MODE,
   }),

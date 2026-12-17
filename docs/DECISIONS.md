@@ -1459,9 +1459,10 @@ has none. See constraint 347's last paragraphs — including the one case that s
 
 **The question.** `LEARNING-MODE.md` scopes the learning layer as 35 web **pages** (§7's template,
 §9's 14-day line). The owner asked for "the teaching/traceability/observability arm… accessible by
-the operating system itself… an xray". Pages, or a program?
+the operating system itself… an strace". Pages, or a program?
 
-**The decision.** A program: `/usr/bin/xray`, with the lesson corpus as files under `/usr/lessons`.
+**The decision.** A program: `/usr/bin/strace`, with the lesson corpus as files under
+`/usr/lessons`.
 
 **Why, and it is `LEARNING-MODE.md` §1's own argument rather than a departure from it.** That
 section makes the strongest claim in the document — *"The views prove the boundary. Every view is an
@@ -1472,7 +1473,7 @@ already holds every window's frame (D39), and it can be handed any structure the
 page showing the process table demonstrates that *the host* can see the process table, which was
 never in doubt. A process showing it demonstrates what the ABI actually affords.
 
-`xray` therefore holds no privilege: `/dev/trace` and `/proc` through `open`, `read` and `close`,
+`strace` therefore holds no privilege: `/dev/trace` and `/proc` through `open`, `read` and `close`,
 which is what `cat` does. `check_m32`'s PROOF 4 is the claim as six clauses — it exited 0 because it
 went idle and not because a call refused, it needed no capability it was not given, and **its own
 calls appear in the trace it read**, which is the one clause a page-side view could never satisfy
@@ -1506,7 +1507,7 @@ because a teaching tool that documents only what it has is a brochure.
 
 **Evidence class:** JUDGEMENT for the page-versus-process choice, which rests on an argument about
 what a page can be evidence for rather than on a number. MEASURED for everything the design turns
-on: `bench/m32-xray/probe.mjs` (32 clauses) took the window's size, the pairing across a wrap, the
+on: `bench/m32-strace/probe.mjs` (32 clauses) took the window's size, the pairing across a wrap, the
 orphan's invented `0 µs`, and the gap `dropped` cannot see, all before the program was written;
 `scripts/check.py --only m32` is 39 expectations in a real browser with two controls each moving its
 own declared subset. Constraints **352**, **353** and **354**.
