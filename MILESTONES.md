@@ -5281,6 +5281,64 @@ and not a measure of it: a program that freezes the desktop for seven seconds pa
 review covers only whether the windowed programs gave the prompt back — their own surfaces are not
 reviewed by it.
 
+## PDF — a document read without a font rasterizer · done · 1 day
+
+The ask was pdf reading. A PDF carries its letterforms as embedded font programs and the display
+list has no path op, so there is no route from an outline to a pixel here — which makes the shape
+of the answer the whole decision. The parse is `src/views/pdf.mjs` and the window is
+`src/bin/pdfview.mjs`; **the glyphs on screen are the shell's two typefaces and never the
+document's**, and what the program owes a reader in exchange is a COUNT of everything it could not
+draw, on the status band. `src/doc/pdfview.txt` states it to a reader and names the three
+approximations by name.
+
+A view and not a block inside the program, which is `src/kernel/exec.mjs`'s allowlist earning its
+keep: the parse holds no capability, so all of it runs under plain node and a probe can reach it.
+A parse this size inside `src/bin/` would have been gated by nothing.
+
+**Proof.** `node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/probe.mjs` — 47
+clauses over the real view, in plain node. Two corpora: the shipped `src/share/sample.pdf`, whose
+every asserted figure is `scripts/mkpdf.py`'s, and in-memory fixtures for the three structures that
+cannot be written legibly by hand — a cross-reference stream with a PNG predictor, an object
+stream, and a subset font with a `ToUnicode` CMap. **The inflate is scored against `node:zlib`'s
+output**, an independent encoder being the strongest check available on a decoder.
+`python3 bench/pdf/firefox-pdf.py` is the second-engine gate and reaches the four things node
+cannot: the stripped realm, the import allowlist, the provider mount, and Firefox. 13 cases, and
+its ink phase reads **14,342 ink px above the status band against 0** for a file with no pages.
+`scripts/check.py --only landing` covers the wiring — the menu row, a real click opening a window,
+and the `doc/` pairing — and `--only m10`, `--only m23` and `--only m14` confirm the
+`share/sample.pdf` row shifted no listing index.
+
+**Negative controls.** Seven, each declaring the clause subset it moves, both ways: a declared
+clause that still passes and an undeclared clause that fails are each a refusal.
+`cmap-stops-at-a-name`, `blind-font-invents-letters`, `no-inflate-ceiling`,
+`refusal-forgets-its-fields`, `no-png-predictor`, `no-object-streams`, `decrypts-anyway`. Four are
+worlds this work really shipped.
+
+**The corpus found what inspection did not, and that is the finding.** 51 real documents were read:
+49 parse, 2 refuse by name, none throws, 1–158 ms. Four defects came out of that and none out of
+reading the code. (1) `parseToUnicode` exited on its first token, a CMap opening with `/CIDInit`,
+so **every conforming CMap parsed to zero entries** — and an empty map and an absent map behaved
+identically everywhere downstream, so the symptom was 484 invented characters on one page and no
+error anywhere. (2) A composite font with no map had its glyph indices read as code points, which
+draws plausible nonsense; a glyph index names no character, so those runs are bars of exactly the
+width the font's own `/W` gives. (3) An encrypted stream handed to the inflate decoded without end
+— bytes that are not deflate still decode — measured at a 4,831,838,208 byte allocation. (4) A
+refused oversize parse left `pageRefs` unset, so a correct refusal reached the caller as a
+TypeError.
+
+**And the fifth came from the real artifact, with every node clause green.** `env.std.getopt`
+answers `operands` and the program destructured `args`, so `args[0]` threw before `win_create`: the
+start-menu row ran a process that opened no window. `--only landing` named it by program. A probe
+that drives a pure module cannot see a defect in `run`.
+
+**What is owed.** No check registered in `scripts/check.py` asserts the PARSE — `landing` covers
+the wiring and the two bench probes cover the reading, which is `bench/m31-bin/probe.py`'s position
+and is stated rather than hidden. The ink phase reads that the page reached the canvas and not
+that it is the RIGHT page; the text clauses carry that, and they read words rather than pixels.
+Encrypted documents, image codecs (`DCTDecode`, `JPX`), shadings, curves and non-rectangular clips
+are each counted and none is drawn. A rotated page's glyphs are not rotated, there being no
+transform in the display list, and `r` is what lets a reader put them upright.
+
 ## Open experiments
 
 Cheap measurements that should happen before the milestone that depends on them. `PLAN.md` §10 has
