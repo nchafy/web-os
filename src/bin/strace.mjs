@@ -249,7 +249,7 @@ export function run(env) {
   }
 
   const made = env.win.create({
-    title: "X-ray", w: TABLE_W + 20, h: DEFAULT_H + 40,
+    title: "strace", w: TABLE_W + 20, h: DEFAULT_H + 40,
     x: std.WIN_ORIGIN_X, y: std.WIN_ORIGIN_Y,
   });
   if (typeof made === "number") {

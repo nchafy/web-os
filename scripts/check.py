@@ -9601,7 +9601,7 @@ M36_LABELS = (
     "page isolated",
     "the page raised no error",
     "no process faulted",
-    "the four window titles are the programs' own",
+    "the window titles are the programs' own",
 ) + tuple(label for _, _, label in _M36_CLAUSES) + (
     "the page's own verdict is ok",
     "served m36.html",
