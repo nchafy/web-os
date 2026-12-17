@@ -137,7 +137,12 @@ READ = """(async () => {
 #: below the fold has a rect outside the popup and a click at its centre lands on the desktop.
 AIM_ROW = """(() => {
   const want = %s
-  const rows = [...document.querySelectorAll('.start-list .shell-row')]
+  /* The whole popup and not `.start-list`, because a pin row is no longer in the start list. It is
+     an action ON a program's row (`WIT_OWNER`), drawn by `openRowActions` straight into
+     `.shell-popup` — and `closePopup` has cleared the list by then, so a selector scoped to it
+     matches nothing and reports `found: false` on every run, plain and control alike.
+     `.start-list` is itself inside `.shell-popup`, so one selector still reaches both. */
+  const rows = [...document.querySelectorAll('.shell-popup .shell-row')]
   const row = rows.find((r) => (r.querySelector('.shell-label') || {}).textContent === want)
   if (!row) {
     return { found: false, shown: rows.length,

@@ -1835,11 +1835,21 @@ export function encodeWinItems(items) {
     if (flags < 0 || (flags & ~WITEM_FLAGS_ALL) !== 0) return null;
     /* The owner is checked against this list, because a row pointing outside it is a row the shell
      * could never draw: it would be filtered out of its own surface and then found by no owning
-     * row. A row owning ITSELF is refused for the same reason and is the degenerate case of it. */
+     * row. A row owning ITSELF is refused for the same reason and is the degenerate case of it.
+     *
+     * `raw` is validated before the shift and not after. Checking the stored form instead lets two
+     * bad values through, both measured: `-1` becomes `(-1 | 0) + 1 === 0`, which is
+     * `WIT_OWNER_NONE`, so a failed `findIndex` publishes the row UNOWNED and the shell draws it
+     * inline — the one failure this field exists to prevent. And `0.9` is truncated by `| 0` to an
+     * owner of row 0, so a row silently becomes an action on the first row of the list. A caller
+     * that cannot name a row must say `null` and mean it. */
     const raw = item ? item.owner : null;
-    const owner = raw === undefined || raw === null ? WIT_OWNER_NONE : (raw | 0) + 1;
-    if (owner < 0 || owner > items.length) return null;
-    if (owner !== WIT_OWNER_NONE && owner - 1 === rows.length) return null;
+    let owner = WIT_OWNER_NONE;
+    if (raw !== undefined && raw !== null) {
+      if (!Number.isInteger(raw) || raw < 0 || raw >= items.length) return null;
+      if (raw === rows.length) return null;
+      owner = raw + 1;
+    }
     rows.push({ icon, flags, label, owner });
     total += winItemSize(label.length);
   }
@@ -3938,6 +3948,43 @@ export function selfTest() {
   }
   if (encodeWinItems([{ icon: 0, flags: WITEM_MENU, label: "a", owner: 0 }]) !== null) {
     fail("a row owning itself was accepted");
+  }
+  if (encodeWinItems([{ icon: 0, flags: WITEM_MENU, label: "a", owner: -1 }]) !== null) {
+    fail("a negative owner was accepted, which encodes as WIT_OWNER_NONE");
+  }
+  if (encodeWinItems([
+    { icon: 0, flags: WITEM_MENU, label: "a" },
+    { icon: 0, flags: WITEM_MENU, label: "b", owner: 0.9 },
+  ]) !== null) {
+    fail("a fractional owner was accepted, which truncates onto another row");
+  }
+  /* And the decoder'S Own guards, Over crafted bytes. `src/kernel/calls.mjs` says the decode IS the
+   * validation and nothing forces a publisher through `src/libos/syscall.mjs`, so the refusals above
+   * — all of them the ENCODER's — leave the decoder's second pass unexercised. These two patch
+   * `WIT_OWNER` directly, which is the only way to reach it: a list the encoder would refuse cannot
+   * be produced by asking the encoder for one. */
+  const craft = (ownerAt, at = winItemSize(1)) => {
+    const bytes = encodeWinItems([
+      { icon: 0, flags: WITEM_MENU, label: "a" },
+      { icon: 0, flags: WITEM_MENU, label: "b" },
+    ]);
+    new DataView(bytes.buffer).setUint16(at + WIT_OWNER, ownerAt, true);
+    return bytes;
+  };
+  const past = craft(3);
+  if (decodeWinItems(past, past.length) !== null) {
+    fail("a decoded owner past the end of the list was accepted");
+  }
+  const itself = craft(2);
+  if (decodeWinItems(itself, itself.length) !== null) {
+    fail("a decoded row owning itself was accepted");
+  }
+  // And the same bytes with A Legal owner decode, so the two clauses above are refusing the owner
+  // and not the patching.
+  const fine = craft(1);
+  const fineOut = decodeWinItems(fine, fine.length);
+  if (fineOut === null || fineOut[1].owner !== 0) {
+    fail(`a crafted legal owner did not decode: ${JSON.stringify(fineOut)}`);
   }
   // AND THE REFUSALS, each for a reason a shell could not recover from: a row too long to lay out,
   // an icon nothing can draw, a flag nothing knows, and a list longer than the cap.

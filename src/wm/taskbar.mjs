@@ -1272,9 +1272,17 @@ export class Taskbar {
    * popup set one, and this one deliberately does not.
    */
   openRowActions(desk, owner, at) {
+    /* `WITEM_MENU` Is required and not assumed, because the owner is read by the start menu alone.
+     * Filtering on the owner by itself would draw a row published as `WITEM_TRAY` with an owner in
+     * BOTH places — the notification area, which is what its flags ask for, and this menu — and
+     * then activate it with `where = WITEM_MENU`, which `WinMgr.activateItem` accepts because it
+     * validates the index and not the surface. No publisher does that today; this is what keeps the
+     * flags the statement of where a row belongs. */
     const actions = (desk.items || [])
       .map((row, index) => ({ ...row, index }))
-      .filter((row) => row.owner === owner.index && (row.flags & WITEM_SEPARATOR) === 0);
+      .filter((row) => row.owner === owner.index
+        && (row.flags & WITEM_MENU) !== 0
+        && (row.flags & WITEM_SEPARATOR) === 0);
     /* Nothing drawn for A Row that owns nothing, and the start menu is left open. An empty popup at
      * the pointer would read as a menu that failed to load; no popup reads as "this row has no
      * actions", which is the truth. Counted, so a check can tell the two apart. */
@@ -1290,8 +1298,9 @@ export class Taskbar {
     title.className = "shell-title";
     title.textContent = owner.label;
     this.popup.append(title);
+    let first = null;
     for (const row of actions) {
-      this.#row(this.popup, {
+      const el = this.#row(this.popup, {
         icon: row.icon,
         label: row.label,
         disabled: (row.flags & WITEM_DISABLED) !== 0,
@@ -1304,9 +1313,21 @@ export class Taskbar {
           this.closePopup();
         },
       });
+      if (!first && !el.disabled) first = el;
     }
     this.open = { kind: "row-actions", win: desk.id, rows: actions.length };
     this.#placeAt(at);
+    /* The first action takes the keyboard, and without it Escape does nothing. The dismissal
+     * listener BUBBLES on `this.into`, so it only sees a keydown whose target is inside it — and
+     * the `closePopup` above detached whatever had focus, which for a start-menu right-click is
+     * `openStart`'s search box. Focus then falls to `document.body`, an ANCESTOR of `this.into`, so
+     * the key never reaches the handler and the popup could only be dismissed by clicking away.
+     * `openJumpList` needs no such line: its anchor button survives in the band and keeps focus.
+     *
+     * It is also what makes the keyboard spelling honest — Shift+F10 opened a menu the keyboard
+     * could neither reach nor close. `preventScroll` because the popup is already placed, and
+     * letting the browser scroll to the row would move it off the point it was opened at. */
+    if (first) first.focus({ preventScroll: true });
     return this.open;
   }
 

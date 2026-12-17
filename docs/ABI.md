@@ -828,11 +828,18 @@ rather than an economy: `WEV_ITEM`'s `where` of `WITEM_CONTEXT` indexes the rows
 never moves which list it is indexed in.** The activation a pin toggle sends back is the same
 `WITEM_MENU` index an inline row would have sent.
 
-**What the shell does with it.** A row with an owner is not drawn inline in the surface its flags
-name. `src/wm/taskbar.mjs`'s `openRowActions` draws it when the reader asks the owning row for its
-actions — a right press, Shift+F10, the Menu key, or a long press, which are the four spellings
-every context gesture in this shell already has. `src/bin/desktop.mjs` publishes the Pin/Unpin
-toggles this way, which is where Windows 7 keeps "Pin to Taskbar".
+**What the shell does with it, and the scope is the Start menu.** An owned `WITEM_MENU` row is not
+drawn inline in the start menu; `src/wm/taskbar.mjs`'s `openRowActions` draws it when the reader asks
+the owning row for its actions — a right press, Shift+F10, the Menu key, or a long press, which are
+the four spellings every context gesture in this shell already has. `src/bin/desktop.mjs` publishes
+the Pin/Unpin toggles this way, which is where Windows 7 keeps "Pin to Taskbar".
+
+**It is one surface and not five, stated rather than implied.** `openStart` is the only reader of
+`owner`; `pinnedRows`, `trayRows`, `openJumpList` and the desktop grid filter on flags alone, and
+extending them would be a filter for a case no publisher has. So the rule is not "an owned row is
+never drawn inline" — it is that the start menu moves an owned row to its owner's actions.
+`openRowActions` requires `WITEM_MENU` for the matching half of that: a row flagged for another
+surface is drawn where its flags say and does not also appear as an action.
 
 **Why it had to be a field and not a convention.** The alternative was ordering — toggle *n* follows
 program *n* — or matching the label text back to a program name, which would make the row's label a

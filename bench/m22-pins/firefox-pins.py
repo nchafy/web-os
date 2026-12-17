@@ -161,12 +161,18 @@ def main(argv: list[str] | None = None) -> int:
             # the toggle is drawn in a `row-actions` popup. Button 2 is WebDriver's right.
             owner = ff.evaluate(ROW % ('"%s"' % SUBJECT))
             print("program  %s" % owner)
+            # Named and not dereferenced, which is this file's rule for an unaimable row two
+            # paragraphs up: `ROW` answers `null` for a shut popup and `{clipped: true}` with no
+            # `x` for a row below the fold, so clicking either raises a TypeError or a KeyError
+            # where the run owes a reported failure.
+            row = None
             if not owner or owner.get("clipped") or not owner.get("hits"):
                 bad.append("no hit-testable `%s` row in the start menu: %s" % (SUBJECT, owner))
-            ff.click(owner["x"], owner["y"], button=2)
-            time.sleep(0.8)
-            row = ff.evaluate(ROW % ('"Pin %s"' % SUBJECT))
-            print("row      %s" % row)
+            else:
+                ff.click(owner["x"], owner["y"], button=2)
+                time.sleep(0.8)
+                row = ff.evaluate(ROW % ('"Pin %s"' % SUBJECT))
+                print("row      %s" % row)
             if not row or row.get("clipped") or not row.get("hits"):
                 bad.append("right-clicking `%s` offered no hit-testable `Pin %s` row: %s"
                            % (SUBJECT, SUBJECT, row))

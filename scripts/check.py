@@ -5884,30 +5884,22 @@ def _landing_launcher_stale(source: pathlib.Path) -> pathlib.Path:
 #: menu, and a clause of that shape passes a tree where the subject was never built — so without
 #: this control "and no row for a program that owns no window" would be green on a desktop whose
 #: menu process had been reverted, which is exactly the regression it exists to catch.
-_MENU_FILTER = """        if (!OPENS_OWN_WINDOW.has(name)) continue;
-        rows.push({
-          icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
-          flags: WITEM_MENU | (pinned.has(name) ? WITEM_TRAY : 0),
-          label: name,
-          run: () => [name],
-        });"""
-#: The `sh` branch is part of the old loop and is carried here for that reason. Dropping it was a
-#: silent lie in a control that advertises itself as the old product: `term --run sh` nests a second
-#: shell inside the first, which is exactly what that branch existed to prevent. No clause clicks
-#: `sh`, so nothing went red either way -- which is why the claim, not the behaviour, was the defect.
-_MENU_FILTER_GONE = """        const ownWindow = OPENS_OWN_WINDOW.has(name);
-        rows.push({
-          icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
-          flags: WITEM_MENU | (pinned.has(name) ? WITEM_TRAY : 0),
-          label: ownWindow ? name : `${name} (in a terminal)`,
-          /* `sh` IS THE ONE PROGRAM A TERMINAL RUNS BY DEFAULT, so a row for it needs no --run:
-           * asking the shell to run `sh` would nest a second one inside the first for nothing. */
-          run: () => (ownWindow
-            ? [name]
-            : name === "sh"
-              ? ["term", "--ceiling", String(ceiling)]
-              : ["term", "--ceiling", String(ceiling), "--run", name]),
-        });"""
+#: One line, And the one line is the declutter. The guard is what constraint 290 added; removing it
+#: puts all 45 programs in `/usr/bin` back in the start menu, 30 of which own no window.
+#:
+#: IT IS A Single line because A Longer needle went stale and the fixture caught it. The first
+#: version spanned the guard and the whole `rows.push`, and the pin-toggle slice (454) inserted a
+#: comment and a `menuRowOf.set` between them — so it matched 0 and `--negative menu-cluttered`
+#: exited 4 with "it would have patched the wrong thing or nothing at all" rather than scoring a
+#: world it had not built. A one-line anchor has nothing to drift around.
+_MENU_FILTER = "        if (!OPENS_OWN_WINDOW.has(name)) continue;\n"
+#: The guard is DELETED and nothing is put in its place, so the loop draws every program in
+#: `/usr/bin` with its bare name. That is not the pre-declutter product — that one wrapped a
+#: windowless row as `<name> (in a terminal)` — and the control no longer claims to be: it is the
+#: smallest edit that undoes constraint 290, which is what a control over the declutter owes.
+#: `scripts/checks/landing.py`'s `intruders` reads BOTH shapes, the bare name and the suffix, so it
+#: scores this world and the old one alike.
+_MENU_FILTER_GONE = ""
 
 
 def _landing_menu_cluttered(source: pathlib.Path) -> pathlib.Path:
@@ -11993,12 +11985,17 @@ CONTROLS: Dict[str, NegativeControl] = {
     ),
     "menu-cluttered": NegativeControl(
         name="menu-cluttered",
-        why="the `OPENS_OWN_WINDOW` guard is removed from the start-menu loop in the SERVED copy "
-            "of src/bin/desktop.mjs, which is the loop as it stood before constraint 290 was "
-            "rewritten: all 45 programs in /usr/bin get a row again, and the 30 that own no window "
-            "are labelled `<name> (in a terminal)` and open `term --run <name>`. A served-bytes "
-            "fixture over the REPOSITORY root (`repo_fixture`) for `launcher-stale`'s reason: "
-            "www/index.html is the product and reads no control parameter (constraint 283).\n"
+        why="the one `OPENS_OWN_WINDOW` guard is DELETED from the start-menu loop in the SERVED "
+            "copy of src/bin/desktop.mjs, so all 45 programs in /usr/bin get a row again and 30 of "
+            "them own no window. Measured in that world: 47 rows shown against 14 applications. A "
+            "served-bytes fixture over the REPOSITORY root (`repo_fixture`) for `launcher-stale`'s "
+            "reason: www/index.html is the product and reads no control parameter (283).\n"
+            "It is the smallest edit that undoes 290 and not a replay of the old product. The old "
+            "one also wrapped a windowless row as `<name> (in a terminal)`; this leaves the bare "
+            "name. `scripts/checks/landing.py`'s `intruders` reads both shapes, so it scores either "
+            "world — and a one-line anchor cannot go stale around an inserted comment, which a "
+            "longer needle did (the fixture refused with `found 0` rather than scoring an "
+            "unbuilt world).\n"
             "WHAT MUST BREAK: one clause, and only one. The menu is a superset of the correct "
             "one, so every clause about an application HOLDS — the rows are all still there and a "
             "click still opens each window. Only `and no row for a program that owns no window` "
