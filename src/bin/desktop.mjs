@@ -122,6 +122,13 @@ const SKEL_LINKS = Object.freeze([
 const OPENS_OWN_WINDOW = new Set([
   "term", "winopen", "files", "imgview", "paint", "editor", "top", "xray",
   "doom", "syscount", "debugfs", "wchan", "arena", CONTROL_PROG, NAME,
+  /* `screensaver` IS HERE EVEN THOUGH IT USUALLY HAS NO WINDOW, and the membership is about where
+   * its OUTPUT goes rather than about whether a frame exists now. Run inside a terminal it would
+   * hold that terminal in the foreground for ten minutes printing nothing, and then draw over it;
+   * run as its own process it sits silent until it is needed, which is what a daemon does. It takes
+   * a window LATER and the kernel gives it the role then — `OPENS_OWN_WINDOW` is the shell's
+   * question, not the kernel's. */
+  "screensaver",
 ]);
 
 /** Programs the menu does not list. ONE ENTRY AND A REASON: a second `desktop` is refused by the

@@ -126,6 +126,11 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/fbtest", path: "src/bin/fbtest.mjs" }),
   Object.freeze({ name: "bin/man", path: "src/bin/man.mjs" }),
   Object.freeze({ name: "bin/doom", path: "src/bin/doom.mjs" }),
+  /* The screen saver, as the ordinary process X11 makes one: it polls `/proc/idle` — which is the
+   * kernel's count, because `WinMgr.feed` is the one place input arrives — and takes a
+   * `WROLE_SCREENSAVER` window when the count crosses its timeout. It holds no privilege and asks
+   * for no capability `winopen` does not, so it belongs here and not anywhere near the shell. */
+  Object.freeze({ name: "bin/screensaver", path: "src/bin/screensaver.mjs" }),
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
@@ -275,6 +280,9 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/uniq.txt", path: "src/doc/uniq.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/wc.txt", path: "src/doc/wc.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/wchan.txt", path: "src/doc/wchan.txt", mode: DATA_MODE }),
+  Object.freeze({
+    name: "doc/screensaver.txt", path: "src/doc/screensaver.txt", mode: DATA_MODE,
+  }),
   Object.freeze({ name: "doc/yes.txt", path: "src/doc/yes.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/desktop.txt", path: "src/doc/desktop.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/fbtest.txt", path: "src/doc/fbtest.txt", mode: DATA_MODE }),

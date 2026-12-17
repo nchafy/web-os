@@ -826,6 +826,45 @@ export function styleSheet() {
    has one control per half for that reason. */
 .aero-desktop .window.is-desktop .window-body canvas { background: transparent }
 
+/* THE SCREEN SAVER COVERS EVERYTHING, AND 'everything' INCLUDES THE SHELL'S OWN CHROME.
+   WROLE_SCREENSAVER's geometry is the whole surface (Win.boxForState) and not the work area, but
+   geometry alone leaves it UNDER the taskbar: the bar's z-index is a number no window stack can
+   reach, chosen so a maximized window can never cover it. That rule is right for a window and wrong
+   for exactly this one, so the saver needs a number above the bar AND above '.shell-popup' -- a
+   start menu left open when a reader walked away would otherwise read straight through the saver,
+   which looks like a rendering defect rather than a screen saver. Above '.snap-preview' too, for the
+   same reason one may be live when the clock runs out.
+
+   NOT 2147483647. The three numbers below it are 2147482000, 2147482500 and 2147483000, and the
+   stacking context is shared with '.drag-ghost' at 9999 -- so this is the next step in that ladder
+   and leaves room above itself, because a value at the integer ceiling is one nothing can ever be
+   put over and the next thing that must be is then unreachable without renumbering all four.
+
+   THE KERNEL STILL ORDERS THE WINDOWS. This says nothing about where the saver sits among frames --
+   WinMgr pins it to the end of the stack and posts the order (constraint 226) -- only that the role
+   paints above chrome the kernel does not order at all. */
+.aero-desktop .window.is-screensaver {
+  z-index: 2147483500;
+  box-shadow: none;
+  border-radius: 0;
+}
+.aero-desktop .window.is-screensaver .window-title,
+.aero-desktop .window.is-screensaver .aero-strip,
+.aero-desktop .window.is-screensaver .window-grip { display: none }
+/* OPAQUE, AND THAT IS THE DIFFERENCE FROM THE DESKTOP'S RULE. A desktop's body and canvas are
+   transparent so the wallpaper shows through; a saver that did the same would be a wallpaper with
+   some lines on it. The fill is the PROGRAM'S DL_CLEAR and this is only the backstop under it, in
+   the same black, so the one frame between the surface arriving and the first draw is not a white
+   flash across the whole screen. */
+.aero-desktop .window.is-screensaver .window-body {
+  position: absolute; inset: 0;
+  background: #000;
+  border-top: 0;
+  box-shadow: none;
+  overflow: hidden;
+}
+.aero-desktop .window.is-screensaver .window-body canvas { background: #000 }
+
 /* THE TASKBAR IS A GLASS STRIP, and it carries the same '.aero-strip' class the frame's four
    strips do — one definition of what glass is, so the bar cannot drift from the windows above it.
    What is added here is only its geometry and the things that sit in it. */
