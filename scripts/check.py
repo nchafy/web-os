@@ -5906,7 +5906,7 @@ def _landing_menu_cluttered(source: pathlib.Path) -> pathlib.Path:
     return _patch_tree(source, "src/bin/desktop.mjs", _MENU_FILTER, _MENU_FILTER_GONE)
 
 
-#: WHAT A CLUTTERED MENU MUST BREAK, AND IT IS ONE CLAUSE. The positive half still holds — every
+#: What a cluttered menu must break, and it is one clause. The positive half still holds — every
 #: application keeps its row, and a click still opens its window — because the old menu listed the
 #: applications too. Only the clause about what is absent can tell the two menus apart, which is
 #: the property this control is here to prove it has.
@@ -7998,14 +7998,14 @@ M22_SHAPE = {
 #: floor for M20's and M21's reason: a `>=` would be green for a drive that died halfway, which is
 #: the failure a control world is otherwise indistinguishable from.
 #:
-#: FOUR IN LOAD 1 — the orb, the typed filter, the RIGHT-CLICK on the program row, and the pin row
+#: Four in load 1 — the orb, the typed filter, the right-click on the program row, and the pin row
 #: in the popup that opened — and the rest in load 2: the pinned button, six in the save (the text,
 #: the Save As name, Enter, the text after it, the X, the `y`), the read-only editor's X, two for the
 #: switch proof's menu (the orb, Escape), five in the band (two chevrons, two wheels, the last
 #: button) and the tray icon's click. None of M22's three worlds stops the drive early, so one
 #: constant serves all four phases.
 #:
-#: IT WAS 19 AND THE RIGHT-CLICK IS THE TWENTIETH (constraint 456). A pin used to be one gesture on
+#: It was 19 and the right-click is the twentieth (constraint 456). A pin used to be one gesture on
 #: a flat `Pin <program>` row; it is now two, because the toggle is an action ON the program's row
 #: and the program has to be right-clicked to offer it.
 M22_GESTURES = 20

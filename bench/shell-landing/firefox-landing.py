@@ -99,7 +99,7 @@ UNDER = """JSON.stringify((() => {
   })
 })())"""
 
-#: ONE NAMED APPLICATION ROW IN THE OPEN START MENU, scrolled into its list and hit-tested.
+#: One named application row in the open start menu, scrolled into its list and hit-tested.
 #:
 #: IT MATCHES A LABEL THIS FILE DERIVES AND DOES NOT SPELL. Constraint 290 used to put every
 #: program in the menu and wrap the windowless ones as `<name> (in a terminal)`, and this snippet
@@ -152,7 +152,7 @@ def _launchable():
     return sorted(names)
 
 
-#: EVERY LABEL IN THE OPEN START MENU, for the clause that asserts what is NOT there.
+#: Every label in the open start menu, for the clause that asserts what is NOT there.
 MENU_LABELS = """JSON.stringify([...document.querySelectorAll(
   '.shell-popup[data-popup="start"] .shell-row .shell-label')].map((el) => el.textContent || ''))"""
 

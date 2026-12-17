@@ -3694,7 +3694,7 @@ worth capturing next time: `crumbs` held a single `/` segment while the drawn `t
 did not happen.
 
 `m32` / `thePaneSaysWhetherAProcessIsIdle` and `m37` / `a paced run met its pace` (with its two
-sibling pace clauses) SEEN TOGETHER, 2026-12-16 22:43, during the pin-gesture slice. One full suite
+sibling pace clauses) seen together, 2026-12-16 22:43, during the pin-gesture slice. One full suite
 red — m32 at 4.57 s over 60 expectations, m37 at 13.46 s over 41 — and `--only m32 --only m37` green
 on the same tree at 3.33 s and 7.25 s. **Recorded and NOT reported as the answer**: the same suite
 was 38 of 38 fifteen minutes earlier, and the only edits between the two runs were three
