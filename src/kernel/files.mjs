@@ -173,11 +173,26 @@ registerKind(F_SYNTH, {
   /** 0 where there is a store, for F_TMP's reason — nothing to force, and a program checking the
    *  return would read a no-op as failure. -ENOSYS where there is none, which is what the absence
    *  of this row answered. */
+  /** 0 where there is nothing to force AND where a flush succeeded; a negative errno where one
+   *  failed. `flush` exists only on a tree with edit mode wired, and answers 0 for a clean row — so
+   *  on every other generated mount this is the no-op it was. */
   fsync(d) {
-    return d.mut ? 0 : -ENOSYS;
+    if (!d.mut) return -ENOSYS;
+    return d.mut.flush ? d.mut.flush(d.rel) : 0;
   },
-  close() {
-    return 0;
+  /**
+   * THE FLUSH POINT FOR EDIT MODE, and `close` rather than `write` for two reasons that both
+   * matter. A program's save is open-truncate-write-close, so close is ONE request per save where
+   * `write` is one per buffer. And `write` is deliberately synchronous (`calls.mjs`, 397) while a
+   * PUT is not — `FdTable.close` passes this return to `settle`, which parks the caller on a
+   * promise exactly as `F_OPFS`'s `STORE.closeFd` relies on.
+   *
+   * A READ-ONLY DESCRIPTION COSTS NOTHING: `flush` answers 0 for a row that is not dirty, so a
+   * `grep` over `/usr` closes 56 descriptions and sends no requests.
+   */
+  close(d) {
+    if (!d.mut || !d.mut.flush) return 0;
+    return d.mut.flush(d.rel);
   },
 });
 
