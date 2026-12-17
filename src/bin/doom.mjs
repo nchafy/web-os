@@ -7867,6 +7867,32 @@ export function makeBinds() {
  * The steal is not optional. Two actions sharing a key makes `actionFor` answer whichever row
  * `Object.entries` reaches first, which is a binding a reader can see in the menu and cannot use.
  */
+/**
+ * Why a key may not be bound, or "".
+ *
+ * THE STEAL IS ONLY HONEST BETWEEN ROWS A READER CAN PUT BACK. `bindTo` takes a token off every
+ * other action, and three kinds of row are not a reader's to lose:
+ *
+ *   - `map` and `quit`, which the controls page prints as FIXED. Binding Tab to forward emptied
+ *     `map` and left the page showing `AUTOMAP` with nothing beside it, and binding `x` to fire
+ *     took away the only key that ends the program — in both cases silently, and with the page
+ *     saying the row was hardcoded.
+ *   - `1` to `7`, because `actionFor` tests `WEAPON_KEYS` BEFORE it walks the table. Binding `1` to
+ *     use printed `USE 1` on the page and went on selecting the fist, which is exactly the
+ *     "a binding a reader can see and cannot use" that `bindTo`'s steal exists to prevent.
+ *
+ * Refused and NAMED rather than silently dropped: a prompt that takes a key and changes nothing is
+ * indistinguishable from one that did not read the press.
+ */
+export function bindRefusal(binds, action, token) {
+  if (WEAPON_KEYS.includes(token)) return `${keyLabel(token)} selects a weapon`;
+  for (const [other, keys] of Object.entries(binds)) {
+    if (other === action || BINDABLE.includes(other)) continue;
+    if (keys.includes(token)) return `${keyLabel(token)} is the ${other} key`;
+  }
+  return "";
+}
+
 export function bindTo(binds, action, token) {
   if (!token || !Object.prototype.hasOwnProperty.call(binds, action)) return false;
   for (const other of Object.keys(binds)) {
@@ -8361,6 +8387,28 @@ export function statusLine(player) {
  *  face, so the sentence is the only thing that distinguishes death from a frozen view. */
 export const DEAD_MESSAGE = "You are dead.  Press x to quit.";
 
+/**
+ * Which message is on screen this frame, or "".
+ *
+ * `HU_Ticker`'s `if (showMessages || message_dontfuckwithme)`, plus the timeout and the death
+ * notice, as one expression a clause can drive.
+ *
+ * EXTRACTED FOR `handleKey`'S REASON: the defect was a COMPOSITION, not a part. `said`, `saidAt`
+ * and `forced` are three fields of one fact, six call sites in `run()` wrote the first two, and the
+ * flag was left wherever the last writer put it -- so `Messages OFF`, which forces its own notice,
+ * made the next pickup print too and the setting went on suppressing nothing. Every piece was
+ * right; the composition lived inside the loop where no clause could reach it.
+ *
+ * A death notice does not time out, because it is a state and not an event: a message that expired
+ * would leave a dead player with a frozen view and nothing saying why. It is not forced either --
+ * `showMessages` has never governed it, because it is not a message.
+ */
+export function messageUp(player, said, forced, tics, saidAt, messages) {
+  if (player.health <= 0) return DEAD_MESSAGE;
+  if (!said || tics - saidAt >= MESSAGE_TICS) return "";
+  return (messages || forced) ? said : "";
+}
+
 /** The status line and the message line as display-list ops, drawn over the finished frame. */
 export function hudOps(player, message) {
   /* The STATUS line is gone from here: §13 draws Doom's own `STBAR` into the frame, and leaving
@@ -8483,6 +8531,43 @@ export function writeCentred(r, y, s) {
   return writeText(r, Math.floor(HALF_W - stringWidth(r, s) / 2), y, s);
 }
 
+/**
+ * How far the view behind the menu is dimmed, as a row of `COLORMAP`.
+ *
+ * WHY IT IS NEEDED AT ALL, AND WHY VANILLA DOES NOT NEED IT. `m_menu.c` draws its items as 15-pixel
+ * patches with their own dark outlines and puts them straight over the live view, which reads
+ * because the lettering is large and outlined. Every word here is 7-pixel `hu_font` instead -- see
+ * this section's header for why -- and MEASURED over E1M1's opening room at full brightness, the
+ * font's body sits at relative luminance 0.1835 against a 99th-percentile background of 0.1450.
+ * A page that cannot be read is a page that does not answer "what are the controls".
+ *
+ * SEPARATION HERE IS THE PLAIN RATIO OF THOSE TWO LUMINANCES, 1.27, and the word is defined because
+ * the first draft of this comment quoted 1.20 -- which is WCAG's PADDED ratio, `(hi + 0.05) /
+ * (lo + 0.05)`, a different formula from the one `bench/m37-doom/menu.mjs` asserts. Two numbers for
+ * one reading is how a figure stops being reproducible.
+ *
+ * `COLORMAP` AND NOT A FILL, because it is the only brightness vocabulary this renderer has:
+ * every lit pixel in the frame already came out of a row of it, so dimming through one adds no
+ * mechanism and invents no colour. It is the operation `R_DrawFuzzColumn` uses for the spectre.
+ *
+ * THE ROW IS DERIVED AND THE RESULT IS MEASURED, NOT ASSERTED AGAINST A BORROWED FLOOR. It is half
+ * of Doom's own 32-row light ramp -- the midpoint of the only scale there is -- which puts the same
+ * background at 0.0344, a separation of 5.34. A WCAG 4.5:1 floor, which `mockups/theme.html` holds
+ * this system's own chrome to, is UNREACHABLE here and saying otherwise would be the dishonest
+ * version: on the padded formula the ink clears 4.5 only against a background below 0.0019, and
+ * even an all-but-black row 28 reads 0.0054. The font's colour is not this program's to change.
+ */
+export const MENU_DIM_ROW = LIGHT_LEVELS / 2;
+
+/** Dim the view through one `COLORMAP` row. The status bar is NOT included: it is drawn after the
+ *  world and before the menu, it carries its own dark artwork, and vanilla leaves it lit. */
+export function dimView(r, row) {
+  const base = row * PAL_COLORS;
+  const cmap = r.cmap.table;
+  for (let i = 0; i < W * ST_Y; i += 1) r.frame[i] = cmap[base + r.frame[i]];
+  return W * ST_Y;
+}
+
 /** `m_menu.c`'s own geometry. `LINEHEIGHT` is 16 and `SKULLXOFF` is -32, both literal there. */
 export const LINEHEIGHT = 16;
 export const SKULLXOFF = -32;
@@ -8491,6 +8576,13 @@ export const SKULLXOFF = -32;
  *  Eight, so seventeen rows and a heading fit above `ST_Y` -- a page that scrolled would need a
  *  scroll offset in the responder, which `M_Responder` has nothing resembling. */
 export const LINEHEIGHT_SMALL = 8;
+
+/* AND THE CURSOR IS 19 PIXELS TALL OVER THAT 8, WHICH IS A COST AND IS STATED HERE. `M_SKULL1`
+ * spans two and a half rows of the controls page, so it reads as a large pointer beside the row it
+ * is centred on rather than as a tight marker. It is kept because the alternative is a SECOND
+ * cursor on a second page, and Crispy Doom ships exactly this shape on its own key-binding page.
+ * `SKULLXOFF` is what makes it survivable: the skull sits 32 pixels left of the text, in a margin
+ * nothing else is drawn in, so the overlap is with empty space and never with another row. */
 
 /** `M_Drawer`'s cursor, and `skullAnimCounter` counting down from 8 tics to flip it. */
 export const SKULL_NAMES = Object.freeze(["M_SKULL1", "M_SKULL2"]);
@@ -8791,12 +8883,23 @@ export function menuResponder(m, ev, ctx) {
   if (m.active && m.binding) {
     if (released) return { took: true };
     if (key === "escape") { m.binding = ""; return { took: true, said: "" }; }
+    /* EVERY ANSWER HERE IS FORCED, and it is not a nicety: a key press into this prompt changes
+     * nothing a reader can see except the page's own key column and this line, so with the messages
+     * turned off a refused key reported NOTHING AT ALL. `M_ChangeMessages` sets the same flag for
+     * the same reason. */
     const token = tokenOf(ev);
-    if (!token) return { took: true, said: "That key cannot be bound" };
+    if (!token) {
+      return { took: true, said: "That key cannot be bound", force: true };
+    }
     const action = m.binding;
     m.binding = "";
+    const why = bindRefusal(ctx.binds, action, token);
+    if (why) return { took: true, said: why, force: true };
     if (!bindTo(ctx.binds, action, token)) return { took: true };
-    return { took: true, rebound: true, said: `${BIND_LABELS[action]}: ${keyLabel(token)}` };
+    return {
+      took: true, rebound: true, force: true,
+      said: `${BIND_LABELS[action]}: ${keyLabel(token)}`,
+    };
   }
 
   if (!m.active) {
@@ -8816,8 +8919,13 @@ export function menuResponder(m, ev, ctx) {
   const items = menu.items(ctx);
   if (key === "escape") { clearMenus(m); return { took: true, closed: true }; }
   if (key === "backspace") {
-    if (menu.prev) m.at = menu.prev; else clearMenus(m);
-    return { took: true };
+    /* `closed` IS REPORTED when there is no page to go back to, and leaving it out was a trap: the
+     * loop clears `paused` on `closed` and on nothing else, so Escape-then-Backspace shut the menu
+     * and left the world stopped for ever, with every key falling through to a game that could not
+     * tic. The only ways out were the quit key and guessing Escape twice. */
+    if (menu.prev) { m.at = menu.prev; return { took: true }; }
+    clearMenus(m);
+    return { took: true, closed: true };
   }
   if (key === "up" || key === "down") {
     m.on[m.at] = nextItem(items, m.on[m.at], key === "up" ? -1 : 1);
@@ -8849,13 +8957,26 @@ export function menuResponder(m, ev, ctx) {
   return { took: true };
 }
 
-/** What Enter on a row does. `M_Responder`'s `routine(itemOn)` branch, with this port's three
- *  row kinds -- a submenu, a rebind prompt, and a routine -- rather than one function pointer. */
-function choose(m, item, ctx) {
+/**
+ * What Enter on a row does. `M_Responder`'s `routine(itemOn)` branch, with this port's three row
+ * kinds -- a submenu, a rebind prompt, and a routine -- rather than one function pointer.
+ *
+ * EXPORTED SO THE SLIDER BRANCH CAN BE SEPARATED FROM A COINCIDENCE. Mouse Sensitivity is row 1 of
+ * its page, and `routine(1)` is what `M_Responder` passes a slider -- so passing the item index
+ * instead gives the same answer today and no clause driving the real page can tell the two apart.
+ * A control over a synthetic item at row 0 can.
+ */
+export function choose(m, item, ctx) {
   if (!item || item.status === ITEM_SKIP) return {};
   if (item.go) { m.at = item.go; return {}; }
   if (item.bind) { m.binding = item.bind; return {}; }
-  if (item.act) return item.act(ctx, m.on[m.at]);
+  /* `M_Responder`: "if (currentMenu->menuitems[itemOn].status == 2) { routine(1); }" -- a LITERAL
+   * 1 for a slider row, and the item index only for the rest. Passing the index to both worked
+   * today by coincidence, Mouse Sensitivity being row 1 of its page, and would have silently
+   * started DECREMENTING the moment a row was added above it. */
+  if (item.act) {
+    return item.act(ctx, item.status === ITEM_ARROWS ? 1 : m.on[m.at]);
+  }
   return {};
 }
 
@@ -8878,6 +8999,10 @@ export function tickMenu(m) {
 export function drawMenu(r, m, ctx) {
   if (!m.active) return 0;
   const textH = fontHeight(r);
+  /* Before anything is written, and over the whole view rather than a box behind the text: a box
+   * would have to be sized from the widest row of whichever page is up, and a page whose backdrop
+   * is one glyph narrow has a word hanging off the end of it. */
+  dimView(r, MENU_DIM_ROW);
 
   /* `if (messageToPrint) { ... return; }` -- a prompt REPLACES the menu rather than sitting over
    * it, which is vanilla's own early return. Here that is the rebind prompt, and the return is
@@ -9010,7 +9135,14 @@ export function parseConfigText(text) {
     if (Object.prototype.hasOwnProperty.call(CONFIG_KEY_ROWS, name)) {
       const kept = values.filter(validToken);
       if (kept.length !== values.length) { bad.push(name); continue; }
-      binds[CONFIG_KEY_ROWS[name]] = kept;
+      /* A FILE MAY ASK FOR WHAT THE MENU REFUSES, so the same rule runs here. A hand-edited
+       * `key_fire x` would otherwise leave `x` on fire AND on quit, and `actionFor` answers
+       * whichever row `Object.entries` reaches first -- a binding the page shows and the reader
+       * cannot use, which is the one thing `bindRefusal` exists to stop. The row is refused whole
+       * and named; the default stands. */
+      const action = CONFIG_KEY_ROWS[name];
+      if (kept.some((tk) => bindRefusal(binds, action, tk))) { bad.push(name); continue; }
+      binds[action] = kept;
       continue;
     }
     if (name === "mouse_sensitivity") {
@@ -9320,6 +9452,9 @@ export async function run(env) {
   const t0 = performance.now();
   let deadline = t0;
   let quit = false;
+  /** What ended the run, for the account: the quit key, or the menu row that does the same
+   *  thing. One variable, set where the decision is taken. */
+  let quitWhy = "";
   /* The previous pointer sample, which is what makes a turn a DELTA. Null means there is no
    * previous one -- at startup, and after a leave -- and the next sample only establishes a
    * baseline rather than moving the player. */
@@ -9331,6 +9466,20 @@ export async function run(env) {
   /* `message_dontfuckwithme`: the one message that is shown with messages turned OFF, because the
    * notice saying they are off would otherwise be the notice that cannot be shown. */
   let saidForced = false;
+  /**
+   * The ONE place a message is set, and the reason it is one place.
+   *
+   * `said`, `saidAt` and `saidForced` are three fields of one fact, and six call sites wrote the
+   * first two. Every one of them left `saidForced` where the last writer put it, so turning the
+   * messages off — which forces its own notice — made the NEXT pickup message print as well, and
+   * went on suppressing nothing until something cleared the flag. Three fields assigned together or
+   * the flag outlives its message.
+   */
+  const tell = (text, forced = false) => {
+    said = text;
+    saidAt = account.tics;
+    saidForced = forced;
+  };
   /* Which directions are held, and the repeat interval measured from the reader's own keyboard.
    * §14 carries why a hold is inferred at all. */
   const holds = makeHolds();
@@ -9367,7 +9516,13 @@ export async function run(env) {
    * that installs a fresh world silently discards every shot fired before it -- a run that killed
    * nine monsters and then restarted would report zero. The outgoing world's tally is banked here
    * and the exit adds the live one to it. */
-  const banked = { shots: 0, shotHits: 0, woke: 0, killed: 0, hits: 0, damage: 0 };
+  const banked = {
+    shots: 0, shotHits: 0, woke: 0, killed: 0, hits: 0, damage: 0,
+    // `thrustsRefusedInTheAir` banks with them and was missed on the first pass: it is the one
+    // other figure read straight off `world.stats`, and a plain assignment at exit reports only
+    // the world the run ended in.
+    thrustsRefusedInTheAir: 0,
+  };
   const bank = () => {
     for (const k of Object.keys(banked)) banked[k] += world.stats[k] || 0;
   };
@@ -9403,7 +9558,9 @@ export async function run(env) {
       account.why = `${account.frames} frames drawn`;
       break;
     }
-    if (quit) { account.why = "x"; break; }
+    /* `quitWhy` and not a literal `x`: Quit Game ends the run too, and reporting the key a reader
+     * never pressed is an account that names the wrong cause. */
+    if (quit) { account.why = quitWhy; break; }
 
     const pr = std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS));
     if (typeof pr === "number") {
@@ -9467,25 +9624,25 @@ export async function run(env) {
               }
               if (seen.closed) paused = false;
               if (seen.rebound) account.rebinds += 1;
-              if (seen.said !== undefined) {
-                said = seen.said;
-                saidAt = account.tics;
-                saidForced = Boolean(seen.force);
-              }
-              if (seen.quit) { quit = true; break; }
+              if (seen.said !== undefined) tell(seen.said, Boolean(seen.force));
+              if (seen.quit) { quit = true; quitWhy = "Quit Game"; break; }
               if (seen.restart !== undefined) {
                 const why = restartAt(seen.restart);
-                if (why) { said = why; saidAt = account.tics; saidForced = true; } else {
+                if (why) tell(why, true); else {
                   clearMenus(menu);
                   paused = false;
-                  said = "";
+                  tell("");
                 }
               }
               continue;
             }
             const outcome = handleKey(world, player, holds, ev, account, binds);
-            if (outcome.said) { said = outcome.said; saidAt = account.tics; saidForced = false; }
-            if (outcome.quit) { quit = true; break; }
+            if (outcome.said) tell(outcome.said);
+            if (outcome.quit) {
+              quit = true;
+              quitWhy = binds.quit.map(keyLabel).join("/");
+              break;
+            }
           }
           if (closing) { account.why = "the window was closed"; break; }
         }
@@ -9522,7 +9679,7 @@ export async function run(env) {
       const shot = fireHeld(world, player, holds, account.tics);
       account.fires += shot.fired || 0;
       account.dryFires += shot.dry || 0;
-      if (shot.said) { said = shot.said; saidAt = account.tics; }
+      if (shot.said) tell(shot.said);
     }
     /* The player's own move, once a tic and not once a key. Every press this frame has already
      * added to the velocity, so two keys add up where before the second overwrote nothing and the
@@ -9540,8 +9697,7 @@ export async function run(env) {
       if (got.refused) { account.pickupsRefused += 1; continue; }
       account.pickups += 1;
       if (got.inert) account.powerups += 1;
-      said = got.say;
-      saidAt = account.tics;
+      tell(got.say);
     }
     if (live > account.thinkersPeak) account.thinkersPeak = live;
     // A sector that moved under the player's feet changes the floor they stand on, and nothing
@@ -9569,7 +9725,8 @@ export async function run(env) {
     }
     // `applyAction` is the one place a thrust is refused, so the count is read off the world's
     // own tally rather than summed from every call site.
-    account.thrustsRefusedInTheAir = world.stats.thrustsRefusedInTheAir;
+    account.thrustsRefusedInTheAir = banked.thrustsRefusedInTheAir
+      + world.stats.thrustsRefusedInTheAir;
     /* `P_PlayerThink`'s own order: the move, then `P_CalcHeight`, then the special sector
      * (`p_user.c:272-275`). AFTER the re-read above and not before it, because the function's first
      * test is `player->mo->z != sector->floorheight` -- asking it against last tic's floor answers
@@ -9577,7 +9734,7 @@ export async function run(env) {
     if (player.health > 0) {
       const slime = playerInSpecialSector(world, player);
       if (slime.hurt) account.floorDamage += slime.hurt;
-      if (slime.secret) { said = "A secret is revealed!"; saidAt = account.tics; }
+      if (slime.secret) tell("A secret is revealed!");
     }
 
     /* `P_PlayerThink` branches here: a living player gets `P_MovePlayer` then `P_CalcHeight`, a
@@ -9643,12 +9800,7 @@ export async function run(env) {
      * expression deciding whether it is still up. */
     /* A death notice does not time out, because it is a state and not an event: a message that
      * expired would leave a dead player with a frozen view and nothing saying why. */
-    /* `HU_Ticker`: "if (showMessages || message_dontfuckwithme)". A reader who turned the messages
-     * off still gets the notice saying so, and still gets a rebind's confirmation -- which is the
-     * only feedback a key press into the controls page has. */
-    const upNow = said && (account.tics - saidAt) < MESSAGE_TICS
-      && (settings.messages || saidForced);
-    const fresh = player.health <= 0 ? DEAD_MESSAGE : (upNow ? said : "");
+    const fresh = messageUp(player, said, saidForced, account.tics, saidAt, settings.messages);
     const dr = env.win.draw(made.fd, ops.concat(hudOps(player, fresh)));
     if (dr < 0) {
       account.refusals += 1;

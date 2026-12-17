@@ -94,6 +94,14 @@ the table describing the keyboard. It also takes that key off every other
 action, because two actions sharing a key leaves one of them dead with the
 menu still showing it.
 
+A key that one of the rows below OWNS is refused rather than taken, and the
+page says which row has it. The steal is only honest between rows a reader can
+put back: binding forward to `tab` would empty the automap row the page prints
+as hardcoded, and `1` to `7` are read as weapon slots before the table is
+consulted at all, so a row bound to one would show on the page and select a
+weapon. The config file is held to the same rule -- a hand-edited `key_fire x`
+is refused whole and named, and the default stands.
+
 The four that cannot be rebound each have a reason already in this file. Run
 and strafe are MODIFIERS: they ride the `mods` word of the event they modify
 and never arrive as a key of their own, so a page offering to rebind them
@@ -113,8 +121,9 @@ way out, as `M_SaveDefaults` wrote `default.cfg`, and read at startup. The
 consequence is the original's too: a process that is ENDED rather than quit
 loses the change. A command line beats the file, and the file beats these
 defaults. The grammar is `m_misc.c`'s -- one `name value` row, `#` for a
-comment -- with one departure: a key row's value is a LIST, because an action
-here can carry more than one key where `key_up` carries exactly one scancode.
+comment, and a comment is a line that BEGINS with one, so `#` is still a key a
+reader can bind -- with one departure: a key row's value is a LIST, because an
+action here can carry more than one key where `key_up` carries one scancode.
 A rebind collapses the row to one, so a file a reader has edited through the
 menu looks like Doom's.
 
@@ -124,6 +133,23 @@ which is the font the original writes its save-game strings and its prompts
 with. It is not one patch per item, as `m_menu.c` draws its own pages, because
 `SETUP.EXE` held the key bindings and shipped no artwork at all for them -- a
 page of pictures beside a page of text would be two interfaces in one program.
+
+The view behind it is dimmed, and the original does not dim its own. It does
+not need to: its items are 15-pixel patches with their own outlines, where
+every word here is 7-pixel `hu_font`. Measured over E1M1's opening room, the
+font's body sits at relative luminance 0.1835 against a 99th-percentile
+background of 0.1450 -- a separation of 1.27, which is a page in the right
+place that nobody can read. The dim is a row of `COLORMAP`, which is the only
+brightness scale this renderer has and the operation it already draws every lit
+pixel with, at half of Doom's own 32-row light ramp. That puts the same
+background at 0.0344, a separation of 5.34.
+
+Separation here is the plain ratio of those two luminances. It is not WCAG's
+4.5:1 and does not claim to be -- that formula pads both terms by 0.05, and on
+it the ink clears 4.5 only against a background below 0.0019, where even an
+all-but-black row reads 0.0054. The ink is the IWAD's dark red and its colour is
+not this program's to change. The status bar is left lit, as the original
+leaves it.
 
 MOUSE
 

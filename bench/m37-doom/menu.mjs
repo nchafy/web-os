@@ -145,6 +145,15 @@ function readingsOf(mod) {
     mod.menuResponder(m, BACK(), ctx);
     out.backspaceWentTo = m.at;
     out.stillOpenAfterBack = m.active ? 1 : 0;
+    /* ...AND BACKSPACE WITH NO PAGE TO GO BACK TO IS A CLOSE, which must be REPORTED as one. The
+     * loop clears `paused` on `closed` and on nothing else, so a close that does not say so leaves
+     * the world stopped with the menu gone -- every key falling through to a game that cannot tic.
+     * `m.active` alone does not separate those worlds; the flag the loop reads is the reading. */
+    const backOut = mod.menuResponder(m, BACK(), ctx);
+    out.backFromMainClosed = m.active ? 0 : 1;
+    out.backFromMainSaidClosed = backOut.closed ? 1 : 0;
+    m.active = true;
+    m.at = "controls";
     // ...and Escape closes from anywhere.
     mod.menuResponder(m, ESC(), ctx);
     out.escapeCloses = m.active ? 0 : 1;
@@ -194,6 +203,23 @@ function readingsOf(mod) {
     const before = ctx.settings.messages;
     mod.menuResponder(m, symEv(WKEY_RIGHT), ctx);
     out.arrowOnActRowDidNothing = ctx.settings.messages === before ? 1 : 0;
+
+    /* ENTER ON A SLIDER ROW IS `routine(1)`, A LITERAL ONE. `M_Responder` passes the item index
+     * only to a `status == 1` row; passing it to both worked by coincidence here, the slider being
+     * row 1 of its page, and would have silently started DECREMENTING the moment a row was added
+     * above it. Read by driving the row at a known index and asking which way it went. */
+    m.on.options = 1;
+    const was = ctx.settings.mouseSens;
+    mod.menuResponder(m, ENTER(), ctx);
+    out.enterOnSliderStep = ctx.settings.mouseSens - was;
+    /* ...AND THE READING THAT SEPARATES IT FROM THE COINCIDENCE. Mouse Sensitivity IS row 1, so
+     * `routine(1)` and `routine(itemOn)` agree on the real page and no clause over it can tell
+     * them apart. A synthetic arrows row at index 0 can, and `choose` is exported for exactly
+     * that -- it reports the choice it was handed. */
+    m.on.options = 0;
+    out.sliderChoice = mod.choose(m, {
+      status: mod.ITEM_ARROWS, label: "", act: (c, choice) => ({ choice }),
+    }, ctx).choice;
 
     // Both ends clamp, and the dot stays on the thermo at both.
     ctx.settings.mouseSens = 0;
@@ -256,12 +282,49 @@ function readingsOf(mod) {
     out.resetMatchesDefaults = mod.BINDABLE
       .every((a) => ctx.binds[a].join(",") === mod.DEFAULT_BINDS[a].join(",")) ? 1 : 0;
 
+    /* A KEY A FIXED ROW OWNS IS REFUSED, not stolen. `bindTo` takes a token off every other action,
+     * and `map`, `quit` and the weapon digits are not a reader's to lose: binding Tab to forward
+     * emptied the automap row and left the page printing `AUTOMAP` with nothing beside it, and `1`
+     * printed `USE 1` while `actionFor` went on answering `weapon`. Both are "a binding a
+     * reader can see and cannot use", which is the one thing the steal exists to stop. */
+    m.on.controls = 6;                                   // Use
+    mod.menuResponder(m, ENTER(), ctx);
+    const tab = mod.menuResponder(m, keyEv("\t"), ctx);
+    out.tabRefused = tab.rebound ? 0 : 1;
+    out.tabSaid = tab.said || "";
+    out.tabForced = tab.force ? 1 : 0;
+    out.automapKept = ctx.binds.map.join(",");
+    mod.menuResponder(m, ENTER(), ctx);
+    const digit = mod.menuResponder(m, keyEv("1"), ctx);
+    out.digitRefused = digit.rebound ? 0 : 1;
+    out.useKept = ctx.binds.use.join(",");
+    mod.menuResponder(m, ENTER(), ctx);
+    const exKey = mod.menuResponder(m, keyEv("x"), ctx);
+    out.quitKeyRefused = exKey.rebound ? 0 : 1;
+    out.quitKept = ctx.binds.quit.join(",");
+
     // A release is swallowed and does nothing: every one carries its press's own bytes.
     m.on.controls = 0;
     mod.menuResponder(m, ENTER(), ctx);
     const lift = mod.menuResponder(m, keyEv("k", WMOD_RELEASE), ctx);
     out.releaseTaken = lift.took ? 1 : 0;
     out.releaseBoundNothing = m.binding === "forward" ? 1 : 0;
+  }
+
+  /* ---- which message is up, which is where the flag outlived its message --------------------- */
+
+  {
+    const alive = { health: 100 };
+    const dead = { health: 0 };
+    const up = (said, forced, at, messages) => mod.messageUp(alive, said, forced, 10, at, messages);
+    out.msgShown = up("picked up a clip.", false, 10, true);
+    out.msgSuppressed = up("picked up a clip.", false, 10, false);
+    // The forced one is the notice that says the messages are off, and a rebind's confirmation.
+    out.msgForced = up("Messages OFF", true, 10, false);
+    // ...and a stale message is gone whether or not it was forced.
+    out.msgExpired = up("Messages OFF", true, 10 - mod.MESSAGE_TICS, false);
+    // A death notice is a STATE: it does not time out and `showMessages` has never governed it.
+    out.msgDead = mod.messageUp(dead, "", false, 10, 10, false);
   }
 
   /* ---- the tokens, which are the one namespace a binding is written in ---------------------- */
@@ -313,6 +376,14 @@ function readingsOf(mod) {
     // An upper-case token is not `tokenOf`'s output, so a file carrying one is refused rather than
     // read as a key that can never match.
     out.upperTokenRefused = mod.parseConfigText("key_fire F\n").why.includes("key_fire") ? 1 : 0;
+    /* A FILE MAY ASK FOR WHAT THE MENU REFUSES, and the same rule has to run here: `key_fire x`
+     * would otherwise leave `x` on fire AND on quit, and `actionFor` answers whichever row comes
+     * first -- a binding the page shows and the reader cannot use. The row is refused WHOLE and the
+     * default stands, which is the only outcome that leaves the table describing the keyboard. */
+    const clash = mod.parseConfigText("key_fire x\nkey_use 3\n");
+    out.clashNamed = clash.why.includes("key_fire") && clash.why.includes("key_use") ? 1 : 0;
+    out.clashKeptFire = clash.binds.fire.join(",");
+    out.clashKeptQuit = clash.binds.quit.join(",");
   }
 
   /* ---- the drawing ------------------------------------------------------------------------- */
@@ -362,6 +433,58 @@ function readingsOf(mod) {
       for (let x = page.keyX; x < 320; x += 1) if (r.coverage[y * 320 + x]) keyCol += 1;
     }
     out.keyColumnPixels = keyCol;
+
+    /* THE PAGE CAN BE READ, which every other clause here is silent about.
+     *
+     * A page drawn with every glyph in the right place over a lit wall is a page nobody can read,
+     * and `drawMenu` returns a pixel count in both worlds. The reading is the font's own body
+     * luminance against the 99th-percentile luminance of what is behind it, which is the same
+     * relative-luminance formula `mockups/theme.html` holds this system's chrome to.
+     *
+     * It is asserted against a SEPARATION and not against WCAG's 4.5:1, which is unreachable here
+     * and the honest thing to say so: the ink is the IWAD's dark red, so clearing 4.5 needs a
+     * background below 0.0019 and even an all-but-black colormap row reads 0.0054. The font's
+     * colour is not this program's to change -- the background is. */
+    const pal = r.pals[0];
+    const lum = (i) => {
+      const c = [(pal[i] >>> 24) & 255, (pal[i] >>> 16) & 255, (pal[i] >>> 8) & 255]
+        .map((v) => v / 255)
+        .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    };
+    let ink = 0;
+    for (let c = mod.HU_FONTSTART; c < mod.HU_FONTSTART + mod.HU_FONTSIZE; c += 1) {
+      const g = mod.fontPatch(r, c);
+      if (!g) continue;
+      for (let i = 0; i < g.pixels.length; i += 1) {
+        if (g.opaque[i]) ink = Math.max(ink, lum(g.pixels[i]));
+      }
+    }
+    const lit = mod.makeRenderer(wad, lvl);
+    const who = mod.spawnPlayer(lvl);
+    const viewOf = () => ({
+      x: who.x, y: who.y, angle: who.angle, z: who.z + mod.VIEW_HEIGHT,
+      player: null, missiles: [], splats: [], mobjs: [], drops: [],
+    });
+    const brightest = () => {
+      const seen = [];
+      for (let y = 0; y < mod.ST_Y; y += 1) {
+        for (let x = 0; x < 320; x += 1) seen.push(lum(lit.frame[y * 320 + x]));
+      }
+      seen.sort((p, q) => q - p);
+      return seen[Math.floor(seen.length * 0.01)];
+    };
+    /* `dimView` DIRECTLY and not `drawMenu`, which is not a shortcut: the menu's own glyphs are
+     * about a seventh of the view and they are the BRIGHTEST thing in it, so a 99th percentile
+     * taken after they are drawn measures the text rather than what is behind it -- and would
+     * report the dim as doing nothing whatever row it used. */
+    mod.renderFrame(lit, viewOf());
+    const litBg = brightest();
+    mod.dimView(lit, mod.MENU_DIM_ROW);
+    const dimBg = brightest();
+    out.inkLum = Math.round(ink * 1e4);
+    out.litSeparation = Math.round((ink / litBg) * 100);
+    out.dimSeparation = Math.round((ink / dimBg) * 100);
 
     // A prompt REPLACES the page rather than sitting over it, which is `M_Drawer`'s early return.
     r.frame.fill(0);
@@ -648,6 +771,14 @@ async function drivenOf(mod) {
       ? (second.out.includes("fire Z") ? 1 : 0) : 0;
   }
 
+  /* ---- Quit Game, which must not report the quit KEY -------------------------------------- */
+  {
+    const script = [[ESC()], [keyEv("q")], [ENTER()], ...Array.from({ length: 4 }, () => [])];
+    const r = await driveRun(mod, script, ["-n", "20", "-f", "0"]);
+    out.menuQuitWhy = r.account.why;
+    out.menuQuitFrames = r.account.frames;
+  }
+
   /* ---- what the run says it is --------------------------------------------------------------
    *
    * The startup line names the keys from the LIVE table. A line that spelled `w` for a session
@@ -709,6 +840,61 @@ const BREAKS = {
     with: "    skill = want;",
     mustMove: ["bankedShots", "bankedWoke"],
     mustHold: ["bankedRestarts", "backAtStart", "restarts"],
+  },
+  "backspace-closes-without-saying-so": {
+    why: "backspace on the main page shuts the menu and does not report the close, and the loop "
+      + "clears `paused` on nothing else -- so the world stays stopped with the menu gone and "
+      + "every "
+      + "key falls through to a game that cannot tic",
+    find: "    if (menu.prev) { m.at = menu.prev; return { took: true }; }\n"
+      + "    clearMenus(m);\n    return { took: true, closed: true };",
+    with: "    if (menu.prev) m.at = menu.prev; else clearMenus(m);\n    return { took: true };",
+    mustMove: ["backFromMainSaidClosed"],
+    mustHold: ["backFromMainClosed", "backspaceWentTo", "stillOpenAfterBack", "escapeCloses"],
+  },
+  "fixed-rows-can-be-stolen-from": {
+    why: "a key a fixed row owns is taken rather than refused, so binding Tab to a direction "
+      + "empties the automap row the page prints as hardcoded, and a weapon digit shows on the "
+      + "page while `actionFor` goes on answering `weapon`",
+    find: "    const why = bindRefusal(ctx.binds, action, token);\n"
+      + "    if (why) return { took: true, said: why, force: true };",
+    with: "    const why = \"\";\n    if (why) return { took: true, said: why, force: true };",
+    /* `tabForced` is in `mustHold` and that is not an oversight: `force` is set on the SUCCESS
+     * return too, so the flag is 1 whether the key was refused or taken -- which is the point,
+     * a reader with the messages off needing to be told either way. */
+    mustMove: ["tabRefused", "tabSaid", "automapKept",
+      "digitRefused", "useKept", "quitKeyRefused", "quitKept"],
+    mustHold: ["tabForced", "forwardNow", "backNow", "resetMatchesDefaults", "clashKeptFire"],
+  },
+  "the-message-flag-outlives-its-message": {
+    why: "`showMessages` is consulted without the forced flag, so the notice that says the "
+      + "messages are off is the one notice that cannot be shown -- and a rebind's confirmation, "
+      + "which is the only feedback a key press into the controls page has, goes with it",
+    find: "  return (messages || forced) ? said : \"\";",
+    with: "  return messages ? said : \"\";",
+    mustMove: ["msgForced"],
+    mustHold: ["msgShown", "msgSuppressed", "msgExpired", "msgDead"],
+  },
+  "enter-on-a-slider-passes-the-row": {
+    why: "`choose` hands the item index to a slider's routine where `M_Responder` passes a literal "
+      + "1, which works only while the slider happens to be row 1 of its page and silently "
+      + "DECREMENTS the moment a row is added above it",
+    find: "    return item.act(ctx, item.status === ITEM_ARROWS ? 1 : m.on[m.at]);",
+    with: "    return item.act(ctx, m.on[m.at]);",
+    /* `enterOnSliderStep` CANNOT MOVE and is in `mustHold` for that reason: Mouse Sensitivity is
+     * row 1 of its page, so the index and the literal agree there. `sliderChoice` drives `choose`
+     * over a synthetic arrows row at index 0, which is the only reading that separates them. */
+    mustMove: ["sliderChoice"],
+    mustHold: ["enterOnSliderStep", "sliderUp", "sliderDown", "messagesOff"],
+  },
+  "no-dim-behind-the-page": {
+    why: "the page is drawn over the live view at full brightness, so every glyph is in the right "
+      + "place and nobody can read it -- `drawMenu` returns the same pixel count in both worlds, "
+      + "which is why the reading is a luminance and not a count",
+    find: "  for (let i = 0; i < W * ST_Y; i += 1) r.frame[i] = cmap[base + r.frame[i]];",
+    with: "  for (let i = 0; i < 0; i += 1) r.frame[i] = cmap[base + r.frame[i]];",
+    mustMove: ["dimSeparation"],
+    mustHold: ["litSeparation", "inkLum", "mainPixels", "controlPixels", "keyColumnPixels"],
   },
   "rebind-does-not-steal": {
     why: "the new key is added and the old one keeps answering, so the page shows a binding the "
@@ -849,6 +1035,9 @@ ok("the controls page has nine rows the cursor stops on: eight bindings and a re
   { stops: BASE.cursorStops, want: mainMod.BINDABLE.length + 1 });
 ok("backspace goes back a page and does not close", BASE.backspaceWentTo === "main"
   && BASE.stillOpenAfterBack === 1, BASE.backspaceWentTo);
+ok("backspace with no page behind it closes, and REPORTS the close",
+  BASE.backFromMainClosed === 1 && BASE.backFromMainSaidClosed === 1,
+  { closed: BASE.backFromMainClosed, said: BASE.backFromMainSaidClosed });
 ok("escape closes from any page", BASE.escapeCloses === 1, BASE.escapeCloses);
 
 ok("New Game opens the skill page rather than restarting on the spot",
@@ -881,6 +1070,21 @@ ok("escape cancels a prompt, binds nothing and leaves the page up",
   BASE);
 ok("reset puts every binding back, the stolen ones included",
   BASE.resetMatchesDefaults === 1 && BASE.resetSaid === 1, BASE.resetMatchesDefaults);
+ok("a key a fixed row owns is refused by name, not stolen from it",
+  BASE.tabRefused === 1 && BASE.automapKept === "TAB"
+  && BASE.quitKeyRefused === 1 && BASE.quitKept === "x"
+  && BASE.tabSaid.includes("TAB"), BASE);
+ok("...a weapon digit too, which actionFor answers before the table",
+  BASE.digitRefused === 1 && BASE.useKept === "SPACE", BASE);
+ok("...and the answer is forced either way, so it is said with the messages off",
+  BASE.tabForced === 1, BASE.tabForced);
+ok("enter on a slider row steps it UP, as `routine(1)` does, whatever row it is",
+  BASE.enterOnSliderStep === 1 && BASE.sliderChoice === 1,
+  { step: BASE.enterOnSliderStep, choice: BASE.sliderChoice });
+ok("a message is shown, suppressed, forced and expired by one expression",
+  BASE.msgShown === "picked up a clip." && BASE.msgSuppressed === ""
+  && BASE.msgForced === "Messages OFF" && BASE.msgExpired === ""
+  && BASE.msgDead === mainMod.DEAD_MESSAGE, BASE);
 ok("a key going UP is swallowed and binds nothing",
   BASE.releaseTaken === 1 && BASE.releaseBoundNothing === 1, BASE);
 
@@ -903,6 +1107,8 @@ ok("an action a file left with no key is named rather than filled in",
   BASE.emptyRowNamed === 1 && BASE.emptyRowKept === 0, BASE);
 ok("an upper-case token is refused, not read as a key that can never match",
   BASE.upperTokenRefused === 1, BASE.upperTokenRefused);
+ok("a file asking for a key a fixed row owns is refused whole, by name",
+  BASE.clashNamed === 1 && BASE.clashKeptFire === "f" && BASE.clashKeptQuit === "x", BASE);
 
 ok("a closed menu draws nothing at all", BASE.closedDrawsNothing === 0, BASE.closedDrawsNothing);
 ok("the main page draws, title and all", BASE.mainPixels > 1000, BASE.mainPixels);
@@ -914,6 +1120,9 @@ ok("the controls page's last row clears the status bar",
   BASE.controlFitsAboveBar === 1, { bottom: BASE.controlBottom, bar: mainMod.ST_Y });
 ok("the key column is drawn, which is what the page is for", BASE.keyColumnPixels > 200,
   BASE.keyColumnPixels);
+ok("the page can be READ: the dim puts the font clearly above what is behind it",
+  BASE.dimSeparation >= 400 && BASE.litSeparation < 150,
+  { ink: BASE.inkLum, litX100: BASE.litSeparation, dimX100: BASE.dimSeparation });
 ok("a prompt replaces the page rather than sitting over it",
   BASE.promptPixels > 0 && BASE.promptRowsDrawn <= 2 * BASE.fontHeight,
   { pixels: BASE.promptPixels, rows: BASE.promptRowsDrawn });
@@ -945,11 +1154,17 @@ ok("a restart does not throw away the fight it is restarting from",
   BASE.bankedRestarts === 1 && BASE.bankedShots === 1 && BASE.bankedWoke === 1, BASE);
 ok("the bindings survive the process", BASE.cfgWrote === 1 && BASE.cfgRebinds === 1
   && BASE.cfgFireRow === "key_fire z" && BASE.cfgHasSens === 1, BASE);
+/* `why` is `keyLabel`'s `X` and not the byte `x`, and it is read off the live table: the account
+ * must name what ENDED the run, and Quit Game ends it too -- reporting a key the reader never
+ * pressed is an account naming the wrong cause. */
 ok("...and nothing the reader typed into the page reached the game",
-  BASE.cfgMoves === 0 && BASE.cfgWhy === "x", { moves: BASE.cfgMoves, why: BASE.cfgWhy });
+  BASE.cfgMoves === 0 && BASE.cfgWhy === "X", { moves: BASE.cfgMoves, why: BASE.cfgWhy });
 ok("...and the next run reads them back and says so at the prompt",
   BASE.cfgSecondRunRead === 1 && BASE.cfgSecondRunFire === 1,
   { read: BASE.cfgSecondRunRead, said: BASE.cfgSecondRunFire });
+ok("Quit Game ends the run and names ITSELF, not the key nobody pressed",
+  BASE.menuQuitWhy === "Quit Game" && BASE.menuQuitFrames < 20,
+  { why: BASE.menuQuitWhy, frames: BASE.menuQuitFrames });
 ok("the startup line names the keys from the live table",
   BASE.saysEscape === 1 && BASE.saysForwardKeys === 1 && BASE.saysMenuCounts === 1, BASE);
 ok("a sensitivity outside the slider's range is refused by name",

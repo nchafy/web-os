@@ -7403,5 +7403,43 @@ and
     (`STCFN033`–`STCFN095`, which the `ST*` sweep already carried) because `SETUP.EXE` held the key
     bindings and shipped no artwork for them, so a patch-per-item page beside a text page would be
     two interfaces in one program.
+    **AND A PAGE EVERY CLAUSE PASSED COULD NOT BE READ.** `drawMenu` returned 8,261 pixels, every
+    glyph was in the right place, and a screenshot is what found it: `m_menu.c` draws straight over
+    the live view because its items are 15-pixel outlined patches, and 7-pixel `hu_font` over a lit
+    wall is not that. **Measured** on E1M1's opening room — the font's body at relative luminance
+    0.1835 against a 99th-percentile background of 0.1450, a separation of 1.27 — where separation
+    is the PLAIN ratio of the two, a word this names because the first draft quoted 1.20, which is
+    WCAG's padded `(hi + 0.05) / (lo + 0.05)` and a different formula from the one the probe
+    asserts. Two numbers for one reading is how a figure stops being reproducible. The view is dimmed
+    through a row of `COLORMAP`, which adds no mechanism and invents no colour (every lit pixel in
+    the frame already came out of one, and `R_DrawFuzzColumn` dims the spectre the same way), at
+    `LIGHT_LEVELS / 2` — the midpoint of the only brightness scale there is, and derived rather than
+    chosen. Same background, 0.0344: a separation of 5.34.
+    **THE FLOOR IS A SEPARATION AND NOT WCAG'S 4.5:1, AND SAYING SO IS THE POINT.** `mockups/theme.html`
+    holds this system's own chrome to 4.5 and it is UNREACHABLE here: on the padded formula the ink
+    clears 4.5 only against a background below 0.0019, and even an all-but-black row 28 reads 0.0054.
+    The font's colour is not this program's to change — a borrowed floor would have been met by
+    blacking the view out entirely, which is not a menu over a paused game.
+    **The control reads a LUMINANCE and not a count**, because `drawMenu` returns the same pixel
+    count in both worlds — `--control no-dim-behind-the-page` moves the separation from 5.34 to
+    1.27 and holds every pixel count, which is exactly the shape of the defect.
+    **A MENU IS THREE STATES AND THE SECOND ONE IS A TRAP.** `active` and `paused` are set together
+    and only `menuResponder`'s own `closed` clears the second, so a page that shuts WITHOUT
+    reporting it leaves the world stopped and the menu gone: Backspace on the main page did exactly
+    that, and the only ways out were the quit key and guessing Escape twice. A clause on `m.active`
+    cannot see it — the reading is the flag the LOOP acts on.
+    **AND A MESSAGE IS THREE FIELDS OF ONE FACT.** `said`, `saidAt` and the forced flag were written
+    by six call sites that each set two of them, so `Messages OFF` — which forces its own notice —
+    left the flag set and the next pickup printed as well, the setting suppressing nothing until
+    something happened to clear it. `messageUp` is the one expression now, extracted for `handleKey`'s
+    reason: the defect was a COMPOSITION living inside the loop where no clause could reach it.
+    **A STEAL IS ONLY HONEST BETWEEN ROWS A READER CAN PUT BACK.** `bindTo` takes a token off every
+    other action, and three kinds of row are not a reader's to lose: `map` and `quit`, which the
+    page itself prints as FIXED, and `1`–`7`, which `actionFor` tests BEFORE it walks the table.
+    Binding Tab to a direction emptied the automap row, `x` removed the only key that ends the
+    program, and `1` printed `USE 1` while the fist stayed selected — each silently, each the
+    "binding a reader can see and cannot use" the steal exists to prevent. `bindRefusal` is the one
+    rule and it runs in the menu AND over the config file, because a hand-edited row asks for the
+    same thing.
 
 
