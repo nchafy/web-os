@@ -102,9 +102,81 @@
   }
   body.live #diag-body { padding: 0 10px 10px; }
   body.live h1 { margin: 10px 0 .75rem; }
+
+  /* THE LOADING SCREEN, AND WHAT IT IS FOR: a gap that was there before it.
+     Between `diag.open = false` and the desktop arriving, this page shows NOTHING -- the preflight
+     has collapsed itself and `body.live` is not on yet -- while the kernel boots, /usr mounts about
+     9 MB over the provider interface and `stageDesktop` opens windows one at a time. A reader meets
+     a dark rectangle for that whole time, which is the same picture as a boot that failed. So this
+     is a cover over a known blank, not decoration; `report.splash.ms` is how long it was actually
+     needed for, measured per load rather than asserted here.
+
+     IT IS NOT ON THE REFUSAL PATH. `live()` is only reached when `fatal === 0`, and the splash is
+     raised after `requireIsolation` has already returned true -- so a page that is refusing to boot
+     still shows the table, and `scripts/check.py`'s check_boot reads exactly what it read before.
+
+     FIXED AND NOT A FLEX ITEM, unlike the panel: it must not take height from `#desktop`, which is
+     what the taskbar reserves out of and what every frame is clamped into. A flex child here would
+     shift the layout for the duration of the boot and `WinHost.relayout` would measure it. */
+  #splash[hidden] { display: none }
+  #splash {
+    position: fixed; inset: 0; z-index: 2147483600;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2.2rem;
+    background: #000;
+    color: #c7d3e0;
+  }
+  /* FOUR DOTS DRIFTING TOWARDS EACH OTHER, AND NEVER THE FOUR-PANE FLAG. Windows 7's own start-up
+     animation gathers four coloured lights into its logo, and that logo is Microsoft's mark -- the
+     start orb carries the same refusal in src/wm/aero.mjs and says so there. What is kept is the
+     gathering; what is dropped is the thing it gathers into. The four hues are the Aero grammar's
+     own and not Windows' red/green/blue/yellow, for the same reason. */
+  #splash-marks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  #splash-marks i {
+    display: block; width: 22px; height: 22px; border-radius: 50%;
+    background: radial-gradient(60% 60% at 35% 30%, rgba(255,255,255,.9), var(--m) 70%);
+    box-shadow: 0 0 18px var(--m);
+    animation: splash-gather 2.4s ease-in-out infinite;
+  }
+  #splash-marks i:nth-child(1) { --m: #5ec8ff; animation-delay: 0s }
+  #splash-marks i:nth-child(2) { --m: #7ad4ff; animation-delay: .15s }
+  #splash-marks i:nth-child(3) { --m: #9ab6ff; animation-delay: .3s }
+  #splash-marks i:nth-child(4) { --m: #c8a0ff; animation-delay: .45s }
+  /* The travel is HALF THE GAP PLUS HALF A DOT so the four meet at one point rather than
+     overlapping into a blur or stopping short of each other: gap 14, dot 22, so 7 + 11 = 18. */
+  @keyframes splash-gather {
+    0%, 100% { transform: translate(0, 0); opacity: .55 }
+    50% { transform: translate(calc(var(--dx, 1) * 18px), calc(var(--dy, 1) * 18px)); opacity: 1 }
+  }
+  #splash-marks i:nth-child(1) { --dx: 1; --dy: 1 }
+  #splash-marks i:nth-child(2) { --dx: -1; --dy: 1 }
+  #splash-marks i:nth-child(3) { --dx: 1; --dy: -1 }
+  #splash-marks i:nth-child(4) { --dx: -1; --dy: -1 }
+  #splash-word { font-size: 1.05rem; letter-spacing: .06em; color: #9fb3c8 }
+  #splash-why { font-size: .8rem; color: #60728a; min-height: 1.2em }
+  /* AN ANIMATION A READER ASKED NOT TO SEE IS NOT SHOWN, and the SCREEN still is. WCAG 2.2 SC 2.3.3
+     is about motion from interaction and this is not that, but `prefers-reduced-motion` is the
+     reader's standing answer either way -- and the thing that is load-bearing here is the cover over
+     the blank, which the dots are only the decoration of. They are held at the gathered position so
+     the layout is identical in both worlds. */
+  @media (prefers-reduced-motion: reduce) {
+    #splash-marks i { animation: none; opacity: 1 }
+  }
 </style>
 </head>
 <body>
+<!-- `hidden` IN THE MARKUP, so the refusal path never has to take it down. A splash that defaulted
+     to visible and was hidden by script would be shown by any page whose module failed to parse --
+     which is the one case where the preflight table is the only thing a reader has. -->
+<div id="splash" hidden>
+  <div id="splash-marks"><i></i><i></i><i></i><i></i></div>
+  <p id="splash-word">Starting web-os</p>
+  <!-- WHAT IT IS WAITING ON, IN ONE SHORT CLAUSE, and the reason it is here rather than in the
+       panel: the panel is collapsed by the line that raises this, so for the length of the boot
+       there is no other channel. It names the PHASE and never an error -- an error reopens the
+       panel and takes the splash down. -->
+  <p id="splash-why"></p>
+</div>
 <p id="alert" hidden></p>
 <div id="desktop"></div>
 <details id="diag" open>
@@ -242,6 +314,49 @@ const report = globalThis.INDEX
 const desktop = document.getElementById('desktop')
 const diag = document.getElementById('diag')
 const out = document.getElementById('log')
+const splash = document.getElementById('splash')
+const splashWhy = document.getElementById('splash-why')
+
+/**
+ * THE LOADING SCREEN, AND THE ACCOUNT OF IT.
+ *
+ * `report.splash` IS THE MEASUREMENT AND THE COVER IS THE FEATURE. `ms` is how long the page really
+ * had nothing to show, per load, so the question "is this worth having" is answered by a number from
+ * the reader's own machine rather than by this file. `phases` is the order it went through, which is
+ * what a timeout has to carry: a boot that hung is a splash that stopped at a named phase, and
+ * `CLAUDE.md`'s harness-honesty rule is that an error path must say what failed.
+ *
+ * SHOWN ONCE AND HIDDEN ONCE. `shown`/`hidden` are counts rather than booleans because every exit
+ * path calls `splashOff` — the success path, the catch, and `alertReader` — and two of them can run
+ * for one load. A count above one on either is a page calling itself twice and is visible in the
+ * report rather than silently idempotent.
+ */
+report.splash = { shown: 0, hidden: 0, ms: 0, phase: '', phases: [] }
+let splashAt = 0
+
+const splashOn = () => {
+  splashAt = performance.now()
+  report.splash.shown += 1
+  splash.hidden = false
+}
+/** Name the phase, on screen and in the report. A phase is a place and never an error. */
+const splashPhase = (word) => {
+  report.splash.phase = word
+  report.splash.phases.push(word)
+  /* `textContent` AND NOT `innerHTML`: these strings are this file's own today, and the
+   * encode-at-sink rule does not have an exception for that. */
+  splashWhy.textContent = word
+}
+/**
+ * Take it down. SAFE TO CALL WHEN IT IS NOT UP, which the catch path depends on: a module that threw
+ * before `splashOn` must not be made worse by the handler that is reporting it.
+ */
+const splashOff = () => {
+  if (splash.hidden) return
+  splash.hidden = true
+  report.splash.hidden += 1
+  report.splash.ms = Math.round(performance.now() - splashAt)
+}
 /* EVERY LINE REACHES THE DOM AS TEXT. A kernel note, a program's output, a filename and a caught
  * error all arrive here, and all of them are untrusted data by the encode-at-sink rule. */
 const say = (s) => { out.textContent += s + '\n' }
@@ -427,6 +542,12 @@ if (fatal > 0) {
   } catch (error) {
     report.state = 'error'
     report.why = String((error && error.stack) || error)
+    /* THE SPLASH COMES DOWN FIRST, before the panel is reopened. It is `position: fixed` over
+     * everything, so a reader left looking at "Starting web-os" over a boot that threw would be
+     * shown the one screen that says the opposite of what happened — and the panel beneath it would
+     * carry the stack trace with nothing to see it through. The phase it stopped at stays in
+     * `report.splash.phase`, which is what names where it died. */
+    splashOff()
     /* REOPENED, because the panel is now the only thing on the page with anything to say. A
      * collapsed strip over a desktop that never arrived is a blank screen. */
     diag.open = true
@@ -466,6 +587,13 @@ async function live () {
   /* Every page-side control, OFF. The product is the world with no control armed, and the four
    * setters are module-level state in this realm — naming them all is the only way to say so. */
   shell.applyControls({})
+  /* THE SPLASH GOES UP HERE AND NOT EARLIER, and the position in this function is the whole of its
+   * correctness. Everything above it can still refuse — `requireIsolation` renders into the panel
+   * and returns, and the shell import throws — and a cover over either of those is a cover over the
+   * only thing a reader has. Everything below it is the gap: the panel collapses on the next line
+   * and nothing is on screen again until `stageDesktop` returns. */
+  splashOn()
+  splashPhase('reading this build')
   /* CLOSED BEFORE THE KERNEL BOOTS, AND CLOSED IS WHAT HIDES IT. `body.live #diag:not([open])`
    * is `display: none`, so this one line is also what takes the panel off the product — and it
    * has to happen HERE rather than after staging: `stageDesktop` adds `liveClass` and then
@@ -532,12 +660,24 @@ async function live () {
     : 'storage: this build keeps its volume, so saved files survive a reload.')
   const staging = { into: desktop, report, say, label: 'index', liveClass: 'live',
     cfg: { ephemeral } }
+  /* THE TWO LONG PHASES, NAMED. `bootShell` is the kernel coming up and `/usr` mounting about 9 MB
+   * over the provider interface; `stageDesktop` is the windows opening one at a time. They are the
+   * two that take long enough for a reader to wonder, and naming them is what turns a stall into a
+   * sentence: a splash stuck on "mounting the system" is a provider problem and one stuck on
+   * "opening the desktop" is not. */
+  splashPhase('starting the kernel and mounting the system')
   staging.booted = await shell.bootShell(staging)
   const mounts = report.mounts
   if (mounts && (mounts.mixed || mounts.idDrift)) {
     alertReader(midUpdate(report.build, mounts))
   }
+  splashPhase('opening the desktop')
   await shell.stageDesktop(staging)
+  /* AND DOWN AFTER THE STAGING AND BEFORE THE VERDICT. After, because `stageDesktop` opens windows
+   * one at a time and a reader watching that happen is watching the thing this covers. Before the
+   * verdict, so `report.state === 'done'` and "the splash is gone" cannot be read apart by a driver
+   * that polls the state and then looks at the screen. */
+  splashOff()
   report.state = 'done'
   report.verdict = 'live'
 }
@@ -559,6 +699,12 @@ function buildLine (b) {
  * SAID AS WELL AS SHOWN: in a second engine the log is the only channel there is.
  */
 function alertReader (text) {
+  /* THE SPLASH COMES DOWN FOR THIS TOO. A mixed deploy is reported mid-boot, between `bootShell`
+   * and `stageDesktop`, so the banner and the panel this reopens would both be raised BEHIND a
+   * full-screen cover — and the one instruction this page has ("reload") would be unreadable for
+   * the rest of the staging. The desktop may still come up afterwards and that is fine: a banner
+   * over a working desktop is the case this function was written for. */
+  splashOff()
   const el = document.getElementById('alert')
   el.textContent = text
   el.hidden = false

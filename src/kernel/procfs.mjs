@@ -2,7 +2,7 @@
 // control is a cached listing, which must make a killed pid linger in `ls /proc`.
 
 import { DIR, FILE } from "../fs/vfs.mjs";
-import { WEV_BYTES, MAX_INLINE } from "../abi.mjs";
+import { WEV_BYTES, MAX_INLINE, formatIdleText } from "../abi.mjs";
 import { SynthFS, relParts } from "./synth.mjs";
 import { RUNNING, SPAWNING, ZOMBIE, DEAD } from "./table.mjs";
 
@@ -276,6 +276,36 @@ export function makeProcFS(ctx) {
     return lines.join("\n");
   };
 
+  /**
+   * `/proc/idle`: how long since a reader last did anything, and how many times they have.
+   *
+   * IT IS NOT UNDER A PID, for `/proc/dataobj`'s reason: idleness is a property of the DESKTOP and
+   * not of any one process. The program that reads it — `/usr/bin/screensaver` — is the least
+   * interesting process on the system with respect to it, and a file under its own pid would say
+   * nothing about the reader.
+   *
+   * THE RENDERING IS `formatIdleText`'s AND THE READING IS `WinMgr`'s, and the split is the rule the
+   * rest of this file follows: the kernel edge reads the live object's own fields and a pure codec
+   * in `src/abi.mjs` turns them into bytes. One grammar, two sides, neither deriving from the other
+   * — `parseIdleText` is the declared inverse and `selfTest` asserts the pair at module load.
+   *
+   * NO WINDOW MANAGER MEANS NO FILE, and not a zero. A kernel booted without one has taken no
+   * reading at all, and `idlems: 0` there would say a reader had just touched a desktop that does
+   * not exist — which is the direction that holds a saver off for ever rather than bringing one up
+   * wrongly, and so is the quiet failure (constraints 353, 354).
+   */
+  const idleText = () => {
+    /* `ctx.wins ?` AND NOT `ctx.wins()`, which is `ctx.data`'s and `ctx.fs`'s own shape here and is
+     * load-bearing rather than defensive: `SynthFS.listRel` calls `lookup` on EVERY child to learn
+     * its type, so a bare `ls /proc` renders this file — and `bench/fs-observe/probe.mjs` builds a
+     * ctx with no window manager at all, because the filesystem is its subject. Written as a call,
+     * a plain `ls /proc` threw `ctx.wins is not a function` and took that probe to zero clauses,
+     * which `scripts/check_probes.py` is the gate for. The three sibling getters that ARE written
+     * bare (`table`, `mounts`, `wins` elsewhere in this file) are reached only under a pid. */
+    const mgr = ctx.wins ? ctx.wins() : null;
+    return mgr ? formatIdleText(mgr.idleReport()) : "";
+  };
+
   /** `/proc/mounts`: the mount table, one row per line. */
   const mountsText = () => {
     const m = ctx.mounts();
@@ -484,6 +514,13 @@ export function makeProcFS(ctx) {
     if (parts.length === 1 && parts[0] === "dataobj") {
       return { type: FILE, content: dataText(), volatile: true };
     }
+    /* `volatile` LIKE EVERY OTHER ROW HERE, and here it is not a formality: `idlems` moves with the
+     * CLOCK rather than with an event, so it is the one file in this filesystem whose bytes differ
+     * between two reads with nothing at all having happened in between. A published size would be
+     * wrong the moment the digits gained a place. */
+    if (parts.length === 1 && parts[0] === "idle") {
+      return { type: FILE, content: idleText(), volatile: true };
+    }
 
     // A non-numeric first component is ENOENT, not a parse error.
     const pid = pidOf(parts[0]);
@@ -528,7 +565,9 @@ export function makeProcFS(ctx) {
 
   const list = (rel) => {
     const parts = relParts(rel);
-    if (parts.length === 0) return [...livePids().map(String), "dataobj", "fsstat", "mounts"];
+    if (parts.length === 0) {
+      return [...livePids().map(String), "dataobj", "fsstat", "idle", "mounts"];
+    }
     const pid = pidOf(parts[0]);
     if (pid === null) return null;
     const slot = slotOf(pid);

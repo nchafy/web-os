@@ -617,7 +617,25 @@ const INTS = {
    * (`docs/research/10-freedesktop-shell.md`).
    */
   WROLE_DOCK: 2,
-  WROLE_LIMIT: 2,
+  /**
+   * THE SCREEN SAVER: the one window that covers the WHOLE desktop, the shell's own strip
+   * included, and that no other window may be raised over while it lives.
+   *
+   * MODELLED ON X11's screen saver, which is the SERVER's and not a client's: `XSetScreenSaver`
+   * sets the timeout in the server, the server counts the idle time, and MIT-SCREEN-SAVER publishes
+   * that count to a client through `XScreenSaverQueryInfo`'s `idle` field
+   * (<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>). The division is kept
+   * here: the KERNEL counts idle because it is the one place input enters (`WinMgr.feed`), it
+   * publishes the count on `/proc/idle`, and the thing that DRAWS is an ordinary process holding an
+   * ordinary window fd. The role is what the kernel enforces about that window, and nothing else.
+   *
+   * WHY IT IS A ROLE AND NOT A STATE: `WST_MAX` is the work area (`Win.boxForState`), which stops
+   * at the taskbar. A screen saver a reader can see their taskbar through is not one. The two axes
+   * are already separate — a role says what the shell DOES with a window, a state says how big the
+   * reader asked for it — and a saver is a fact about the first.
+   */
+  WROLE_SCREENSAVER: 3,
+  WROLE_LIMIT: 3,
 
   /**
    * THE CURSOR, as a closed enum DENSE FROM 0, because 0 is the value a window nobody has set
@@ -1050,7 +1068,7 @@ export const {
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP, WEV_DRAG_DONE,
   WEV_STATE, WEV_ITEM, WEV_CLIENT, DPR_FIXED_ONE,
   WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R, WST_LIMIT,
-  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_LIMIT,
+  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_SCREENSAVER, WROLE_LIMIT,
   WCUR_DEFAULT, WCUR_TEXT, WCUR_POINTER, WCUR_CROSSHAIR, WCUR_MOVE, WCUR_PROGRESS,
   WCUR_COL_RESIZE, WCUR_NOT_ALLOWED, WCUR_MAX,
   WITEM_HEADER, WIT_ICON, WIT_FLAGS, WIT_LEN, WIT_RESERVED,
@@ -2514,6 +2532,63 @@ export function formatSchemeText(scheme) {
 }
 
 /**
+ * `/proc/idle`: HOW LONG SINCE A READER DID ANYTHING, and how many times they have.
+ *
+ * X11's MIT-SCREEN-SAVER publishes the same number as `XScreenSaverInfo.idle`, in milliseconds,
+ * because the SERVER is the one place every input event passes through
+ * (<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>). `WinMgr.feed` is that place
+ * here, so the kernel counts and `/usr/bin/screensaver` reads. Nothing in the kernel decides when to
+ * blank: a timeout is a reader's preference and lives in the program, which is `src/wm/chords.mjs`'
+ * rule — not every number is a fact the two sides must agree on.
+ *
+ * THE GRAMMAR IS IN THE ABI AND NOT IN EITHER SIDE, for `parseSchemeText`'s reason: it has readers
+ * on both sides of the boundary — `src/kernel/procfs.mjs` writes it and `src/bin/screensaver.mjs`
+ * reads it — and this is the one module both may import. Pure: no read, no write, no clock.
+ * `src/bin/debugfs.mjs` carries a `parseKeyed` of its own for `/proc/fsstat`, which is the copy this
+ * avoids being a third of.
+ *
+ * TWO KEYS, AND THE SECOND IS WHAT MAKES THE FIRST READABLE. `idlems` alone cannot tell "they
+ * stopped two minutes ago" from "nobody has touched this since the kernel came up" — both are a
+ * large number. `inputs` is monotonic and never reset, so `inputs: 0` is the second case stated
+ * rather than inferred. Constraints 353 and 354's rule about an absent key never being drawn as a
+ * zero, applied to a clock.
+ */
+export const IDLE_PATH = "/proc/idle";
+
+/** The bytes `/proc/idle` carries. `key:\tvalue`, which is `/proc/fsstat`'s own format, so a
+ *  reader meets one shape across `/proc` and `cut -f2` works on either. */
+export function formatIdleText({ idleMs, inputs }) {
+  return `idlems:\t${Math.max(0, Math.round(idleMs))}\ninputs:\t${Math.max(0, inputs | 0)}\n`;
+}
+
+/**
+ * `formatIdleText`'s declared inverse. `{idleMs, inputs, why}`, with `why` non-empty for bytes that
+ * are not this file.
+ *
+ * A MISSING KEY IS A REFUSAL AND NOT A ZERO. A reader that defaulted `idlems` to 0 would hold a
+ * desktop awake for ever over a file it failed to parse, which is the quietest way this feature can
+ * fail — the screen simply never blanks and nothing anywhere says why.
+ */
+export function parseIdleText(text) {
+  const fields = new Map();
+  for (const line of String(text).split("\n")) {
+    const at = line.indexOf(":");
+    if (at < 0) continue;
+    fields.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
+  }
+  const out = { idleMs: 0, inputs: 0, why: "" };
+  for (const [key, into] of [["idlems", "idleMs"], ["inputs", "inputs"]]) {
+    const raw = fields.get(key);
+    if (raw === undefined) return { ...out, why: `${IDLE_PATH}: no ${key} field` };
+    if (!/^(0|[1-9][0-9]*)$/.test(raw)) {
+      return { ...out, why: `${IDLE_PATH}: ${key} is ${JSON.stringify(raw.slice(0, 24))}` };
+    }
+    out[into] = Number(raw);
+  }
+  return out;
+}
+
+/**
  * ONE PALETTE, TWO SCHEMES, ONE KEY SET. Every role below is drawn by at least two surfaces; a role
  * drawn by one is still here, because the alternative is a program holding a colour nothing else can
  * see and the next scheme forgetting it exists.
@@ -3685,7 +3760,7 @@ export function selfTest() {
    * are read out of the same call's arguments, so a gap would make an unset argument mean
    * something, and the quiet value must be 0 — a window nobody has minimized is normal. */
   const states = [WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R];
-  const roles = [WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK];
+  const roles = [WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_SCREENSAVER];
   for (const [name, set, max] of [["show state", states, WST_LIMIT],
     ["window role", roles, WROLE_LIMIT]]) {
     if (new Set(set).size !== set.length) fail(`two ${name} values collide`);
@@ -3695,6 +3770,21 @@ export function selfTest() {
   }
   if (WST_NORMAL !== 0 || WROLE_NORMAL !== 0) {
     fail("the quiet value of each M14 axis must be 0, so an unset window is an ordinary one");
+  }
+
+  /* `/proc/idle`'S CODEC, ASSERTED AS INVERSES AT MODULE LOAD, because the kernel writes it and a
+   * program reads it and neither can see the other's half. A refusal is asserted too: a parser that
+   * answered `{idleMs: 0}` for bytes it could not read would hold a desktop awake for ever and
+   * nothing anywhere would say why — the screen simply never blanks. */
+  for (const pair of [{ idleMs: 0, inputs: 0 }, { idleMs: 300000, inputs: 41 }]) {
+    const back = parseIdleText(formatIdleText(pair));
+    if (back.why || back.idleMs !== pair.idleMs || back.inputs !== pair.inputs) {
+      fail(`${IDLE_PATH}'s codec is not its own inverse at `
+        + `${pair.idleMs}/${pair.inputs}: ${JSON.stringify(back)}`);
+    }
+  }
+  for (const bad of ["", "idlems:\t5\n", "idlems:\t-1\ninputs:\t0\n", "idlems:\tx\ninputs:\t0\n"]) {
+    if (!parseIdleText(bad).why) fail(`${IDLE_PATH}'s parser accepted ${JSON.stringify(bad)}`);
   }
 
   /* THE ITEM RECORD. The header is contiguous and filling, every `WITEM_*` flag is a single bit
