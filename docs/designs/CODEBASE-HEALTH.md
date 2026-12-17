@@ -93,13 +93,17 @@ flowchart TD
     M4["Move 4: split CONSTRAINTS.md<br/>rules in one file, history in another<br/>2 days"]
     M5["Move 5: size limits<br/>50-line functions, 500-line files<br/>afternoon, then a week"]
     M6["Move 6: write the missing checks<br/>for S4 and S5, and drop S2<br/>1 day"]
+    M7["Move 7: snapshot per run,<br/>then run the slow suite off the edit loop<br/>2 to 3 days"]
+    C["Unlocked: parallel critic agents<br/>on one frozen commit"]
     D["Deferred: label checks by subject"]
 
     M1 --> M2
+    M1 --> M7
     M2 --> M3
     M2 --> M5
     M2 --> M6
     M3 --> M4
+    M7 --> C
     M5 -.-> D
 ```
 
@@ -107,12 +111,62 @@ flowchart TD
 | --- | --- | --- | --- | --- |
 | 1 | Make the checks run automatically, on changed files only | half a day | — | Nothing else is enforced without it |
 | 2 | Swap hand-written checks for standard tools, delete the originals | 2-3 days | Move 1 | Makes every later check fast and unowned |
-| 3 | Cut `CLAUDE.md` under 400 lines, move commands to `docs/RUNNING.md` | 1 day | Move 2 | Needs the shortcuts Move 1 adds |
+| 3 | Cut `CLAUDE.md` under 400 lines: commands become targets, judgement becomes the skill | 1 day | Move 2 | Needs the targets Move 1 adds |
 | 4 | Separate the 451 rules from the project diary wrapped around them | 2 days | Move 3 | Most likely to lose something; do it rested |
 | 5 | Add the 50-line function and 500-line file limits | afternoon, then ~1 week | Move 2 | Cheap to add, slow to clean up |
 | 6 | Write checks for `S4` and `S5`; retire `S2` | 1 day | Move 2 | Closes finding 2 |
+| 7 | Snapshot the tree per run, then move the slow suite off the edit loop | 2-3 days | Move 1 | Stops the 7-minute suite blocking work, and makes critics possible |
 
 **Start with Moves 1 and 2.** Three days together, and they make everything after them cheaper.
+
+### Move 1 in detail: three artifacts, not one
+
+Nobody should have to remember any of this, including an agent. That takes three pieces, and they
+are not interchangeable.
+
+| Artifact | Where | What it removes |
+| --- | --- | --- |
+| **A git hook** | `.githooks/pre-commit` | Having to remember. Git runs it whether anyone chose to or not. |
+| **A skill** | `.claude/skills/validate/SKILL.md` | Having to re-derive the procedure: which checks exist, what order, how to read the output, how to prove one can fail. |
+| **A workflow** | `.github/workflows/` | Trusting that the hook was installed on the machine that made the commit. |
+
+The distinction between the first two is the whole point, and the published guidance is explicit
+about it: instruction files "aren't enforced configuration. To block an action regardless of what
+Claude decides, use a PreToolUse hook instead". A skill is *invoked*, so an agent must still choose
+to load it. A hook is not invoked. **The skill carries how to validate; the hook carries that you
+validated.** Writing only the skill leaves the remembering exactly where it is today.
+
+Nothing under `.claude/` is committed in this repository today, and the directory is empty, so all
+three pieces are new.
+
+The split between the fast and the slow checks falls out of the budget rather than being chosen. The
+five static checks are mechanical and fit in a second when scoped, so they go in the hook. The
+browser-driven suite in `scripts/check.py` needs a server, two browsers and about seven minutes, and
+it needs judgement about which pages to open and how to shut things down safely — none of which a
+hook can hold. That goes in the skill, and in Move 7.
+
+### Move 3 in detail: where the 709 lines of commands go
+
+`CLAUDE.md` is 1,635 lines and 43 percent of it is command recipes, paid for on every single
+invocation including ones that touch only a stylesheet. Three destinations, ranked by what they cost
+an agent to have:
+
+| Destination | Context cost | When it loads |
+| --- | --- | --- |
+| **A `make` target** | **none** — an agent runs `make check-fast` and never reads the file | always available |
+| **The `validate` skill** | paid once, on demand | when its description matches the task |
+| **Deleted** | none | — |
+
+Most of those 709 lines are a single command with flags, and those should become targets and cease
+to exist as prose. Only the judgement goes in the skill. There is no third document: a file nothing
+points at has no trigger, so an agent reads it only when told, which is the problem being fixed
+rather than a fix.
+
+One rule governs the skill's shape, and it is about retrieval rather than tidiness. A skill is
+selected by matching its description, so a skill described as validating *and* serving matches both
+queries and loads the whole thing for either. Splitting is worth doing when it changes **when**
+something loads, and is not worth doing to organise — reorganising long context measurably does not
+help (`docs/research/codebase-health.md`).
 
 ---
 
@@ -228,6 +282,39 @@ Order of work: the shared constants file first, since it is a plain list of 168 
 cleanly — but time a program launch before and after, because every program depends on it. Then the
 kernel, then the window manager. The programs in `src/bin/` come last, and that job is breaking up
 `run`, not splitting files.
+
+---
+
+## Getting the slow suite off the edit loop (Move 7)
+
+The browser suite takes about seven minutes and issues roughly 17,000 requests. Today an agent must
+either wait for it or skip it, and both are bad.
+
+**Snapshotting is the prerequisite, not an optimisation.** `scripts/serve.py` reads from disk per
+request, so a suite running in the background while an agent keeps editing is measuring a moving
+target. That is not hypothetical: on 2026-12-03 a run overlapped an edit, `m24` and `m25` came back
+broken with a half-applied edit served mid-run, and the run established nothing. The repository
+already wrote down both the rule and its exit condition — `docs/PRACTICES.md` P13 forbids editing
+during a run, and its own **Stale when** names the fix: the suite snapshots the tree it serves, with
+a `git archive` into a temp root per run.
+
+Do that first, and the rest follows:
+
+1. The agent commits. The hook runs the static checks on changed files, under a second.
+2. A runner takes the commit, archives it into its own root, and runs the slow suite there.
+3. The agent carries on with the next step rather than waiting.
+4. The report arrives keyed to that commit, not to "the tree".
+
+**Where it runs: continuous integration, on push.** It needs no bespoke queue, and it is also what
+makes the hook trustworthy from a machine where nobody installed it. The suite needs two browsers
+for the second-engine checks, which is affordable per push and not per commit.
+
+**This is what makes critic agents possible, and it is the real prize.** A critique is only
+actionable if its address still means something when it arrives; a frozen commit gives file, line
+and revision that cannot have moved underneath it. Once feedback is off the edit loop, several
+reviewers can read the *same* snapshot at once — one for correctness, one for style, one adversarial
+— and none of them needs the author's reasoning, which is the condition that stops a critic from
+simply agreeing with whatever it was handed.
 
 ---
 
