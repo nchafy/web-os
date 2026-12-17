@@ -112,7 +112,7 @@ flowchart TD
 | 1 | Make the checks run automatically, on changed files only | half a day | — | Nothing else is enforced without it |
 | 2 | Swap hand-written checks for standard tools, delete the originals | 2-3 days | Move 1 | Makes every later check fast and unowned |
 | 3 | Cut `CLAUDE.md` under 400 lines: commands become targets, judgement becomes the skill | 1 day | Move 2 | Needs the targets Move 1 adds |
-| 4 | Separate the 451 rules from the project diary wrapped around them | 2 days | Move 3 | Most likely to lose something; do it rested |
+| 4 | Shrink the prose to what is cited or currently true; delete the rest | 3 days | Move 3 | Most likely to lose something; do it rested |
 | 5 | Add the 50-line function and 500-line file limits | afternoon, then ~1 week | Move 2 | Cheap to add, slow to clean up |
 | 6 | Write checks for `S4` and `S5`; retire `S2` | 1 day | Move 2 | Closes finding 2 |
 | 7 | Snapshot the tree per run, then move the slow suite off the edit loop | 2-3 days | Move 1 | Stops the 7-minute suite blocking work, and makes critics possible |
@@ -282,6 +282,70 @@ Order of work: the shared constants file first, since it is a plain list of 168 
 cleanly — but time a program launch before and after, because every program depends on it. Then the
 kernel, then the window manager. The programs in `src/bin/` come last, and that job is breaking up
 `run`, not splitting files.
+
+---
+
+## Shrinking the prose (Move 4)
+
+There are 36,337 lines of written prose. Classified by whether it describes how things are now:
+
+```
+Current-state prose                     20,796  ████████████████████████████████████████  57%
+Append-only research (docs/research/)    6,405  ████████████                              18%
+Candidate designs and reviews            6,241  ████████████                              17%
+Explicitly superseded                    2,331  ████                                       6%
+Handoff note                               564  █                                          2%
+```
+
+`docs/CONSTRAINTS.md` sits in that top bar while being 97 percent diary. Counting its 7,167
+chronological lines where they belong: **62 percent of the prose records the past, and 38 percent
+describes the present.**
+
+### Delete, do not deprecate
+
+Marking a stale document deprecated is the worst of the three options for an agent, and the reason
+is retrieval. A banner sits at the top of a file; an agent searching for how something works matches
+the
+*body* and never reads the header. Deprecation protects the human reading top to bottom, who needed
+it least, and fails the agent entirely. A deleted file cannot be matched by accident, and git
+returns it when somebody deliberately asks. Staleness should cost effort to surface.
+
+Append-only is also doing work git already does. The policy exists to stop a finding being quietly
+edited to match a later belief, but `git log -p` makes that tamper-evident regardless.
+
+### The classification is by citation, not by age
+
+The distinction that decides each file is whether something cites it. A document that code cites by
+number is an identifier namespace: deleting `docs/PRD-SHELL.md` leaves `src/bin/editor.mjs` pointing
+at a requirement `R25` that no longer exists, the same failure as deleting `CONSTRAINTS.md` with
+1,515 live constraint citations in the source.
+
+| Case | Operation |
+| --- | --- |
+| Cited by code or by a check | **Shrink to the cited rows**, delete the narrative around them |
+| Describes how something works, uncited | **Delete.** Git has it |
+| A measurement, cited as evidence | **Keep, but route no reader to it.** It is a bibliography |
+
+Applied here, with the citation counts that decide each row:
+
+| File | Lines | Cited by | Operation |
+| --- | --- | --- | --- |
+| `docs/CONSTRAINTS.md` | 7,362 | 1,515 citations in source | shrink to the 451 numbered rows |
+| `docs/PLAN-SHELL.md` | 1,467 | 21 files, including `src/kernel/wins.mjs` | shrink to its numbered requirements |
+| `docs/PRD-SHELL.md` | 864 | 8 files, including `src/bin/editor.mjs` | shrink to its numbered requirements |
+| `docs/research/` | 6,405 | 43 citations from `CONSTRAINTS.md` alone | keep, drop from the onboarding path |
+| `docs/designs/` candidate architectures | 3,492 | prose only, 2 to 5 files each | fold to one line each in `DECISIONS.md` |
+| `docs/handoff/CONTINUE-HERE.md` | 564 | nothing | delete |
+| `bench/browser-lock/` | 246 | nothing | delete |
+
+The two outright deletions are the only ones safe to do today; the rest need their citations moved
+first, which is why this move is three days rather than one.
+
+**One caveat on keeping documents in parity with the code.** Parity is only real if something checks
+it. `check_links.py` proves every path reference resolves, which is parity for *references*. Nothing
+can verify that a paragraph describing the window manager still matches `src/wm/`. That asymmetry is
+the argument for deleting narrative prose rather than maintaining it: a deleted paragraph cannot
+drift, and a kept one has no gate.
 
 ---
 
