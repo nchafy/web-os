@@ -1051,6 +1051,18 @@ class Control:
     #: for all four. Four separate patches would be four controls wearing one name, and a control
     #: that cannot say which of four things it moved verifies nothing about any of them.
     INERT = "inert"
+    #: M38. `screensaver` spawned with `--draw-nothing`, a flag it does not have, so it refuses its
+    #: own argv and exits and NO window takes the saver role. It is `INERT`'s shape over one program
+    #: and it is a SEPARATE member rather than a second `expects` on that entry: sharing the name
+    #: would couple m38's declared subset to m36's four programs, so a change to either control's
+    #: world would move the other's expectations with nothing saying which.
+    #:
+    #: The asymmetry it exists for is the `boundary` half — a program that refused a flag still got
+    #: a pid and still ran under the stripped realm — plus two clauses about the DESKTOP rather than
+    #: the saver (the shell still reserved its strip, the taskbar is still in the document) and one
+    #: about the idle counter still being readable with nothing to dismiss. A control that moved
+    #: those would be saying only that it had broken something.
+    SAVER_DRAWS_NOTHING = "saver-draws-nothing"
     #: M34. Not a world at all: a parser control, `milestone-unchecked`'s shape. `_doc_table_rows`
     #: takes its block as an ARGUMENT, so this runs it over `DOC_ROW_FIXTURE` — a committed page
     #: whose two-column table carries one row separated from its gloss by ONE space — and the run
@@ -1159,6 +1171,7 @@ CONTROL_RUNS = {
     Control.ONE_OBJECT_FRAME: ("one-object-frame",),
     Control.FRAME_ROW_OFFSET: ("frame-row-offset",),
     Control.INERT: ("inert",),
+    Control.SAVER_DRAWS_NOTHING: ("saver-draws-nothing",),
     Control.DOC_ROW_DROPPED: ("doc-row-dropped",),
 }
 
@@ -9625,6 +9638,121 @@ def _m36_titles() -> Optional[str]:
     return None
 
 
+# M38: the screen saver, as a process, and the half no node probe can reach.
+#
+# `bench/m38-screensaver/probe.mjs` holds 65 clauses over the real WinMgr with an injected clock, the
+# real /proc/idle codec, the real `Win.boxForState` EXPRESSION and the real emitter. What it cannot
+# have is a frame and a renderer, and `boxForState` being called on a prototype over a hand-built
+# receiver is the sharpest version of that gap: it measures the expression and says nothing about
+# whether a window took the box it returns.
+#
+# Running this page is what found four defects the probe could not: a saver box with no origin
+# (`data-x="undefined"`, so every reader got NaN while the frame still LOOKED right), an inline
+# z-index from the stack overriding the role's stylesheet rule so the saver painted UNDER the
+# taskbar, `win-stack` arriving before `win-role` so the lift was applied against the old role, and
+# a key dispatched at an element carrying no listener.
+
+M38_TIMEOUT = 180.0
+M38_DOCUMENT = "/www/m38.html?proofs=1"
+
+M38_READY = ("(() => { const M = globalThis.M38 || {}; const s = M.state; "
+             "return (s === 'done' || s === 'failed' || s === 'aborted' || s === 'error') "
+             "? 1 : 0 })()")
+
+#: Every clause the page publishes, as (proof, key, label). The page's keys and this table are two
+#: halves of one contract, so a key renamed on either side turns the check BROKEN rather than
+#: quietly recording an expectation about nothing.
+_M38_CLAUSES = (
+    ("blanked", "aWindowHoldsTheScreenSaverRole", "a window holds the screen-saver role"),
+    ("blanked", "itGotASurface", "and it got a surface with a non-zero box"),
+    ("covers", "itCoversTheWholeDesktopAndNotTheWorkArea",
+     "the saver covers the whole desktop and not the work area"),
+    #: The clause that makes the one above non-vacuous. With a zero strip the work area IS the
+    #: desktop and the comparison says nothing at all.
+    ("covers", "theShellReallyReservedAStrip", "and the shell really reserved a strip"),
+    ("covers", "itPaintsAboveTheTaskbar", "and it paints above the taskbar"),
+    #: Covered and REMOVED are different states, and a shell that deleted its own taskbar would
+    #: satisfy every clause above.
+    ("covers", "theTaskbarIsStillInTheDocument", "and the taskbar is still in the document"),
+    #: Lines and not ops. 97 `DL_CLEAR`s have the same op count as one Mystify frame, which is
+    #: CLAUDE.md's inert frame arriving as a number instead of a picture.
+    ("drawn", "theSurfaceCarriesLines", "the surface carries lines the renderer recorded"),
+    ("drawn", "itDrewMoreThanOneClosedShape", "and more than one closed shape"),
+    ("drawn", "itRepainted", "and it repainted rather than drawing once"),
+    ("dismissed", "thereWasAnotherWindowToAimAt", "there was another window to aim a key at"),
+    ("dismissed", "aKeyAtAnotherWindowTookTheSaverDown",
+     "a key at ANOTHER window took the saver down"),
+    ("dismissed", "andTheKernelCountedTheKey", "and the kernel counted the key"),
+    ("dismissed", "bothReadingsOfTheCountWereObtained",
+     "and both readings of the count were obtained"),
+    #: The boundary half, which `--negative saver-draws-nothing` must NOT move.
+    ("boundary", "itRanAsAProcess", "the saver ran as a process with a pid of its own"),
+    ("boundary", "itDidNotFault", "and it did not fault"),
+    ("boundary", "itIsAnOrdinaryProgramInUsrBin", "and it is an ordinary program in /usr/bin"),
+)
+
+M38_LABELS = (
+    "page isolated",
+    "the page raised no error",
+    "no process faulted",
+) + tuple(label for _, _, label in _M38_CLAUSES) + (
+    "the page's own verdict is ok",
+    "served m38.html",
+    "document COOP",
+    "document COEP",
+)
+
+READ_M38 = """(() => {
+  const M = globalThis.M38 || {}
+  return {
+    state: String(M.state || ''),
+    verdict: String(M.verdict || ''),
+    phase: String(M.phase || ''),
+    isolated: M.isolated === true,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map(String),
+    notes: (M.notes || []).map(String),
+    proofs: M.proofs || {},
+    readings: M.readings || {},
+  }
+})()"""
+
+M38_SHAPE = {
+    "state": str, "verdict": str, "phase": str, "isolated": bool,
+    "errors": list, "faults": list, "notes": list, "proofs": dict, "readings": dict,
+}
+
+#: What `--negative saver-draws-nothing` must break, and the narrowness is the whole value of it.
+#:
+#: Nine of the sixteen clauses, and the seven that are absent are absent for three reasons, every
+#: one of them established by RUNNING the control rather than by reasoning about it:
+#:
+#: The three `boundary` clauses are out because the control is not supposed to move them: a program
+#: that refused an unknown flag and exited still got a pid and still ran under the stripped realm.
+#: That is what separates "no saver appeared" from "there is no kernel", which is `--no-isolation`.
+#:
+#: `and the shell really reserved a strip` and `and the taskbar is still in the document` are out
+#: because they are about the DESKTOP and not about the saver. A control that moved them would be
+#: saying it had broken the shell, which is not what it is named for.
+#:
+#: `and both readings of the count were obtained` is out, and the first run of this control is what
+#: found it: the page's `why` was carrying the "nothing to dismiss" skip as well as a real reading
+#: failure, so the clause moved and the control could not tell "the counter cannot be read" from
+#: "there was nothing to come down". The page now keeps those apart.
+_SAVER_DRAWS_NOTHING_FAILS = (
+    "a window holds the screen-saver role",
+    "and it got a surface with a non-zero box",
+    "the saver covers the whole desktop and not the work area",
+    "and it paints above the taskbar",
+    "the surface carries lines the renderer recorded",
+    "and more than one closed shape",
+    "and it repainted rather than drawing once",
+    "a key at ANOTHER window took the saver down",
+    "and the kernel counted the key",
+    "the page's own verdict is ok",
+)
+
+
 _THUMB_AT_TOP_FAILS = (
     "and at the bottom when the view is",
     "and one measured notch moves it strictly between the two",
@@ -10196,6 +10324,31 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "the kernel's validation of it and `Surface.replay` are absent from all four "
                 "runs. That gap is the only thing this check adds, and it is exactly the thing "
                 "isolation removes.",
+        ), "m38": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and it takes every clause: without COOP/COEP there is no SAB, "
+                "so no kernel boots, `screensaver` never runs, no window takes the saver role, "
+                "`/proc` is not mounted for the idle count to be read out of, and there is no "
+                "surface for a renderer to draw a line on. `www/m38.html` goes through "
+                "`requireIsolation` and reports `aborted` before it boots anything; gate N3 "
+                "asserts that refusal through refusal_expr/refusal_want.\n"
+                "Unmeasurable rather than a failure, because a failure would claim a screen saver "
+                "was looked at and found blank — which is precisely the reading `--negative "
+                "saver-draws-nothing` exists to produce deliberately, and the one this check must "
+                "never report by accident. A saver that drew nothing and a kernel that never "
+                "started are the same black rectangle to a screenshot and must not be the same row "
+                "here.\n"
+                "What survives with no browser at all, which is what makes this declaration honest "
+                "rather than a hole: `bench/m38-screensaver/probe.mjs` is 65 clauses and four "
+                "controls over the real `src/kernel/wins.mjs` with an injected clock, the real "
+                "`/proc/idle` codec, the real `Win.boxForState` expression and the real emitter — "
+                "including both edges of a ten-minute timeout, which only an injected clock makes "
+                "reachable at all. What it CANNOT have is a frame and a renderer, so the window's "
+                "actual box, its place above the shell's chrome, and the pixels the display list "
+                "became are absent from that run. That gap is the only thing this check adds, and "
+                "running this page is what found four defects inside it: a saver box with no "
+                "origin, an inline z-index overriding the role's layer, a stack post arriving "
+                "before the role post, and a key aimed at an element with no listener.",
         ), "m33": Expect(
             UNMEASURABLE,
             why="the same mechanism, and it takes every figure: without COOP/COEP there is no "
@@ -13435,6 +13588,45 @@ CONTROLS: Dict[str, NegativeControl] = {
             held=held_rest(M36_LABELS, _INERT_FAILS),
         )},
     ),
+    "saver-draws-nothing": NegativeControl(
+        name="saver-draws-nothing",
+        why="inert=1 on www/m38.html: `screensaver` is spawned with `--draw-nothing`, a flag it "
+            "does not have, so it answers `unknown option`, exits 2, and NO window ever takes the "
+            "saver role. A desktop with no screen saver on it and a desktop with a screen saver "
+            "that drew nothing are the same black rectangle, which is CLAUDE.md's inert frame "
+            "applied to the one window that is supposed to be blank.\n"
+            "A flag it does not have, rather than a served patch to its draw path. The program must "
+            "RUN as a process and produce no window, and refusing its own argv does exactly that: "
+            "the boundary clauses stay satisfied and the drawing clauses have nothing to read. A "
+            "patch would also have to choose between breaking `paintOps` and breaking the blank, "
+            "which are two worlds wearing one name.\n"
+            "It is a separate control from `inert` and not a second `expects` on it. Sharing the "
+            "name would couple this subset to m36's four programs, so a change to either world "
+            "would move the other's expectations with nothing saying which had moved.\n"
+            "Nine labels. What must HOLD is three groups, and each was established by running this "
+            "rather than by reasoning about it. The three `boundary` clauses, because a program "
+            "that refused a flag still got a pid and still ran under the stripped realm - that is "
+            "what separates `no saver appeared` from `there is no kernel`. The two clauses about "
+            "the DESKTOP - the shell still reserved its strip, the taskbar is still in the "
+            "document - because a control that moved those would be saying only that it had broken "
+            "the shell. And `both readings of the count were obtained`, which moved on the first "
+            "run: the page's `why` was carrying the `nothing to dismiss` skip as well as a real "
+            "reading failure, so the control could not tell `the counter cannot be read` from "
+            "`there was nothing to come down`. The page keeps those apart now, and the clause "
+            "holding here is what says the counter is still readable with no saver in sight.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("inert", "1"),),
+        expects={"m38": Expect(
+            Outcome.FAIL,
+            why="a screen saver that opened its window and drew nothing into it is the one failure "
+                "a frame count and a screenshot both report as success - the window is full-screen "
+                "and black either way - so a check that could not tell it apart would be asserting "
+                "nothing about the picture at all",
+            failed=_SAVER_DRAWS_NOTHING_FAILS,
+            held=held_rest(M38_LABELS, _SAVER_DRAWS_NOTHING_FAILS),
+        )},
+    ),
 }
 
 
@@ -15246,7 +15438,7 @@ sys.modules.setdefault("check", sys.modules[__name__])
 from checks import (  # noqa: E402,F401  - imported for the registration side effect
     boot, syscall, m1, m2, m3, m4, m4b, m5, m4a, m7, m8, m9, m10, m11, m12, m6, m13, m14, m15,
     m16, m17, landing, m18, m19, m19a, m20, m21, m22, m23, m24, m27, m25, upload, m29, m32, m33,
-    m37, m36,
+    m37, m36, m38,
 )
 
 if __name__ == "__main__":

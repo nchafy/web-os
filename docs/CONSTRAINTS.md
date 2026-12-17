@@ -7503,3 +7503,102 @@ and
     `actions` and `holds` are both the caller's and are allowed to disagree.
 
 
+
+455. **THE IDLE CLOCK IS RESET BY AN INPUT RECORD AND NEVER BY A SYSCALL, OR THE SCREEN SAVER
+    RESETS THE CLOCK IT IS WAITING ON.**
+    A screen saver repaints while it is up, and every repaint is a `win_draw`. An idle clock fed by
+    syscall activity is therefore moved by the saver's own drawing, so the saver that just blanked
+    sees the idle time fall below its timeout and comes straight back down — and nothing throws,
+    `/proc/idle` reads correctly the whole time, and the only symptom is a screen that never stays
+    blank.
+    **Measured** 2026-12-16, `bench/m38-screensaver/probe.mjs --control idle-from-any-syscall`,
+    plain node v18.20.2 on macOS 26.7.3 / Apple M2 Pro: a blanked saver survives **0 of 1,000
+    frames** in that world and 1,000 of 1,000 in this one. The control patches the shipped
+    `src/kernel/wins.mjs` so `WinMgr.draw` calls `noteInput`, which is where "any syscall" actually
+    bites.
+    The reset therefore lives in `WinMgr.feed` and nowhere else — the one place an input event
+    enters the kernel, which is the same reason `WinMgr.pointer` lives there. X11 puts the count in
+    the same place for the same reason: the server sees every event, which is why MIT-SCREEN-SAVER's
+    `idle` is the server's number and not a client's
+    (<https://www.x.org/releases/X11R7.7/doc/scrnsaverproto/saver.html>).
+    **The first version of that control was INERT and the gate caught it**, which is the half worth
+    recording: it renamed `noteInput` and defined an identical one beside it, so it patched a real
+    file, matched its needle exactly once, and changed nothing. Two declared clauses held and the
+    run exited 4. `CLAUDE.md`'s lever species, arriving in the control of a change written against
+    that very paragraph.
+
+456. **A BUTTONLESS POINTER MOVE TO THE POINT THE POINTER ALREADY OCCUPIES IS NOT A READER DOING
+    ANYTHING, AND COUNTING ONE MAKES THE SCREEN SAVER DISMISS ITSELF.**
+    An element appearing under a stationary cursor makes a browser report that cursor again, and a
+    full-screen window appearing under a stationary cursor is precisely what a screen saver blanking
+    IS. So the arrival of the saver produces a move record at the position the pointer has not left,
+    the idle clock resets, the saver comes down, the timeout expires again, and the desktop cycles
+    for ever with nobody in the room.
+    The test is `WinMgr.#readerMoved` and it is exact equality rather than a slop radius, because
+    these coordinates are the page's own integers for one physical sample and not a reading off a
+    shaky device. xscreensaver spells the same idea as `pointerHysteresis` and does use pixels,
+    because X11's number comes from hardware.
+    **`WinMgr.pointerAt` is kept apart from `WinMgr.pointer` and the split is required.** That record
+    is about a GESTURE and is cleared to `{win: 0, down: false}` whenever a modal suppresses an event
+    (constraint 244); this one is about a PLACE and must survive exactly that, because the pointer
+    did not teleport because a dialog opened. One record would have to be cleared and not cleared at
+    the same moment.
+    A press, a release, a wheel notch and a key always count, whatever the position: a reader can
+    click twice without moving, and that is two things they did.
+    **Measured** 2026-12-16, `bench/m38-screensaver/probe.mjs --control idle-on-a-still-pointer`,
+    plain node v18.20.2 on macOS 26.7.3 / Apple M2 Pro: one still move per frame for 1,200 frames
+    dismisses a saver **1,200 times** in that world and **0** in this one.
+    **What is NOT claimed here is the browser behaviour.** No measurement in this repository
+    establishes that any particular engine emits that record on that layout change; the guard is
+    justified on its own terms — a move that did not move is not a movement — and the measurement
+    above is of the MECHANISM over a synthetic stream. A claim about the engines would need
+    `scripts/cdp.py` and `scripts/bidi.py` and is recorded as owed in `MILESTONES.md` M38.
+
+457. **A SCREEN SAVER'S GEOMETRY IS THE WHOLE SURFACE AND NOT THE WORK AREA, AND NOTHING MAY BE
+    RAISED OVER IT.**
+    `Win.workArea` is the desktop MINUS the strip the shell reserved (`WinHost.reserve`), so a saver
+    sized to it stops exactly at the top of the taskbar: the bar stays on screen, lit, under a screen
+    that is otherwise blank. That single word is the whole difference between `WROLE_SCREENSAVER` and
+    `WST_MAX`, and it is why a saver is a ROLE and not a show state — `WST_MAX` means "as big as a
+    window may be" and a saver is not a window in that sense.
+    **Measured** 2026-12-16, `bench/m38-screensaver/probe.mjs --control saver-sized-to-the-work-area`,
+    plain node v18.20.2 on macOS 26.7.3 / Apple M2 Pro: over a 1280x820 surface with a 40 px strip,
+    `Win.boxForState` answers 820 px high here and 780 px in that world. The clause is called on
+    `Win.prototype` over a hand-built receiver because the constructor needs a DOM, and
+    `Win.prototype.workArea` is on the receiver too rather than stubbed — a stub would measure an
+    expression one call shallower than the one that ships.
+    **The raise pin is the second half and it is reachable without a reader.** A click is input and
+    input takes the saver down, so a window cannot be raised over it by hand — but `win_raise` is a
+    syscall, so a program on a timer raises one with nobody at the keyboard, and `win_create` does
+    the same. `WinMgr.#pinScreensaver` puts the saver back at the end of the stack before the order
+    is posted, from both call sites, and `stats.pinnedSaver` is the reading.
+    **The raise is GRANTED and not refused**, which is the asymmetry with the desktop's own clause:
+    the window really is above every other window, it is simply not above the saver. A refusal would
+    also leave it where it was once the saver came down, which is not what it asked for.
+    **A clause about the pin must not be written as a position.** `--control no-raise-pin` was first
+    read as wider than its declaration because a second clause — "the raise was granted" — had been
+    written as "second from the top of the stack", which is the pin measured again under another
+    name. Granted is read off `stats.raises` and `stats.blocked`.
+
+458. **THE BOOT'S BLANK GAP IS COVERED, AND THE COVER IS NEVER ON THE REFUSAL PATH.**
+    Between `diag.open = false` and the desktop arriving, `www/index.html` shows nothing: the
+    preflight has collapsed itself and `body.live` is not on yet, while the kernel boots, `/usr`
+    mounts about 9 MB over the provider interface and `stageDesktop` opens windows one at a time. A
+    reader meets a dark rectangle for that whole time, which is the same picture as a boot that
+    failed — constraint 283's rule paying out a second way.
+    `#splash` is raised AFTER `requireIsolation` has returned true and taken down after
+    `stageDesktop` returns, and that position is the whole of its correctness: everything above it
+    can still refuse into the panel, and a cover over a refusal is a cover over the only thing a
+    reader has. It is also taken down by the `catch`, before the panel is reopened, and by
+    `alertReader` — a mixed deploy is reported mid-boot and its one instruction is "reload", which
+    must not be behind a full-screen cover.
+    **`hidden` IS IN THE MARKUP**, so a page whose module fails to parse shows the preflight table
+    and not a splash. A splash that defaulted to visible and was hidden by script would be shown by
+    exactly the load where the table is the only channel there is.
+    **IT IS `position: fixed` AND NOT A FLEX ITEM**, unlike the diagnostics strip. `#desktop` is what
+    the taskbar reserves out of and what every frame is clamped into, so a flex child here would take
+    height from it for the length of the boot and `WinHost.relayout` would measure the reduced box.
+    **The measurement is per load and is not written here.** `report.splash.ms` is how long the page
+    really had nothing to show on the reader's own machine, and `report.splash.phases` is the order
+    it went through — so a boot that hung is a splash stopped at a named phase rather than a timeout
+    with no reason, which is `CLAUDE.md`'s harness-honesty rule applied to the product's own screen.

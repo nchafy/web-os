@@ -189,6 +189,42 @@ export const MARK_EDGE_PX = 1;
  * desktop icon grid at 75 px of label pitch. The rest are 7.css's or are stated as choices.
  */
 
+/**
+ * THE CHROME LADDER: the four layers that sit above the window stack, as named constants in one
+ * place, because the ORDER between them is a fact and four literals in a stylesheet cannot state it.
+ *
+ * The window stack's own z-indexes start at 1 and grow with the window count (`WinHost.#stack`), so
+ * every number here is one no stack can reach rather than one window above the current top — a
+ * taskbar a maximized window could cover is a taskbar a reader cannot get back to.
+ *
+ * `SCREENSAVER_Z` IS THE ONE THAT IS ALSO WRITTEN INLINE, and that is why it has to be a shared
+ * constant rather than a stylesheet literal. `WinHost.#stack` writes an inline `z-index` on every
+ * frame from its position in the kernel's order, and an inline style outranks every stylesheet
+ * rule — so a `.is-screensaver` rule alone was overridden on every stack post and the saver painted
+ * at depth 3 under a taskbar at 2147482000. `www/m38.html` is the clause that found it; the fix is
+ * `WinHost.#stack` adding this base for that role, importing the number from here.
+ *
+ * NOT 2147483647. A value at the integer ceiling is one nothing can ever be put over, and the next
+ * thing that must be is then unreachable without renumbering the whole ladder.
+ */
+export const TASKBAR_Z = 2147482000;
+export const POPUP_Z = 2147482500;
+export const SNAP_PREVIEW_Z = 2147483000;
+export const SCREENSAVER_Z = 2147483500;
+
+/* THE LADDER IS ASSERTED AT MODULE LOAD, because its correctness is entirely in the ORDER and
+ * nothing else checks it. A saver below a popup is a start menu showing through a blank screen, and
+ * a taskbar above a saver is a lit strip under one — both draw, neither throws, and both read as a
+ * rendering defect rather than as a layering mistake. */
+for (const [lower, upper] of [["TASKBAR_Z", "POPUP_Z"], ["POPUP_Z", "SNAP_PREVIEW_Z"],
+  ["SNAP_PREVIEW_Z", "SCREENSAVER_Z"]]) {
+  const pairs = { TASKBAR_Z, POPUP_Z, SNAP_PREVIEW_Z, SCREENSAVER_Z };
+  if (!(pairs[lower] < pairs[upper])) {
+    throw new Error(`aero.mjs: the chrome ladder is out of order — ${lower} (${pairs[lower]}) `
+      + `must be below ${upper} (${pairs[upper]})`);
+  }
+}
+
 /** The taskbar's height, in CSS px. Windows 7's large-icon default. */
 export const TASKBAR_H = 40;
 
@@ -647,7 +683,7 @@ export function styleSheet() {
    shows: the edge carries its own contrast rather than borrowing the desktop's. Windows 7's own
    preview pane is drawn the same way. */
 .aero-desktop .snap-preview {
-  z-index: 2147483000;
+  z-index: ${SNAP_PREVIEW_Z};
   border-radius: 3px;
   background: rgba(146,200,245,.22);
   box-shadow:
@@ -835,16 +871,20 @@ export function styleSheet() {
    which looks like a rendering defect rather than a screen saver. Above '.snap-preview' too, for the
    same reason one may be live when the clock runs out.
 
-   NOT 2147483647. The three numbers below it are 2147482000, 2147482500 and 2147483000, and the
-   stacking context is shared with '.drag-ghost' at 9999 -- so this is the next step in that ladder
-   and leaves room above itself, because a value at the integer ceiling is one nothing can ever be
-   put over and the next thing that must be is then unreachable without renumbering all four.
+   THE INLINE Z-INDEX IS WHAT ACTUALLY WINS, AND THIS RULE IS STILL NEEDED. 'WinHost.#stack' writes
+   'style.zIndex' on every frame from its position in the kernel's order, and an inline style
+   outranks every stylesheet rule -- so this rule ALONE was overridden on every stack post and the
+   saver painted at depth 3 under a taskbar at TASKBAR_Z. That is why '#stack' adds SCREENSAVER_Z as
+   a base for this role, from the same constant. What this rule still covers is the window between a
+   frame being created and the first 'win-stack' arriving, which is where a one-frame flash of an
+   unlifted saver would otherwise live. One constant, two writers, no drift.
 
-   THE KERNEL STILL ORDERS THE WINDOWS. This says nothing about where the saver sits among frames --
-   WinMgr pins it to the end of the stack and posts the order (constraint 226) -- only that the role
-   paints above chrome the kernel does not order at all. */
+   THE KERNEL STILL ORDERS THE WINDOWS. Neither half says where the saver sits among frames --
+   WinMgr pins it to the end of the stack and posts the order (constraint 226), and '#stack' adds
+   this base to the position it was given -- only that the role paints above chrome the kernel does
+   not order at all. */
 .aero-desktop .window.is-screensaver {
-  z-index: 2147483500;
+  z-index: ${SCREENSAVER_Z};
   box-shadow: none;
   border-radius: 0;
 }
@@ -874,8 +914,11 @@ export function styleSheet() {
   padding: 0 4px;
   /* ABOVE EVERY WINDOW. The window stack's z-indexes start at 1 and grow with the window count,
      so this is a number no stack can reach rather than a number one window above the current top.
-     A taskbar a maximized window could cover is a taskbar a user cannot get back to. */
-  z-index: 2147482000;
+     A taskbar a maximized window could cover is a taskbar a user cannot get back to.
+     THE ONE EXCEPTION IS THE SCREEN SAVER, which is lifted over this by SCREENSAVER_Z — the
+     sentence above is about what a WINDOW can reach, and a saver is a role the kernel enforces
+     rather than a window a reader can raise. The ladder's order is asserted where it is declared. */
+  z-index: ${TASKBAR_Z};
   border-top: 1px solid rgba(255,255,255,.35);
   box-shadow: 0 -1px 0 rgba(0,0,0,.45), 0 -8px 20px rgba(0,0,0,.28);
   font: ${FONT_PX}px/1.2 ${UI_FONT};
@@ -1088,7 +1131,7 @@ export function styleSheet() {
 
 .aero-desktop .shell-popup {
   position: absolute;
-  z-index: 2147482500;
+  z-index: ${POPUP_Z};
   min-width: 180px; max-width: 320px;
   padding: 4px;
   border-radius: 4px;
