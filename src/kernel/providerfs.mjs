@@ -70,7 +70,7 @@ export const USR_ENTRIES = Object.freeze([
    * unreachable from a prompt. `bin/debugfs`' NAMES view is the table that shows the pair. */
   Object.freeze({ name: "bin/ln", path: "src/bin/ln.mjs" }),
   Object.freeze({ name: "bin/touch", path: "src/bin/touch.mjs" }),
-  Object.freeze({ name: "bin/pkg", path: "src/bin/pkg.mjs" }),
+  Object.freeze({ name: "bin/dpkg", path: "src/bin/dpkg.mjs" }),
   Object.freeze({ name: "bin/pwd", path: "src/bin/pwd.mjs" }),
   /* The credential a path call is authorised against, by name. Beside `pwd` because it is the same
    * shape: a field `src/kernel/procfs.mjs` already publishes, read by a program with no privilege
@@ -289,7 +289,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/doom.txt", path: "src/doc/doom.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/imgview.txt", path: "src/doc/imgview.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/paint.txt", path: "src/doc/paint.txt", mode: DATA_MODE }),
-  Object.freeze({ name: "doc/pkg.txt", path: "src/doc/pkg.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/dpkg.txt", path: "src/doc/dpkg.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/sh.txt", path: "src/doc/sh.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/term.txt", path: "src/doc/term.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/whoami.txt", path: "src/doc/whoami.txt", mode: DATA_MODE }),

@@ -426,7 +426,7 @@ export function openerForPath(path) {
  * `$XDG_DATA_DIRS/applications` is where a `.desktop` entry goes on any Linux, and a menu is built
  * from the entries it finds there rather than from a running program — "Information about each
  * application (menu item) is stored in a desktop entry" (XDG Desktop Menu Specification,
- * `docs/research/10-freedesktop-shell.md`). `src/bin/pkg.mjs` unpacks a package's entry here
+ * `docs/research/10-freedesktop-shell.md`). `src/bin/dpkg.mjs` unpacks a package's entry here
  * because the package names the path; this constant is for the READER of them.
  */
 export const APPLICATIONS_REL = "usr/share/applications";
@@ -502,7 +502,7 @@ const DESKTOP_GROUP = "Desktop Entry";
  * IT IS `Key=Value` UNDER `[Group]` HEADERS AND NOT RFC822, which is the distinction that earns
  * this its own function rather than reusing `deb.parseControl`. A control file is `Key: value`;
  * a desktop entry is INI-shaped. They look alike in a listing and share no parser — handing an
- * entry to `parseControl` is refused, and `bench/m24-pkg/codec.mjs` asserts that both ways round.
+ * entry to `parseControl` is refused, and `bench/m24-dpkg/codec.mjs` asserts that both ways round.
  * <http://specifications.freedesktop.org/desktop-entry/latest/>
  *
  * RETURNS `null` RATHER THAN THROWING, for the reason `openerForPath` answers `null`: a menu

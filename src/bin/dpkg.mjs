@@ -1,18 +1,18 @@
-// `pkg`: install, list and remove packages. `dpkg`'s job, with `dpkg`'s format.
+// `dpkg`: install, list and remove packages. `dpkg`'s job, with `dpkg`'s format.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-//     pkg install FILE.deb     unpack it, set its modes, record it
-//     pkg list                 what is installed
-//     pkg files NAME           what a package put on disk
-//     pkg remove NAME          take its files away and forget it
+//     dpkg install FILE.deb     unpack it, set its modes, record it
+//     dpkg list                 what is installed
+//     dpkg files NAME           what a package put on disk
+//     dpkg remove NAME          take its files away and forget it
 //
 // `/usr` is a provider-backed READ-ONLY mount built at boot from a frozen manifest, and there is no
 // `SYS_mount` — a write there answers EROFS and no process can change it. The writable tree is the
 // one D40 seeds for the session, so that is the install root, and `dpkg --root=DIR` is the
 // precedent rather than an excuse: installing somewhere other than `/` is a thing dpkg does.
 //
-// THE MODE IS THE PACKAGE'S AND NEVER THIS PROGRAM'S GUESS. `bench/m24-pkg/probe.mjs` measured that
+// THE MODE IS THE PACKAGE'S AND NEVER THIS PROGRAM'S GUESS. `bench/m24-dpkg/probe.mjs` measured that
 // the filesystem needs an execute bit even for root — a 0o600 file is refused exec for uid 0 — so a
 // program's mode is load-bearing, not advisory. Every payload file is chmod'ed to what the archive
 // declared, including on a re-install, because `open`'s mode argument applies only on CREATE.
@@ -22,16 +22,16 @@ import { O_WRONLY, O_CREAT, O_TRUNC, EEXIST, ENOENT } from "/src/abi.mjs";
 /* THE CODEC ARRIVES ON `env.deb` AND IS NOT IMPORTED. A program may import nothing but
  * `/src/abi.mjs` — the contract in `src/bin/true.mjs` — because any other specifier is a network
  * fetch per spawned process and does not resolve inside the locked-down realm at all. Importing
- * `/src/libos/deb.mjs` here made every `pkg` command answer ENOEXEC, with nothing else to say
+ * `/src/libos/deb.mjs` here made every `dpkg` command answer ENOEXEC, with nothing else to say
  * which import had failed. `src/libos/process.mjs` hands it over frozen, as it does `std`. */
 
-const NAME = "pkg";
+const NAME = "dpkg";
 
 /** Where the installed-package database lives, under the root. `dpkg` keeps its own at
  *  `/var/lib/dpkg/status` and this is the same file in the same format: RFC822 stanzas separated by
  *  a blank line. One reader for it and for a package's own control file, because they ARE one
  *  format (`src/libos/deb.mjs`). */
-const STATUS_REL = "var/lib/pkg/status";
+const STATUS_REL = "var/lib/dpkg/status";
 
 const STATUS_FIELDS = ["Package", "Version", "Architecture", "Maintainer", "Description", "Files"];
 
@@ -260,17 +260,17 @@ export function run(env) {
       return { exit: std.complain(env, NAME, "files", "needs a package name", std.EXIT_USAGE),
         ...account };
     }
-    return { exit: doFiles(env, root, operands[1]), ...account, pkg: operands[1] };
+    return { exit: doFiles(env, root, operands[1]), ...account, dpkg: operands[1] };
   }
   if (verb === "remove") {
     if (!operands[1]) {
       return { exit: std.complain(env, NAME, "remove", "needs a package name", std.EXIT_USAGE),
         ...account };
     }
-    return { exit: doRemove(env, root, operands[1]), ...account, pkg: operands[1] };
+    return { exit: doRemove(env, root, operands[1]), ...account, dpkg: operands[1] };
   }
   return {
-    exit: std.complain(env, NAME, verb, "is not a pkg verb", std.EXIT_USAGE),
+    exit: std.complain(env, NAME, verb, "is not a dpkg verb", std.EXIT_USAGE),
     ...account,
   };
 }

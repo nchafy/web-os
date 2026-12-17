@@ -85,7 +85,7 @@ ARGV = {
     "sleep": ["0.1"],
     "echo": ["m31"],
     "clip": ["show"],
-    "pkg": ["list"],
+    "dpkg": ["list"],
 }
 
 #: The program `--prove-failure` restores the defect in. It is the reported one.

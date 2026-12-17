@@ -7,13 +7,13 @@ from check import (
 
 M24_TIMEOUT = 300.0
 
-M24_DOCUMENT = "/bench/m24-pkg/page.html"
+M24_DOCUMENT = "/bench/m24-dpkg/page.html"
 
-M24_READY = ("(() => { const M = globalThis.M24PKG || {}; const s = M.state; "
+M24_READY = ("(() => { const M = globalThis.M24DPKG || {}; const s = M.state; "
              "return (s === 'done' || s === 'aborted' || s === 'error') ? 1 : 0 })()")
 
 READ_M24 = """(() => {
-  const M = globalThis.M24PKG || {}
+  const M = globalThis.M24DPKG || {}
   const R = M.results || {}
   const row = R.row || {}
   return {
@@ -51,13 +51,13 @@ M24_SHAPE = {
     root=Root.REPO,
     document=M24_DOCUMENT,
     ready_expr=M24_READY,
-    ready_what="globalThis.M24PKG reaching done/aborted/error (bench/m24-pkg/page.html)",
+    ready_what="globalThis.M24DPKG reaching done/aborted/error (bench/m24-dpkg/page.html)",
     ready_timeout=M24_TIMEOUT,
-    refusal_expr="globalThis.M24PKG && globalThis.M24PKG.state",
+    refusal_expr="globalThis.M24DPKG && globalThis.M24DPKG.state",
     refusal_want="aborted",
     note="A READER INSTALLS A PACKAGE AND THE PROGRAM IT CARRIED RUNS. Every clause goes through "
          "`sh` — the prompt a reader types at — and not through the installer's own return value: "
-         "`pkg` could unpack perfectly into a directory no PATH names, and a clause written "
+         "`dpkg` could unpack perfectly into a directory no PATH names, and a clause written "
          "against its account would pass.\n"
          "THE CLAUSE BEFORE THE INSTALL IS WHAT MAKES THE REST EVIDENCE. `usr/bin/hello` is not in "
          "`USR_ENTRIES`, so a fresh volume CANNOT run it; if it could, every clause after the "
@@ -66,11 +66,11 @@ M24_SHAPE = {
          "same way — and a kernel that could wipe its own volume would be a kernel with a reseed "
          "path in it (constraint 28), so the page does it.\n"
          "THE FORMAT IS DEBIAN'S AND A READER THAT WAS NOT WRITTEN HERE SAYS SO. `src/libos/deb.mjs` "
-         "writes `ar` wrapping `ustar`, and `bench/m24-pkg/crosscheck.sh` hands the bytes to the "
+         "writes `ar` wrapping `ustar`, and `bench/m24-dpkg/crosscheck.sh` hands the bytes to the "
          "system's own `ar` and `tar`. That script caught the one bug a round trip could not: "
          "`writeAr` appended GNU `ar`'s trailing-slash name terminator and `readAr` strips one, so "
          "the round trip passed while BSD `ar` read the member as named `debian-binary/`.\n"
-         "THE MODE IS THE PACKAGE'S. `bench/m24-pkg/probe.mjs` measured that this filesystem needs "
+         "THE MODE IS THE PACKAGE'S. `bench/m24-dpkg/probe.mjs` measured that this filesystem needs "
          "an execute bit EVEN FOR ROOT — a 0o600 file is refused exec for uid 0 — so a declared "
          "mode is load-bearing and not advisory, and the installer chmods every payload file to "
          "what the archive said even on a re-install, because `open`'s mode applies only on "
@@ -92,15 +92,15 @@ def check_m24(env: Env) -> None:
     got = env.read(READ_M24, M24_SHAPE)
     if got["state"] == "error":
         env.unmeasurable(
-            "bench/m24-pkg/page.html reported state 'error': %s. Nothing below was measured."
+            "bench/m24-dpkg/page.html reported state 'error': %s. Nothing below was measured."
             % (got["why"] or "no reason given"))
     if got["state"] == "aborted":
         env.unmeasurable(
-            "bench/m24-pkg/page.html aborted: %s. Without cross-origin isolation the kernel's SAB "
+            "bench/m24-dpkg/page.html aborted: %s. Without cross-origin isolation the kernel's SAB "
             "is not constructible, so there is no filesystem to install into and no shell to "
             "install from." % (got["why"] or "no reason given"))
     if got["state"] != "done":
-        env.unmeasurable("bench/m24-pkg/page.html never reached a terminal state (state=%r)"
+        env.unmeasurable("bench/m24-dpkg/page.html never reached a terminal state (state=%r)"
                          % got["state"])
     env.expect("page isolated", got["isolated"], True)
     env.expect("kernel isolated", got["kernelIsolated"], True)

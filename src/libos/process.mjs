@@ -90,8 +90,8 @@ const SHLEX = Object.freeze({ ...shlex });
  *
  * A PROGRAM MAY IMPORT NOTHING BUT `/src/abi.mjs` (the contract in `src/bin/true.mjs`):
  * any other specifier is a network fetch per spawned process, and inside a locked-down
- * realm under `default-src 'none'` it does not resolve at all — `src/bin/pkg.mjs` importing
- * `./deb.mjs` directly made `pkg` answer ENOEXEC. So the codec arrives on `env` as a frozen
+ * realm under `default-src 'none'` it does not resolve at all — `src/bin/dpkg.mjs` importing
+ * `./deb.mjs` directly made `dpkg` answer ENOEXEC. So the codec arrives on `env` as a frozen
  * namespace, exactly as `std` and `shlex` do, and for the same reason.
  *
  * IT ACQUIRES NO CAPABILITY, which is what makes it safe to hand to a process: `deb.mjs` is

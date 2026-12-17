@@ -1682,8 +1682,8 @@ async function handle(m) {
          * `/var` — "Variable data" — is required at the root by FHS 3.0 (hier(7),
          * <https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html>) and there was none. It is
          * EMPTY and that is honest: nothing here writes system-wide variable data, and the one
-         * package database this system has is per-session (`src/bin/pkg.mjs` keeps it under
-         * `<home>/var/lib/pkg`, mirroring `/var/lib/dpkg`). `0o755` AND NOT A MOUNTPOINT'S `0o555`
+         * package database this system has is per-session (`src/bin/dpkg.mjs` keeps it under
+         * `<home>/var/lib/dpkg`, mirroring `/var/lib/dpkg`). `0o755` AND NOT A MOUNTPOINT'S `0o555`
          * — a mountpoint is not a place to put files and `/var` is nothing but a place to put
          * files.
          *

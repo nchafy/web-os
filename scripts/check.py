@@ -913,7 +913,7 @@ class Control:
     #: every `DL_BLIT` arrives with no pixels behind it. The RENDERER's world — the shape of every
     #: way the payload side-channel can fail — so the pixel clauses die and every errno clause
     #: holds, because the refusals are the kernel's. `docs/PLAN-SHELL.md` §M23.
-    #: M24's one: `bench/m24-pkg/page.html?no_install=1` tells the orchestrator to skip installing
+    #: M24's one: `bench/m24-dpkg/page.html?no_install=1` tells the orchestrator to skip installing
     #: THE SAMPLE PACKAGE and nothing else, so every clause that depends on the install having
     #: happened must fall and every other clause must hold. It is the world a reader is in before
     #: they install anything, which is why it is the control: the proof's first clause is that
@@ -8322,7 +8322,7 @@ M23_LOGO = {"w": 16, "h": 16, "bytes": 1032}
 #: past a payload that drew nothing is still the clear colour — and so does
 #: `thePayloadsRodeTheBatch`, because the map reaches the page and the wrapper drops it one layer
 #: below. Those two holding is what says this control is the renderer's and not the transport's.
-#: THE CLAUSES, in the order `bench/m24-pkg/program.mjs` reports them. Twelve of these depend on
+#: THE CLAUSES, in the order `bench/m24-dpkg/program.mjs` reports them. Twelve of these depend on
 #: the install having happened and are named again in `_M24_NO_INSTALL_FAILS`; the rest hold in
 #: both worlds and are what stops the control being satisfied by any failure.
 _M24_CLAUSES = (
@@ -8330,7 +8330,7 @@ _M24_CLAUSES = (
     "the .deb is on the read-only base",
     "and it is NOT executable, because a package is not a program",
     "`hello` CANNOT be run before it is installed",
-    "pkg install succeeds",
+    "dpkg install succeeds",
     "and THEN `hello` runs, by name, off PATH",
     "and it receives its arguments",
     "the installed program is on disk with the mode the PACKAGE declared",
@@ -8341,10 +8341,10 @@ _M24_CLAUSES = (
     "a NoDisplay entry parses but is marked not to be shown",
     "an entry that is not an Application is refused, saying which Type it was",
     "and a file with no [Desktop Entry] group is refused",
-    "pkg list reports it, with its version",
-    "pkg files names every path it put down",
+    "dpkg list reports it, with its version",
+    "dpkg files names every path it put down",
     "installing it twice upgrades rather than recording it twice",
-    "pkg remove succeeds",
+    "dpkg remove succeeds",
     "and the file is gone from disk",
     "and `hello` cannot be run any more",
     "and the database no longer lists it",
@@ -8359,7 +8359,7 @@ _M24_CLAUSES = (
 
 #: WHAT `--negative no-install` MOVES, and it is a NAMED SUBSET rather than "some clauses".
 _M24_NO_INSTALL_FAILS = (
-    "pkg install succeeds",
+    "dpkg install succeeds",
     "and THEN `hello` runs, by name, off PATH",
     "and it receives its arguments",
     "the installed program is on disk with the mode the PACKAGE declared",
@@ -8367,10 +8367,10 @@ _M24_NO_INSTALL_FAILS = (
     "the installed .desktop entry is readable where the MENU looks for it",
     "and it parses as a launchable Application",
     "and the row it would publish names the program that was installed",
-    "pkg list reports it, with its version",
-    "pkg files names every path it put down",
+    "dpkg list reports it, with its version",
+    "dpkg files names every path it put down",
     "installing it twice upgrades rather than recording it twice",
-    "pkg remove succeeds",
+    "dpkg remove succeeds",
     # AND THE PAGE'S OWN VERDICT, which the registry gate is what caught: the page reports `ok`
     # only when EVERY clause is green, so a world that turns twelve of them necessarily turns the
     # verdict too. Declaring it held made the gate say so — "m24 recorded 'the page's own verdict
@@ -10259,11 +10259,11 @@ CONTROLS: Dict[str, NegativeControl] = {
             UNMEASURABLE,
             why="the same mechanism, and it takes the installer's whole subject: without COOP/COEP "
                 "there is no SAB, so no kernel boots, no volume is mounted, there is no filesystem "
-                "to unpack a package into and no `sh` to run `pkg` from. UNMEASURABLE rather than "
+                "to unpack a package into and no `sh` to run `dpkg` from. UNMEASURABLE rather than "
                 "FAIL, and the distinction matters here more than most: a FAIL would claim a "
                 "package was installed and the program it carried did not run, which is the exact "
                 "defect this check exists to catch. The format codec WOULD still work — "
-                "`src/libos/deb.mjs` is pure and `bench/m24-pkg/codec.mjs` proves it under plain "
+                "`src/libos/deb.mjs` is pure and `bench/m24-dpkg/codec.mjs` proves it under plain "
                 "node with no browser at all — so a page could read a `.deb` perfectly and still "
                 "be unable to install it, which is constraint 40's shape and why the whole check "
                 "has to go away rather than half of it.",
@@ -13278,13 +13278,13 @@ CONTROLS: Dict[str, NegativeControl] = {
     ),
     "no-install": NegativeControl(
         name="no-install",
-        why="no_install=1: `bench/m24-pkg/program.mjs` skips installing THE SAMPLE PACKAGE and "
+        why="no_install=1: `bench/m24-dpkg/program.mjs` skips installing THE SAMPLE PACKAGE and "
             "nothing else. It is the world a reader is in before they install anything.\n"
             "WHY THIS IS THE CONTROL M24 NEEDS. The proof's first clause is that `hello` CANNOT "
             "run; without a world in which the LATER clauses also cannot pass, that one clause is "
             "the only thing separating this check from one that would be green for a program "
             "shipped in `/usr/bin` all along. This world is the other half of that reading.\n"
-            "IT TARGETS THE PACKAGE'S OWN PATH AND NOT EVERY `pkg install` LINE, and the bench's "
+            "IT TARGETS THE PACKAGE'S OWN PATH AND NOT EVERY `dpkg install` LINE, and the bench's "
             "gate is what settled that. A blanket suppression also swallowed the two REFUSAL "
             "clauses — which install a non-package and a missing file on purpose — and the gate "
             "printed `CONTROL TOO WIDE: it also moved ...`. An earlier draft suppressed only the "

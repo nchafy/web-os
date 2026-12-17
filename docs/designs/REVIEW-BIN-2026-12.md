@@ -304,6 +304,6 @@ reader meets it.
 ## What this review does not cover
 
 The windowed programs — `files`, `editor`, `taskmgr`, `desktop`, `paint`, `imgview`, `term`,
-`winopen`, `clip`, `pkg`, `sh` — were run at a prompt here and asked only whether they gave the
+`winopen`, `clip`, `dpkg`, `sh` — were run at a prompt here and asked only whether they gave the
 prompt back. **Their own surfaces are not reviewed by this.** `files` alone is 7,619 lines and has
 its own milestones; nothing here is evidence about what it draws.

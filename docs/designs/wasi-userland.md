@@ -796,7 +796,7 @@ collection); the `httpimg` read-only driver; the COW overlay with whiteouts; the
 `Map<sha256, WebAssembly.Module>` LRU; magic-byte + `#!` exec dispatch. Shipping: uutils coreutils,
 ripgrep as `grep`, sqlite3, lua, jq, cmark.
 
-**Proof.** `check.py --only pkg`:
+**Proof.** `check.py --only dpkg`:
 - Every blob's sha256 matches its manifest entry.
 - Cold `exec` of a 2 MB binary under 25 ms; warm (Module cache hit) under 10 ms.
 - Writing to `/usr/bin/wc` creates an upper-layer copy and leaves the HTTP lower layer byte-identical.

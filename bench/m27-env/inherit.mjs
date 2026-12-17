@@ -47,7 +47,7 @@ function get(env, name) {
  * reachable only because the PAGE hands the kernel a `programUrl`, which is a page privilege a
  * process does not have. So the first `spawn` of `/bench/m27-env/inherit.mjs` answered -ENOENT,
  * measured, and the child has to be a real file.
- * THE MODE IS 0o755 AND THAT IS LOAD-BEARING. `bench/m24-pkg/probe.mjs` measured that this
+ * THE MODE IS 0o755 AND THAT IS LOAD-BEARING. `bench/m24-dpkg/probe.mjs` measured that this
  * filesystem requires an execute bit EVEN FOR ROOT — a 0o600 file is refused exec for uid 0 — so
  * the bit is set at CREATE, because `open`'s mode applies only then.
  * ------------------------------------------------------------------------------------------- */

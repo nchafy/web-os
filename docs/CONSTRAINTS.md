@@ -3303,8 +3303,8 @@ are quoted only as ratios at equal area — see 266.
     `readdir` and for `SYS_spawn`'s program load alike (`atPath` → `walkCrossings`). The cost is
     329's own: `rename` and `link` answer -EXDEV through a crossing, so `mv /bin/x y` is refused
     where the narrower EROFS would be the better reason. **`/var` is empty and that is the clause**:
-    nothing here writes system-wide variable data and `src/bin/pkg.mjs` keeps its database
-    per-session under `<home>/var/lib/pkg`, mirroring `/var/lib/dpkg`. **`/etc` is a second provider
+    nothing here writes system-wide variable data and `src/bin/dpkg.mjs` keeps its database
+    per-session under `<home>/var/lib/dpkg`, mirroring `/var/lib/dpkg`. **`/etc` is a second provider
     mount and so is `MNT_RO`** — `mkdir /etc/x` answers EROFS — which is honest about a system with
     no writable system configuration; the route was chosen because `/etc/skel`'s two `.desktop`
     files are provider-served bytes, and a writable `/etc` would need them COPIED into the volume at

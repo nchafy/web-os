@@ -12,9 +12,9 @@
 The owner: *"let's also look into implementing apt."*
 
 **The answer in one paragraph.** `apt` is a resolver and an orderer; it is not an installer. The
-installer already exists and is `pkg` (M24). So the work is: read a `Packages` index out of a
+installer already exists and is `dpkg` (M24). So the work is: read a `Packages` index out of a
 directory, compare Debian versions correctly, walk `Depends` to a bounded, deterministic set, refuse
-by name when that set cannot be closed, and hand each chosen `.deb` to `pkg install` one process at
+by name when that set cannot be closed, and hand each chosen `.deb` to `dpkg install` one process at
 a time. None of that touches a socket. A repository mounted inside the read-only base — one more
 row in `src/kernel/providerfs.mjs`'s `USR_ENTRIES`, beside the sample package already there — gives
 a reader a real `apt install` with real dependency resolution and no connectivity at all.
@@ -53,18 +53,18 @@ to draw the line here.
 | --- | --- | --- |
 | The `.deb` codec | `src/libos/deb.mjs` | `ar` + `ustar` + RFC822. Pure, no clock, no filesystem |
 | The stanza parser | `src/libos/deb.mjs` | `parseControl` / `formatControl` / `parseStanzas` |
-| The installer | `src/bin/pkg.mjs` | `install` / `list` / `files` / `remove`, rooted by `-r` |
-| The database | `<root>/var/lib/pkg/status` | RFC822 stanzas, one per installed package |
+| The installer | `src/bin/dpkg.mjs` | `install` / `list` / `files` / `remove`, rooted by `-r` |
+| The database | `<root>/var/lib/dpkg/status` | RFC822 stanzas, one per installed package |
 | The sample repository directory | `/usr/share/archives/` | `hello_1.0-1.deb`, mounted read-only |
 | The gates | `scripts/check.py` `check_m24`, `--negative no-install` | 29 driven clauses through a real `sh` |
 
 `MILESTONES.md` §M24 names this gap itself: *"NO DEPENDENCIES, NO VERSIONS COMPARED, NO REPOSITORY.
 `Depends` is parsed and ignored; installing twice is an upgrade by name and never by version order;
-there is no `pkg update` and nothing fetches."*
+there is no `dpkg update` and nothing fetches."*
 
-**And there is a defect behind that, which this design's first step removes.** `pkg install` reports
+**And there is a defect behind that, which this design's first step removes.** `dpkg install` reports
 `upgraded hello 0.9` when 0.9 is installed over 1.0-1 — the database is keyed by name only
-(`src/bin/pkg.mjs:168`, `db.stanzas.filter((s) => s.Package !== name)`), so a downgrade succeeds and
+(`src/bin/dpkg.mjs:168`, `db.stanzas.filter((s) => s.Package !== name)`), so a downgrade succeeds and
 calls itself an upgrade. A reader is told their package moved forward while it moved back. That is
 not a missing feature; it is a false success, and it is the thing a version comparator fixes first.
 
@@ -80,7 +80,7 @@ A binary package index is a file of concatenated RFC822 stanzas, one per package
 separated by an empty line — *"The stanzas are separated by empty lines"*
 ([Debian Policy §5.1](https://www.debian.org/doc/debian-policy/ch-controlfields.html#syntax-of-control-files))
 — and a continuation line *"must start with a space or a tab"* (same section). `parseStanzas` and
-`parseControl` in `src/libos/deb.mjs` already implement exactly that, and `pkg`'s own status
+`parseControl` in `src/libos/deb.mjs` already implement exactly that, and `dpkg`'s own status
 database is already the same format. **One parser, three readers: a package's `control`, the status
 database, and now the index.** No new codec.
 
@@ -100,10 +100,10 @@ The index's extra fields over a package's own `control` stanza are specified in
 | `Depends` | optional | [Policy §5.6.10](https://www.debian.org/doc/debian-policy/ch-controlfields.html#package-interrelationship-fields-depends-pre-depends-recommends-suggests-breaks-conflicts-provides-replaces-enhances), syntax in §7.1. The reason this milestone exists |
 | `Pre-Depends` | optional, folded into `Depends` | §5.1 below |
 | `Conflicts`, `Breaks` | optional | What makes the general problem hard (§5), so they MUST be read rather than ignored |
-| `Maintainer`, `Description` | optional here | Mandatory in a package's own `control` (§5.3) and already carried through by `pkg`. The index need not repeat them; `apt show` reads them from the `.deb` |
+| `Maintainer`, `Description` | optional here | Mandatory in a package's own `control` (§5.3) and already carried through by `dpkg`. The index need not repeat them; `apt show` reads them from the `.deb` |
 | `MD5sum`, `SHA1` | **refused** | Clients *"may not use the MD5Sum and SHA1 fields for security purposes"* (ibid.). A field present and unusable invites a reader to trust it |
 | `Provides`, `Replaces`, `Recommends`, `Suggests`, `Enhances` | **out of scope** | §8 |
-| `Description-md5`, `Installed-Size`, `Multi-Arch`, `Priority`, `Section` | ignored, preserved | Unknown fields MUST survive a read, as `orderedStanza` already does for the status database (`src/bin/pkg.mjs:118`) |
+| `Description-md5`, `Installed-Size`, `Multi-Arch`, `Priority`, `Section` | ignored, preserved | Unknown fields MUST survive a read, as `orderedStanza` already does for the status database (`src/bin/dpkg.mjs:118`) |
 
 **`SHA256` is required in the index and is not checked, and the program's own output MUST
 say so.** The field is required now because adding it later is an index-format change, and a
@@ -112,7 +112,7 @@ unmeasured here: `crypto` is **not** in `src/libos/lockdown.mjs`'s `TARGETS` (ve
 `grep -oE 'name: "[A-Za-z_]+"' src/libos/lockdown.mjs` lists eleven rows and none is `crypto`), so
 the binding is probably present, but `crypto.subtle.digest` returns a **promise**, and constraint
 318 measured that a promise does not settle in a process that is parked or spinning — only in an
-awaited turn. `pkg` and `apt` are synchronous programs. So a local hash check owes the same
+awaited turn. `dpkg` and `apt` are synchronous programs. So a local hash check owes the same
 measurement `bench/m23-blit/probe.py` made for `createImageBitmap`, in the same three process
 states, before a line of it is written. Until then `apt` MUST print that the hash was recorded and
 not verified. A field present but unchecked and unlabelled is the live-looking-button defect at a
@@ -133,9 +133,9 @@ So the one line is Debian's own, verbatim in form:
 deb file:/usr/share/archives ./
 ```
 
-- It lives at `<root>/etc/apt/sources.list`, under `pkg`'s `-r` root, because `dpkg --root` is
+- It lives at `<root>/etc/apt/sources.list`, under `dpkg`'s `-r` root, because `dpkg --root` is
   already this system's precedent for installing somewhere other than `/`
-  (`src/bin/pkg.mjs:10-14`).
+  (`src/bin/dpkg.mjs:10-14`).
 - **If the file is absent, `apt` uses one built-in line naming the base's archive directory and
   SAYS it did.** A program that silently resolved against an empty source list would report "no
   such package" for every name in a working repository.
@@ -199,7 +199,7 @@ and the thing to transcribe
 resolution policy is not, and a module MUST have one subject. Two further facts settle it:
 
 - **`env.deb` is already `Object.freeze({ ...deb })`** (`src/libos/process.mjs:258`), so anything
-  added to `deb.mjs` reaches `pkg` and `apt` with no plumbing. A program may import only
+  added to `deb.mjs` reaches `dpkg` and `apt` with no plumbing. A program may import only
   `/src/abi.mjs` (`PROGRAM_IMPORTS`, `src/kernel/exec.mjs:42`, enforced with `-ENOEXEC`), and this
   is the established way round it.
 - **`deb.mjs` is pure, so a comparator there is fuzzable in milliseconds under plain Node** — the
@@ -229,7 +229,7 @@ Transcribe it.
 **2. `1.0-0` equals `1.0`, and an author's intuition says otherwise.** The prototype's own test
 vector asserted `>` and was the thing that was wrong: the leading-zero strip empties the `0`, an
 absent digit part is numerically zero, and the two revisions are equal. Policy agrees with dpkg
-here, by the same reading. **The symptom of getting it backwards is `pkg install` reporting a
+here, by the same reading. **The symptom of getting it backwards is `dpkg install` reporting a
 successful upgrade that changed nothing**, which is §2's defect in a new costume. It MUST be a
 named clause, not a line in a vector table.
 
@@ -398,7 +398,7 @@ the usual `#!` convention"*
 ([Policy §6.1](https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html)). They are
 arbitrary code, run by the package manager, chosen by whoever built the package.
 
-**`pkg` does not run them and `apt` MUST NOT start.** There is no credible way to: a program's realm
+**`dpkg` does not run them and `apt` MUST NOT start.** There is no credible way to: a program's realm
 is stripped before its text is evaluated and a program may import only `/src/abi.mjs`
 (`PROGRAM_IMPORTS`, one entry), so running a `postinst` means handing a package's bytes to `sh` as a
 new process — the installer electing to execute a stranger's program, inside a lockdown whose entire
@@ -410,7 +410,7 @@ answer is to refuse it, and the refusal MUST come before a single file is writte
 - `readDeb` already returns `controlFiles`, so the check is reachable today with no codec change.
 - A `.deb` whose `control.tar` holds any of the four names is refused, **naming which script**, and
   nothing is unpacked.
-- This is a **new refusal and a behaviour change to `pkg`**: today such a package installs and
+- This is a **new refusal and a behaviour change to `dpkg`**: today such a package installs and
   reports success, having configured nothing (§2). A half-configured package that calls itself
   installed is worse than one that was refused, which is the same argument constraint 28 makes for a
   bad superblock mounting read-only rather than reseeding.
@@ -425,7 +425,7 @@ Also refused or absent, for the same reason — each is code or state this syste
 
 | Debian | Here | Note |
 | --- | --- | --- |
-| `/var/lib/dpkg/status` — *"Statuses of available packages. This file contains information about whether a package is marked for removing or not, whether it is installed or not, etc."* ([dpkg(1)](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html)) | `<root>/var/lib/pkg/status` | exists; same format, one stanza per package, plus a `Files` field |
+| `/var/lib/dpkg/status` — *"Statuses of available packages. This file contains information about whether a package is marked for removing or not, whether it is installed or not, etc."* ([dpkg(1)](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html)) | `<root>/var/lib/dpkg/status` | exists; same format, one stanza per package, plus a `Files` field |
 | `/var/lib/apt/lists/` — *"Storage area for state information for each package resource specified in sources.list(5)"* ([apt-get(8)](https://manpages.debian.org/trixie/apt/apt-get.8.en.html)) | **not created** | there is nothing to cache; the index is read where it lies |
 | `/etc/apt/sources.list` | `<root>/etc/apt/sources.list` | §3 |
 | `/var/cache/apt/archives` | `/usr/share/archives` | already the base's archive directory, and already documented as that analogue (`src/kernel/providerfs.mjs:108`) |
@@ -435,7 +435,7 @@ the remote half, and a reader who finds one reasonably concludes `apt update` ex
 
 ### `apt` reads the database and never writes it
 
-**Every mutation goes through `pkg install` / `pkg remove`, spawned as a real process, one per
+**Every mutation goes through `dpkg install` / `dpkg remove`, spawned as a real process, one per
 package, in the plan's order.** `apt` reads the status file — through `env.deb.parseStanzas`, the
 same parser, which is one definition with two readers and is fine — and writes nothing to it.
 
@@ -444,19 +444,19 @@ Why this and not the alternatives:
 - **Rejected: `apt` writes the status database too.** Two writers of one RFC822 file is precisely
   the second-copy defect `CLAUDE.md`'s single-source table exists to prevent. The half-install
   report, the `orderedStanza` unknown-field rule and the corrupt-database refusal
-  (`src/bin/pkg.mjs:99-107`) would each need a second implementation, and the two would diverge
+  (`src/bin/dpkg.mjs:99-107`) would each need a second implementation, and the two would diverge
   invisibly — a status file written by one and read by the other, with nothing to say which wrote it.
-- **Rejected: `apt` as extra verbs on `pkg`.** It avoids the spawn, and it makes one program both
+- **Rejected: `apt` as extra verbs on `dpkg`.** It avoids the spawn, and it makes one program both
   the resolver and the installer, with the resolver's ceilings and the installer's filesystem
   failures in one return value. It is also not what the owner asked for: `apt` and `dpkg` are two
   programs on every system this is imitating, and `apt` calling `dpkg` is how it works there.
-- **Accepted cost:** one process per installed package, and `apt` must read `pkg`'s exit status
+- **Accepted cost:** one process per installed package, and `apt` must read `dpkg`'s exit status
   (and stdout, through a pipe) to report a failure. The spawn and pipe machinery exists. The gain is
-  that `pkg` is the single writer **by construction** rather than by discipline.
+  that `dpkg` is the single writer **by construction** rather than by discipline.
 
 ### One move this forces
 
-`STATUS_REL = "var/lib/pkg/status"` is a module `const` in `src/bin/pkg.mjs:40`. A second reader
+`STATUS_REL = "var/lib/dpkg/status"` is a module `const` in `src/bin/dpkg.mjs:40`. A second reader
 means it MUST move to `src/libos/std.mjs`, beside `APPLICATIONS_REL` (`src/libos/std.mjs:422`) and
 for the same reason — userland's convention, needed by more than one program. That is the precedent
 `CLAUDE.md` already names as owed for `BIN_NAME` and `binDirIn`. It is a small, independently
@@ -482,7 +482,7 @@ Each line is a refusal with a reason, not an omission.
   provides a virtual today. Adding it is one map (`virtual → [providers]`) and one more clause in
   step 4; it is named as a later step, not scheduled.
 - **`Replaces` and file overwriting between packages.** `install1` clobbers
-  (`src/bin/pkg.mjs:71-88`); two packages owning one path is undetected. Detecting it needs a
+  (`src/bin/dpkg.mjs:71-88`); two packages owning one path is undetected. Detecting it needs a
   path→package index the status database does not have.
 - **`Recommends`, `Suggests`, `Enhances`.** Never installed. apt has `--no-install-recommends` and
   the configuration item `APT::Install-Recommends`
@@ -490,7 +490,7 @@ Each line is a refusal with a reason, not an omission.
   apt's shipped default**, so this is stated as this design's behaviour and not as a
   departure from apt's.
 - **Downgrades, pinning, `apt-mark`, holds.** `apt install` refuses to install an older version than
-  the one recorded, naming both. A deliberate downgrade needs `pkg -r` directly.
+  the one recorded, naming both. A deliberate downgrade needs `dpkg -r` directly.
 - **Multiple architectures.** `Architecture` must be `all`; anything else is refused naming the
   value. `any`, `all`, `source` and wildcards are specified
   ([Policy §5.6.8](https://www.debian.org/doc/debian-policy/ch-controlfields.html#architecture)) and
@@ -536,14 +536,14 @@ nothing.
 The one-line move §7 forces, before there is a second reader.
 
 - **Proof:** `scripts/check.py --only m24` stays 29 of 29, unchanged. `grep -c STATUS_REL
-  src/bin/pkg.mjs` is 0.
+  src/bin/dpkg.mjs` is 0.
 - **Negative control:** none, and that is the correct answer. A one-line move behind a passing check
   MUST NOT get one; the tokens buy nothing.
 
 ### Step 1 — refuse a package carrying a maintainer script
 
-- **Proof:** `bench/m24-pkg/mkdeb.mjs` writes a `.deb` with a `postinst` in `control.tar`.
-  `pkg install` refuses, **naming `postinst`**, exit non-zero, **and the payload path is still
+- **Proof:** `bench/m24-dpkg/mkdeb.mjs` writes a `.deb` with a `postinst` in `control.tar`.
+  `dpkg install` refuses, **naming `postinst`**, exit non-zero, **and the payload path is still
   ENOENT** — two clauses, because "it refused" and "it wrote nothing" are two facts and the second
   is the one §6 is about.
 - **Negative control** `--negative script-ignored`: the guard removed. Moves exactly the refusal
@@ -558,12 +558,12 @@ The one-line move §7 forces, before there is a second reader.
   1.99999999999999998`); **the `1.0-0 == 1.0` clause**; and a fuzz pass over random version strings
   from Policy §5.6.12's permitted alphabet asserting antisymmetry and transitivity — the
   `scripts/fsfuzz.py` shape, for the same reason.
-- **Proof B, driven through `sh`:** `pkg install hello_0.9.deb` after `1.0-1` refuses, naming both
-  versions, and `pkg list` still shows `1.0-1`.
+- **Proof B, driven through `sh`:** `dpkg install hello_0.9.deb` after `1.0-1` refuses, naming both
+  versions, and `dpkg list` still shows `1.0-1`.
 - **Negative control** `--negative vercmp-numeric`: the digit run compared with `Number()`. Moves
   **only the 17-digit clause**. A control this narrow is the point — it is what shows that clause is
   coupled to the rule and not to the comparator in general.
-- **Negative control** `--negative downgrade-silent`: the version check removed, so `pkg` reports
+- **Negative control** `--negative downgrade-silent`: the version check removed, so `dpkg` reports
   `upgraded` while installing 0.9 over 1.0-1. Moves Proof B's two clauses; every Proof A clause
   holds.
 
@@ -579,7 +579,7 @@ The one-line move §7 forces, before there is a second reader.
   and **not verified**.
 - **Negative control** `--negative no-index`: a `repo_fixture` dropping the `Packages` row from
   `USR_ENTRIES`. `apt list` must refuse ENOENT **saying where it looked**. Moves the index clauses;
-  every `pkg` clause and every refusal clause that needs no index must hold.
+  every `dpkg` clause and every refusal clause that needs no index must hold.
 
 ### Step 4 — the resolver, pure, with `apt install -s`
 
@@ -612,9 +612,9 @@ The one-line move §7 forces, before there is a second reader.
   program that reads it and exits non-zero naming ENOENT without it. Then the dependency is felt and
   not merely recorded.
 - **Proof, driven through `sh`:** `b` cannot run before anything is installed (the clause that makes
-  the rest evidence — M24's own shape); `apt install b` installs **both**; `pkg list` names both with
+  the rest evidence — M24's own shape); `apt install b` installs **both**; `dpkg list` names both with
   their versions; `b` runs by name and prints the greeting; the order printed matches the order
-  `pkg` was spawned in.
+  `dpkg` was spawned in.
 - **Negative control** `--negative no-deps`: the resolver returns only the requested package. Moves
   the clause that `a` is listed **and** the clause that `b` prints the greeting — the second only
   because the fixture made the dependency real. Must hold: `b` is listed, and `b` is on disk.

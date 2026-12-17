@@ -1,7 +1,7 @@
 #!/bin/sh
 # IS IT A `.deb`, OR A LOOKALIKE? THE SYSTEM'S OWN TOOLS DECIDE.
 #
-#     sh bench/m24-pkg/crosscheck.sh
+#     sh bench/m24-dpkg/crosscheck.sh
 #
 # `ar` and `tar` are POSIX tools present on macOS and on every Linux. `dpkg-deb` is NOT assumed:
 # it is not on a Mac, so it is used only when it happens to be there and its absence is reported
@@ -31,7 +31,7 @@ Maintainer: web-os
 Description: a cross-check fixture
  with a continuation line
 CTL
-node bench/m24-pkg/mkdeb.mjs "$WORK/hello.deb" "$WORK/control" "$WORK/root"
+node bench/m24-dpkg/mkdeb.mjs "$WORK/hello.deb" "$WORK/control" "$WORK/root"
 ls -l "$WORK/hello.deb"
 
 fail=0

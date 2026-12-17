@@ -719,7 +719,7 @@ export function run(env) {
       const pinned = new Set(account.pins);
       /* AND THE PROGRAMS A PACKAGE INSTALLED, read from its `.desktop` entries.
        *
-       * THIS IS HOW A PACKAGE REACHES A MENU ON ANY LINUX, and it is the half `pkg install` could
+       * THIS IS HOW A PACKAGE REACHES A MENU ON ANY LINUX, and it is the half `dpkg install` could
        * not do for itself: the installer puts `usr/share/applications/x.desktop` on disk because
        * the package names that path, and whoever draws the menu reads the directory. Nothing is
        * hard-coded about `hello` — a second package appears here for free, which is the whole

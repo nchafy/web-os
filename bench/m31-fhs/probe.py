@@ -513,8 +513,8 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
     # S4. `/var` AND `/bin`, THE TWO FHS ROOT NAMES LEFT.
     #
     # `/var` is REQUIRED and EMPTY, and the emptiness is the honest reading: nothing here writes
-    # system-wide variable data and `src/bin/pkg.mjs` keeps its database per-session under
-    # `<home>/var/lib/pkg`. A clause asserting content would be asserting a feature that does not
+    # system-wide variable data and `src/bin/dpkg.mjs` keeps its database per-session under
+    # `<home>/var/lib/dpkg`. A clause asserting content would be asserting a feature that does not
     # exist.
     c["theRootHoldsAnEmptyVar"] = "var" in root and names_of(tree, "/var") == []
     # `/bin` IS A SYMLINK AND NOT A DIRECTORY, which is the merged-`/usr` layout and is what the
@@ -617,7 +617,7 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
     # emptiness rather than the value, and the value's one definition stays `defaultPath` at
     # `src/bin/sh.mjs:31-35`: `${session.dir}/usr/bin:/usr/bin`.
     c["thePromptsPathVariableIsUnset"] = out["readings"]["path"] == ""
-    # `src/bin/pkg.mjs` installs under `<home>/usr`, which is this system's `/usr/local` by that
+    # `src/bin/dpkg.mjs` installs under `<home>/usr`, which is this system's `/usr/local` by that
     # file's own words — and on a fresh volume that directory does not exist, so the FIRST entry of
     # the shell's search path names nothing. The seeded `bin` beside it is deliberately NOT on it.
     c["theInstallPrefixDoesNotExistYet"] = "usr" not in session

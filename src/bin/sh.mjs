@@ -20,7 +20,7 @@ const NAME = "sh";
  *
  * `/usr/bin` is the base's, mounted read-only from a frozen manifest, and nothing can be installed
  * into it — a write answers EROFS and there is no `SYS_mount`. So a package installed by
- * `src/bin/pkg.mjs` lands under the session tree, and a PATH holding only `/usr/bin` would make
+ * `src/bin/dpkg.mjs` lands under the session tree, and a PATH holding only `/usr/bin` would make
  * every installed program unrunnable by name: a reader would have to type its whole path, which is
  * the one thing installing it was supposed to avoid.
  *
