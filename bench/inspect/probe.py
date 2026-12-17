@@ -565,16 +565,37 @@ SEAM_PIXELS = r"""((title, want) => {
       if (hit((best.row * s.w + x) * 4)) xs.push(x / dpr);
     }
   }
-  return { xs, row: best.row, groups: best.groups, dpr,
+  /* The TOP of the band those marks are drawn in, walked up from the winning row while a row still
+     carries two separate marks. Measured rather than offset from `best.row` by a constant: a
+     boundary is now drawn across the whole head band rather than in the gutter under it, so
+     `best.row` is somewhere inside a band a dozen pixels deep and a fixed offset above it reaches
+     the view-name row of `debugfs`. Two groups and not one, because the horizontal rule under the
+     heads is a single contiguous run in the same palette and would walk this to the rule. */
+  let bandTop = best.row;
+  for (let y = best.row - 1; y >= 0; y -= 1) {
+    let groups = 0;
+    let prev = -9;
+    for (let x = 0; x < s.w; x += 1) {
+      if (!hit((y * s.w + x) * 4)) continue;
+      if (x - prev > 2) groups += 1;
+      prev = x;
+    }
+    if (groups < 2) break;
+    bandTop = y;
+  }
+  return { xs, row: best.row, bandTop, groups: best.groups, dpr,
     runs: s.runs.map((r) => ({ text: String(r.text), x: r.x | 0,
       y: r.y | 0, size: r.size | 0, flags: r.flags | 0 })) };
 })"""
 
 
-#: How far above the boundary gutter a column's own head sits, in CSS px. One number rather than
-#: four: `COLHEAD_H` is 15 in `debugfs` and the siblings are within a few pixels of it, and this
-#: bound only has to separate the column heads from the view-name row above them.
-HEAD_BAND_CSS = 20
+#: One CSS pixel of slack under the mark band's own top, so a run whose anchor rounds to the same
+#: device row as the topmost mark is still read as table ink. The bound itself is MEASURED off the
+#: drawn marks (`bandTop`) and is not a constant: the previous 20 px offset was derived against a
+#: boundary drawn in the gutter BELOW the heads, and once the mark spanned the whole head band that
+#: offset reached `debugfs`' own view-name row -- which has five runs on one line and so crosses
+#: every boundary in the table.
+HEAD_BAND_SLACK_CSS = 1
 
 
 def boundary_clearance(page, title, bottom_css):
@@ -610,11 +631,11 @@ def boundary_clearance(page, title, bottom_css):
         else:
             groups[-1].append(x)
     lines = [sum(g) / len(g) for g in groups]
-    #: The table starts just above the gutter the boundaries are drawn in, and `HEAD_BAND_CSS` is
-    #: how far above. `debugfs` draws its own five view names in a row of their own ABOVE the column
-    #: heads, each spanning a tab's whole pitch, so a top bound of zero admits `1 Mount table` as
-    #: table ink and it crosses every boundary in the table.
-    top = max(0.0, (got.get("row") or 0) / dpr - HEAD_BAND_CSS)
+    #: The table starts where the boundary marks themselves start. `debugfs` draws its own five
+    #: view names in a row ABOVE the column heads, each spanning a tab's whole pitch, so a top bound
+    #: loose enough to reach that row admits `1 Mount table` as table ink and it crosses every
+    #: boundary in the table.
+    top = max(0.0, (got.get("bandTop") or got.get("row") or 0) / dpr - HEAD_BAND_SLACK_CSS)
     per_y = {}
     for r in got.get("runs") or []:
         per_y[r["y"]] = per_y.get(r["y"], 0) + 1
@@ -793,14 +814,26 @@ CONTROLS = {
     #: every drag too. Measured over a pre-fix checkout, 12 of 13 boundaries they named moved a
     #: clean 24 px while 8 of them rested against a glyph -- which is why a drag clause cannot
     #: stand in for this one.
-    "bound-is-a-resting-place": {
-        "why": "a column boundary is left resting exactly on the flush edge that bounded it, so "
-               "the hairline is drawn through the first or last glyph of that column",
+    "boundary-on-the-first-glyph": {
+        "why": "the gutter is spent entirely at a box's END instead of being split either side of "
+               "the boundary, so a column's ink begins exactly where its own boundary is drawn and "
+               "the hairline lands on that column's first glyph. It is the arithmetic a "
+               "content-sized table invites -- a box is its content plus one gutter, and putting "
+               "the gutter after the content is the obvious reading -- and it reproduces the "
+               "owner's report word for word: \"INO and T are together\", with every geometry "
+               "self-consistent and nothing thrown",
         "replace": ("/src/views/columns.mjs",
-                    "    div[i] = safeLo <= safeHi ? Math.min(safeHi, Math.max(want, safeLo))"
-                    " : want;",
-                    "    void safeLo; void safeHi;\n    div[i] = want;", 1),
-        "moves": {"everyColumnBoundaryRestsClearOfTheInkBesideIt"},
+                    "const padsOf = (columns, size) => columns.map(() => colGutter(size) / 2);",
+                    "const padsOf = (columns, size) => columns.map(() => 0 * colGutter(size));", 1),
+        #: TWO clauses, and the second is this probe's own measurement moving rather than a second
+        #: product defect. `theRowsReachTheBandBelowThem` counts rows by the runs sharing the STEP
+        #: head's x, and with no pad the first column's ink begins at the table's left inset itself
+        #: -- the same x the title and the footer are drawn at -- so those runs join the row set:
+        #: measured, 31 "rows" at a 14 px pitch against 27 at 32, and a blank of 3.14 pitches
+        #: against 0.44. It is declared rather than narrowed because an x-keyed column reading is
+        #: what this rig has, and a clause rewritten to dodge one control stops scoring the picture.
+        "moves": {"everyColumnBoundaryRestsClearOfTheInkBesideIt",
+                  "theRowsReachTheBandBelowThem"},
     },
     "seam-press-only": {
         "why": "the host takes only the DOWN record and drops every motion sample while the "
@@ -1280,14 +1313,16 @@ def run(headed: bool, control: str = "") -> dict:
             #: this point is 120 px off the live hairline. Measured: the press landed on the
             #: surface, the grab never took, and `posAfter` came back equal to `pos` -- which is
             #: why that figure is recorded beside the clause rather than inferred from the cells.
-            #: 80 and not 130, gated against the boundary's own room for the pane seam's reason.
-            #: `col:CALLS` admits 93 CSS px of leftward travel -- `CALL`'s floor plus `CALLS`' own
-            #: ink, which falls to the LEFT of the boundary because the column is right-aligned --
-            #: so a 130 px drag is clamped to 93 and the anchor moves 186 device px against a
-            #: wanted 260. The clause then reads as a boundary that did not track the pointer over
-            #: a view that refused correctly. The gate is what makes a future floor rise a refusal
-            #: rather than a silent clamp; the drag is NOT derived from `lo`, which would hide one.
-            COL_DRAG_CSS = 80
+            #: 64 and not 130, gated against the boundary's own room for the pane seam's reason.
+            #: A drag past the floor is clamped, and the clause then reads as a boundary that did
+            #: not track the pointer over a view that refused correctly. The gate is what makes a
+            #: floor RISE a refusal rather than a silent clamp, and it has fired once: under the
+            #: content-sized table `col:CALLS` admits 85.8 CSS px of leftward travel where it
+            #: admitted 93, and the refusal named the figure rather than the clause going red over
+            #: a clamp. 80 px also left `CALL` at exactly `COL_MIN_CHARS`, which the floor test
+            #: below reads as a snap; 64 leaves it 7 characters of 14. The drag is NOT derived from
+            #: `lo`, which would hide the next such rise.
+            COL_DRAG_CSS = 64
             COL_MARGIN_CSS = 8
             focus_window(page, LABEL)
             settle(page, 300)
