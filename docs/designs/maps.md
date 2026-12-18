@@ -122,12 +122,24 @@ settles *never* while parked in a syscall or spinning, and comes back byte-exact
 Run 2026-12-17 from this workstation, `curl -sS -D - -H 'Range: bytes=0-63'`. Re-runnable; §9
 makes it a committed probe rather than a figure in a document.
 
-| host | answer to a ranged GET | `Access-Control-Allow-Origin` |
+| host and path | answer to a ranged GET | `Access-Control-Allow-Origin` |
 | --- | --- | --- |
-| `tiles.openfreemap.org` (style JSON and `.pbf`) | **200, `Range` ignored**, no `Content-Range` | `*` |
+| `tiles.openfreemap.org/styles/liberty` | **200, `Range` ignored**, no `Content-Range` | `*` |
+| `tiles.openfreemap.org/planet/…/{z}/{x}/{y}.pbf` | **200, `Range` ignored** | `*` |
+| `tiles.openfreemap.org/natural_earth/ne2sr/…png` | **206**, `Content-Range: bytes 0-63/95259` | `*` |
 | `tile.opentopomap.org` | **200, `Range` ignored**, `content-length: 33791` | `*` |
 | `server.arcgisonline.com/.../World_Imagery` | 206, `Content-Range: bytes 0-63/14239` | `*` |
 | `tile.openstreetmap.org` | 206, `Content-Range`, `Accept-Ranges: bytes` | `*` |
+
+**One host answers two ways, and the row is therefore the right granularity.** The first three lines
+are the same origin: `Range` is ignored on the style and on a vector tile and honoured on a relief
+tile, re-measured 2026-12-18 with all three still live. A design that had declared the strategy per
+HOST would have been correct about `tiles.openfreemap.org` for two of its three paths and wrong
+about the third, with nothing raising — which is the shape of every defect in §4.5. D-c chose a
+per-row declaration on an argument; this is the measurement that was not available then.
+`ofmrelief` is declared `whole` anyway (§4.2): the strategy is *how many requests this row costs*,
+not *what the host would permit*, and leaving a capability unused is a cost of one extra transfer
+per tile that was going to be read entire regardless.
 
 **This rules out the obvious implementation.** A remote row that answers 200 is `PROBE.NO_RANGE` and
 then `EIO`; `rangeOptional` is declared on `local` alone; and
@@ -232,12 +244,18 @@ the same way — through `urlFor`, never beside it — and `tilefs`'s integer gr
 
 ### 4.2 The provider rows, and a declared read strategy
 
-Two rows, origins literal, one `{path}` slot each, in the frozen `PROVIDERS` table:
+Three rows across **two** origins, literal, one `{path}` slot each, in the frozen `PROVIDERS` table:
 
 | id | template | strategy | maxObject |
 | --- | --- | --- | --- |
 | `ofmvector` | `https://tiles.openfreemap.org/planet/20261214_190122_pt/{path}` | `whole` | 1 MiB |
+| `ofmrelief` | `https://tiles.openfreemap.org/natural_earth/ne2sr/{path}` | `whole` | 512 KiB |
 | `opentopo` | `https://tile.opentopomap.org/{path}` | `whole` | 512 KiB |
+
+**Rows and origins are counted separately and the distinction is load-bearing.** `ofmrelief` is
+D-m's hillshade and shares `ofmvector`'s host, so it is a third enumerated row under D-j — a diff a
+person approves — and **not** a third outbound origin for §9's ARCC and `builder-security` pass.
+Conflating the two would either over-state the security surface or let a row in unreviewed.
 
 **The build segment is committed as a literal, not templated.** §3 measured that the origin ignores
 it, so a rotation cannot break a reader — but a design resting on a quirk an origin does not
@@ -449,6 +467,22 @@ Each stage has its precedent: the strip discipline is `fbShape` (`src/abi.mjs:24
 constraint 319, which fixes the extent at the payload's own `BMP_W`/`BMP_H` because the op carries
 none.
 
+**The relief layer joins this pipeline below the vector rules, and it is the cheap half.** D-m
+puts liberty's `natural_earth` layer in scope. Transcribed from the style on 2026-12-18 rather
+than assumed (P21): source `ne2_shaded`, type `raster`, `tileSize` 256, source `maxzoom` 6, layer
+`maxzoom` 7 — so it is overzoomed one level and drawn at zoom 7 and below — with
+`raster-opacity` an exponential-1.5 interpolation from 0.6 at zoom 0 to 0.1 at zoom 6. Measured
+tiles: 183,653 B at `0/0/0`, 115,139 at `3/2/3`, 95,259 at `4/4/6`, 120,933 at `6/18/24`.
+
+Three things follow. It is a **PNG**, so it decodes through `createImageBitmap` — the one
+capability constraint 318 has already proven byte-exact in both engines, unlike the `ctx.fill()`
+and `ctx.fillText()` that §9.1 still has to establish, so the relief path carries materially less
+risk than the vector one. It is `drawImage` under `globalAlpha` **before** any vector rule, because
+`raster-opacity` is a blend under the land and not over it. And it is **invisible at the default
+camera**: zoom 10 is past the layer's `maxzoom` of 7, so a reader who never zooms out never sees
+it, and a proof that samples the default view proves nothing about it. M40's clause for it MUST be
+taken at zoom 6 or below.
+
 **One capability this rests on is not yet measured in both engines, and P6 forbids resting on it
 until it is.** Constraint 318 proved `createImageBitmap` plus `getImageData`; it did not prove
 `ctx.fill()` over a path, `ctx.fillText`, or a `getImageData` of a 760×520 canvas, in the stripped
@@ -463,9 +497,13 @@ from `MAX_INLINE` of 65,404:
 | surface, in DEVICE px | best legal shape | syscalls/frame | bytes/frame | append recopy |
 | --- | --- | --- | --- | --- |
 | 320×200 (doom's surface) | 4 strips × 50 rows | 5 | 256,032 | 0 |
+| 720×480 | 24 strips × 20 rows | 25 | 1,382,592 | 0 |
 | 760×520 | **26 strips × 20 rows** | 27 | 1,581,008 | 0 |
 | 1024×768 | 32 strips × 24 rows | 65 | 3,145,984 | **~2.09 MB** |
 | 1520×1040 (760×520 CSS at dpr 2) | 26 strips × 40 rows | **105** | 6,323,408 | **~10.2 MB** |
+| 1170×2490 (a 390×844 phone at dpr 3) | 30 strips × 83 rows | 181 | 11,653,440 | ~29.4 MB |
+| 1640×2320 (an 820×1180 tablet at dpr 2) | 29 strips × 80 rows | 262 | 15,219,432 | ~68.3 MB |
+| 3840×2080 (4K, maximized, dpr 1) | 32 strips × 65 rows | **513** | 31,949,056 | **~251 MB** |
 
 **The column is device pixels, and that is the whole trap.** `WEV_CLIENT` reports the client
 content box in DEVICE px with the ratio riding the record, "the unit `win_surface` takes"
@@ -485,10 +523,47 @@ a chunk-free strip needs 15 rows or fewer, so at least 52 strips and — since `
 **So the surface is chosen, not inherited, and doom is the precedent.** `src/bin/doom.mjs` asks for
 320×200 inside a 960×600 CSS window and says why: "Larger than the surface on purpose … so a surface
 pixel is visibly not a device pixel" (`src/bin/doom.mjs:44`-`:45`). A map must make the same call
-explicitly — cap the surface at a committed device-pixel budget and let the compositor scale the
-rest — because the alternative is a window that silently costs four times as much on the machine
-the owner actually uses. What `WEV_CLIENT` is for here is the *aspect and the ratio*, not a
-promise to match the box pixel for pixel.
+explicitly — cap the surface at a device-pixel budget and let the compositor scale the rest —
+because the alternative is a window that silently costs four times as much on the machine the
+owner actually uses. What `WEV_CLIENT` is for here is the *aspect and the ratio*, not a promise to
+match the box pixel for pixel.
+
+**The window is dynamic and the surface is bounded, settled 2026-12-18 — and the two are not the
+same decision.** The owner's instruction is that the window size follows the reader's screen,
+because this is a site other people open on other resolutions. That is also what the system already
+does without being asked: a normal window is mapped MAXIMIZED on a small screen, and the test is
+about the screen and never about the window (constraint 369, 372). So a fixed 760×520 was wrong,
+and this design no longer states one.
+
+What cannot follow the screen is the *surface*, and the table above is why. The ceiling is derived
+rather than chosen: a chunk-free strip needs `BITMAP_HEADER + w × rows × 4 <= MAX_INLINE`, so
+`rows <= (MAX_INLINE − BITMAP_HEADER) / 4w`, and `strips <= DOBJ_CAP` bounds the total at
+
+```
+FB_AREA_MAX = ((MAX_INLINE - BITMAP_HEADER) / 4) * DOBJ_CAP = 523,168 device px
+```
+
+— about 723 px square, and **independent of aspect ratio**. 760×520 is 395,200 and fits; a dpr-2
+window of the same CSS size is 1,580,800 and is three times over. So the surface is the largest box
+with the window's own aspect whose area is within `FB_AREA_MAX` and whose height divides into at
+most `DOBJ_CAP` strips, and the compositor stretches it. That stretch is not hoped for: `pinned` in
+`src/wm/surface.mjs` is MEASURED and not declared, and a surface smaller than its container keeps
+`width: 100%` — the behaviour `src/bin/doom.mjs` and `src/bin/imgview.mjs` both already depend on.
+`FB_AREA_MAX` belongs in `src/abi.mjs` beside `fbShape`, derived from the same three constants, and
+MUST NOT be spelled as a number.
+
+**The consequence, stated rather than discovered: a 4K reader gets a bigger map, not a sharper
+one.** That is doom's bargain and it is a worse one here, because labels are glyphs and not 1993
+pixels. §5.4 already concedes the type will not look like liberty; this is the second half of that
+concession and §9.1 is where `fillText` at the scaled size gets looked at by a person.
+
+**And a map is not a game, which is the reframing that makes the chunked rows negotiable.** Doom
+repaints on a clock; a map repaints on a gesture and is still between gestures. 10.2 MB of recopy
+once at the end of a pan is a different quantity from 10.2 MB thirty-five times a second, and
+nothing in §3 or §5.3 has priced the difference. That is why open question §11.1 is coupled to this
+one: whole-tile panning could afford a surface this ceiling refuses, and smooth panning cannot
+afford even the 760×520 row without a browser-measured frame figure, which §9.3 says does not
+exist.
 
 Two programs already size a surface from the client box — `src/bin/files.mjs:1978` and
 `src/bin/editor.mjs:1332`, both `env.win.surface(made.fd, Math.round(clientW), Math.round(clientH))`
@@ -535,11 +610,11 @@ equality, and a miss is `-ENOEXEC` at spawn, so `src/mapstyle.mjs` must be added
 
 | | |
 | --- | --- |
-| **Window** | 760×520, the size webxp's Base map used, and the one §5.3 shows is affordable |
+| **Window** | dynamic, following the reader's screen (§5.3). 760×520 is webxp's Base map size and the opening request on a desktop, not a cap — the kernel maximizes it on a small screen without being asked (369, 372), and the surface is bounded separately by `FB_AREA_MAX` |
 | **Pan** | pointer down records an anchor; every move with a button held is a sample. The kernel preserves intermediate samples deliberately (`src/kernel/wins.mjs:482`), capture keeps a drag alive off-canvas, and a leave must clear the anchor, tested as `ev.mods & WPTR_LEAVE`, because a leave carries no position |
 | **Zoom** | `WEV_WHEEL` carries its own aim point, which is the anchor a zoom-about-the-cursor needs and the only one available. `Ctrl`+wheel as a second axis is already shipped precedent at `src/bin/files.mjs:4465` |
 | **Keyboard** | arrows pan, `+`/`-` zoom. A key is bytes or a keysym and never both |
-| **Switcher** | a menu a process raises (M20), one row per basemap |
+| **Switcher** | a menu a process raises (M20), one row per basemap — **two rows**, `simple` and `geography`, since D-k keeps `satellite` out |
 | **Credit** | in the window's status bar, never over the canvas — the reference repo moved it there after it was covered by a panel at `z-index: 5` for a day with nothing catching it |
 | **Remembered basemap** | a dotfile under the session dir. `localStorage` is not reachable from a process and should not be |
 | **Status line** | what the reference repo says out loud: which basemap, and every refusal by name |
@@ -589,6 +664,8 @@ and the absence is a stated licence position rather than an unfinished feature.
 | **D-j** | `REMOTE_PROVIDERS` stays enumerated | Deriving it by strategy, which protects the property and lets the next outbound origin land without a diff anyone approves. The property is asserted beside the list, never instead of it |
 | **D-k** | `satellite` does not ship | Shipping it with the risk flagged. Esri's terms are unconfirmed for this use; a challenge page documenting that is not an OS published with the button wired |
 | **D-l** | The program is `maps` | `mapview`, after this tree's `imgview`. GNOME's name won; the icon leaf is invented either way, `doom.png` being the precedent |
+| **D-m** | Liberty's `ne2_shaded` relief is in scope | Dropping it as a stated divergence. It costs a third enumerated row but no third origin, and it decodes through the one capability already proven in both engines. It draws only at zoom 7 and below, so it is invisible at the default camera and needs its own clause |
+| **D-n** | The window follows the reader's screen; the surface is bounded by a derived area | A committed window size. Other people open this site at other resolutions, and the system already maximizes a normal window on a small screen (369, 372). The surface cannot follow, because `FB_AREA_MAX` is 523,168 device px and a dpr-2 window of 760×520 CSS is three times that |
 
 ---
 
@@ -598,9 +675,12 @@ P6 is explicit: the second engine is asked **before** a design rests on a capabi
 the milestone is reported done. Five probes, each cheap, each in both engines.
 
 1. **Can a process fill a path?** `OffscreenCanvas` + `ctx.fill()` + `ctx.fillText()` +
-`getImageData` at 760×520, inside the stripped realm, under the live CSP, Chrome and Firefox.
-   **The whole renderer rests on this and constraint 318 does not cover it.** If `fill` is reachable
-but `fillText` is not, §5.4 becomes the only label path and the milestone shrinks.
+`getImageData` at a surface within `FB_AREA_MAX`, inside the stripped realm, under the live CSP,
+Chrome and Firefox. **The whole renderer rests on this and constraint 318 does not cover it.** If
+`fill` is reachable but `fillText` is not, §5.4 becomes the only label path and the milestone
+shrinks. D-n adds a second half that is a person's judgement and not an assertion: the same labels
+drawn at the bounded surface size and **scaled up to a large window**, looked at, because a map
+whose type is unreadable on a 4K screen fails no pixel clause.
 2. **What does an MVT cost?** Decode time for `10/301/385` (179,750 B) and `14/4824/6156`
 (333,097 B), in-process, both engines. Against a 28 ms pace this is the number that says whether a
 pan is interactive or a slideshow.
@@ -613,7 +693,10 @@ page show a clean picture of a broken device. The probe … belongs in the suite
 instead."* Its negative control is the HTML-fallback stub of §4.5. **It extends `bench/coep-tiles/`
 rather than starting beside it**: that probe already drives all four of these hosts under full
 isolation with a blocked-by-COEP control, and D14 rests on it — what it does not measure is `Range`,
-the `{build}` segment, or an empty tile.
+the `{build}` segment, or an empty tile. **It must probe per PATH and not per host**, because §3
+measured one origin answering 200 on two prefixes and 206 on a third: a probe keyed by host would
+read `tiles.openfreemap.org` off whichever path it happened to ask for and call that the row's
+behaviour.
 5. **How many tiles does a pan pull?** Drive the real gesture and count. The budget in §4.4 is a
 guess until this exists, and OpenTopoMap's terms turn a wrong guess into a terms violation.
 
@@ -630,7 +713,7 @@ which one broke.
 
 ### M39 — a tile reaches a process
 
-**What lands.** `src/kernel/tilefs.mjs`; the two provider rows and `readWhole`; `range: "whole"`
+**What lands.** `src/kernel/tilefs.mjs`; the three provider rows and `readWhole`; `range: "whole"`
 and the scoping of the module-load assertion; the promise-returning `openDecision` and the open
 handler's `later`; the cache and the budget.
 
@@ -649,22 +732,33 @@ answer**, not return an empty tile.
 ### M40 — the map draws
 
 **What lands.** `scripts/mkmapstyle.py` and `src/mapstyle.mjs` with its drift gate;
-`src/bin/maps.mjs`; the MVT reader; the strip renderer; pan, zoom, the switcher, the credit; the
-man page; the desktop entry; the icon.
+`src/bin/maps.mjs`; the MVT reader; the relief raster path; `FB_AREA_MAX` and the surface
+derivation; the strip renderer; pan, zoom, the switcher, the credit; the man page; the desktop
+entry; the icon.
 
 **Proof.** The window opens at `[-73.95, 40.7]` zoom 10 on `simple`, and what a reader would
 actually hit is asserted rather than a property that implies it: the credit is hit-tested in
 the status
 bar, the water is sampled at a known pixel and measures navy, an arterial measures the satnav
-yellow, and a drag moves the camera by the pointer delta.
+yellow, and a drag moves the camera by the pointer delta. **Two clauses cannot be taken at that
+camera**, and saying so is the point: the relief layer's `maxzoom` is 7 (D-m), so it is sampled at
+zoom 6 or below or it is sampled over a layer that correctly drew nothing; and the surface
+derivation is exercised at **two window sizes on one load**, since a ceiling that is never reached
+is a constant nothing reads.
 
 **Negative controls.**
 - Empty the paint table: the map must draw nothing and say so, not draw a default-coloured map.
 - Feed the renderer a tile with an unknown source layer: named refusal, not a silent skip.
 - Hand it a window whose client box cannot be striped within `DOBJ_CAP`: it must refuse loudly
-  rather than draw a quarter of a frame.
+  rather than draw a quarter of a frame. **Post-D-n this control must break the derivation and not
+  the box**, because a bounded surface means no reachable window size produces that state —
+  a control pointed at the box is a control over a world the rig cannot build.
+- Pin the surface to the client box, as the design first proposed: it must move the syscall and
+  recopy counts for a large window and nothing else. If it moves a drawn pixel too, the surface
+  and the picture were never separate readings.
 - The contrast clause the palette already earned: re-check the water labels, because navy water
-  broke liberty's own at about 1.5:1.
+  broke liberty's own at about 1.5:1. **And re-check them over the relief layer**, since D-m puts a
+  shaded raster under the land at the zooms where country labels sit.
 
 ### What each owes the repo
 
@@ -715,19 +809,19 @@ is fetched, is M39's to decide and is not decided here.
 
 ## 11. Open questions
 
-Six were settled with the owner on 2026-12-18 and have moved to §8 as D-d, D-h, D-i, D-j, D-k and
-D-l: where the park belongs, whether `SynthFS` gains the source, the budget's scope, the
-`REMOTE_PROVIDERS` form, whether `satellite` ships, and the program's name. Two remain, and
-neither is a preference.
+Eight were settled with the owner on 2026-12-18 and have moved to §8 as D-d and D-h through D-n:
+where the park belongs, whether `SynthFS` gains the source, the budget's scope, the
+`REMOTE_PROVIDERS` form, whether `satellite` ships, the program's name, whether the relief layer is
+in scope, and how the window and the surface are sized. One remains, and it is not a preference.
 
-1. **Smooth pan or whole-tile pan.** §5.3 shows a horizontal pan dirties every strip. A map that
-pans in tile steps is cheap and feels wrong; a smooth one is 1.58 MB a frame. **This is §9.3's
-measurement and not an opinion**, and it stays open because answering it from taste is how a design
-commits to a frame cost nobody has priced.
-2. **Whether `liberty`'s raster hillshade source is in scope.** The style also carries
-`ne2_shaded` raster tiles to zoom 6. A vector-only renderer silently drops it, which is a
-divergence worth stating rather than discovering. Note it needs a **third** provider row, so it is
-not free under D-j: another enumerated outbound origin, another reviewable diff.
+1. **Smooth pan or whole-tile pan.** §5.3 shows a horizontal pan dirties every strip, because a
+strip spans the full width. A map that pans in tile steps is cheap and feels wrong; a smooth one is
+1.58 MB a frame at the one surface size that costs no recopy at all. **This is §9.3's measurement
+and not an opinion**, and it stays open because answering it from taste is how a design commits to a
+frame cost nobody has priced. D-n sharpened it rather than settling it: a map repaints on a gesture
+and not on a clock, so the question is really *how much recopy a pan may cost in total*, and the
+two candidate answers differ by the frame count of a drag — a figure no part of this document
+supplies.
 
 ---
 
@@ -737,7 +831,8 @@ not free under D-j: another enumerated outbound origin, another reviewable diff.
 | --- | --- | --- |
 | The renderer cannot fill a path in a stripped realm | §5 has no fallback; the milestone is dead | §9.1, before any code |
 | MVT decode is too slow to pan | A map that stutters is worse than no map | §9.2; whole-tile panning; a lower default zoom |
-| Two new outbound origins in the privileged realm | This is the one file that reaches the network, and it is written to deny exactly this shape of thing | §4.1's integer composition; the ARCC and `builder-security` pass in §9; the rows stay unmountable |
+| Two new outbound origins in the privileged realm, across three rows | This is the one file that reaches the network, and it is written to deny exactly this shape of thing | §4.1's integer composition; the ARCC and `builder-security` pass in §9; the rows stay unmountable; D-j keeps every row enumerated |
+| The surface ceiling makes a 4K reader's map soft rather than sharp | Labels are glyphs, not 1993 pixels, and a reader on a large screen is the one who expects detail | D-n states it instead of discovering it; §9.1 looks at `fillText` at the scaled size with a person's eye, not a pixel assertion |
 | A host changes its answer | A clean picture of a broken device | §9.4 as a committed probe with the fallback stub as its control |
 | OpenTopoMap's non-commercial, no-bulk terms | A pan is not a sweep, but an unbounded cache is | §4.4's byte-bounded cache and budget, asserted as data |
 | Liberty changes under the committed paint table | The map silently repaints itself | `scripts/mkmapstyle.py --check` as a drift gate, the WAD's shape |
