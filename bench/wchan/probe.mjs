@@ -49,7 +49,7 @@ import { TraceRing, TR_ENTER, TR_EXIT } from "../../src/kernel/trace.mjs";
 import { renderTrace } from "../../src/kernel/devfs.mjs";
 import {
   F_PIPE_R, F_PIPE_W, F_TTY, F_PTY_M, F_FILE, F_WIN,
-  O_RDONLY, O_WRONLY, SYS_NAME, STAT_EXITED, ST_RETURN,
+  O_RDONLY, O_WRONLY, SYS_NAME, STAT_EXITED, ST_RETURN, textOfOps,
 } from "../../src/abi.mjs";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -666,15 +666,6 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
     unknown.length === 0,
     unknown.length ? `not in SYS_NAME: ${unknown.join(", ")}`
       : `${named.length} row(s), all resolved against the ABI`);
-
-  /* The futex figures are the ABI's own and are NOT written down (constraint 380). The window draws
-   * the re-arm interval and the miss limit; this asserts they are the imported values and not a
-   * sentence that has gone stale beside them. */
-  ok("the park's own figures are imported and not restated",
-    WCHAN_METRICS.REARM_MS > 0 && WCHAN_METRICS.HB_MISS_LIMIT > 0
-      && !/re-arms every \d/.test(readFileSync(join(ROOT, "src/doc/wchan.txt"), "utf8")),
-    `re-arm ${WCHAN_METRICS.REARM_MS} ms, give up after ${WCHAN_METRICS.HB_MISS_LIMIT} missed `
-    + `heartbeats at ${WCHAN_METRICS.HB_PERIOD_MS} ms, and the page states no second copy`);
 }
 
 /* ═══ 6. The geometry one draw can carry ══════════════════════════════════════════════════════ */
@@ -691,13 +682,12 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
   clause("the default height fits exactly the rows it is designed for",
     M.maxRows(M.DEFAULT_H), M.ROWS_WANTED);
   /* The bands MUST NOT overlap. `src/bin/strace.mjs`' census collided with its own timeline because
-   * two facts shared one baseline, and it took a screen recording to see. Four baselines here, one
+   * two facts shared one baseline, and it took a screen recording to see. Three baselines here, one
    * lead apart, and the band's height has to clear the last of them. */
-  ok("the four census baselines are one lead apart and inside the band",
-    M.STATS_Y - M.TITLE_Y === M.LEAD && M.FUTEX_Y - M.STATS_Y === M.LEAD
-      && M.CENSUS_Y - M.FUTEX_Y === M.LEAD && M.CENSUS_Y + M.TEXT_PX <= M.CENSUS_H,
-    `title ${M.TITLE_Y}, stats ${M.STATS_Y}, futex ${M.FUTEX_Y}, census ${M.CENSUS_Y}, `
-    + `band ends ${M.CENSUS_H}`);
+  ok("the three header baselines are one lead apart and inside the band",
+    M.STATS_Y - M.TITLE_Y === M.LEAD && M.CENSUS_Y - M.STATS_Y === M.LEAD
+      && M.CENSUS_Y + M.TEXT_PX <= M.CENSUS_H,
+    `title ${M.TITLE_Y}, stats ${M.STATS_Y}, census ${M.CENSUS_Y}, band ends ${M.CENSUS_H}`);
   /* A column MUST NOT overrun its neighbour at its own character budget, because the renderer does
    * not clip (constraint 355): a cell priced for 26 characters draws all 26 wherever they land.
    * Priced at the size the cells are drawn at, which is one point under the layout's. */
@@ -835,6 +825,15 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
  * a display list. It does not check a pixel. A missing field cannot reach the window through it. */
 {
   const w = world();
+  /* The same parks section 1 builds, because a world where nothing is blocked draws the
+   * relationship pane's empty heading and leaves its populated one unreached. A reader of this
+   * window meets the populated one, so the drawing is exercised over a sample with relationships
+   * in it. */
+  w.enter(w.wc, "read", 0);
+  w.pipe.read(w.wc, w.wc.seq, w.wc.bytes, 0, 16);
+  w.enter(w.sh, "waitpid", w.yes.pid);
+  w.enter(w.term, "poll", 1);
+  w.advance(37);
   const { rows, edges } = readSample(w, [w.term.pid, w.sh.pid, w.yes.pid, w.wc.pid]);
   /* The account the program keeps, with the fields `render` reads. Built here rather than imported
    * because `run` owns it and `run` needs a process; every figure is taken off this sample. */
@@ -875,6 +874,34 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
     : [];
   clause("the program passes exactly the fields the drawing reads",
     passed.join(" "), spelled.join(" "));
+
+  /* What the window says in words, read off the display list it really produced and never off the
+   * source. Three readings, one subject: every sentence drawn here has to be about this sample.
+   *
+   *   - The park's own figures (`REARM_MS`, `HB_MISS_LIMIT`, `HB_PERIOD_MS`) are the same whatever
+   *     the sample holds, so a line carrying them is a permanent reading and trains a reader to
+   *     stop looking at that row -- `src/views/syscount.mjs` states the same rule about a
+   *     permanent `dropped: 0`. They stay in `src/abi.mjs`, are explained in the man page, and are
+   *     drawn in neither (constraint 380, which is why the page may not restate them either).
+   *   - The relationship pane heads a noun, the way `lsof` heads `NODE` and `ps` heads `WCHAN`.
+   *   - The observer's own share names whose records it counts, since this window is one of the
+   *     processes in the trace it reads. */
+  const textOf = (list) => list.map((_, i) => textOfOps(list, i)).filter(Boolean)
+    .map((t) => t.text);
+  /* BOTH branches of the heading, because a wording changed in one is a wording the other still
+   * carries. The second render is the quiet desktop -- a sample with no relationship in it -- which
+   * is a real state and the one the populated fixture above cannot reach. */
+  const quiet = { ...state, edges: [], account: { ...account, edges: 0, joined: 0 } };
+  const drawn = [...textOf(ops), ...textOf(render(quiet))];
+  const doc = readFileSync(join(ROOT, "src/doc/wchan.txt"), "utf8");
+  const lines = drawn.join("\n");
+  const saidTwice = /re-arms every \d|Atomics\.wait on the SAB/.test(`${lines}\n${doc}`);
+  ok("the prose names this sample: no park constants, a noun heading, and whose share it is",
+    !saidTwice && !/Blocked on what/.test(lines)
+      && drawn.filter((l) => l.startsWith("Waiting on — ")).length === 2
+      && /% of these records are this window's own/.test(lines),
+    saidTwice ? "a park figure is restated in the window or the page"
+      : drawn.filter((l) => /Waiting on|records are this/.test(l)).join(" | "));
 }
 
 /* ── 10. What the drawing withholds, and where the band goes ───────────────────────────

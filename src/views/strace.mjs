@@ -383,11 +383,11 @@ const COLUMNS = [
   },
   {
     head: "OPERATION", max: 44, of: (s) => s.what,
-    says: "the call being entered, or the one that is returning",
+    says: "the call as code. `return` in front is its exit",
   },
   {
     head: "RETURN", max: 14, of: (s) => s.result,
-    says: "the return value, with a refusal named rather than numbered",
+    says: "what came back. A refusal is named, not numbered",
   },
   {
     head: "us", max: 8, of: (s) => s.took,
@@ -872,6 +872,15 @@ export function parseTrace(text) {
  * records a window could not account for. `tookAt` is aligned with `rows` BY INDEX, which is what
  * lets the draw loop stay a map over records.
  *
+ * IT ALSO HANDS EACH EXIT ITS CALL'S FIRST ARGUMENT, as `arg0At`, for the same reason and off the
+ * same join. **An exit record does not carry `a0`**: `src/kernel/kernel.mjs`' `reply` writes `r0`
+ * and the reply length into those two fields, so the fd a `read` was issued on exists only on the
+ * enter record. Without this a return row could name no argument and `return read` would be the
+ * most any exit could say, however many reads were open. An ENTER's entry stays `null` because the
+ * record carries its own `r0`, and `sentenceFor` reads it from there rather than from here — one
+ * value, one source. An ORPHAN exit keeps `null` and is drawn unnamed, which is the honest answer:
+ * the window never saw the call being made.
+ *
  * THE JOIN IS `(pid, nr)` AND NOT `callid`, BECAUSE THE RENDERED ROW HAS NO `callid` — the 32-byte
  * record carries `TR_CALLID` and `renderTrace` does not print it. It is correct for every overlap
  * this kernel can produce (a process is parked in the one call it issued, which is the same fact
@@ -885,6 +894,7 @@ export function pairCalls(rows, { naive = false } = {}) {
   const open = new Map();
   const t0 = rows.length ? rows[0].t : 0;
   const tookAt = new Array(rows.length).fill(null);
+  const arg0At = new Array(rows.length).fill(null);
   let orphanExits = 0;
   let orphansDated = 0;
   /** Exits whose stamp did not advance on their enter's, so the pair is not a duration. Counted
@@ -896,7 +906,7 @@ export function pairCalls(rows, { naive = false } = {}) {
   rows.forEach((r, i) => {
     const key = `${r.pid}:${r.nr}`;
     if (r.kind === "enter") {
-      open.set(key, { at: i, t: r.t });
+      open.set(key, { at: i, t: r.t, r0: r.r0 });
       inflight += 1;
       return;
     }
@@ -911,6 +921,7 @@ export function pairCalls(rows, { naive = false } = {}) {
     }
     open.delete(key);
     inflight -= 1;
+    arg0At[i] = had.r0;
     /* The pair is only a duration where the exit's stamp advanced, which is
        `src/views/syscount.mjs`' own test at the same join, and the guard this function shipped
        without. `reply` used to write
@@ -924,7 +935,7 @@ export function pairCalls(rows, { naive = false } = {}) {
   });
 
   return {
-    tookAt, orphanExits, orphansDated, unstamped, inflight: Math.max(0, inflight),
+    tookAt, arg0At, orphanExits, orphansDated, unstamped, inflight: Math.max(0, inflight),
   };
 }
 
@@ -1016,21 +1027,35 @@ export function stateAt(rows, i) {
 }
 
 /**
- * ONE RECORD AS A SENTENCE: `{what, result, took, failed, entering}`.
+ * ONE RECORD AS A CALL: `{what, result, took, failed, entering}`.
  *
  * **HUMAN READABLE IS THE WHOLE REQUIREMENT HERE**, and the first version of this window failed it:
  * it drew `SEQ PID NR NAME KIND R0 EXTRA T` as seven numeric columns, which is the record's layout
  * and not a reading of it. A reader should not have to know that `kind: 2` is an exit or that a
  * negative `r0` is an errno.
  *
- * SO: an ENTER says what was asked and names its first argument ONLY where `ARG0_IS` knows what
- * that argument is; an EXIT says what came back, with an errno BY NAME out of the ABI's own table.
- * A figure that was not measured is the unknown mark and never a zero.
+ * **IT IS WRITTEN AS CODE AND NOT AS PROSE ABOUT CODE**, which is the owner's own correction: this
+ * drew `calls read(fd 7)` and `read returns`, a sentence with the call quoted inside it. A reader
+ * of a trace already knows what a syscall is and reads a list of them, so the narrating verb was
+ * six characters of the `OPERATION` budget spent on telling them. An enter is now the call as it
+ * would be written — `read(fd 7)` — and an exit is that call with `return` in front of it.
+ *
+ * `return` is the one word left, and it is load-bearing rather than decorative. The two records
+ * of one call are two rows a reader steps between one at a time, so they MUST NOT read alike; the
+ * colour says so too (an enter is amber), but a colour is not a reading and `--text` has none.
+ *
+ * An argument is named only where `ARG0_IS` knows what it is, on both halves. An enter reads its
+ * own `r0`; an exit reads `arg0`, which is `pairCalls`' `arg0At` for that record, because an exit
+ * record carries the RETURN in `r0` and the first argument nowhere. `arg0` absent — an orphan
+ * exit, or a caller with no pairing to offer — drops the argument and never guesses one.
+ *
+ * An EXIT says what came back, with an errno BY NAME out of the ABI's own table. A figure that was
+ * not measured is the unknown mark and never a zero.
  */
-export function sentenceFor(r, took) {
+export function sentenceFor(r, took, arg0 = null) {
   if (r.kind === "enter") {
     const names = ARG0_IS[r.name];
-    const what = names ? `calls ${r.name}(${names} ${r.r0})` : `calls ${r.name}`;
+    const what = names ? `${r.name}(${names} ${r.r0})` : r.name;
     /* `IN CALL` AND NOT `...`, BECAUSE `clipTo` ALREADY SPENDS `...` ON TRUNCATION. An enter whose
      * exit is not in this window read as three dots in a column whose neighbours were also
      * truncated with three dots, so the one glyph meant both "no return seen" and "there is more
@@ -1043,8 +1068,9 @@ export function sentenceFor(r, took) {
    * so a refusal reads `EROFS` and not `-69` — and the numbers here are WASI preview1's and not
    * Linux's, which is exactly why no caller may spell one. */
   const failed = r.r0 < 0;
+  const names = ARG0_IS[r.name];
   return {
-    what: `${r.name} returns`,
+    what: names && arg0 !== null ? `return ${r.name}(${names} ${arg0})` : `return ${r.name}`,
     result: failed ? errName(-r.r0) : String(r.r0),
     took: took === null ? UNKNOWN_CELL : took.toFixed(1),
     failed,
@@ -1300,12 +1326,14 @@ export function capture(ctx, { first = false } = {}) {
   const {
     env, std, account, mode, intoPid, filterPid, windowCap, naivePairing, selfPid, scrollRow,
   } = ctx;
-  let { records, seenSeq, step, traceHead, tookAt, procs, paneCursor } = ctx;
+  let { records, seenSeq, step, traceHead, tookAt, arg0At, procs, paneCursor } = ctx;
   let intent = null;
   /** The visible list over the history being built here, not over the caller's stale copy. */
   const vis = () => visibleIn(records, { mode, intoPid, filterPid });
   const done = (code, got) => {
-    Object.assign(ctx, { records, seenSeq, step, traceHead, tookAt, procs, paneCursor });
+    Object.assign(ctx, {
+      records, seenSeq, step, traceHead, tookAt, arg0At, procs, paneCursor,
+    });
     return { code, intent: got };
   };
     let spent = 0;
@@ -1384,6 +1412,7 @@ export function capture(ctx, { first = false } = {}) {
 
     const paired = pairCalls(records, { naive: naivePairing });
     tookAt = paired.tookAt;
+    arg0At = paired.arg0At;
 
     account.snapshots += 1;
     account.records = records.length;
@@ -1561,7 +1590,7 @@ export function render(state) {
     made, maxRows, mode, noCensus, paneCursor,
     paused, pinnedSubject, procList, procs, progOf,
     px, records, scroll, seamHeld, seamOffset, selfPid, std,
-    step, tableW, tookAt, viewH, visible,
+    step, tableW, tookAt, arg0At, viewH, visible,
   } = state;
   const rows = visible();
   const first = STRACE_METRICS.firstRowAt(scroll);
@@ -1776,7 +1805,7 @@ export function render(state) {
     const r = records[recordIndex];
     const switched = n === 0 || r.pid !== prevPid;
     prevPid = r.pid;
-    const say = sentenceFor(r, tookAt[recordIndex]);
+    const say = sentenceFor(r, tookAt[recordIndex], arg0At[recordIndex]);
     const cell = {
       step: recordIndex + 1, seq: r.seq, pid: r.pid, prog: progOf(r.pid),
       what: say.what, result: say.result, took: say.took,

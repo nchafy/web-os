@@ -53,8 +53,8 @@
 //   syscount --pair-by-nr     a negative control and nothing else: the open map is keyed by
 //                             `(pid, nr)`, which cannot see a lost exit. `lostExits` goes to 0 and
 //                             two calls of one process are held open at once.
-//   syscount --no-census      a negative control and nothing else: the `ring` meter omits
-//                             `overwritten` and the `sampled` meter omits this reader's own
+//   syscount --no-census      a negative control and nothing else: the trace ring buffer meter
+//                             omits `overwritten` and the trace coverage meter omits its own
 //                             `missed`, which is D7's own control.
 //
 // Keys are in `/usr/doc/syscount.txt`, for the reason `top`'s and `strace`'s are: a legend that can
@@ -450,7 +450,7 @@ export function run(env) {
         if (verb === "zero") {
           /* The ring's own figures are *NOT* zeroed, and that is the point of the key: `written`
            * And `dropped` are the kernel's counters and this program does not own them. What `z`
-           * clears is this table. A view that zeroed the `ring` meter too would be claiming the
+           * clears is this table. A view that zeroed the ring's own meter too would be claiming the
            * kernel had forgotten something. */
           counter.zero();
           navigate(verb);

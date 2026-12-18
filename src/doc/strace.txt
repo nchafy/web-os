@@ -51,9 +51,12 @@ THE COLUMNS
   COMMAND    the program and its pid, as /proc had them when the snapshot was taken. `?` means the
              process had already exited — the trace outlives the process, which is what a trace is
              for.
-  OPERATION  as a sentence. "calls read(fd 7)" is an ENTER, "read returns" the exit. An argument
-             is named only where the ABI fixes its meaning: `open`'s first is a pointer into the
-             shared buffer, so nothing is said rather than printing a number with no referent.
+  OPERATION  the call, written as code. "read(fd 7)" is an ENTER and "return read(fd 7)" its exit,
+             so the two records of one call do not read alike. An argument is named only where the
+             ABI fixes its meaning: `open`'s first is a pointer into the shared buffer, so nothing
+             is said rather than printing a number with no referent. An exit's argument comes from
+             its ENTER -- an exit record carries the return value where the argument would be -- so
+             a return whose enter is not in the window reads "return read" and names nothing.
   RETURN     what came back. A refusal is BY NAME — EROFS, ENOENT — from the ABI's own table, whose
              numbers are WASI preview1's and not Linux's. "in call" means no exit record for that
              call is in the window: it is still running, or its exit was one of the lost. It read

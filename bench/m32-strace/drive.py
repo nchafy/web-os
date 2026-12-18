@@ -516,9 +516,11 @@ def gestures(page, port):
     M26.settle(page, 500)
     drilled = page.evaluate(read) or {}
     # `runs` ARE STRINGS HERE, not op records — this read maps them with `String(x.text)`. A step
-    # row reads as a sentence, so the row test is the verb `sentenceFor` renders.
+    # row reads as CODE, so the row test is the form `sentenceFor` renders: an exit carries
+    # `return` and an enter is the bare call, which is matched WHOLE so the two cannot be conflated.
     drilled_rows = [s for s in (drilled.get("runs") or [])
-                    if " returns" in str(s) or " calls " in str(s)]
+                    if str(s).strip().startswith("return ")
+                    or re.fullmatch(r"\w+\(fd \d+\)", str(s).strip())]
     page.press("Escape")
     M26.settle(page, 400)
 
@@ -553,8 +555,10 @@ def gestures(page, port):
     plain = page.evaluate(read) or {}
 
     c = {
-        "theStepListDrawsSentencesAndNotColumns":
-            "calls " in joined(first) and " returns" in joined(first),
+        "theStepListDrawsCodeAndNotColumns":
+            any(str(s).strip().startswith("return ") for s in (first.get("runs") or []))
+            and any(re.fullmatch(r"\w+\(fd \d+\)", str(s).strip())
+                    for s in (first.get("runs") or [])),
         "theStepListIsHeaded": "OPERATION" in joined(first),
         # **THE LOSS LINE'S SILENT HALF, AND THIS IS THE ONLY PLACE IT EXISTS.** The bare URL is
         # `www/shell.mjs`'s spawn, with no `--window`, so the reader is not at an edge and nothing

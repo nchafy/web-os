@@ -360,7 +360,8 @@ export function run(env) {
   /** pid -> the program name, kept across snapshots, so an exited process's rows keep theirs. */
   xr.progSeen = new Map();
   xr.step = 0;
-  xr.tookAt = new Map();
+  xr.tookAt = [];
+  xr.arg0At = [];
   xr.seenSeq = -1;
   xr.paneCursor = 0;
   xr.anatomy = { path: "", lines: [], errno: 0 };
@@ -521,7 +522,7 @@ export function run(env) {
       windowCap: 0, naivePairing: false, selfPid: env.pid,
       scrollRow: Math.round(xr.scroll / xr.spec.metrics.ROW_H),
       records: xr.records, seenSeq: xr.seenSeq, step: xr.step, traceHead: xr.traceHead,
-      tookAt: xr.tookAt, procs: xr.procs, paneCursor: xr.paneCursor,
+      tookAt: xr.tookAt, arg0At: xr.arg0At, procs: xr.procs, paneCursor: xr.paneCursor,
     };
     const { code, intent } = STRACE.capture(ctx, { first: xr.first });
     xr.records = ctx.records;
@@ -529,6 +530,7 @@ export function run(env) {
     xr.step = ctx.step;
     xr.traceHead = ctx.traceHead;
     xr.tookAt = ctx.tookAt;
+    xr.arg0At = ctx.arg0At;
     xr.procs = ctx.procs;
   // The names, before the next capture replaces the snapshot they came from. See
   // `rememberProgs` in `src/views/strace.mjs`: the record history outlives `procs`.
@@ -648,7 +650,7 @@ export function run(env) {
       procList: () => STRACE.procListAt(xr.records, xr.step),
       procs: xr.procs, progOf: (pid) => STRACE.progOfIn(xr.progSeen, xr.procs, pid),
       records: xr.records, selfPid: env.pid, step: xr.step,
-      tableW: tab.tableW, tookAt: xr.tookAt,
+      tableW: tab.tableW, tookAt: xr.tookAt, arg0At: xr.arg0At,
       visible: () => STRACE.visibleIn(xr.records, xr),
     };
   };

@@ -601,7 +601,13 @@ if (STRACE) {
    * columns. Three things make a row readable and each is asserted: an ERRNO BY NAME rather than a
    * negative integer, an ARGUMENT NAMED where its meaning is known, and NOTHING SAID where it is
    * not — `open`'s `a0` is a pointer into the shared buffer, so printing it would be a number with
-   * no referent dressed as an argument. */
+   * no referent dressed as an argument.
+   *
+   * The form is code and not prose about code, which is the owner's second correction: `calls
+   * read(fd 7)` and `read returns` became `read(fd 7)` and `return read(fd 7)`. Two things make
+   * that assertable rather than a taste — the two halves of one call MUST NOT read alike, since a
+   * reader steps between them one record at a time, and the exit's argument MUST come from the
+   * PAIRING, an exit record carrying the return in `r0` and the first argument nowhere. */
   {
     const enterRead = { seq: 0, pid: 2, nr: 17, name: "read", kind: "enter", r0: 7, extra: 0, t: 1 };
     const enterOpen = { seq: 1, pid: 2, nr: 3, name: "open", kind: "enter", r0: 99999, extra: 0, t: 1 };
@@ -610,19 +616,46 @@ if (STRACE) {
     const a = STRACE.sentenceFor(enterRead, null);
     const b = STRACE.sentenceFor(enterOpen, null);
     const c = STRACE.sentenceFor(failOpen, 10);
-    const d = STRACE.sentenceFor(okRead, 14);
+    const d = STRACE.sentenceFor(okRead, 14, 7);
+    /* The same exit with no pairing — an orphan, whose enter the window never saw. It must drop the
+     * argument rather than reach for the exit record's own `r0`, which is the RETURN: a row reading
+     * `return read(fd 64)` would name the byte count as the descriptor. */
+    const dOrphan = STRACE.sentenceFor(okRead, 14);
     ok("a step NAMES its first argument where the ABI's own convention is known",
-      a.what === "calls read(fd 7)" && STRACE.ARG0_IS.read === "fd",
+      a.what === "read(fd 7)" && STRACE.ARG0_IS.read === "fd",
       `read's enter reads: ${a.what}`);
     ok("and SAYS NOTHING about it where it is a pointer, rather than printing a number",
-      b.what === "calls open" && STRACE.ARG0_IS.open === undefined,
+      b.what === "open" && STRACE.ARG0_IS.open === undefined,
       `open's enter reads ${b.what} — the 99999 is a shared-buffer offset and is withheld`);
+    ok("an exit is the call with `return` in front, and the two halves do not read alike",
+      d.what === "return read(fd 7)" && d.what !== a.what
+        && dOrphan.what === "return read" && c.what === "return open",
+      `enter ${a.what}; exit ${d.what}; the same exit unpaired ${dOrphan.what} — the 64 is the `
+      + `return and is never named as the fd`);
     ok("a refusal is drawn BY NAME out of the ABI's own errno table",
       c.result === "EROFS" && c.failed === true,
       `-69 reads ${c.result}, and the numbers here are WASI preview1's and not Linux's`);
     ok("a measured duration is a figure and an unmeasured one is the unknown mark",
       d.took === "14.0" && a.took === STRACE.UNKNOWN_CELL && a.entering === true,
       `an exit reads ${d.took} us; an enter has no duration yet and reads ${a.took}`);
+  }
+
+  /* The pairing is where an exit's argument comes from, and this is the clause that says so over
+   * the SHIPPED `pairCalls` rather than over a hand-built array. `arg0At` is the enter's `r0` at
+   * the exit's index and `null` everywhere else, so an exit the window has no enter for is drawn
+   * unnamed. */
+  {
+    const rows = [
+      { seq: 0, pid: 2, nr: 17, name: "read", kind: "enter", r0: 7, extra: 0, t: 1.0 },
+      { seq: 1, pid: 2, nr: 17, name: "read", kind: "exit", r0: 64, extra: 8, t: 1.1 },
+      { seq: 2, pid: 3, nr: 17, name: "read", kind: "exit", r0: 12, extra: 8, t: 1.2 },
+    ];
+    const { arg0At } = STRACE.pairCalls(rows);
+    const said = rows.map((r, i) => STRACE.sentenceFor(r, null, arg0At[i]).what);
+    ok("the shipped pairing hands each exit the fd its own record does not carry",
+      arg0At[0] === null && arg0At[1] === 7 && arg0At[2] === null
+        && said[1] === "return read(fd 7)" && said[2] === "return read",
+      `arg0At ${JSON.stringify(arg0At)} over ${said.join(" | ")}`);
   }
 
   /* ── THE CORPUS, AUDITED AGAINST THE ABI AND AGAINST THE MANIFEST ──────────────────────────── */

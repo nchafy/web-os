@@ -345,7 +345,7 @@ function proofCensus(account, runs) {
  * PROOF 2: THE STEPS — the owner's first two sentences as clauses.
  *
  * "human readable" and "look through what's going on step by step". So: a step is a RECORD, the
- * cursor is ON one, the rows are SENTENCES rather than numeric columns, and moving the cursor
+ * cursor is ON one, the rows read as CODE rather than as numeric columns, and moving the cursor
  * changes what is drawn without costing a syscall.
  */
 function proofSteps(account, runs) {
@@ -364,12 +364,20 @@ function proofSteps(account, runs) {
     theCursorOpenedOnTheNewestRecordOfTheFirstReading: account.openedAtStep >= 0,
     laterCapturesDoNotMoveTheCursor: account.step === account.openedAtStep,
     theStepCarriesTheKernelsOwnRecordNumber: account.seqAtStep > 0,
-    /* THE ROWS ARE SENTENCES. This is "human readable" as an assertion rather than a taste: the
-     * drawn text must contain the verbs, which only `sentenceFor` produces — the version this
-     * replaced drew `SEQ PID NR NAME KIND R0 EXTRA T` and would fail here. */
-    theRowsAreSentencesAndNotNumericColumns:
-      joined.includes('calls ') && joined.includes(' returns'),
-    theListNamesAnArgumentItKnowsTheMeaningOf: /calls \w+\(fd \d+\)/.test(joined),
+    /* THE ROWS READ AS CODE. This is "human readable" as an assertion rather than a taste: the
+     * version this replaced drew `SEQ PID NR NAME KIND R0 EXTRA T` and would fail here, and the
+     * version after that narrated — `calls read(fd 7)` — which the owner corrected to the call
+     * itself. Both halves are asserted, because the two records of one call MUST NOT read alike.
+     *
+     * **It is asked of the renderer's own runs and not of the joined blob**, and an `OPERATION`
+     * cell is one run. An enter is matched WHOLE — `/^\w+\(fd \d+\)$/` — so `return read(fd 7)`
+     * cannot satisfy it; over `joined` the anchors would be gone and the exit form would pass for
+     * the enter form. The joined text cannot carry the negative either: the census pane draws
+     * `calls by this step: N`, so "the word `calls` has left the table" is unaskable there. */
+    theRowsReadAsCodeAndNotAsNumericColumns:
+      runs.some((s) => /^return \w+/.test(s.trim()))
+      && runs.some((s) => /^\w+\(fd \d+\)$/.test(s.trim())),
+    theListNamesAnArgumentItKnowsTheMeaningOf: /(^|\s)\w+\(fd \d+\)/.test(joined),
     /* THE STEP LIST'S OWN HEADER, so a reader knows what the columns are. The column is
      * `OPERATION` and not `WHAT HAPPENED`, which is the owner's wording. */
     theStepListIsHeaded: joined.includes('OPERATION') && joined.includes('STEP'),

@@ -24,7 +24,6 @@ import {
   DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX,
   SYS_NAME, unpackI64,
   F_SINK, F_FILE, F_PIPE_R, F_PIPE_W, F_TTY, F_WIN, F_SYNTH, F_TMP, F_PTY_M, F_DATA,
-  REARM_MS, HB_MISS_LIMIT, HB_PERIOD_MS,
   clipTo as abiClipTo,
   paletteFor, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
@@ -80,8 +79,7 @@ const TITLE_Y = 4;
 const TRANSPORT_W = 78;
 const TRANSPORT_H = 15;
 const STATS_Y = TITLE_Y + LEAD;
-const FUTEX_Y = STATS_Y + LEAD;
-const CENSUS_Y = FUTEX_Y + LEAD;
+const CENSUS_Y = STATS_Y + LEAD;
 const CENSUS_H = CENSUS_Y + 12;
 /** The column header over the process list. */
 const COLHEAD_H = 17;
@@ -442,7 +440,7 @@ export const columnsFor = (list) =>
 /* How many rows one draw can carry, derived rather than chosen — `src/bin/top.mjs`' derivation for
    its reason: `winDraw` splits a batch at `DL_MAX_OPS` and the kernel refuses a batch whose
    `DL_TEXT` header is parted from its data (constraint 293), so a list over the limit does not
-   scroll, it goes blank. `CHROME_OPS` covers the clear, the four census lines, the transport box,
+   scroll, it goes blank. `CHROME_OPS` covers the clear, the three header lines, the transport box,
    the column headers, the rules, the clip and its reset, the whole bottom band and the key line,
    with slack. The final `- 1` is the partial row a mid-row scroll offset exposes. */
 const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 2;
@@ -988,10 +986,9 @@ export function treeOrder(rows) {
 export const WCHAN_METRICS = Object.freeze({
   CENSUS_H, COLHEAD_H, HEAD_TOP, ROWS_TOP, ROW_H, DETAIL_H, REND_H, REND_LINES, BAND_H, FOOT_H,
   PAD, TABLE_W, ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, LEAD,
-  TITLE_Y, STATS_Y, FUTEX_Y, CENSUS_Y, COLHEAD_Y, TRANSPORT_W, TRANSPORT_H,
+  TITLE_Y, STATS_Y, CENSUS_Y, COLHEAD_Y, TRANSPORT_W, TRANSPORT_H,
   OPS_PER_ROW, CHROME_OPS, UNKNOWN_CELL, NOT_PARKED, TRACE_PATH, REFRESH_MS, SCAN_SHARE,
   MONO_ADVANCE_PER_PX,
-  REARM_MS, HB_MISS_LIMIT, HB_PERIOD_MS,
   FD_KINDS, FD_END, WAITS_ON, NO_OBJECT, COLUMNS,
   rowTop: (i) => ROWS_TOP + i * ROW_H,
   rowMid: (i) => ROWS_TOP + i * ROW_H + ROW_H / 2,
@@ -1350,28 +1347,19 @@ export function render(state) {
   }));
 
   /* The sample's own cost, right-anchored. The interval is measured and not `REFRESH_MS`: the
-   * loop samples when at least that has passed, so the nominal figure under-reports the slip. */
+   * loop samples when at least that has passed, so the nominal figure under-reports the slip.
+   *
+   * The share names WHOSE records it counts, because this window is one of the processes in the
+   * trace it reads: a reader who cannot see the observer's own share cannot subtract it.
+   *
+   * Its budget is the row's own width and not a smaller constant — nothing else is drawn on this
+   * baseline, so a tighter figure would clip a reading the room was there to carry. */
   ops.push(...encodeTextRun(clipTo(
     `sample ${account.samples} · ${account.intervalMs ? `${account.intervalMs.toFixed(0)} ms ago`
       : "first"} · ${account.sampleCalls} calls, ${account.fdLines} fd rows · `
-    + `${account.minePct.toFixed(0)}% of the trace is mine`, 78), {
+    + `${account.minePct.toFixed(0)}% of these records are this window's own`, cols), {
     x: px(right), y: px(STATS_Y), size: px(TEXT_PX - 2), rgba: INK_DIM,
     flags: DLT_MONO | DLT_RIGHT,
-  }));
-
-  /* ── the futex line, and every number in it is the ABI's own ───────────────────────────────
-   * Blocking here is `Atomics.wait` on a `SharedArrayBuffer` word, which is a real futex: the
-   * park is finite and re-arms, and the kernel's heartbeat is the liveness signal rather than
-   * elapsed time (constraint 46). A process parked in it cannot service `postMessage`, which is
-   * why signals arrive through the SAB control word (constraint 16) — and that is why this window
-   * can show a parked process at all rather than a hung one.
-   *
-   * The figures are imported from `src/abi.mjs` and NOT written down, because a reader-facing
-   * number has to be derived from what it names (constraint 380). */
-  ops.push(...encodeTextRun(clipTo(
-    `every park is Atomics.wait on the SAB: re-arms every ${REARM_MS} ms, gives up after `
-    + `${HB_MISS_LIMIT} missed heartbeats at ${HB_PERIOD_MS} ms`, cols), {
-    x: px(PAD), y: px(FUTEX_Y), size: px(TEXT_PX - 2), rgba: INK_DIM, flags: DLT_MONO,
   }));
 
   /* ── the census: what could NOT be said, and it is silent when there is nothing ────────────
@@ -1516,9 +1504,11 @@ export function render(state) {
     op: DL_FILL_RECT, a0: px(PAD), a1: px(rendTop), a2: px(tableW - PAD * 2), a3: hair,
     a4: RULE,
   });
+  /* The heading names the relation the rows under it are, the way `lsof` heads `NODE` and `ps`
+   * heads `WCHAN`: a reader is told what they are looking at and not what to wonder. */
   line(edges.length
-    ? `Blocked on what — ${account.joined} of ${edges.length} with both ends named`
-    : "Blocked on what — nothing is waiting on a named resource",
+    ? `Waiting on — ${account.joined} of ${edges.length} with both ends named`
+    : "Waiting on — nothing is waiting on a named resource",
   rendTop + 4, HEAD_INK, true);
   edges.slice(0, REND_LINES).forEach((edge, n) => {
     line(edge.text, rendTop + 4 + (n + 1) * LEAD,

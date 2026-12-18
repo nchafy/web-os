@@ -129,12 +129,14 @@ and entered another in between is correctly reported as uncorroborated -- and
 the census counts it rather than picking a winner.
 
 
-WHAT IS BLOCKED ON WHAT
+WAITING ON
 
-The band under the rows is the one thing in this system no other view can draw:
-a blocking relationship with both of its ends named. It follows the last row
-drawn, because it is about the row the cursor is on; it sits on the bottom of
-the window only once the rows reach it.
+The band under the rows is headed `Waiting on`, and it is the one thing in this
+system no other view can draw: a blocking relationship with both of its ends
+named. The heading counts how many of the relationships in view have both ends,
+and reads that nothing is waiting on a named resource when there are none. It
+follows the last row drawn, because it is about the row the cursor is on; it
+sits on the bottom of the window only once the rows reach it.
 
 It is a derivation over a published field and never an inference.
 /proc/<pid>/fd/<n> names the pipe or the pty a descriptor is on, which is
@@ -157,10 +159,11 @@ not establish. `--no-peers` skips the scan entirely and the window says so.
 
 THE PARK IS A REAL FUTEX
 
-Blocking here is Atomics.wait on a word of a SharedArrayBuffer. The line under
-the title carries the park's own figures -- the re-arm interval, the miss limit
-and the heartbeat period -- read out of the ABI rather than written down, so
-they cannot go stale beside it.
+Blocking here is Atomics.wait on a word of a SharedArrayBuffer. The re-arm
+interval, the miss limit and the heartbeat period are the ABI's own constants
+and the window draws none of them: they read the same whatever the sample
+holds, so a row carrying them is a row a reader learns to skip. This page is
+where they are explained and src/abi.mjs is where they are written down.
 
 The park is finite and re-arms, and a timeout never faults a process on elapsed
 time alone: no fixed timeout can separate a dead kernel from an idle waitpid, so
@@ -195,9 +198,10 @@ THIS WINDOW IS IN ITS OWN TABLE, AND MEASURES ITSELF
 
 It re-walks /proc once a second and reads a descriptor row per open descriptor,
 so on a quiet desktop its own records are a visible share of the trace it is
-reading. The title row says what the last sample cost in syscalls and what share
-of the trace window is this program's own. `top` shows itself for the same
-reason; htop does too.
+reading. The row under the title says what the last sample cost in syscalls and
+what share of these records are this window's own -- the figure is about this
+window and not about the system. `top` shows itself for the same reason; htop
+does too.
 
 
 KEYS

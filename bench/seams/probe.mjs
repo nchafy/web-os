@@ -429,7 +429,7 @@ const RENDER_STATE = {
     paneCursor: 0, paused: false, pinnedSubject: null, procList: () => [], procs: [],
     progOf: () => "sh", px: Math.round, records: [], scroll: 0, seamHeld: null, seamOffset: {},
     selfPid: 5, std: { errnoName: String, docPathFor: () => "/x" }, step: 0, tableW: 900,
-    tookAt: [], viewH: 560, visible: () => [],
+    tookAt: [], arg0At: [], viewH: 560, visible: () => [],
   }),
 };
 

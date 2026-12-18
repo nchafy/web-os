@@ -248,7 +248,7 @@ export function fmtPct(part, whole) {
 const METERS = Object.freeze([
   Object.freeze({
     id: "ring",
-    label: "ring",
+    label: "trace ring buffer",
     /* The kernel's instrument and not the reader's: this bar is how full the ring is.
        **It saturates on the first lap and stays there**, because `TraceRing.available` is
        `min(written, capacity)` with no reader cursor (`src/kernel/trace.mjs`, whose docstring
@@ -281,7 +281,7 @@ const METERS = Object.freeze([
   }),
   Object.freeze({
     id: "sampled",
-    label: "sampled",
+    label: "trace coverage",
     /* Coverage, and it is deliberately NOT clamped to 100%: a window opened an hour after boot can
        never cover the records written before it existed, so the honest bar is short and says so.
        A meter that filled itself would hide exactly what `missed` is for. */
@@ -304,7 +304,7 @@ const METERS = Object.freeze([
   }),
   Object.freeze({
     id: "parked",
-    label: "in a call",
+    label: "processes in a syscall",
     /* The amber of a thing in flight, which is this file's own meaning for the colour: the pane on
        the right lists exactly these processes and a row whose calls all failed wears it too. The
        other three meters share one ink so their lengths stay comparable; this one is a different
@@ -329,7 +329,7 @@ const METERS = Object.freeze([
   }),
   Object.freeze({
     id: "answered",
-    label: "answered",
+    label: "/proc reads answered",
     /* `/proc`'s own totals, over LIVE processes only, and the qualification is not a hedge: an
        exited process's counters are reaped with it, so these are not the system's lifetime totals
        and a meter labelled `calls` without it would claim they were. The label carries it -- the
@@ -1234,6 +1234,21 @@ export function selfTest() {
   if (!(monoFit(innerAtDesign, METER_TEXT_PX) > METER_WARN_MIN_CHARS)) {
     fail(`a census panel fits ${monoFit(innerAtDesign, METER_TEXT_PX)} characters of warning at `
       + `the design width, which is under the shortest loss phrase`);
+  }
+  /* The LABEL is the one panel string drawn WHOLE -- the numerals and the warning both go through
+   * `clipTo` and it does not -- so it is the one with nothing in front of it, and nothing clips a
+   * view's text (constraint 355): a label past its own box runs over the window's edge with no
+   * mark saying it did.
+   *
+   * Against `METER_VALUE_MAX` and not against a width, because the two are the same bound stated in
+   * the unit the label is written in. `SEAM_PANE`'s `hi` stops the drag exactly where the numerals
+   * would begin to clip, so the NARROWEST panel a reader can reach is by construction the one that
+   * fits `METER_VALUE_MAX` glyphs and no more -- a design-width assertion would pass a label that
+   * only overruns once the seam is dragged, and re-deriving that width here would be a second copy
+   * of the seam's own expression. */
+  if (METER_LABEL_MAX > METER_VALUE_MAX) {
+    fail(`the longest meter label is ${METER_LABEL_MAX} glyphs and the narrowest panel a seam `
+      + `reaches fits ${METER_VALUE_MAX}; nothing clips a view's text (355)`);
   }
   if (PANE_OPS_PER_ROW !== paneWorst) {
     fail(`a pane row is budgeted ${PANE_OPS_PER_ROW} ops and the encoder emits ${paneWorst} for `

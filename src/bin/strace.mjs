@@ -274,6 +274,9 @@ export function run(env) {
   let records = [];
   /** `pairCalls`' per-record durations, aligned with `records` by index. */
   let tookAt = [];
+  /** `pairCalls`' per-record first arguments, aligned the same way. An EXIT carries its call's
+   *  `a0`, which its own record does not hold; everything else is `null`. */
+  let arg0At = [];
   /** The trace header of the last reading, as served. */
   let traceHead = Object.create(null);
   /** pid → `/proc` facts as they were AT SNAPSHOT TIME. */
@@ -506,7 +509,7 @@ export function run(env) {
    * `readAnatomy` stay here too -- the first writes this window's account fields. */
   const captureCtx = {
     env, std, account, selfPid: env.pid,
-    records, seenSeq, step, traceHead, tookAt, procs, paneCursor,
+    records, seenSeq, step, traceHead, tookAt, arg0At, procs, paneCursor,
   };
   const applyIntent = (intent) => {
     if (!intent) return;
@@ -522,10 +525,12 @@ export function run(env) {
     Object.assign(captureCtx, {
       mode, intoPid, filterPid, windowCap, naivePairing, selfPid: env.pid,
       scrollRow: Math.round(scroll / ROW_H),
-      records, seenSeq, step, traceHead, tookAt, procs, paneCursor,
+      records, seenSeq, step, traceHead, tookAt, arg0At, procs, paneCursor,
     });
     const { code, intent } = viewCapture(captureCtx, { first });
-    ({ records, seenSeq, step, traceHead, tookAt, procs, paneCursor } = captureCtx);
+    ({
+      records, seenSeq, step, traceHead, tookAt, arg0At, procs, paneCursor,
+    } = captureCtx);
     // BEFORE the next capture replaces `procs`: fold this sample's names into the memory, so a
     // process that exits between two samples keeps its name on every record it already issued.
     rememberProgs(progSeen, procs);
@@ -559,7 +564,7 @@ export function run(env) {
     learn, lessonAt, lessonScroll, lessons, made, maxRows,
     mode, noCensus, paneCursor, paused, pinnedSubject, procList,
     procs, progOf, px, records, scroll, seamHeld: seam.seamHeld, seamOffset: seam.seamOffset,
-    selfPid: env.pid, std, step, tableW, tookAt, viewH, visible,
+    selfPid: env.pid, std, step, tableW, tookAt, arg0At, viewH, visible,
   }));
 
   /* ── THE OPENING SNAPSHOT ──────────────────────────────────────────────────────────────────── */

@@ -3773,8 +3773,13 @@ measured at 39 calls — and the trace is read FIRST so the `/proc` walk that fo
 window it annotates.
 
 **Human readable is a clause and NOT a taste.** The version this replaced drew `SEQ PID NR NAME KIND
-R0 EXTRA T` — the record's layout rather than a reading of it. A row is now a sentence:
-`calls read(fd 7)` … `read returns 64` in 14.0 µs, `open returns EROFS`. An argument is named ONLY
+R0 EXTRA T` — the record's layout rather than a reading of it. A row is now the call itself, written
+as code: `read(fd 7)` … `return read(fd 7)` returning 64 in 14.0 µs, `return open` giving `EROFS`.
+A narrating verb — `calls read(fd 7)`, `read returns` — is budget spent telling a reader of a trace
+what a syscall is, so there is none; `return` is the one word, and it is what keeps the two rows of
+one call from reading alike where `--text` has no colour. The exit's argument comes off the PAIR
+(`pairCalls`' `arg0At`), an exit record carrying the return value where the argument would be. An
+argument is named ONLY
 where the ABI fixes its meaning, and `ARG0_IS` omits the rest rather than guessing — `open`'s first
 argument is a pointer into the shared buffer, so printing `open(99999)` would be a number with no
 referent dressed as an argument, which is the defect `top` refuses a CPU column for.

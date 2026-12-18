@@ -151,46 +151,49 @@ ring saturates on its first lap, and coverage and answered sit near one -- so
 three full bars carried one reading between them. The question a reader has is
 whether a figure MOVED, and a length cannot answer it.
 
-  ring       what the kernel's trace ring holds, of what it can hold, and how
-             many bytes that is. It saturates on the first lap and stays there,
-             so what moves after that is the `overwritten` figure beside it
+  trace ring buffer       what the kernel's trace ring holds, of what it can
+                          hold, and how many bytes that is. It saturates on the
+                          first lap and stays there, so what moves after that
+                          is the `overwritten` figure beside it
 
-  sampled    records this window folded into the table below, of everything the
-             kernel has written since boot, with that share as a percentage.
-             It is not clamped to 100%
+  trace coverage          records this window folded into the table below, of
+                          everything the kernel has written since boot, with
+                          that share as a percentage. It is not clamped to 100%
 
-  in a call  live processes parked in a syscall, of all live processes. Drawn in
-             the amber of a thing in flight, which is also the colour of
-             `PARKED right now` -- that pane names exactly these processes
+  processes in a syscall  live processes parked in a syscall, of all live
+                          processes. Drawn in the amber of a thing in flight,
+                          which is also the colour of `PARKED right now` --
+                          that pane names exactly these processes
 
-  answered   replies the kernel has sent, of calls those live processes made.
-             The shortfall is the calls still in flight
+  /proc reads answered    replies the kernel has sent, of calls those live
+                          processes made. The shortfall is the calls still in
+                          flight
 
 Each meter carries its own exceptions, in the same warm colour a failed call
 gets, and only when there is one. A line that permanently reads "0 dropped" is a
 line a reader stops reading.
 
-  on ring       overwritten      records the ring lost, because it filled and
-                                 lapped
-                ring undersized  the ring is too small for the rate it is being
-                                 written at
+  on trace ring buffer
+    overwritten      records the ring lost, because it filled and lapped
+    ring undersized  the ring is too small for the rate it is being written at
 
-  on sampled    missed           records the ring still had and this window
-                                 never asked for
-                enter(s) lost    exits with no enter, so their duration is
-                                 withheld
-                exit(s) lost     a second enter for one process, so the first
-                                 exit is gone
-                mismatched       an exit that does not match its process's
-                                 open enter
+  on trace coverage
+    missed           records the ring still had and this window never asked for
+    enter(s) lost    exits with no enter, so their duration is withheld
+    exit(s) lost     a second enter for one process, so the first exit is gone
+    mismatched       an exit that does not match its process's open enter
 
-  on answered   errors           calls those live processes made that came back
-                                 an errno. The one entry here that is not an
-                                 incompleteness: it is the system reporting, not
-                                 the instrument
-                unreadable       processes whose /proc entry could not be read
-                                 at all, so every figure on that meter is short
-                                 by an unknown amount
+  on processes in a syscall
+    unreadable       processes whose /proc entry could not be read at all. It
+                     shortens this meter's numerator AND its denominator, so
+                     the bar is drawn over both
+
+  on /proc reads answered
+    errors           calls those live processes made that came back an errno.
+                     The one entry here that is not an incompleteness: it is the
+                     system reporting, not the instrument
+    unreadable       processes whose /proc entry could not be read at all, so
+                     every figure on that meter is short by an unknown amount
 
 An exception is drawn on the meter it belongs to, and which meter that is
 carries the diagnosis. `overwritten` belongs to the ring and `missed` to the
