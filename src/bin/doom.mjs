@@ -821,6 +821,15 @@ export function renderFrame(r, view) {
     // plane whose columns in this range are free. Counted rather than asserted because a
     // clobber is SILENT -- the frame stays plausible and a region of it simply vanishes.
     planeSpanClobbers: 0,
+    /* Plane pixels painted where something was ALREADY painted. Zero by construction, because a
+     * seg hands its plane only the rows its own clip left open and then closes the clip over what
+     * it drew -- so the plane pass, which runs after every wall, can only reach bare frame.
+     *
+     * Counted because this one is silent the way a clobber is, and WORSE: the frame stays full, so
+     * `unwrittenPixels` reads 0 in both worlds. A stale clip left 35,992 of 55,096 plane pixels
+     * landing on painted ones over eight headings at E1M1's start -- the farthest sector's ceiling
+     * over the nearest walls -- with every existing reading here green (463). */
+    planeOverwrites: 0,
     sprites: 0, spritePixels: 0,
     /* The masked middle textures, counted by WHEN each was drawn: `maskedEarly` is a grate a
      * sprite in front of it rendered first, `maskedLate` is `R_DrawMasked`'s tail. Their sum is
@@ -1071,6 +1080,26 @@ export function renderFrame(r, view) {
         ? checkPlane(planeFor(frontSec.ceil, frontSec.ceilPic, frontSec.light), a, b) : null;
       const floorPlane = frontSec.floor < view.z
         ? checkPlane(planeFor(frontSec.floor, frontSec.floorPic, frontSec.light), a, b) : null;
+      /**
+       * `markceiling` and `markfloor` (`R_StoreWallRange`, `r_segs.c:586-609`): does this seg
+       * REVEAL the plane, or merely stand in front of it?
+       *
+       * A two-sided line between two sectors whose floors agree in height, flat AND light reveals
+       * no floor -- the same surface runs under both sides -- so vanilla marks none and leaves the
+       * column open for the sector behind to mark. Having the plane is not the same question, and
+       * answering only that cost 21 pixels on E2M2: the mark closes the clip over the row the
+       * front floor sits on, and with nothing revealed there is no span to paint it (463).
+       *
+       * A one-sided line and a shut door mark both, which is what `solidWall` carries here.
+       * `effCeil` and not `frontSec.ceil`, so the sky hack's moved ceiling is compared against the
+       * back ceiling it was moved TO -- otherwise sky over sky reads as a revealed ceiling.
+       */
+      const markCeil = ceilPlane !== null && (solidWall
+        || backSec.ceil !== effCeil || backSec.ceilPic !== frontSec.ceilPic
+        || backSec.light !== frontSec.light);
+      const markFloor = floorPlane !== null && (solidWall
+        || backSec.floor !== frontSec.floor || backSec.floorPic !== frontSec.floorPic
+        || backSec.light !== frontSec.light);
       // A drawseg: the columns this seg occupied, the depth at each end, and the OPENING it left.
       // Sprites are drawn after every wall, so this is the only record of what is in front of what
       // -- without it a monster behind a wall is drawn over it, which is what a renderer with no
@@ -1116,22 +1145,42 @@ export function renderFrame(r, view) {
         const u = ((wallU0 * invA) + ((wallU1 * invB) - (wallU0 * invA)) * t) * z;
         const scale = FOCAL / z;
 
-        const cTop = Math.round(HALF_H - (effCeil - view.z) * scale);
-        const cBot = Math.round(HALF_H - (frontSec.floor - view.z) * scale);
+        /**
+         * **The top of a region ceils and its bottom floors, and that is what makes the
+         * spans tile the column.**
+         *
+         * `R_RenderSegLoop` takes `yl = (topfrac + HEIGHTUNIT - 1) >> HEIGHTBITS` -- a ceil -- and
+         * `yh = bottomfrac >> HEIGHTBITS` -- a floor (`r_segs.c:615-630`). The ceiling plane then
+         * gets `[ceilingclip + 1, yl - 1]`, the wall `[yl, yh]` and the floor plane
+         * `[yh + 1, floorclip - 1]`: three ranges that meet exactly, with no row owned twice and
+         * none owned by nobody.
+         *
+         * Rounding BOTH ends leaves rows nobody owns -- measured, and only that: the spans are
+         * derived from `cTop - 1` and `cBot + 1`, so no rounding can put one on top of the wall.
+         * E2M2's start loses 3 pixels to it at eight headings, on a zero-height sky boundary where
+         * a region's two ends round to one row, and the sliver is black because the frame is
+         * cleared each time (463). `--control round-both-ends` is that world.
+         */
+        const cTop = Math.ceil(HALF_H - (effCeil - view.z) * scale);
+        const cBot = Math.floor(HALF_H - (frontSec.floor - view.z) * scale);
         let yTop = Math.max(cTop, r.ceilClip[x] + 1);
         let yBot = Math.min(cBot, r.floorClip[x] - 1);
         const row = wallLightRow(frontSec.light, z);
 
         // Ceiling and floor spans this column reveals, handed to their planes.
-        if (ceilPlane) {
+        if (markCeil) {
           const t0 = r.ceilClip[x] + 1, t1 = Math.min(cTop - 1, r.floorClip[x] - 1);
           if (t1 >= t0) {
             if (ceilPlane.top[x] !== -1) stats.planeSpanClobbers += 1;
             ceilPlane.top[x] = t0; ceilPlane.bottom[x] = t1;
           }
         }
-        if (floorPlane) {
-          const b0 = Math.max(cBot, r.ceilClip[x] + 1), b1 = r.floorClip[x] - 1;
+        if (markFloor) {
+          /* `cBot + 1` and not `cBot`: `R_RenderSegLoop` marks the floor from `yh + 1`, and `yh`
+           * is the wall's own last row. Starting at `cBot` hands the flat the row the wall drew,
+           * and the plane pass runs after every wall -- a one-pixel band of floor along the foot
+           * of every wall in the frame (463). */
+          const b0 = Math.max(cBot + 1, r.ceilClip[x] + 1), b1 = r.floorClip[x] - 1;
           if (b1 >= b0) {
             if (floorPlane.top[x] !== -1) stats.planeSpanClobbers += 1;
             floorPlane.top[x] = b0; floorPlane.bottom[x] = b1;
@@ -1153,18 +1202,45 @@ export function renderFrame(r, view) {
           r.floorClip[x] = -1;
           stats.columns += 1;
         } else {
-          // A window: an upper step, a lower step, and the gap left open for what is behind.
-          const bTopY = Math.round(HALF_H - (backSec.ceil - view.z) * scale);
-          const bBotY = Math.round(HALF_H - (backSec.floor - view.z) * scale);
+          /* A window: an upper step, a lower step, and the gap left open for what is behind.
+           *
+           * `bTopY` is the upper's LAST row and `bBotY` the lower's FIRST, which is why one floors
+           * and the other ceils -- `mid = pixhigh >> HEIGHTBITS` against
+           * `mid = (pixlow + HEIGHTUNIT - 1) >> HEIGHTBITS` (`r_segs.c:648-676`). The opening
+           * between them is `[bTopY + 1, bBotY - 1]`, and the two steps and that opening tile the
+           * column for the same reason `cTop`/`cBot` do. */
+          const bTopY = Math.floor(HALF_H - (backSec.ceil - view.z) * scale);
+          const bBotY = Math.ceil(HALF_H - (backSec.floor - view.z) * scale);
+          /**
+           * **A seg that marked a plane closes the column down to the wall it revealed**, whether
+           * or not it drew a step there.
+           *
+           * `R_RenderSegLoop`'s two-sided arm ends `else if (markceiling) ceilingclip[rw_x] =
+           * yl - 1;` and `else if (markfloor) floorclip[rw_x] = yh + 1;` (`r_segs.c:684-712`), and
+           * those two `else`s are the whole of it. `ceilPlane` and `floorPlane` ARE `markceiling`
+           * and `markfloor` -- each is null exactly when the plane does not exist -- so the test
+           * is their presence and never the back sector's heights.
+           *
+           * Advancing the clip only when the BACK ceiling or floor happened to land inside the
+           * opening, which is what this did, is false in exactly the case the `else` is for. The
+           * column kept a stale clip, every following seg marked a span from the same stale row,
+           * and the plane pass -- which runs after every wall -- painted those spans over the
+           * walls. The last plane created wins a column, so the FARTHEST sector's ceiling covered
+           * the nearest walls: a water flat hanging in a doorway, and a room's whole ceiling drawn
+           * over the shelves in front of it (463).
+           *
+           * `yTop - 1` and `yBot + 1` are vanilla's `yl - 1`/`yh + 1`: the clipped wall top and
+           * bottom, so the clip lands on the row the wall itself did not take.
+           */
           if (backSec.ceil < effCeil) {
-            const y0 = yTop, y1 = Math.min(bTopY - 1, yBot);
+            const y0 = yTop, y1 = Math.min(bTopY, yBot);
             const vStep = 1 / scale;
             const pegTop = (line.flags & ML_DONTPEGTOP) ? frontSec.ceil : backSec.ceil;
             drawColumn(x, y0, y1, upTex, Math.floor(u),
               (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
-            if (y1 >= y0) r.ceilClip[x] = Math.max(r.ceilClip[x], y1);
-          } else if (bTopY - 1 >= yTop) {
-            r.ceilClip[x] = Math.max(r.ceilClip[x], bTopY - 1);
+            r.ceilClip[x] = Math.max(r.ceilClip[x], y1 >= y0 ? y1 : yTop - 1);
+          } else if (markCeil) {
+            r.ceilClip[x] = Math.max(r.ceilClip[x], yTop - 1);
           }
           if (backSec.floor > frontSec.floor) {
             const y0 = Math.max(bBotY, yTop), y1 = yBot;
@@ -1172,14 +1248,14 @@ export function renderFrame(r, view) {
             const pegTop = (line.flags & ML_DONTPEGBOTTOM) ? frontSec.ceil : backSec.floor;
             drawColumn(x, y0, y1, lowTex, Math.floor(u),
               (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
-            if (y1 >= y0) r.floorClip[x] = Math.min(r.floorClip[x], y0);
-          } else if (bBotY <= yBot) {
-            r.floorClip[x] = Math.min(r.floorClip[x], bBotY);
+            r.floorClip[x] = Math.min(r.floorClip[x], y1 >= y0 ? y0 : yBot + 1);
+          } else if (markFloor) {
+            r.floorClip[x] = Math.min(r.floorClip[x], yBot + 1);
           }
           if (ds.mTex) {
             const k = x - a;
             ds.mu[k] = Math.floor(u);
-            ds.mTop[k] = Math.max(yTop, bTopY);
+            ds.mTop[k] = Math.max(yTop, bTopY + 1);
             ds.mBot[k] = Math.min(yBot, bBotY - 1);
             ds.mScale[k] = scale;
             ds.mRow[k] = row;
@@ -1498,6 +1574,7 @@ export function renderFrame(r, view) {
             const u = Math.floor(ang * skyTex.w * 4) % skyTex.w;
             const uu = ((u % skyTex.w) + skyTex.w) % skyTex.w;
             const v = Math.min(skyTex.h - 1, Math.max(0, y));
+            if (r.coverage[y * W + x]) stats.planeOverwrites += 1;
             r.frame[y * W + x] = skyTex.pixels[uu * skyTex.h + v];
             r.coverage[y * W + x] = 1;
           }
@@ -1513,6 +1590,9 @@ export function renderFrame(r, view) {
         const fx = ((Math.floor(wx) % FLAT_SIDE) + FLAT_SIDE) % FLAT_SIDE;
         const fy = ((Math.floor(wy) % FLAT_SIDE) + FLAT_SIDE) % FLAT_SIDE;
         const row = planeLightRow(p.light, z);
+        // Counted at the WRITE and never at the top of the loop: a row this pass skips -- the
+        // horizon, or a plane behind the eye -- paints nothing and so overwrites nothing.
+        if (r.coverage[y * W + x]) stats.planeOverwrites += 1;
         r.frame[y * W + x] = r.cmap.table[row * PAL_COLORS + flat[fy * FLAT_SIDE + fx]];
         r.coverage[y * W + x] = 1;
         stats.planePixels += 1;
