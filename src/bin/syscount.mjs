@@ -81,7 +81,7 @@ import {
   NAME, POLL_MS, ROWS_WANTED, ROW_H,
   SAMPLE_MS, SORTS, SYSCOUNT_METRICS, TRACE_PATH,
   applyVerb, makeCounter, maxScrollFor, nextAvailableSort, parseTrace,
-  pressVerb, releaseVerb, verbOf,
+  glossColAt, pressVerb, releaseVerb, verbOf,
   render, statusOf, sample as viewSample,
   bindPalette,
 } from "/src/views/syscount.mjs";
@@ -197,6 +197,9 @@ export function run(env) {
    *  sample; `cursorCall` in the account is the NAME it landed on, which is what a driver asserts
    *  on. */
   let cursor = 0;
+  /** Which column head the pointer is resting on, or -1. The gloss box is drawn from it and
+   *  nothing else, so clearing it is how the box goes away. */
+  let glossCol = -1;
   /** The last reading's `/proc` rows and the trace head, held so a repaint needs no syscall. */
   let procRows = [];
   let traceHead = Object.create(null);
@@ -335,7 +338,7 @@ export function run(env) {
     account, counter, cursor, excludeSelf, fmt, gridW,
     made, maxRows, mib, noCensus, procRows, px,
     scroll, seamHeld: seam.seamHeld, seamOffset: seam.seamOffset,
-    selfPid: env.pid, sortAt, table, viewH,
+    selfPid: env.pid, sortAt, table, viewH, glossCol,
   }));
 
   paint();
@@ -492,7 +495,14 @@ export function run(env) {
          * (`WPTR_LEAVE` in src/abi.mjs). It is tested first because `mods` is exactly that bit and
          * matches neither of the shapes below — a masked test lets a following hover swallow the
          * leave (constraint 304). */
-        if (ev.mods & WPTR_LEAVE) { account.leaves += 1; continue; }
+        if (ev.mods & WPTR_LEAVE) {
+          account.leaves += 1;
+          // The gloss goes with the pointer. A box left behind by a pointer that has gone
+          // is a box explaining a head nobody is on, and this record carries NO position,
+          // so it cannot be resolved by hit-testing it (constraint 304).
+          if (glossCol >= 0) { glossCol = -1; paint(); }
+          continue;
+        }
         /* A press OR a drag sample. `WPTR_DOWN` is set on the down record only and a move with
          * the button still held carries `event.buttons` in `ev.c` (`pointerAt` in src/abi.mjs), so
          * the bit alone drops every motion sample -- which is a seam that cannot be dragged. The
@@ -500,7 +510,18 @@ export function run(env) {
         if (!(ev.mods & WPTR_DOWN) && !(ev.c | 0)) {
           account.hovers += 1;
           const up = releaseVerb(seam);
-          if (up && applyVerb(seam, up).changed) paint();
+          let moved = Boolean(up && applyVerb(seam, up).changed);
+          /* The header gloss. A buttonless move is the only record that can say a pointer is
+           * RESTING on a head, and this branch already receives every one of them -- so the
+           * hover costs no new event, no new syscall and no second route from the page. The
+           * view does the hit test (`glossColAt`); this holds the answer and repaints only when
+           * it CHANGED, because a pointer sitting still delivers a sample per animation frame
+           * and a repaint per sample is a draw storm over a window nothing moved in. */
+          const was = glossCol;
+          const at0 = std.cssPointAt(ev, S);
+          glossCol = glossColAt(at0.x, at0.y, table, gridW, fmt);
+          if (glossCol !== was) moved = true;
+          if (moved) paint();
           continue;
         }
         /* CSS pixels, and `pressVerb` has no other unit. A `WEV_POINTER` carries surface px

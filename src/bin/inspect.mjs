@@ -354,6 +354,8 @@ export function run(env) {
   xr.lessons = STRACE.readLessons(env);
   xr.records = [];
   xr.procs = new Map();
+  /** pid -> the program name, kept across snapshots, so an exited process's rows keep theirs. */
+  xr.progSeen = new Map();
   xr.step = 0;
   xr.tookAt = new Map();
   xr.seenSeq = -1;
@@ -525,6 +527,9 @@ export function run(env) {
     xr.traceHead = ctx.traceHead;
     xr.tookAt = ctx.tookAt;
     xr.procs = ctx.procs;
+  // The names, before the next capture replaces the snapshot they came from. See
+  // `rememberProgs` in `src/views/strace.mjs`: the record history outlives `procs`.
+  STRACE.rememberProgs(xr.progSeen, xr.procs);
     xr.paneCursor = ctx.paneCursor;
     if (code < 0) return code;
     /* The intent is applied here, which is the whole point of its being a value: this window's
@@ -637,10 +642,7 @@ export function run(env) {
       lessonScroll: xr.lessonScroll, lessons: xr.lessons, mode: xr.mode, noCensus: false,
       paneCursor: xr.paneCursor, paused: xr.paused, pinnedSubject: xr.pinnedSubject,
       procList: () => STRACE.procListAt(xr.records, xr.step),
-      procs: xr.procs, progOf: (pid) => {
-        const row = xr.procs.get(pid);
-        return row ? row.prog : "?";
-      },
+      procs: xr.procs, progOf: (pid) => STRACE.progOfIn(xr.progSeen, xr.procs, pid),
       records: xr.records, selfPid: env.pid, step: xr.step,
       tableW: tab.tableW, tookAt: xr.tookAt,
       visible: () => STRACE.visibleIn(xr.records, xr),

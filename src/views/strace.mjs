@@ -869,6 +869,10 @@ export function pairCalls(rows, { naive = false } = {}) {
   const tookAt = new Array(rows.length).fill(null);
   let orphanExits = 0;
   let orphansDated = 0;
+  /** Exits whose stamp did not advance on their enter's, so the pair is not a duration. Counted
+   *  apart from `orphanExits`: that is a record the window never saw, this is a record it saw and
+   *  could not price. */
+  let unstamped = 0;
   let inflight = 0;
 
   rows.forEach((r, i) => {
@@ -889,10 +893,62 @@ export function pairCalls(rows, { naive = false } = {}) {
     }
     open.delete(key);
     inflight -= 1;
-    tookAt[i] = (r.t - had.t) * 1000;
+    /* The pair is only a duration where the exit's stamp advanced, which is
+       `src/views/syscount.mjs`' own test at the same join, and the guard this function shipped
+       without. `reply` used to write
+       the call's ENTRY time into its exit record, so this differenced a value against itself and
+       every cell read `0.0 us` -- the exact figure `naive` above exists to demonstrate, so the
+       honest branch and its own negative control had identical output and no clause could tell them
+       apart. The kernel now stamps its exits (`src/kernel/kernel.mjs`' `reply`); the guard stays,
+       because what it reports in that world is "not measured" and not a plausible zero. */
+    if (r.t > had.t) tookAt[i] = (r.t - had.t) * 1000;
+    else unstamped += 1;
   });
 
-  return { tookAt, orphanExits, orphansDated, inflight: Math.max(0, inflight) };
+  return {
+    tookAt, orphanExits, orphansDated, unstamped, inflight: Math.max(0, inflight),
+  };
+}
+
+/** What a pid with no name reads. One spelling, so the table and the pane agree. Declared ABOVE its
+ *  readers: a `const` below the function that names it is only safe while nothing calls that
+ *  function at module scope, which is a property of the callers and not of this file (301). */
+export const UNKNOWN_PROG = "?";
+
+/**
+ * **The program behind a pid, after the process is gone.**
+ *
+ * The history outlives the snapshot. `records` only ever grows -- the program keeps what it has
+ * seen and appends what is new, bounded by `HISTORY_MAX` -- while `procs` is a fresh reading of
+ * `/proc` per sample. So a name resolved at DRAW time is resolved against a snapshot that no
+ * longer has a row for any process that has since exited, and every record belonging to one reads
+ * `?`. The longer a window stays open the larger that share, which is what a reader sees as an
+ * empty column.
+ *
+ * Resolving at CAPTURE fixes it for one reason: when a record is first folded, the process that
+ * issued it is usually still alive, so its name is in that sample's `procs`. The cost is one Map
+ * entry per pid ever seen, against a history already bounded.
+ *
+ * One definition for two programs. `src/bin/strace.mjs` and `src/bin/inspect.mjs` each had their
+ * own three-line `progOf` closing over their own `procs`, which is the shape a fix lands in one of.
+ *
+ * A pid that was ALREADY gone when its first record arrived still answers `?`, and should: that is
+ * an honest unknown rather than a guess, and it is rare.
+ */
+export function rememberProgs(seen, procs) {
+  if (!procs) return seen;
+  for (const [pid, row] of procs) {
+    if (row && typeof row.prog === "string" && row.prog) seen.set(pid, row.prog);
+  }
+  return seen;
+}
+
+/** The name, live snapshot first and the remembered one behind it. `UNKNOWN_PROG` and not an empty
+ *  string: a blank cell is indistinguishable from a column that drew nothing. */
+export function progOfIn(seen, procs, pid) {
+  const row = procs && procs.get(pid);
+  if (row && row.prog) return row.prog;
+  return seen.get(pid) || UNKNOWN_PROG;
 }
 
 /**

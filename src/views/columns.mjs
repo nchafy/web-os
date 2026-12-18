@@ -598,6 +598,34 @@ export const colOfX = (columns, right, size, xCss, left = 0) => {
 };
 
 /**
+ * Which column a point is inside, which is NOT `colOfX` and MUST NOT be merged with it.
+ *
+ * `colOfX` matches an ANCHOR within half a pixel: it answers "is this x a column's left edge",
+ * which is what a drag and a seam lookup ask. A hover asks "which column is this x in", and over
+ * the whole table every x but six has no anchor within 0.5 px -- so `colOfX` answers `null` for
+ * essentially every point a pointer can occupy. This is `cellAtPoint` against `itemAtPoint` again
+ * (constraint 320): one of them owes an answer for a region and the other for a position, and
+ * collapsing them breaks whichever one did not win.
+ *
+ * The region is the column's own box INCLUDING its right-hand gap, so no x between two columns is
+ * unclaimed -- a reader moving along the head band gets a continuous answer rather than one that
+ * blinks out over the paper. The last column runs to `right`.
+ *
+ * Returns the INDEX, because a caller that wants the box already has the frame and a caller that
+ * wants the row has `columns`. Returns -1 outside the table.
+ */
+export const colAtX = (columns, frame, right, size, xCss, left = 0) => {
+  if (!columns.length || xCss < left || xCss > right) return -1;
+  const box = colFrame(columns, frame, right, size, left);
+  for (let i = 0; i < box.length; i += 1) {
+    const from = i === 0 ? left : box[i].at - box[i].pad;
+    const to = i === box.length - 1 ? right : box[i + 1].at - box[i + 1].pad;
+    if (xCss >= from && xCss < to) return i;
+  }
+  return box.length - 1;
+};
+
+/**
  * The cell text a column may draw, clipped to its budget. The one place a column's cell is
  * bounded, so a view cannot clip to a width it did not draw at.
  *

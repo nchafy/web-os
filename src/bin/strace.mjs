@@ -78,7 +78,7 @@ import {
   PLAIN_BAND_H, POLL_MS, ROWS_WANTED, ROW_H,
   STEPS_TOP, TABLE_W, TEXT_PX, TRACE_PATH,
   STRACE_METRICS, applyVerb, maxScrollFor, monoFit, pairCalls,
-  pressVerb, procListAt, verbOf,
+  pressVerb, procListAt, progOfIn, rememberProgs, verbOf,
   parseKeyed, parseTrace, readLessons, render,
   readAnatomy as viewReadAnatomy,
   capture as viewCapture,
@@ -278,6 +278,9 @@ export function run(env) {
   let traceHead = Object.create(null);
   /** pid → `/proc` facts as they were AT SNAPSHOT TIME. */
   let procs = new Map();
+  /** pid → the program name, kept across snapshots. `procs` is replaced per sample and the
+   *  record history is not, so this is what stops an exited process's rows reading `?`. */
+  const progSeen = new Map();
   /** The highest `seq` any snapshot has seen, which is what makes `missed` computable. */
   let seenSeq = -1;
 
@@ -523,6 +526,9 @@ export function run(env) {
     });
     const { code, intent } = viewCapture(captureCtx, { first });
     ({ records, seenSeq, step, traceHead, tookAt, procs, paneCursor } = captureCtx);
+    // BEFORE the next capture replaces `procs`: fold this sample's names into the memory, so a
+    // process that exits between two samples keeps its name on every record it already issued.
+    rememberProgs(progSeen, procs);
     if (code < 0) return code;
     applyIntent(intent);
     publish();
@@ -530,11 +536,10 @@ export function run(env) {
     return 0;
   };
 
-  /** A process's program name as the snapshot has it. */
-  const progOf = (pid) => {
-    const row = procs.get(pid);
-    return row ? row.prog : "?";
-  };
+  /** A process's program name: this snapshot's, or the last snapshot that had one. The history
+   *  outlives `procs`, so a name resolved against the live snapshot alone reads `?` for every
+   *  record whose process has exited -- `rememberProgs` in `src/views/strace.mjs` carries why. */
+  const progOf = (pid) => progOfIn(progSeen, procs, pid);
 
   /** The process list the pane draws and `enter` indexes — ONE definition, so the mark and the pid
    *  a drill-down takes cannot come apart. */

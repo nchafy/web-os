@@ -220,12 +220,19 @@ let noteCount = 0;
  * the Atomics.store to SEQ is the RELEASE that makes them visible to the process's acquiring read
  * after its wake. Without it a process can observe the new SEQ and the previous call's r0. */
 function reply(p, r0, r1 = 0, st = ST_RETURN, rlen = 0) {
-  // THE EXIT RECORD, written here because `reply` is the one place a call concludes. IT CARRIES ITS
-  // CALL'S ENTRY TIME, not the exit's: the dispatcher already holds `tIn`, and a clock read here
-  // would cost more than the record. CONSEQUENCE: SYSCALL DURATION IS NOT IN THE TRACE; order is,
-  // from the monotonic `seq`.
+  // The exit record, written here because `reply` is the one place a call concludes, and it carries
+  // the exit's own time. The read costs 31.9 ns marginal against a 14 us syscall -- 0.23%, the same
+  // order as the two records themselves at 0.28% (constraint 72), which that constraint calls cheap
+  // enough to be always on. It is what makes a syscall's DURATION readable: `exit.t - enter.t`.
+  //
+  // It cannot come from the dispatcher's second read. `onSyscall` reads the clock again after the
+  // handler returns, but for a PENDING call that read happens while the process is still parked and
+  // `reply` fires from a promise long afterwards -- so reusing it would date every blocking call
+  // from its dispatch and report the one class of call a latency view exists for as instantaneous.
+  // The dispatcher's `spent` is kernel SERVICE time and this is WALL duration; they are two
+  // quantities and the parked case is where they diverge.
   if (trace && p.inflight) {
-    trace.put(TR_EXIT, p.pid, p.inflight.nr, p.inflight.callid, r0 | 0, rlen | 0, p.inflight.t);
+    trace.put(TR_EXIT, p.pid, p.inflight.nr, p.inflight.callid, r0 | 0, rlen | 0, now());
   }
   const ctl = p.ctl;
   ctl[R0] = r0 | 0;

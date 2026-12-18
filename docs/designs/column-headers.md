@@ -1066,3 +1066,158 @@ cheaper than they look because §10.2 and §10.3 delete five columns between the
 **§10.2's deletion is what makes the rest affordable** and should land first: four columns out of
 the kernel-activity grid is most of a row of op budget, and the longer heads are what the budget was
 tight for.
+
+## 13. The third round: what was built, and what `FOUND` should be
+
+### 13.1 Latency, by instruction
+
+The owner asked for latency and for time per call, which `src/kernel/kernel.mjs:224` had refused on
+a priced argument. The price was re-measured and the argument does not reach the decision.
+
+| What | ns | Against a 14 µs syscall |
+| --- | --- | --- |
+| `TraceRing.put`, stamp passed in | 2.96 net of loop | 0.02% |
+| one `performance.now()` | 31.9, marginal onto a `put` | **0.23%** |
+| the two records a syscall already writes | 38.8 (constraint 72) | 0.28% |
+
+The rig reproduces constraint 72's own `put` figure — 8.93 ns gross against its 9.0 — so it agrees
+with the measurement it is arguing against. **The comparison in that comment is against the record
+and the decision is about the call.** A clock read really does cost 11× the record it stamps, and
+0.23% of the call it prices, where the tracing that is already unconditional costs 0.28%.
+
+**And constraint 72 describes a design this tree does not implement.** It states:
+
+> The dispatcher already reads `performance.now()` twice per syscall for its own service
+> accounting, so entry and exit hand those two values to the ring and the trace adds **no clock
+> read at all**.
+
+The second read exists — `kernel.mjs:451` — and the exit record never received it. So the trace
+paid for two reads and spent one.
+
+**The dispatcher's second read cannot be reused, and this is the load-bearing half.** For a
+synchronous call it lands one line after `reply`, so reusing it would be free. For a PENDING call
+`reply` fires from a promise long afterwards, while `:451` already ran at dispatch — so a reused
+value dates every blocking call from the moment it was dispatched and reports it as instantaneous.
+Blocking calls are what a latency view exists for. `spent` is kernel **service** time and the new
+stamp is **wall** duration; they are two quantities and the parked case is where they diverge, which
+is why both reads now exist and neither is the other.
+
+So §10.2's recommendation to delete the four latency columns is **withdrawn**. They draw, they carry
+figures, and `us/CALL` is the cell the ask names.
+
+### 13.2 What `(2)` should be: the guard, not the column
+
+§10.3 recommended deleting the trace's `us`. With the kernel stamping its exits that column now
+works, so the question becomes what to do about the defect's shape rather than the column.
+
+**The root cause is fixed in the kernel and the guard is added anyway**, at
+`src/views/strace.mjs`' `pairCalls`. `src/views/syscount.mjs:1546` already had it — `if (r.t >
+had.t)` — and `pairCalls` did not, which is why one view withheld the figure and the other drew
+`0.0`. A guard that is only correct because the producer is correct is a guard that will be wrong
+once.
+
+What it buys, measured over the same 20 calls:
+
+> world            : exit carries the ENTER's time
+> strace  us cells : 0 paired     (was: 20 paired, every one `0.0`)
+> syscount timed   : 0  untimed 20
+
+Both views now report *not measured* in that world rather than one of them inventing a zero. The
+count is `unstamped`, kept apart from `orphanExits`: one is a record the window never saw, the other
+a record it saw and could not price.
+
+### 13.3 `FOUND`: the discrepancy is worth drawing, the raw count is not
+
+**Does anywhere else provide it?** Yes, and only inside a checker. `e2fsck` compares an inode's
+link count against the directory entries it found during its own walk and reports the mismatch —
+that is its pass 4, and the reading `FOUND` is a live version of
+([e2fsck(8)](https://man7.org/linux/man-pages/man8/e2fsck.8.html)). `debugfs(8)` itself has
+`ncheck`, which maps inodes to the names that reach them
+([debugfs(8)](https://man7.org/linux/man-pages/man8/debugfs.8.html)), and `find -samefile`
+enumerates the same set from userland
+([find(1)](https://man7.org/linux/man-pages/man1/find.1.html)). What **no** browser prints is a
+per-row count of names its own walk happened to see.
+
+That is exactly why it reads as confusing: it is a property of **the walk** sitting in a row of
+properties of **the inode**, and nothing in the column says so. `LINKS` is a fact about the
+filesystem; `FOUND` is a fact about this program's traversal, and they are side by side in the same
+visual grammar.
+
+**Recommended.** Keep the information, drop the column.
+
+- The **discrepancy** is the reading, and it is already drawn: a `FOUND` below what should reach the
+  inode gets a `<`, and that mark is the claim (`src/views/debugfs.mjs:1223`). Keep the mark, move
+  it onto `LINKS` as a flag on the row, where the fact it qualifies lives.
+- The **count** goes in the header gloss and in `NAMES`, which already lists the names the walk
+  found — so the number is recoverable by looking at the column that holds the things being counted.
+- `underLinkedIn` stays as the account (`:1192`), because a view that draws a per-row mark owes a
+  total.
+
+This keeps the one thing `FOUND` was for — *a name lives outside this walk* — and removes the column
+that made a traversal statistic look like a filesystem statistic.
+
+### 13.4 The glosses are hover boxes, by instruction
+
+§4's recommendation was a fields screen (option D), with hover rejected as option C. The owner chose
+hover, so D is withdrawn and C is built — in a form C did not propose.
+
+**C was rejected as a status-line gloss and that rejection stands.** What is built is a box that
+opens under the head, which is a different mechanism: a status line explains a head somewhere else
+on the screen, and a box explains it where the reader is pointing.
+
+**It needs no kernel at all, and that is the whole design.** A process MUST NOT draw its own popup
+— `.window-body` is `overflow: hidden`, so anything painted outside the client rectangle is cut
+(constraint 308), which is why `win_menu` exists. **A column header sits at the top of the window
+and this box opens downward over the table**, so it never reaches the edge it would be cut at. The
+consequences:
+
+- no `win_create`, no `WMODE_PASSIVE` window, no window fd, no surface budget;
+- **no new syscall and no ABI change** — which is the test `CLAUDE.md` sets for input work;
+- no second route from a hover into the kernel. The buttonless pointer record the views already
+  receive for seam stickiness is the whole input.
+
+`WMODE_PASSIVE` is documented in `src/abi.mjs:691` as *"a tooltip or a status bubble"*, so the ABI
+anticipated this and it is deliberately not used: a passive window is the right answer for a bubble
+that must leave its owner's rectangle, and this one does not.
+
+**The ops are reserved and not spent.** `GLOSS_OPS` is 14, derived in `src/views/glosses.mjs` from
+its own worst case through the renderer's `textOpCount`, and charged into `FIXED_CHROME_OPS`
+unconditionally. A box paid for out of slack is a window that draws **nothing** at the moment a
+reader points at a head (constraint 293) — on a full table at a mid-row scroll offset, which is the
+`PANE_OPS_PER_ROW` incident's exact shape.
+
+**The hit test is `colAtX` and it is a new function beside `colOfX`, not a reuse of it.** `colOfX`
+matches a column's left edge within half a pixel, which is what a drag asks; over the head band
+every x but eight has no anchor within 0.5 px, so it answers `null` for essentially every point a
+pointer can occupy. This is constraint 320 again — a quantizer and a hit test must not be merged.
+
+Measured over the real view at the real width:
+
+> drawn columns : CALL CALLS FAIL FAIL% LAT/ms us/CALL MAX/us TIMED
+> every one has a says: true
+> head band     : 8 of 8 columns reachable, 871 of 886 px answered
+> over the rows : all -1 (no box)
+> ops, hovering : 110 against 105, delta 5, ceiling 14
+
+**The two y values are the negative control and nothing is patched**: the same call answers a column
+on the head band and `-1` one pixel below the rule, so a band that was not bounded would be visible
+as a box over the rows. The 15 px of the 886 that answer nothing are the table's own padding at each
+edge.
+
+### 13.5 What is wired and what is not
+
+| Piece | State |
+| --- | --- |
+| the kernel stamps its exits | done, `src/kernel/kernel.mjs` |
+| `pairCalls` withholds an unadvanced stamp | done, `src/views/strace.mjs` |
+| the program name survives a reap | done, one definition, both programs |
+| `colAtX` | done, `src/views/columns.mjs` |
+| `src/views/glosses.mjs` | done, with its own `selfTest` |
+| kernel activity: `says` on all 8, hover wired end to end | done |
+| the other three views' `says` and wiring | **not done** — 43 of 51 cells |
+| `src/doc/debugfs.txt` and `inspect.txt` columns sections | **not done** |
+| a registered check | **not done** — `bench/` probe and `scripts/check.py` row owed |
+| a browser run | **not done** — two other worktrees held Chrome |
+
+The remaining views are wiring against a module that is built and measured, not new design. The
+`says` text for all 51 is already written, in §4.5.

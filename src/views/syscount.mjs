@@ -34,8 +34,12 @@ import {
   seamPressVerb,
 } from "/src/views/seams.mjs";
 import {
-  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colInk, colMinWidth, colOfX, colSeams,
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colAtX, colCell, colFrame, colInk, colMinWidth,
+  colOfX, colSeams,
 } from "/src/views/columns.mjs";
+import {
+  GLOSS_OPS, glossAt, glossBox, glossLines, glossOps,
+} from "/src/views/glosses.mjs";
 
 export const NAME = "syscount";
 
@@ -736,31 +740,47 @@ const METER_OPS = METERS.length * (1 + SPARK_COLS + textOpCount(METER_LABEL_MAX)
  * call from a call whose enters were all lost. It is constraint 353's third loss made into a cell.
  */
 const COLUMNS = [
-  { head: "CALL", max: 16, of: (r) => r.name },
-  { head: "CALLS", max: 6, of: (r) => fmtCount(r.calls) },
-  { head: "FAIL", max: 6, of: (r) => fmtCount(r.fails) },
-  { head: "FAIL%", max: 5, of: (r) => fmtPct(r.fails, r.calls) },
+  {
+    head: "CALL", max: 16, of: (r) => r.name,
+    says: "the syscall, by name from the ABI's own table",
+  },
+  {
+    head: "CALLS", max: 6, of: (r) => fmtCount(r.calls),
+    says: "how many of it returned since this window opened",
+  },
+  {
+    head: "FAIL", max: 6, of: (r) => fmtCount(r.fails),
+    says: "how many of those returned a negative errno",
+  },
+  {
+    head: "FAIL%", max: 5, of: (r) => fmtPct(r.fails, r.calls),
+    says: "FAIL over CALLS, as a percentage",
+  },
   {
     head: "LAT/ms",
     max: 9,
     timedOnly: true,
     of: (r, o) => (r.timed ? r.latMs.toFixed(1) : fmtUs(null, o)),
+    says: "total wall time inside this call, in milliseconds",
   },
   {
     head: "us/CALL",
     max: 8,
     timedOnly: true,
     of: (r, o) => fmtUs(r.timed ? (r.latMs * 1000) / r.timed : null, o),
+    says: "mean microseconds per call: LAT over TIMED",
   },
   {
     head: "MAX/us",
     max: 9,
     timedOnly: true,
     of: (r, o) => fmtUs(r.maxUs, o),
+    says: "the slowest single call, in microseconds",
   },
   {
     head: "TIMED", max: 6, timedOnly: true,
     of: (r) => fmtCount(r.timed),
+    says: "how many of CALLS had a measurable duration",
   },
 ];
 
@@ -996,12 +1016,37 @@ const PANE_OPS_PER_ROW = textOpCount(PANE_LEFT_MAX) + textOpCount(PANE_RIGHT_MAX
  * an uncounted hairline is a window that goes blank at the widest row count rather than losing a
  * line. `SEAM_OPS_EACH` is `src/views/seams.mjs`' own figure, derived from what it draws. */
 const SEAM_OPS = ALL_SEAMS.length * SEAM_OPS_EACH;
-const FIXED_CHROME_OPS = 35 + METER_OPS + SEAM_OPS;
+/* The header gloss, charged unconditionally though it is drawn only under a pointer. An op budget
+ * is a bound and not a belief: a box paid for out of slack is a window that draws NOTHING at the
+ * moment a reader points at a head (constraint 293), on a full table at a mid-row scroll offset --
+ * which is the `PANE_OPS_PER_ROW` incident's exact shape and the worst time available to meet it.
+ * `GLOSS_OPS` is `src/views/glosses.mjs`' own derivation from what it draws. */
+const FIXED_CHROME_OPS = 35 + METER_OPS + SEAM_OPS + GLOSS_OPS;
 const CHROME_OPS = FIXED_CHROME_OPS + PANE_ROWS_CAP * PANE_OPS_PER_ROW;
 /** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
  *  window passes its tab strip's cost; a standalone command passes nothing. */
 export const rowsCapWith = (reserve = 0) => rowsCapFor(CHROME_OPS, OPS_PER_ROW, reserve);
 const ROWS_CAP = rowsCapWith(0);
+
+/**
+ * **Which column head a pointer is on, or -1.**
+ *
+ * The one reading behind the header gloss, and it is HERE rather than in the program for constraint
+ * 320's reason: a second reading of this view's band geometry is how a hover explains the column
+ * next to the one being pointed at. `src/bin/syscount.mjs` asks and never measures.
+ *
+ * The band is the head row's own, `[COLHEAD_Y - TEXT_PX, RULE_Y]` -- the ink a reader is aiming at
+ * and not the whole chrome above the rule, which would put a box under a pointer that was on the
+ * title. The index is into the DRAWN columns and not into `COLUMNS`, because `columnsFor` may have
+ * dropped four of them and an index into the declared table would explain the wrong head (284's
+ * lesson, in the small).
+ */
+export function glossColAt(xCss, yCss, table, wCss, fmt = {}) {
+  const cols = columnsFor(table, fmt);
+  if (!cols.length) return -1;
+  const i = colAtX(cols, [], wCss - PAD, TEXT_PX - 1, xCss, PAD);
+  return glossAt(yCss, COLHEAD_Y - (TEXT_PX - 1), RULE_Y, i);
+}
 
 /**
  * The invariants that hold this file's data tables together, asserted at module load — the shape
@@ -1940,6 +1985,11 @@ export function render(state) {
     gridW, made, maxRows, mib, noCensus,
     procRows, px, scroll, seamHeld, seamOffset, selfPid, sortAt,
     table, viewH,
+    /* Which head the pointer is on, or -1. Supplied by the program and never computed here: a
+       renderer that hit-tested a pointer would hold the pointer's position, and `render` is a total
+       function of its state by construction -- which is what lets a probe draw this window with no
+       process and no pointer around it. -1 by DEFAULT, so every existing caller draws no box. */
+    glossCol = -1,
   } = state;
   const first_ = SYSCOUNT_METRICS.firstRowAt(scroll);
   const shown = table.slice(first_, first_ + maxRows + 1);
@@ -2287,5 +2337,22 @@ export function render(state) {
      rule and the census panels both fill, and a hairline under a fill is a hairline that is not
      there. The clip is already reset by the census block above. */
   ops.push(...seamOps(frame, box, px, seamHeld));
+  /* The header gloss, last of all, because it is over everything by definition -- a box drawn
+     before the rows would be painted over by the first row under it and a reader would see a flash.
+     The clip is reset by the census block above, which is what lets it be drawn at all: the box's
+     top is `RULE_Y + GLOSS_GAP`, ABOVE the viewport the rows are clipped to, so inside that clip it
+     would be cut at its own first pixel.
+     Its ops are already in `FIXED_CHROME_OPS`, so this push cannot overrun the batch -- see there
+     for why that charge is unconditional. */
+  if (glossCol >= 0 && glossCol < cols.length) {
+    const says = cols[glossCol].says;
+    const lines = glossLines(says);
+    if (lines.length) {
+      const g = glossBox(budgetOf(cols[glossCol].head).at, RULE_Y, lines, TEXT_PX - 1, right);
+      ops.push(...glossOps(
+        g, lines, { paper: PAPER, edge: RULE, ink: INK }, TEXT_PX - 1, px,
+      ));
+    }
+  }
   return ops;
 }
