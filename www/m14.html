@@ -1063,7 +1063,14 @@ async function proofMouse (k, host) {
    *
    * A MISSING CELL IS A RED CLAUSE AND NOT A THROWN PAGE, which is the rule `fromCell` above
    * already follows. */
-  const bare = names[0]
+  /* Chosen by what it is and not by where it sorts. `names[0]` was the choice until the shipped
+   * desktop grew content files: `AUTHOR.txt` then sorted first, a row that HAS bytes, and this
+   * clause went red exactly as the paragraph above says it would — the precondition failing loudly
+   * rather than the clause quietly becoming a second reading of the drag. `Computer` and `Home` are
+   * the two LOCATION shortcuts (`SKEL_LINKS` in src/bin/desktop.mjs, constraint 328), and a symlink
+   * has no bytes to offer however many documents land beside it. The fallback keeps the old
+   * behaviour for a desktop carrying neither, where the assertion below is still what decides. */
+  const bare = names.find((n) => n === "Computer" || n === "Home") ?? names[0]
   const bareFrom = cellFor(bare)
   const bareTaken = new Set(Object.values(spotsNow()).filter(Boolean))
   const bareWant = allGridCells(geomOf())
