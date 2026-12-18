@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>which image formats can a process decode?</title>
+<style>body{background:#111;color:#ddd;font:13px/1.5 ui-monospace,Menlo,monospace;margin:16px}
+.ok{color:#8f8}.bad{color:#f88}</style></head>
+<body>
+<pre id="log">starting…</pre>
+<script>
+  globalThis.IMGFMT = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    results: {}, errors: [], faults: [], notes: [],
+  }
+</script>
+<script type="module">
+/**
+ * WHICH IMAGE FORMATS CAN A PROCESS TURN INTO PIXELS? The page that boots a kernel and asks one.
+ *
+ * `bench/m23-blit/page.html` established the site for a PNG. This asks the same question for the
+ * five encodings `/usr/share` ships, because an association table that names six extensions is a
+ * promise about six, and `createImageBitmap` is specified to serve a raster source and a document's
+ * SVG renderer differently.
+ *
+ * THE PROGRAM IS A REAL PROCESS ON A REAL KERNEL, for the reason every probe in this directory is:
+ * a page can be handed anything the host chooses, so a page that decoded an image would be evidence
+ * about a page. The lockdown report is printed beside the figures as the evidence that the realm
+ * these numbers come from is the one M6 ships.
+ */
+import { bootKernel, shutdown as shutdownKernel, ask } from '/www/pagekernel.mjs'
+
+const PROGRAM = '/bench/img-formats/program.mjs'
+
+const out = document.getElementById('log')
+const say = (s) => { out.textContent += s + '\n' }
+const params = new URLSearchParams(location.search)
+
+/** The two controls, carried to the program as argv so each is re-runnable without a source edit
+ *  (CLAUDE.md). `no-mime` withholds the stated type; `truncate` hands every decoder eight bytes. */
+const CONTROL = params.get('control') || ''
+const CONTROL_ARGV = {
+  'no-mime': ['--control-no-mime'],
+  truncate: ['--control-truncate'],
+}
+
+if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
+  globalThis.IMGFMT.state = 'aborted'
+  globalThis.IMGFMT.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
+    '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No figures: without a SAB there is ' +
+    'no kernel and no process, so the question cannot be asked of one.'
+  out.className = 'bad'
+  say(globalThis.IMGFMT.why)
+} else if (CONTROL !== '' && !CONTROL_ARGV[CONTROL]) {
+  globalThis.IMGFMT.state = 'aborted'
+  globalThis.IMGFMT.why = 'unknown control ' + JSON.stringify(CONTROL) + '; the two are ' +
+    Object.keys(CONTROL_ARGV).join(', ') + '. Refused rather than run as a plain world, which ' +
+    'would score a typo as a measurement.'
+  out.className = 'bad'
+  say(globalThis.IMGFMT.why)
+} else {
+  main().catch((e) => {
+    globalThis.IMGFMT.state = 'error'
+    globalThis.IMGFMT.why = String((e && e.stack) || e)
+    say(globalThis.IMGFMT.why)
+  })
+}
+
+async function main () {
+  say('image-format decode probe' + (CONTROL ? '   [CONTROL: ' + CONTROL + ']' : ''))
+
+  const k = await bootKernel({ bench: 1 }, globalThis.IMGFMT, say)
+  let row = null
+  try {
+    const mounts = (await ask(k, 'm3-state')).m3 || {}
+    globalThis.IMGFMT.usr = mounts.usr || {}
+    const argv = ['img-formats'].concat(CONTROL_ARGV[CONTROL] || [])
+    k.post({ t: 'spawn', count: 1, programUrl: PROGRAM,
+      cfg: { argv, uid: 0, gid: 0 }, readyTimeoutMs: 20000 })
+    const spawned = await k.expect('spawned', 20000)
+    if (spawned.refused) throw new Error('spawn refused: ' + spawned.why)
+    const pid = spawned.pids[0]
+    await k.expect('ready', 20000)
+    k.post({ t: 'go', go: { mode: 'park', pid } })
+    const results = await k.expect('results', 60000)
+    row = (results.results || []).find((r) => r.pid === pid)
+    if (!row) {
+      throw new Error('no result row for pid ' + pid + '; got ' +
+        JSON.stringify((results.results || []).map((r) => r.pid)))
+    }
+  } finally {
+    await shutdownKernel(k, globalThis.IMGFMT)
+  }
+
+  globalThis.IMGFMT.results = { control: CONTROL, row }
+  globalThis.IMGFMT.state = 'done'
+
+  const realm = row.realmHas || {}
+  say('')
+  say('lockdown DID run in this process: ' +
+    ((row.realm && row.realm.stripped) || []).length + ' bindings stripped, ' +
+    ((row.realm && row.realm.remaining) || []).length + ' remaining')
+  for (const name of Object.keys(realm)) say('  ' + name.padEnd(20) + realm[name])
+  say('')
+  const ref = row.reference || {}
+  say('reference ' + ref.path + '  ' + ref.w + 'x' + ref.h + ', ' + ref.bytes + ' bytes')
+  say('')
+  say('ext   typed decode        px back   maxDelta  exact   untyped decode')
+  for (const f of row.formats || []) {
+    const typed = f.tries && f.tries[0] ? f.tries[0] : {}
+    const untyped = f.tries && f.tries[1] ? f.tries[1] : null
+    const verdict = (t) => (!t ? '—' : t.settled
+      ? 'yes ' + t.w + 'x' + t.h + ' ' + t.ms + 'ms'
+      : 'NO: ' + (t.error || 'no reason given'))
+    say('  ' + f.ext.padEnd(5) + verdict(typed).padEnd(20).slice(0, 20) +
+      String(f.pixelsBack ? 'yes' : 'no').padEnd(10) +
+      String(f.maxDelta).padEnd(10) + String(f.exact ? 'yes' : 'no').padEnd(8) +
+      verdict(untyped))
+    if (f.error) say('        read: ' + f.error)
+    const px = typed.pixels || {}
+    if (px.error) say('        pixels: ' + px.error)
+  }
+  const s = row.summary || {}
+  say('')
+  say('decoded          ' + (s.decoded || []).join(', '))
+  say('refused          ' + ((s.refused || []).join(', ') || '(none)'))
+  say('pixel-exact      ' + (s.exact || []).join(', '))
+  say('the MIME type decides  ' + ((s.mimeMattersFor || []).join(', ') || '(no format)'))
+  for (const note of row.notes || []) say('note: ' + note)
+  out.className = (s.decoded || []).length > 0 ? 'ok' : 'bad'
+}
+</script>
+</body>
+</html>

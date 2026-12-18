@@ -75,7 +75,7 @@ body { background:#101216; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  * hold, because the clipboard has nothing to do with the drag.
  */
 import { FILES_METRICS } from '/src/bin/files.mjs'
-import { drawnBox } from '/src/bin/imgview.mjs'
+import { drawnBox } from '/src/bin/img.mjs'
 import {
   DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP, DOBJ_EFFECT_COPY,
   WEV_DROP, WEV_DRAG_ENTER, fmtBit, pixelColor,
@@ -98,7 +98,7 @@ const CFG = {
 
 const CLIP = '/src/bin/xclip.mjs'
 const FILES = '/src/bin/files.mjs'
-const IMGVIEW = '/src/bin/imgview.mjs'
+const IMGVIEW = '/src/bin/img.mjs'
 const GREP = '/src/bin/grep.mjs'
 const TERM = '/src/bin/term.mjs'
 
@@ -226,11 +226,11 @@ async function pCopy (boot) {
     ev.grep = await resultOf(s.k, greps.pid, 20000)
 
     // THE PASTE, IN A THIRD PROCESS, which draws what it got.
-    const viewer = await spawnProgram(s.k, IMGVIEW, ['imgview', '-p'])
+    const viewer = await spawnProgram(s.k, IMGVIEW, ['img', '-p'])
     ev.viewerPid = viewer.pid
-    const view = await surfaced(s.host, 'imgview')
+    const view = await surfaced(s.host, 'img')
     if (!view) {
-      ev.why = 'imgview never surfaced'
+      ev.why = 'img never surfaced'
     } else {
       ev.viewWin = view.id
       // THE PIXELS, read back out of the canvas the browser painted — not the ops the process sent.
@@ -241,7 +241,7 @@ async function pCopy (boot) {
       /* THE LOGO IS DRAWN SCALED AND CENTRED, so the pixel to read is derived from the bitmap's
        * own size rather than written as a number: 16x16 at scale 12 in a 200x200 surface puts the
        * corner pixel at (4,4) and the middle of the image at the middle of the surface. */
-      /* THE DRAWN BOX IS `imgview`'s OWN, AND BOTH AXES MATTER. A square box computed from the
+      /* THE DRAWN BOX IS `img`'s OWN, AND BOTH AXES MATTER. A square box computed from the
        * WIDTH alone holds only while every surface is square, and the surface is the client CONTENT
        * box with a caption's height coming off one axis only — so a probe that centres by width
        * samples paper and the clause reads as "the image did not draw". `drawnBox` is the function
@@ -305,10 +305,10 @@ async function pDrag (boot) {
     const files = await surfaced(s.host, 'files')
     if (!files) throw new Error('files never surfaced')
     ev.filesWin = files.id
-    const viewer = await spawnProgram(s.k, IMGVIEW, ['imgview'])
+    const viewer = await spawnProgram(s.k, IMGVIEW, ['img'])
     ev.viewerPid = viewer.pid
-    const view = await surfaced(s.host, 'imgview')
-    if (!view) throw new Error('imgview never surfaced')
+    const view = await surfaced(s.host, 'img')
+    if (!view) throw new Error('img never surfaced')
     ev.viewWin = view.id
     ev.opsBefore = view.surface.report().ops
 
@@ -336,7 +336,14 @@ async function pDrag (boot) {
      * what this list being by name buys over a literal index. `archives` and `doom` are both
      * directories and both sort before the files either way, so the order here is the listing's
      * under both rules. */
-    const SHARE_ROWS = ['archives', 'doom', 'logo.png', 'logo.rgba', 'readme.txt']
+    /* AND IT HAPPENED AGAIN, which is what this list costs and why the note above is long: the four
+     * `logo.*` rows the image formats ship (`USR_ENTRIES`) sort AROUND `logo.rgba`, so the drag
+     * took
+     * `logo.jpg` and the clauses about a raw bitmap were answered by a 447-byte JPEG — whose
+     * decoded
+     * corner pixel is 4 off the logo's, because JPEG is lossy. The failure named the file again. */
+    const SHARE_ROWS = ['archives', 'doom', 'logo.gif', 'logo.jpg', 'logo.png', 'logo.rgba',
+      'logo.svg', 'logo.webp', 'readme.txt', 'sample.pdf']
     const row = SHARE_ROWS.indexOf('logo.rgba')
     if (row < 0) throw new Error('SHARE_ROWS does not name logo.rgba')
     ev.rowNames = SHARE_ROWS
@@ -461,6 +468,13 @@ async function pDrag (boot) {
     const got = await resultOf(s.k, viewer.pid, 30000)
     ev.viewer = got
     ev.shown = (got.shown || [])[0] || null
+    /* AND THE BUDGET AFTER THE RECEIVER IS GONE, which is what "released once the receiver closed
+     * it" has always SAID and did not measure: the reading above is taken while the viewer still
+     * holds its window, and it passed only while the viewer held no object of its own. `img` now
+     * holds one — the blit pool, 692,232 bytes for a 416x416 picture — so the live reading is
+     * non-zero by design and the clause moved to the reading its own sentence names. Both are
+     * reported: the first is the evidence something WAS held, the second that it was given back. */
+    ev.dataAfter = (await s.dataState()).data.bytes
     typeInto(files, 'q')
     ev.source = await resultOf(s.k, src.pid, 30000)
 
@@ -486,7 +500,7 @@ async function pDrag (boot) {
       'and the pixels on its canvas are the logo\'s': ev.corner === AMBER && ev.edge === BLUE,
       // AND THE PAYLOAD IS GONE AFTERWARDS: the drop's fd was closed, which is what gives the
       // budget back.
-      'the payload was released once the receiver closed it': (ev.data.bytes || 0) === 0
+      'the payload was released once the receiver closed it': (ev.dataAfter || 0) === 0
         && (ev.data.pending || []).length === 0,
       // A REAL MOUSE OR NOTHING: a synthesized drag exercises this page and not the browser's own
       // capture, so the clause says NOT MEASURED rather than passing.
@@ -516,9 +530,9 @@ async function pRefuse (boot) {
     const copier = await spawnProgram(s.k, CLIP, ['xclip', 'copy', '/usr/share/readme.txt'])
     ev.copier = await resultOf(s.k, copier.pid, 30000)
     ev.formats = ev.copier.formats || []
-    const viewer = await spawnProgram(s.k, IMGVIEW, ['imgview', '-p'])
-    const view = await surfaced(s.host, 'imgview')
-    if (!view) throw new Error('imgview never surfaced')
+    const viewer = await spawnProgram(s.k, IMGVIEW, ['img', '-p'])
+    const view = await surfaced(s.host, 'img')
+    if (!view) throw new Error('img never surfaced')
     ev.viewWin = view.id
     const refused = await until(() => view.surface.report().ops >= 3, 20000)
     ev.refusedMs = Math.round(refused)
@@ -567,9 +581,9 @@ async function pAccount (boot) {
     /* A PNG IS CARRIED WITHOUT BEING UNDERSTOOD, which is what an OPAQUE format means: nothing in
      * this system decodes PNG, so the receiver reports its header and proves the bytes are intact
      * rather than rendering them. */
-    const viewer = await spawnProgram(s.k, IMGVIEW, ['imgview', '-p'])
-    const view = await surfaced(s.host, 'imgview')
-    if (!view) throw new Error('imgview never surfaced')
+    const viewer = await spawnProgram(s.k, IMGVIEW, ['img', '-p'])
+    const view = await surfaced(s.host, 'img')
+    if (!view) throw new Error('img never surfaced')
 
     /* ---- AND THE PAGE CANNOT FORGE A DROP --------------------------------------------------
      *
@@ -615,10 +629,19 @@ async function pAccount (boot) {
       'a PNG is copied as an opaque payload': ev.formats.includes('png'),
       'the kernel holds its bytes while anything references it': (ev.heldBytes || 0) > 0
         && (ev.heldRows || 0) === 1,
-      // THE HEADER, WHICH IS WHAT SAYS THE BYTES ARRIVED INTACT. Nothing here decodes PNG.
-      'the receiver reads its header and reports the size': !!ev.shown && !!ev.shown.png
-        && ev.shown.png.w === 16 && ev.shown.png.h === 16 && ev.shown.png.bytes > 0,
-      'and it refuses to draw what it cannot decode': !!ev.shown && ev.shown.drawn !== true,
+      /* THE SIZE THE DECODER REPORTS, AND IT IS THE DECODER'S AND NOT A HEADER PARSE. This clause
+       * read `shown.png.w` off an IHDR parse while the program had no decoder; `bench/img-formats/`
+       * measured that a process decodes PNG, JPEG, GIF and WebP in both engines, so the program now
+       * reports what came back from `createImageBitmap` under `shown.image` and the parse is gone.
+       * 16x16 is `/usr/share/logo.png`, and `bytes` is the payload that arrived. */
+      'the receiver decodes it and reports the size': !!ev.shown && !!ev.shown.image
+        && ev.shown.image.format === 'png' && ev.shown.image.w === 16 && ev.shown.image.h === 16
+        && ev.shown.image.bytes > 0,
+      /* AND IT DRAWS IT, which is the clause that inverted. It read "and it refuses to draw what it
+       * cannot decode" for as long as nothing here could decode a PNG; a blit per strip is what
+       * replaced the refusal, and `shown.blits` is the evidence the pixels left the process. */
+      'and it draws it, one blit per strip': !!ev.shown && ev.shown.drawn === true
+        && (ev.shown.blits || 0) >= 1 && ev.shown.blits === ev.shown.strips,
       'the page cannot feed a drag record': ev.fedMs >= 0 && ev.forged.offered === 2
         && ev.forged.queued === 0 && ev.forgedCount === 2
         && (ev.pendingAfterForge || []).length === 0,
@@ -681,14 +704,14 @@ async function liveDesktop (boot) {
   say('')
   say('A LIVE DESKTOP is open above: click the terminal and type.')
   say('  files &            a window of file rows. PRESS A ROW AND DRAG IT onto another window.')
-  say('  imgview &          a window to drop one INTO. The row\'s bytes arrive under the format')
+  say('  img &          a window to drop one INTO. The row\'s bytes arrive under the format')
   say('                     the source declared; drop readme.txt on it and it refuses BY NAME')
   say('                     instead of drawing a filename as a picture.')
   say('  xclip copy FILE     publish a file: the path list, and the file\'s own format')
   say('  xclip list          what the clipboard offers, and how big each one is')
   say('  xclip paste         its text or its path list, on stdout')
   say('  echo hi | xclip copy -   the clipboard from a pipeline')
-  say('  press v in imgview paste the clipboard into it. Copy logo.rgba and press v.')
+  say('  press v in img paste the clipboard into it. Copy logo.rgba and press v.')
   say('  cat /proc/dataobj  every live object, the clipboard, the drag session and the budget')
   say('  term &             another terminal, to watch one program from the other')
   return s
@@ -737,8 +760,8 @@ async function main () {
 
   P.account = await pAccount(boot)
   const d = P.account.evidence
-  say('account: ' + d.heldBytes + ' bytes held in ' + d.heldRows + ' object(s); PNG header ' +
-    JSON.stringify((d.shown || {}).png || null) + '; forged drag records ' +
+  say('account: ' + d.heldBytes + ' bytes held in ' + d.heldRows + ' object(s); decoded ' +
+    JSON.stringify((d.shown || {}).image || null) + '; forged drag records ' +
     JSON.stringify(d.forged))
   if (d.failed.length) say('  account FAILED: ' + d.failed.join('; '))
 

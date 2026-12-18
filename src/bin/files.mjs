@@ -23,7 +23,7 @@
 // to the Bin rather than by `unlink`.
 //
 // A file opens with the program `std.openerForPath` names, with the argv the association carries:
-// `imgview` wants `-f PATH` and `editor` wants a bare path, and a caller that guessed would hand
+// `img` wants `-f PATH` and `editor` wants a bare path, and a caller that guessed would hand
 // one program the other's operand.
 //
 // A decode settles only in an AWAITED turn — not parked in a syscall, not spinning (constraint
@@ -61,7 +61,8 @@ import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DL_MAX_OPS,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, DLT_ELLIPSIS, DLT_CENTER, encodeTextRun,
   encodeBlit, encodeBitmap, decodeBitmap, BITMAP_HEADER,
-  DOBJ_PATHS, DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP, DOBJ_MAX_BYTES, DOBJ_CAP,
+  DOBJ_PATHS, DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP,
+  DOBJ_MAX_BYTES, DOBJ_CAP,
   DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE, DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
   O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
   MONO_ADVANCE_PER_PX,
@@ -1044,6 +1045,13 @@ const baseNameOf = (path) => {
 const THUMBNAILED = Object.freeze({
   [DOBJ_PNG]: "platform",
   [DOBJ_BITMAP]: "payload",
+  /* THE THREE OTHER ENCODINGS THE PLATFORM DECODES, measured in both engines by
+   * `bench/img-formats/`. `platform` is not decoration: it is which half of `bitmapFor` runs, and
+   * every one of these goes through the same `createImageBitmap(new Blob(...))` the PNG does —
+   * the decoder sniffs the bytes, so no per-format branch appears anywhere below. */
+  [DOBJ_JPEG]: "platform",
+  [DOBJ_GIF]: "platform",
+  [DOBJ_WEBP]: "platform",
 });
 
 /**
@@ -1178,7 +1186,14 @@ function bindPalette(scheme, prefersDark = false) {
   CRUMB_LIT = pal.PLATE_LIT;
   THUMB_PLATE = pal.PLATE;
   BAND = Object.freeze({
-    [DOBJ_PNG]: pal.BAND_PNG,
+    /* ONE BAND FOR EVERY COMPRESSED RASTER, which is what `BAND_IMAGE` is named for. The band
+     * answers "what are this row's bytes" at a glance and the three answers worth telling apart
+     * are an encoded image, a raw bitmap and text — a per-encoding hue would be four blues a
+     * reader cannot name. The Type cell carries the encoding. */
+    [DOBJ_PNG]: pal.BAND_IMAGE,
+    [DOBJ_JPEG]: pal.BAND_IMAGE,
+    [DOBJ_GIF]: pal.BAND_IMAGE,
+    [DOBJ_WEBP]: pal.BAND_IMAGE,
     [DOBJ_BITMAP]: pal.BAND_BITMAP,
     [DOBJ_TEXT]: pal.BAND_TEXT,
   });
@@ -4655,7 +4670,7 @@ export async function run(env) {
       }
       /* A DRAG ARRIVED OVER THIS WINDOW. THE OFFER COMES WITH THE ENTER, so a target can say
        * whether it could take the drop before the drop and before any bytes exist — which is what
-       * a format tag is for, and `src/bin/imgview.mjs` reads it the same way.
+       * a format tag is for, and `src/bin/img.mjs` reads it the same way.
        *
        * NOTHING IS DRAWN FOR IT, and that is the absence of a DRAG_OVER rather than an omission: a
        * list view's feedback is the row the pointer is over, and an ENTER carries ONE position

@@ -977,15 +977,37 @@ const INTS = {
   //: Windows' CF_HDROP, as this filesystem spells it: absolute paths, NUL-separated, no trailing
   //: NUL. The format that makes "drag a file" expressible at all.
   DOBJ_PATHS: 2,
-  //: OPAQUE bytes of a PNG. The kernel does not decode it and neither does any program here — the
-  //: point of a typed clipboard is that an unreadable format is REFUSED by name rather than pasted
-  //: as a path (constraint 247).
+  //: OPAQUE bytes of a PNG. The KERNEL does not decode it, and that has not changed: a process
+  //: does, in an awaited turn, and hands the pixels back as `DOBJ_BITMAP` (`bench/m23-blit/`,
+  //: `bench/img-formats/`). An unreadable format is still REFUSED by name rather than pasted as a
+  //: path (constraint 247).
   DOBJ_PNG: 3,
   //: Windows' CF_BITMAP: a `[u32 w][u32 h]` header and then w x h RGBA8 rows, top row first. The
   //: one image format anything here can actually RENDER: `DL_BLIT` names a payload in this shape
   //: and the kernel validates it with `decodeBitmap` rather than with a decoder (constraint 317).
   DOBJ_BITMAP: 4,
-  DOBJ_FMT_MAX: 4,
+  /*
+   * THE OTHER THREE ENCODINGS A PROCESS CAN TURN INTO PIXELS, each opaque bytes like the PNG.
+   *
+   * MEASURED AND NOT ASSUMED. `bench/img-formats/` ran a real process in a stripped realm in both
+   * engines: PNG, JPEG, GIF and WebP all decode through `createImageBitmap` in an awaited turn, and
+   * the three lossless ones come back pixel-exact against `/usr/share/logo.rgba`. They are separate
+   * ids rather than one `DOBJ_IMAGE` because the offer is a SET and a receiver that can take a GIF
+   * and not a WebP must be able to say so — which is the whole of what a typed clipboard buys.
+   *
+   * THERE IS NO `DOBJ_SVG`, and that is a measurement and not an omission. `createImageBitmap`
+   * REJECTS an SVG blob in Chrome and in Firefox — "The source image could not be decoded" — a
+   * worker having no document to resolve an intrinsic size against, so a process cannot rasterize
+   * one at all. `/usr/share/logo.svg` ships as that measurement's subject and nothing draws it.
+   * `bench/img-formats/results-{headless,firefox}.json` carry both engines' rows.
+   *
+   * ONE FORMAT FOR `.jpg` AND `.jpeg`: the two extensions are one encoding, and a second id would
+   * be a receiver having to offer both to mean one thing.
+   */
+  DOBJ_JPEG: 5,
+  DOBJ_GIF: 6,
+  DOBJ_WEBP: 7,
+  DOBJ_FMT_MAX: 7,
 
   //: The bitmap payload's header, declared where the format is. A second reader computing `8 +
   //: w*h*4` for itself is the drift this table exists to stop.
@@ -1114,7 +1136,7 @@ export const {
   WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_DOOM,
   WICON_THEME, WICON_CONTROL, WICON_SEARCH, WICON_LIMIT,
   WINF_KEY_RELEASE,
-  DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP, DOBJ_FMT_MAX,
+  DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP, DOBJ_FMT_MAX,
   BMP_W, BMP_H, BITMAP_HEADER,
   DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DRAG, DOBJ_WHERE_DROP, DOBJ_WHERE_MAX,
   DOBJ_F_APPEND, DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE,
@@ -2137,7 +2159,7 @@ export const monoFit = (wCss, sizeCss) =>
  * `fillText(got.text, op.a0, op.a1)` and reads `op.a5` for no text op at all. So a run carrying the
  * flag and a `maxWidth` is bounded by NOTHING and overruns its room, its neighbour and the surface
  * edge in silence. Constraint 355 carries it with the addresses; `src/bin/files.mjs`,
- * `src/bin/editor.mjs` and `src/bin/imgview.mjs` all pass the flag and believe it today.
+ * `src/bin/editor.mjs` and `src/bin/img.mjs` all pass the flag and believe it today.
  *
  * It is HERE and not in a view because `src/views/syscount.mjs` became its second reader when the
  * census lines were bounded, and `src/abi.mjs` is the only module two of those may both import --
@@ -2382,6 +2404,9 @@ export const DOBJ_FMT_NAME = Object.freeze({
   [DOBJ_PATHS]: "paths",
   [DOBJ_PNG]: "png",
   [DOBJ_BITMAP]: "bitmap",
+  [DOBJ_JPEG]: "jpeg",
+  [DOBJ_GIF]: "gif",
+  [DOBJ_WEBP]: "webp",
 });
 
 export function fmtName(format) {
@@ -2453,6 +2478,47 @@ export function fbShape(w, h, strips) {
     frameBytes: bytes * strips,
     // One `dataobj_set` per chunk per strip, and one `win_draw` carrying every blit op.
     syscallsPerFrame: chunks * strips + 1,
+  };
+}
+
+/**
+ * HOW A PICTURE TOO BIG FOR ONE DATA OBJECT IS CUT INTO BLITS, derived from the kernel's own two
+ * limits and never written down beside them.
+ *
+ * A data object holds at most `DOBJ_MAX_BYTES`, so a window-sized bitmap is not one blit however
+ * much simpler that would be. Each strip is as many whole rows as fit one object and the last strip
+ * is short — `fbShape` above divides the height EXACTLY, which `src/bin/doom.mjs` can do because it
+ * chose its own 200-row frame, and a window cannot because it is whatever height a reader dragged
+ * it to.
+ *
+ * ONE STRIP IS LIVE AT A TIME, so the ceiling is one object and never the picture. The first form
+ * of this bounded the WHOLE page against `DOBJ_BUDGET_BYTES`, which is 8 MiB, and any sensible
+ * window on a 2x display passed it: 800x1000 CSS is 1600x2000 device px and 12.21 MiB, so a reader
+ * who made the window a reasonable size silently got no rasterizer at all. A `win_draw` batch
+ * accumulates on the canvas, so one object can be filled, blitted, and filled again.
+ *
+ * `fits` is false only when a SINGLE ROW is past one object, which needs a picture over 262,000 px
+ * wide. The caller then draws nothing and says why, rather than issuing a `dataobj_set` the kernel
+ * will refuse.
+ *
+ * IT LIVES HERE AND NOT IN A PROGRAM because two programs need it and a program may import nothing
+ * but this file (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs`): `src/bin/pdfview.mjs` cuts a rendered
+ * page with it and `src/bin/img.mjs` cuts a decoded image. A copy in the second one is the drift
+ * that arrives as a picture with a missing band across it.
+ */
+export function stripPlan(w, h) {
+  const rowBytes = Math.max(1, w * 4);
+  const rows = Math.max(1, Math.floor((DOBJ_MAX_BYTES - BITMAP_HEADER) / rowBytes));
+  const strips = Math.ceil(h / rows);
+  const stripBytes = BITMAP_HEADER + rows * rowBytes;
+  return {
+    rows,
+    strips,
+    stripBytes,
+    fits: w > 0 && h > 0 && stripBytes <= DOBJ_MAX_BYTES,
+    why: stripBytes > DOBJ_MAX_BYTES
+      ? `one row of a ${w}px picture is ${rowBytes} bytes, past a ${DOBJ_MAX_BYTES} byte object`
+      : "",
   };
 }
 
@@ -2771,7 +2837,7 @@ const LIGHT = {
    *  it, which is why this one owes no floor and that one does. */
   SELECT_PLATE: 0xcfe0f2ff,
 
-  BAND_PNG: 0x2b7fbeff,
+  BAND_IMAGE: 0x2b7fbeff,
   BAND_BITMAP: 0x3f8f55ff,
   BAND_TEXT: 0x6f7a88ff,
   BAND_DIR: 0xb4781aff,
@@ -2810,10 +2876,10 @@ const LIGHT = {
   CATEGORY_INKS: Object.freeze([
     0x2b7fbeff, 0x2f7a46ff, 0x8156b8ff, 0x8a6610ff, 0x136f73ff, 0xa8433fff,
   ]),
-  /** A REFUSAL, in `src/bin/imgview.mjs`: a picture this program will not decode. Its own hue
+  /** A REFUSAL, in `src/bin/img.mjs`: a picture this program will not decode. Its own hue
    *  because a refusal is neither a failure in flight (`FAIL_INK`) nor a verdict. */
   REFUSED_INK: 0xb02255ff,
-  /** WHAT THE POINTER IS OVER, as a mark rather than a wash — `imgview`'s hovered region. */
+  /** WHAT THE POINTER IS OVER, as a mark rather than a wash — `img`'s hovered region. */
   HOVER_INK: 0x6f6a00ff,
 
   TERM_PAPER: 0xfbfdffff,
@@ -2848,7 +2914,7 @@ const DARK = {
   INK_SELECTED: 0x0b1118ff,
   SELECT_PLATE: 0x2d4a6bff,
 
-  BAND_PNG: 0x4a9bd8ff,
+  BAND_IMAGE: 0x4a9bd8ff,
   BAND_BITMAP: 0x9fd4a8ff,
   BAND_TEXT: 0x8a8f98ff,
   BAND_DIR: 0xe8aa3cff,
@@ -4111,8 +4177,15 @@ export function selfTest() {
   if (fmtsOf(fmtBit(DOBJ_PNG)).join(",") !== String(DOBJ_PNG)) fail("a one-format mask is not one");
   if (fmtsOf(0).length !== 0) fail("an empty offer carries a format");
   if (fmtName(DOBJ_BITMAP) !== "bitmap" || fmtName(99) === "bitmap") fail("fmtName is wrong");
-  if (new Set([DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP]).size !== 4) {
-    fail("two formats collide");
+  /* DERIVED FROM THE TABLE, NEVER LISTED. The four ids spelled out here asserted that four
+   * formats were distinct, which stayed green when three more were added and said nothing about
+   * them — a clause that cannot see the thing it is about. `DOBJ_FORMATS` is dense from 1 by
+   * construction, so what is left to assert is that every id in it is distinct, in range, and has
+   * a printed name: an id `fmtName` cannot name is one `/proc` and a program disagree about. */
+  if (new Set(DOBJ_FORMATS).size !== DOBJ_FMT_MAX) fail("two formats collide");
+  for (const f of DOBJ_FORMATS) {
+    if (fmtBit(f) === 0) fail(`format ${f} has no bit`);
+    if (fmtName(f).startsWith("fmt?")) fail(`format ${f} has no name`);
   }
   const wheres = [DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DRAG, DOBJ_WHERE_DROP];
   if (new Set(wheres).size !== 3 || Math.min(...wheres) !== 1

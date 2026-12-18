@@ -966,6 +966,10 @@ async function driveShell (k, host, gt) {
       for (const p of payloadSamples(bmp)) {
         taken.pixels += 1
         run.thumbPixels.push({ where, fd: b.fd, dx: p.dx, dy: p.dy,
+          /* WHETHER THIS ROW CAME FROM A PICTURE OR FROM TYPE ARTWORK, through the ONE
+           * discriminator above: the clause needs at least one picture among its samples, and a
+           * second spelling of "is this a thumbnail" would be a second idea of what it counted. */
+          picture: isThumbPayload(bmp),
           ...pixelAt(entry, b.x + p.dx, b.y + p.dy, p.rgba) })
       }
       /* THE GROUND-TRUTH HALF IS WHAT NEEDS THE FILE, and it is the only half gated on it. */
@@ -1300,17 +1304,50 @@ function proofShell (run, gt) {
   /* THE RENDERER DREW THE PAYLOAD VERBATIM. Nine opaque points per picture, exact, because
    * `DL_BLIT` carries no destination size and the renderer scales nothing — the clause that says a
    * thumbnail on screen is the payload the process built and not a resample of it. */
+  /* AT LEAST ONE OF THE SAMPLES MUST BE A PICTURE, AND THE LENGTH FLOOR CANNOT SAY SO. The
+   * samples are taken for every blit, type artwork included (the header above says why), so the
+   * floor is met by icons alone once the directory holds enough rows — which is exactly what
+   * shipping four more encodings into `/usr/share` did: `--negative no-thumbs` decoded nothing,
+   * drew six type icons, sampled 12 of their pixels and the clause HELD, with the gate reporting
+   * that the control was named for a clause it no longer moved. A floor on the sample count is not
+   * a floor on what was sampled. */
   shell.theDrawnPixelsAreThePayloadsOwn = shell.thumbPixels.length >= 12
+    && shell.thumbPixels.some((p) => p.picture)
     && shell.thumbPixels.every((p) => p.read === p.want)
     && shell.thumbPixels.every((p) => p.read !== p.wouldBeCss)
 
   /* AND THE PAYLOAD IS THIS REPO'S OWN LOGO, sampled where the source is locally flat (header note
-   * 3). TWO PICTURES AND ONE FILE: `logo.png` goes through the platform's PNG decoder and
-   * `logo.rgba` through `decodeBitmap` plus `ImageData`, and both must come out as the bytes
-   * `/src/share/logo.rgba` holds — which is `bench/m23-blit/`'s byte-exact measurement, asserted
-   * here on the product's own path. */
+   * 3). FIVE PICTURES AND ONE FILE: `/usr/share` ships the same 16x16 logo as `logo.rgba`,
+   * `logo.png`, `logo.gif`, `logo.webp` and `logo.jpg`, and every one of them is thumbnailed
+   * through
+   * the same decode — so this clause now asserts that four encodings and one raw payload all come
+   * out as the bytes `/src/share/logo.rgba` holds, which is `bench/m23-blit/`'s byte-exact
+   * measurement asserted across the format table rather than over one file.
+   *
+   * ONE OF THE FIVE CANNOT BE EXACT, AND THAT IS WHY THERE ARE TWO CLAUSES. JPEG is lossy: the
+   * shipped `logo.jpg` is quality 95 with 4:4:4 chroma and `src/share/PROVENANCE-images.txt`
+   * measured its worst channel at 15 against the source. So the bound is a per-channel DELTA, named
+   * here, and the exactness the lossless encodings owe is asserted separately — a single clause
+   * with
+   * a tolerance in it would have stopped saying anything about the four that must match byte for
+   * byte. */
+  const LOSSY_DELTA = 16
+  const channelDelta = (a, b) => {
+    let worst = 0
+    for (let shift = 0; shift <= 24; shift += 8) {
+      const d = Math.abs(((a >>> shift) & 255) - ((b >>> shift) & 255))
+      if (d > worst) worst = d
+    }
+    return worst
+  }
+  shell.payloadDeltas = shell.payloadVsFile.map((p) => channelDelta(p.got, p.want))
+  shell.worstPayloadDelta = shell.payloadDeltas.length ? Math.max(...shell.payloadDeltas) : -1
+  shell.exactPayloadSamples = shell.payloadVsFile.filter((p) => p.got === p.want).length
   shell.thePayloadIsTheFilesOwnPixels = shell.payloadVsFile.length >= 8
-    && shell.payloadVsFile.every((p) => p.got === p.want)
+    && shell.worstPayloadDelta >= 0 && shell.worstPayloadDelta <= LOSSY_DELTA
+  /* THE FLOOR IS THE ONE THE CLAUSE ABOVE USED TO CARRY — eight samples, all equal — so the
+   * lossless path is asserted exactly as tightly as before the lossy file joined the directory. */
+  shell.andTheLosslessOnesAreExact = shell.exactPayloadSamples >= 8
 
   shell.ok = shell.theWindowOpenedInTheModeArgvNamed
     && shell.theAccountDescribesOneRowOfTheViewTable
@@ -1329,13 +1366,15 @@ function proofShell (run, gt) {
     && shell.everyPayloadIsTheExtentThumbFitNames
     && shell.theDrawnPixelsAreThePayloadsOwn
     && shell.thePayloadIsTheFilesOwnPixels
+    && shell.andTheLosslessOnesAreExact
   globalThis.M23.proofs.shell = { ok: shell.ok, evidence: shell }
   say((shell.ok ? 'ok  ' : 'BAD ') + 'shell: ' + shell.account.view + ' from ' + OPEN_VIEW + ', '
     + shell.crumbs.length + ' crumb(s), ' + shell.account.thumbs.decoded + ' decode(s), '
     + shell.thumbPixels.filter((p) => p.read === p.want).length + '/' + shell.thumbPixels.length
     + ' drawn pixel(s) exact, '
-    + shell.payloadVsFile.filter((p) => p.got === p.want).length + '/'
-    + shell.payloadVsFile.length + ' against the file, the strip said '
+    + shell.exactPayloadSamples + '/'
+    + shell.payloadVsFile.length + ' against the file exactly, worst channel delta '
+    + shell.worstPayloadDelta + ', the strip said '
     + JSON.stringify(shell.searchSaid)
     + (run.why ? ' — ' + run.why : ''))
 }

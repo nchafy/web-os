@@ -759,7 +759,7 @@ class Control:
     #: backing store's intrinsic size and stops being its client area. The extent contract (D40),
     #: removed.
     NO_SURFACE_FILL = "no-surface-fill"
-    #: M16's second. `files` and `imgview` ignore `WEV_CLIENT` through their own declared
+    #: M16's second. `files` and `img` ignore `WEV_CLIENT` through their own declared
     #: `--no-resurface` flag: the pre-M16 programs exactly, with a backing store frozen at
     #: whatever the window opened at and CSS-stretched over the frame afterwards.
     CSS_PX_SURFACE = "css-px-surface"
@@ -4141,8 +4141,8 @@ M10_LABELS = (
     "account ok",
     "a PNG is copied as an opaque payload",
     "the kernel holds its bytes while anything references it",
-    "the receiver reads its header and reports the size",
-    "and it refuses to draw what it cannot decode",
+    "the receiver decodes it and reports the size",
+    "and it draws it, one blit per strip",
     "the page cannot feed a drag record",
     "verdict is ok",
     "document COOP",
@@ -4215,8 +4215,8 @@ _TEXT_ONLY_FAILS = (
     "account ok",
     "a PNG is copied as an opaque payload",
     "the kernel holds its bytes while anything references it",
-    "the receiver reads its header and reports the size",
-    "and it refuses to draw what it cannot decode",
+    "the receiver decodes it and reports the size",
+    "and it draws it, one blit per strip",
     "verdict is ok",
 )
 
@@ -5508,7 +5508,7 @@ _M16_PER_RATIO = (
     "and the kernel's record agrees in the unit it publishes",
     "the row count the program drew GREW, read back through textOfOps",
     "and the overflow is stated rather than grown",
-    "imgview's drawn extent differs at two client sizes",
+    "img's drawn extent differs at two client sizes",
     "and its blocks read back as the colours they asked for",
     "the page's own verdict is ok",
 )
@@ -5616,7 +5616,7 @@ M16_SHAPE = {
 #:
 #: IT BITES ON THE PINNED WINDOW AND ON NO OTHER, which is the finding this control's declaration
 #: rests on: a canvas is a replaced element, so when the backing store IS the client box a canvas
-#: with no width still lands exactly on it — `files` and `imgview` fill their client areas under
+#: with no width still lands exactly on it — `files` and `img` fill their client areas under
 #: this control, and `paint -w 900 -h 120` does not. Measured: 1 of 4 windows off by 1,142 CSS px,
 #: `scrollWidth` 1,530 against a `clientWidth` of 388. Without that fixture window this control
 #: HELD the clause it is named for.
@@ -5643,7 +5643,7 @@ _FROZEN_SURFACE_FAILS = tuple(
         "the surface changed size at four frame sizes",
         "and it is the content box in DEVICE pixels",
         "the row count the program drew GREW, read back through textOfOps",
-        "imgview's drawn extent differs at two client sizes",
+        "img's drawn extent differs at two client sizes",
         "the page's own verdict is ok",
     ))
 
@@ -6252,8 +6252,8 @@ _CLICK_BITS_ALWAYS = "const n = 2;"
 
 #: `src/libos/std.mjs`'s `OPENS_FILES`, verbatim, and the same table with nothing in it.
 _OPENS_FILES = """export const OPENS_FILES = Object.freeze({
-  png: { prog: "imgview", argv: (path) => ["imgview", "-f", path] },
-  rgba: { prog: "imgview", argv: (path) => ["imgview", "-f", path] },
+  png: { prog: "img", argv: (path) => ["img", "-f", path] },
+  rgba: { prog: "img", argv: (path) => ["img", "-f", path] },
   txt: { prog: "editor", argv: (path) => ["editor", path] },
   md: { prog: "editor", argv: (path) => ["editor", path] },
 });"""
@@ -8213,11 +8213,15 @@ _M23_SHELL = (
     # row per reading says which one was short - see www/m23.html's sampler header.
     ("and the drawn pixels are the payload's own", "theDrawnPixelsAreThePayloadsOwn",
      ("thumbPixels", "sampled")),
-    # TWO PICTURES AND ONE FILE: a PNG through the platform's decoder and an `.rgba` through
-    # `decodeBitmap`, both asserted against the bytes `/src/share/logo.rgba` holds — which the
-    # provider mount serves, so the page is not comparing two copies of an image.
+    # FOUR ENCODINGS AND ONE RAW PAYLOAD, all against the bytes `/usr/share/logo.rgba` holds —
+    # which the provider mount serves, so the page is not comparing two copies of an image.
+    # TWO CLAUSES AND NOT ONE, because `logo.jpg` is lossy by construction: the delta clause bounds
+    # every sample and the exactness clause holds the four lossless encodings to equality, so
+    # neither tolerates what the other asserts.
     ("and the payload is the file's own pixels", "thePayloadIsTheFilesOwnPixels",
-     ("payloadVsFile", "sampled")),
+     ("payloadVsFile", "worstPayloadDelta", "sampled")),
+    ("and the lossless ones are exact", "andTheLosslessOnesAreExact",
+     ("exactPayloadSamples", "payloadVsFile")),
 )
 
 #: proof name -> its clause table, in the order the page runs them. Read by the body and by the
@@ -8469,6 +8473,7 @@ _NO_THUMBS_FAILS = (
     "and every payload is the extent thumbFit names",
     "and the drawn pixels are the payload's own",
     "and the payload is the file's own pixels",
+    "and the lossless ones are exact",
 )
 
 #: `src/kernel/calls.mjs`'s own module-level switch, verbatim, and the same line with validation
@@ -11718,7 +11723,7 @@ CONTROLS: Dict[str, NegativeControl] = {
             "WHAT MUST BREAK: the extent and the clipping, at BOTH ratios, and nothing else.\n"
             "WHERE IT BITES, because the declaration rests on this: a canvas is a REPLACED "
             "element, so when the backing store IS the client box a canvas with no width still "
-            "lands exactly on it — `files` and `imgview` fill their client areas even under this "
+            "lands exactly on it — `files` and `img` fill their client areas even under this "
             "control. `paint -w 900 -h 120` does not, and that window is on the page precisely so "
             "this control has something to break: measured, 1 of 4 windows off by 1,142 CSS px "
             "with `scrollWidth` 1,530 against a `clientWidth` of 388. WITHOUT THAT FIXTURE THIS "
@@ -11738,7 +11743,7 @@ CONTROLS: Dict[str, NegativeControl] = {
     ),
     "frozen-surface": NegativeControl(
         name="frozen-surface",
-        why="frozen_surface=1: `files` and `imgview` are spawned with their own declared "
+        why="frozen_surface=1: `files` and `img` are spawned with their own declared "
             "`--no-resurface` flag, so they drain a `WEV_CLIENT` and ignore it. The pre-M16 "
             "programs exactly — a backing store frozen at whatever the window opened at, "
             "CSS-stretched over the frame for ever afterwards.\n"

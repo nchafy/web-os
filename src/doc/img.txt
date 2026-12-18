@@ -1,0 +1,92 @@
+img -- a window you can drop an image into.
+
+The receiving half of a typed clipboard, where `files` is the sending half. A
+receiver is where a typed clipboard either works or is exposed: it must take
+the formats it can draw and refuse the ones it cannot, out loud.
+
+
+SYNOPSIS
+
+  img [-p] [-f PATH]
+
+
+OPTIONS
+
+  -p           paste from the clipboard at once, then wait
+  -f PATH      show a file, which is what a double-click on an icon means.
+               The bytes are read straight into this process: the only size
+               ceiling is what the decoder and the surface impose
+  --no-resurface  hold the first surface across a resize, as a control
+
+
+KEYS
+
+  v            paste from the clipboard
+
+
+WHAT IT ACCEPTS
+
+A raw bitmap payload, a png, a jpeg, a gif and a webp. Each is decoded in this
+process and drawn.
+
+A drop that names ONE FILE is opened. Dragging a picture in from your own
+computer arrives as a path list and nothing else -- the kernel stages the bytes
+on /tmp and offers you where they landed -- so a viewer that took only image
+formats refused every screenshot anyone ever dragged at it, at any size. A drop
+naming several files is refused by name rather than showing the first: being
+shown one of four files tells you nothing about the other three.
+
+That is not constraint 247 being given back. What must not happen is a window
+rendering a FILENAME as a picture, and a drop offering only text is still
+refused by name with the formats it was offered. Opening the file a path names
+is resolution, not rendering.
+
+THERE IS NO SVG. It is not an omission of effort: `createImageBitmap` refuses
+an SVG document in both engines -- "The source image could not be decoded" in
+Chrome, "The image could not be decoded" in Firefox -- and stating a MIME type
+changes no answer. The measurement is `bench/img-formats/` and the recorded
+runs are its `results-headless.json` and `results-firefox.json`. Drawing one
+would need a path op the display list does not have, so an svg gets its type
+icon and a named reason.
+
+
+WHERE THE DECODE HAPPENS, AND WHY IT IS AWAITED
+
+In this process, in an awaited turn. A decode settles only there -- never
+while parked in a syscall and never while spinning (constraint 318, D42) --
+so the repaint is `async` and the picture arrives a turn after the drop.
+
+What is kept is the SOURCE BYTES and never the decoded bitmap: an
+`ImageBitmap` is a handle, and this program parks in `Atomics.wait` between
+events, so a resize re-decodes from the bytes it held. That is also what makes
+a resize still work after the sending process was killed or the clipboard was
+replaced -- the payload is kernel-owned and released when the fd closes, so
+re-opening the object is not a route a resize can rely on.
+
+A FORMAT THIS PLATFORM REFUSES STILL GETS A STATED REFUSAL. Three states, kept
+apart deliberately: a drop offering nothing this program takes is refused by
+name; a file whose bytes begin as one of these formats and which the platform
+then declines to decode draws its type icon and says what failed; and a
+decoded picture is drawn. "Nothing arrived" and "something arrived that could
+not be decoded" would otherwise both leave the last picture on screen.
+
+
+A BIGGER WINDOW IS A BIGGER PICTURE
+
+A surface asked for once is interpolated into a client area of any other size,
+which makes a resized window a stretched picture. So this program answers the
+client-box event by re-asking for a surface at the measured box and
+re-rendering, recomputing the scale from the new extent and re-centring.
+
+The scale goes UP in whole pixels and DOWN by whatever it takes: an upscale is
+a nearest-neighbour integer multiple, so a 16x16 logo stays a grid of squares,
+while a photograph larger than the window has no integer that fits and is
+resampled to the fraction that does.
+
+The pixels reach the surface as `DL_BLIT` through ONE reused data object, one
+strip at a time: a window-sized bitmap is larger than a single object may
+carry, so `stripPlan` cuts it and each strip is a blit of its own.
+
+`--no-resurface` is the shipped control for the re-ask claim and nothing else.
+Under it the first surface is held, so the picture stretches instead of
+growing. A reader can then see for themselves what the re-ask buys.

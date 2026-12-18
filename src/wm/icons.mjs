@@ -31,7 +31,7 @@ const ICON_BY_PROG = Object.freeze({
   paint: WICON_PAINT,
   editor: WICON_EDITOR,
   files: WICON_FILES,
-  imgview: WICON_IMAGE,
+  img: WICON_IMAGE,
   desktop: WICON_COMPUTER,
   clip: WICON_TEXT,
   control: WICON_CONTROL,

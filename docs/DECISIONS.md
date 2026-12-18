@@ -1130,7 +1130,7 @@ engine-shaped fact above. Constraints 312, 313, 315; `docs/PRD-SHELL.md` R22/§1
 `bench/m23-blit/` is the probe.
 
 **The question it settles.** R26 makes an image file's icon the image, and **nothing in this system
-decodes a PNG** — `src/bin/imgview.mjs` reads the signature and the IHDR and says so. The decode has
+decodes a PNG** — `src/bin/img.mjs` reads the signature and the IHDR and says so. The decode has
 to happen somewhere, and there were three places it could: **(a)** the process, **(b)** the kernel,
 **(c)** nowhere, with `.rgba` payloads only and a PNG falling back to its type icon.
 
@@ -1164,7 +1164,7 @@ reached through a rejected promise — and R26 MUST NOT ship `.rgba`-only.
 
 **The correction this decision makes to the plan.** `docs/PLAN-SHELL.md` §M23 states that *"a
 locked-down realm has no `createImageBitmap` (src/libos/lockdown.mjs)"*. **That is FALSE, in both
-engines.** `src/bin/imgview.mjs` is not a decoder, which is the part that is true.
+engines.** `src/bin/img.mjs` is not a decoder, which is the part that is true.
 
 **What the second engine is a gate on here is agreement and not the answer.**
 `bench/m23-blit/firefox-decode.py` re-asks the whole thing over WebDriver BiDi at dpr 1 and exits 4
@@ -1385,7 +1385,7 @@ already built on.
 **(a) `clock_gettime` for one definition — rejected, and it is the argument inverted.** A syscall
 would be a second way to ask a question a process can already answer, more slowly, **with the first
 way still present**. Removing the first way means putting `Date` and `performance` into `TARGETS`,
-which breaks `utimesNow` and every ceiling loop in `top`, `files`, `desktop`, `term`, `imgview`
+which breaks `utimesNow` and every ceiling loop in `top`, `files`, `desktop`, `term`, `img`
 and `winopen`. So the call CREATES a second renderer of one fact rather than removing one.
 
 **There is also no kernel clock for a process's clock to disagree with.** Constraint 72 is a COST

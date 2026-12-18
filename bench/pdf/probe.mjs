@@ -198,7 +198,11 @@ const CONTROLS = {
    * than one strip against one object, so any window past a postcard drew no bitmap at all and
    * every run reverted to the shell's typeface. One line. */
   "budget-bounds-the-page": {
-    file: "src/bin/pdfview.mjs",
+    /* `stripPlan` MOVED TO `src/abi.mjs` when `src/bin/img.mjs` came to need the same cut, so this
+     * control patches that file now. The clause below calls `abi.stripPlan` for exactly this
+     * reason: a control that patched the ABI while the clause read the PROGRAM'S copy would be a
+     * control that bit nothing, and `loadSubjects` hands the patched module back under `abi`. */
+    file: "src/abi.mjs",
     needle: "    fits: w > 0 && h > 0 && stripBytes <= DOBJ_MAX_BYTES,",
     replacement: "    fits: w > 0 && h > 0 && w * h * 4 <= 8388608,",
     moves: ["every window a reader can make still gets a page bitmap"],
@@ -238,6 +242,9 @@ async function loadSubjects() {
   const real = {
     pdf: await import("/src/views/pdf.mjs"),
     pdfview: await import("/src/bin/pdfview.mjs"),
+    // THE ABI IS A SUBJECT because `stripPlan` is in it: a total function over two numbers, which
+    // is what lets a clause call it directly and a control patch the one line it turns on.
+    abi: await import("/src/abi.mjs"),
   };
   if (!control) return real;
   const c = CONTROLS[control];
@@ -258,14 +265,15 @@ async function loadSubjects() {
   const out = join(dir, rel.split("/").pop());
   writeFileSync(out, text.replace(c.needle, c.replacement));
   const patched = await import(`file://${out}`);
-  return rel.endsWith("pdfview.mjs")
-    ? { pdf: real.pdf, pdfview: patched }
-    : { pdf: patched, pdfview: real.pdfview };
+  if (rel.endsWith("pdfview.mjs")) return { ...real, pdfview: patched };
+  if (rel.endsWith("abi.mjs")) return { ...real, abi: patched };
+  return { ...real, pdf: patched };
 }
 
 const subjects = await loadSubjects();
 const pdf = subjects.pdf;
 const pdfview = subjects.pdfview;
+const abi = subjects.abi;
 
 /* ── scoring ──────────────────────────────────────────────────────────────────────────────────
  *
@@ -1071,14 +1079,14 @@ is("there is no page 4", [pdf.readPage(sample, 3).ok, pdf.readPage(sample, 3).wh
     [1000, 1200, 2], [1440, 900, 2], [1600, 1000, 2], [1920, 1080, 2],
   ];
   const refused = sizes
-    .map(([w, h, dpr]) => [w * dpr, h * dpr, pdfview.stripPlan(w * dpr, h * dpr)])
+    .map(([w, h, dpr]) => [w * dpr, h * dpr, abi.stripPlan(w * dpr, h * dpr)])
     .filter(([, , plan]) => !plan.fits)
     .map(([w, h, plan]) => `${w}x${h}: ${plan.why}`);
   is("every window a reader can make still gets a page bitmap", refused, []);
 
   // ...and a strip really is one object's worth, which is what the bound is ABOUT. A 2000 px wide
   // page at 131 rows is 1,048,008 bytes of a 1,048,576 byte object.
-  const wide = pdfview.stripPlan(2000, 2400);
+  const wide = abi.stripPlan(2000, 2400);
   clause("and a strip is sized to fill one data object and not to exceed it",
     wide.stripBytes <= DOBJ_MAX_BYTES
       && wide.stripBytes + 2000 * 4 > DOBJ_MAX_BYTES

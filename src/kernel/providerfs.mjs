@@ -118,8 +118,8 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/color-scheme", path: "src/bin/color-scheme.mjs" }),
   Object.freeze({ name: "bin/control", path: "src/bin/control.mjs" }),
   Object.freeze({ name: "bin/files", path: "src/bin/files.mjs" }),
-  Object.freeze({ name: "bin/imgview", path: "src/bin/imgview.mjs" }),
-  /* The PDF reader. Beside `imgview` because it is the same shape -- a window over a file the
+  Object.freeze({ name: "bin/img", path: "src/bin/img.mjs" }),
+  /* The PDF reader. Beside `img` because it is the same shape -- a window over a file the
    * shell's association opens (`OPENS_FILES` in `src/libos/std.mjs`) -- and the parse it draws is
    * `src/views/pdf.mjs`, named in `src/kernel/exec.mjs`'s allowlist rather than carried inside the
    * program, so `bench/pdf/probe.mjs` can score it under plain node. */
@@ -135,6 +135,23 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/screensaver", path: "src/bin/screensaver.mjs" }),
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
+  /* THE SAME PICTURE IN THE FOUR OTHER FORMATS `img` DRAWS, so every row of `FORMAT_BY_EXT`'s
+   * image half has a file behind it and a reader can open one without making one first.
+   *
+   * THESE FOUR MOVE THE LISTING AND THAT IS PAID FOR RATHER THAN DENIED. Files sort by name, so
+   * `logo.gif` and `logo.jpg` land ABOVE `logo.png` and push every file in `/usr/share` down by
+   * two — which is the shift `share/sample.pdf`'s note above avoided by sorting last. There is no
+   * name that both says "this is the logo as a GIF" and sorts after `readme.txt`, so the index
+   * `www/m23.html` reads a thumbnail by is corrected in that page instead, and
+   * `scripts/checks/m23.py` carries the figure.
+   *
+   * COMMITTED, NOT DERIVED, which is the departure `src/share/PROVENANCE-images.txt` argues: the
+   * command that made them needs Pillow and `cwebp`, and this repository depends on the standard
+   * library alone (docs/PROCEDURES.md §8). That file carries the command and the sha256 of each. */
+  Object.freeze({ name: "share/logo.gif", path: "src/share/logo.gif", mode: DATA_MODE }),
+  Object.freeze({ name: "share/logo.jpg", path: "src/share/logo.jpg", mode: DATA_MODE }),
+  Object.freeze({ name: "share/logo.svg", path: "src/share/logo.svg", mode: DATA_MODE }),
+  Object.freeze({ name: "share/logo.webp", path: "src/share/logo.webp", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
   /* The one PDF this tree ships, and the document `pdfview` opens when it is given no operand.
    *
@@ -296,7 +313,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/desktop.txt", path: "src/doc/desktop.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/fbtest.txt", path: "src/doc/fbtest.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/doom.txt", path: "src/doc/doom.txt", mode: DATA_MODE }),
-  Object.freeze({ name: "doc/imgview.txt", path: "src/doc/imgview.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/img.txt", path: "src/doc/img.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/pdfview.txt", path: "src/doc/pdfview.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/paint.txt", path: "src/doc/paint.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/dpkg.txt", path: "src/doc/dpkg.txt", mode: DATA_MODE }),

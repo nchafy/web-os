@@ -50,7 +50,7 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *            wrong ratio is another, and a clause satisfied by either would separate neither
  *   PROOF 3  THE CONTENT. The row count the program DREW grew with the window, read back out of
  *            the display list through `textOfOps` — the first registered reading of M15's text op
- *   PROOF 4  THE PIXELS (R34). `imgview`'s drawn extent differs at two client sizes and its blocks
+ *   PROOF 4  THE PIXELS (R34). `img`'s drawn extent differs at two client sizes and its blocks
  *            read back as the colours they asked for. A CSS-stretched canvas keeps the old extent
  *   PROOF 5  `/proc`, MID-DRAG (A2b, A2c). The `client:` and `dpr:` lines name the measured box in
  *            device px while the button is still down, and the pointer is then RELEASED OUTSIDE
@@ -76,10 +76,11 @@ import { WinHost, setHostControls } from '/src/wm/winhost.mjs'
 import { setSurfaceControls } from '/src/wm/surface.mjs'
 import { MIN_W, MIN_H } from '/src/wm/window.mjs'
 import * as aero from '/src/wm/aero.mjs'
-import { DL_TEXT, DL_FILL_RECT, decodeDrawOps, textOfOps, pixelColor } from '/src/abi.mjs'
+import { DL_TEXT, DL_FILL_RECT, DL_BLIT, decodeDrawOps, textOfOps, pixelColor,
+  paletteFor, SCHEME_DEFAULT, stripPlan } from '/src/abi.mjs'
 import { FILES_METRICS } from '/src/bin/files.mjs'
 import { TOP_METRICS } from '/src/bin/top.mjs'
-import { drawnBox } from '/src/bin/imgview.mjs'
+import { drawnBox } from '/src/bin/img.mjs'
 import {
   bootKernel, spawnProgram, resultOf, ask as askKernel, until, sleep, gestureAsker,
 } from '/www/pagekernel.mjs'
@@ -95,7 +96,7 @@ const CFG = {
   /** `Surface` appends its canvas with no CSS box of its own, so it renders at the backing
    *  store's intrinsic size and stops being its client area. `src/wm/surface.mjs` owns it. */
   noSurfaceFill: params.get('no_surface_fill') === '1',
-  /** `files` and `imgview` ignore `WEV_CLIENT` entirely: the pre-M16 programs exactly. Their own
+  /** `files` and `img` ignore `WEV_CLIENT` entirely: the pre-M16 programs exactly. Their own
    *  declared `--no-resurface` flag, so the control is re-runnable rather than a source edit. */
   frozenSurface: params.get('frozen_surface') === '1',
   /** `files` asks for the client box in CSS pixels — today's behaviour, and THE UNIT ERROR. It is
@@ -122,18 +123,25 @@ setSurfaceControls({ noFill: CFG.noSurfaceFill })
 setHostControls({})
 
 const FILES = '/src/bin/files.mjs'
-const IMGVIEW = '/src/bin/imgview.mjs'
+const IMGVIEW = '/src/bin/img.mjs'
 const PAINT = '/src/bin/paint.mjs'
 const TOP_URL = '/src/bin/top.mjs'
 const TERM = '/src/bin/term.mjs'
 const GREP = '/src/bin/grep.mjs'
 
-/** The image `imgview` is pointed at: 16x16 RGBA, 8 + 16*16*4 = 1,032 bytes. Its SIZE is what
+/** The image `img` is pointed at: 16x16 RGBA, 8 + 16*16*4 = 1,032 bytes. Its SIZE is what
  *  R34's arithmetic is about — a square source of side `n` has an extent of
  *  `n * floor(min(w,h)/n)`, so the drawn extent moves only when the limiting client dimension
- *  crosses a multiple of `n`. See `drawnBox` in `src/bin/imgview.mjs`. */
+ *  crosses a multiple of `n`. See `drawnBox` in `src/bin/img.mjs`. */
 const LOGO = '/usr/share/logo.rgba'
 const LOGO_SIDE = 16
+/* THE LOGO'S OWN TWO COLOURS AND THE PAPER BEHIND IT, as `pixelColor` renders them into the shape
+ * `surface.pixel` returns (constraint 224). The same two literals `www/m10.html` asserts its corner
+ * and edge against, read from the same 16x16 source; `PAPER` is the palette's, imported rather than
+ * written, because a program's clear colour is not this page's to decide. */
+const LOGO_CORNER = pixelColor(0xd8d14aff)
+const LOGO_EDGE = pixelColor(0x4a9bd8ff)
+const PAPER = pixelColor(paletteFor(SCHEME_DEFAULT).PAPER)
 
 /**
  * `paint`'s PINNED backing store, in device px, and the shape is the whole reason it is here.
@@ -165,6 +173,8 @@ let HOST = null
  *  program drew is to keep the batch the kernel announced. Registered before the host's own
  *  listener and it mutates nothing — `src/kernel/wins.mjs` posts `ops.slice()`. */
 const LAST_BATCH = new Map()
+/** win id -> every `DL_BLIT` since the reader last cleared it. See the capture in `bootHost`. */
+const BLIT_OPS = new Map()
 /** How many batches each window has had, so a section can wait for a REPAINT rather than sleep. */
 const BATCHES = new Map()
 
@@ -203,6 +213,12 @@ async function bootHost () {
     if (m.t !== 'win-draw') return
     const id = m.win | 0
     LAST_BATCH.set(id, m.ops instanceof Uint8Array ? m.ops : new Uint8Array(m.ops || 0))
+    /* EVERY BLIT, ACROSS BATCHES, because one repaint is now several: `img` draws its clear and
+     * frame in one batch and then ONE BATCH PER STRIP, so `LAST_BATCH` holds the last strip alone
+     * and a reader of it would believe a two-strip picture was drawn at the second strip's y.
+     * Measured: a 720x720 picture is 2 strips and the last one's destination is y=368 where the
+     * whole picture starts at y=4. Accumulated and cleared by the reader, per reading. */
+    BLIT_OPS.set(id, (BLIT_OPS.get(id) || []).concat(blitOps(LAST_BATCH.get(id))))
     BATCHES.set(id, (BATCHES.get(id) || 0) + 1)
   })
   const host = new WinHost({ into: desktop, post: (m) => k.post(m) })
@@ -359,6 +375,13 @@ function textRuns (bytes) {
 function fillRects (bytes) {
   if (!bytes || !bytes.length) return []
   return decodeDrawOps(bytes, bytes.length).filter((op) => op.op === DL_FILL_RECT)
+}
+
+/** Every `DL_BLIT` in one batch. The op carries its destination and no extent, which is why the
+ *  proof that reads these also reads pixels. */
+function blitOps (bytes) {
+  if (!bytes || !bytes.length) return []
+  return decodeDrawOps(bytes, bytes.length).filter((op) => op.op === DL_BLIT)
 }
 
 /**
@@ -557,14 +580,21 @@ async function proofGeometry (k, host, pids) {
 /* --------------------------------------------------------------------------------------------
    PROOF 4: THE PIXELS — R34, and the one clause a CSS stretch cannot satisfy.
 
-   `imgview` draws one `DL_FILL_RECT` per source pixel at an integer scale, centred. So the DRAWN
-   EXTENT is `n * floor(min(w,h)/n)` for a square source of side `n`, and it moves only when the
-   limiting client dimension crosses a multiple of `n` device px. A canvas that was merely stretched
-   keeps the extent it had.
+   `img` DECODES its source and blits it, one `DL_BLIT` per strip, scaled into a payload it builds
+   itself and centred. So the DRAWN EXTENT is `n * floor(min(w,h)/n)` for a square source of side
+   `n` grown to fit, and it moves only when the limiting client dimension crosses a multiple of `n`
+   device px. A canvas that was merely stretched keeps the extent it had.
+
+   IT READS THE CANVAS AND THE BLIT, NOT A RECTANGLE COUNT. This proof used to count
+   `DL_FILL_RECT`s — one per source pixel — and assert the count was the source's and the BLOCK was
+   what grew. There are no rectangles now: a decode went in, and a picture arrives as pixels inside
+   one payload whose extent the page cannot see from the op. What replaced it is strictly closer to
+   what a reader meets (CLAUDE.md, verification): the blit's own destination, read off the wire, and
+   the PIXELS either side of each edge of the drawn box.
    -------------------------------------------------------------------------------------------- */
 async function proofPixels (k, host) {
-  const view = frameByTitle(host, 'imgview')
-  if (!view) throw new Error('no imgview window')
+  const view = frameByTitle(host, 'img')
+  if (!view) throw new Error('no img window')
   const dpr = window.devicePixelRatio || 1
   const readings = []
   /* TWO SIZES, A WHOLE SOURCE-PIXEL BLOCK APART AT LEAST. The step is `LOGO_SIDE / dpr` CSS px in
@@ -575,87 +605,145 @@ async function proofPixels (k, host) {
   await sleep(80)
   for (const step of steps) {
     const had = BATCHES.get(view.id) || 0
+    /* THE LIST IS NOT CLEARED HERE, and that is deliberate: the FIRST reading takes no resize — it
+     * reads the picture the program drew at startup, after the page's own geometry report corrected
+     * the store — so a cleared list has nothing to wait for and the reading was `blits: 0` with no
+     * destination to compare. The newest `expectStrips` entries are this reading's, at either step.
+    */
+    const blitsBefore = (BLIT_OPS.get(view.id) || []).length
     if (step) {
       const g = gripAt(view)
-      await dragGrip(k, view, { x: g.x + step, y: g.y + step }, `grow-imgview-${step}`)
+      await dragGrip(k, view, { x: g.x + step, y: g.y + step }, `grow-img-${step}`)
     } else {
       await raise(k, view)
     }
     const want = Math.round(view.win.bodyEl.clientWidth * dpr)
     const wantH = Math.round(view.win.bodyEl.clientHeight * dpr)
-    /* THE FIRST READING WAITS FOR THE STARTUP RE-SURFACE, not for a new batch: `imgview` opens at
+    /* HOW MANY STRIPS THIS SIZE OWES, derived from the store the page is about to wait for and from
+     * the program's own two functions. The settle below waits for all of them: waiting for "a new
+     * batch" alone can return between the clear and the first blit, which reads as a picture that
+     * was never drawn. */
+    const expect = drawnBox({ w: LOGO_SIDE, h: LOGO_SIDE }, { w: want, h: wantH })
+    const expectStrips = stripPlan(expect.w, expect.h).strips
+    /* THE FIRST READING WAITS FOR THE STARTUP RE-SURFACE, not for a new batch: `img` opens at
      * 200x200 device px and the page's first geometry report corrects it, so the store agreeing
      * with the measured box IS the settled state. The second reading also waits for a repaint,
      * because the extent it reads is the one the program drew after the drag. */
     const settled = await until(
       () => (view.surface && view.surface.w === want && view.surface.h === wantH
+        && (BLIT_OPS.get(view.id) || []).length >= (step ? blitsBefore + expectStrips
+          : expectStrips)
         && (step ? (BATCHES.get(view.id) || 0) > had : true)), 3000)
     const store = { w: view.surface.w, h: view.surface.h }
-    const rects = fillRects(LAST_BATCH.get(view.id))
-    const blocks = rects.filter((op) => op.a2 === rects[0]?.a2 && op.a3 === rects[0]?.a3)
-    const xs = rects.map((op) => op.a0)
-    const ys = rects.map((op) => op.a1)
-    const drew = rects.length
-      ? { x: Math.min(...xs), y: Math.min(...ys),
-        w: Math.max(...xs) + rects[0].a2 - Math.min(...xs),
-        h: Math.max(...ys) + rects[0].a3 - Math.min(...ys),
-        scale: rects[0].a2 }
-      : null
-    /* AND THE SAME ARITHMETIC, FROM THE PROGRAM'S OWN EXPORT. `drawnBox` is `imgview`'s and is
+    /* THE PROGRAM'S OWN DESTINATION, READ OFF THE WIRE. A `DL_BLIT` carries its top-left in a0/a1
+     * and NO extent — "the extent is the payload's own" (`src/abi.mjs`) — so the op answers where
+     * the picture was put and the pixels below answer how big it came out. The last batch is the
+     * last STRIP: `img` draws the clear and the frame in one batch and then one batch per strip, so
+     * a one-strip picture leaves exactly one blit here. */
+    const blits = (BLIT_OPS.get(view.id) || []).slice(-expectStrips)
+    /* AND THE SAME ARITHMETIC, FROM THE PROGRAM'S OWN EXPORT. `drawnBox` is `img`'s and is
      * imported rather than restated: three readers outside that process computed
      * `floor(w / 16)` by hand and used the x origin on BOTH axes, which is correct only while the
      * surface is square — exactly what this milestone ends. */
     const model = drawnBox({ w: LOGO_SIDE, h: LOGO_SIDE }, store)
-    /* THE PIXELS, read back out of the canvas the browser painted. TWO SAMPLES ONE BLOCK APART,
-     * each compared against the colour the op at that block ASKED for: that is what separates a
-     * flat block from an interpolated edge, and `pixelColor` renders an asked-for colour into the
-     * shape `surface.pixel` returns (constraint 224). */
-    const sampleAt = (bx, by) => {
-      const x = model.x + bx * model.scale + Math.floor(model.scale / 2)
-      const y = model.y + by * model.scale + Math.floor(model.scale / 2)
-      const op = rects.find((o) => x >= o.a0 && x < o.a0 + o.a2 && y >= o.a1 && y < o.a1 + o.a3)
-      return { at: { x, y }, read: view.surface.pixel(x, y),
-        want: op ? pixelColor(op.a4) : null }
+    /* THE EXTENT, MEASURED FROM THE PIXELS THEMSELVES. Four probes, each a PAIR: one step inside an
+     * edge of the box the model names, and one step outside it. Inside must be ink and outside must
+     * be paper, so the pair fails if the picture is smaller than the box, larger than it, or
+     * somewhere else entirely — which a reading of the model alone could not.
+     *
+     * THE OUTSIDE PROBE IS ON THE WIDE AXIS ONLY. On the LIMITING axis the margin is
+     * `(extent - n*scale) / 2`, which is 0 to 7 device px and can put the probe on the frame stroke
+     * or off the surface; on the other axis this window has tens of pixels of margin. The limiting
+     * axis is answered by the blit's own a1 instead, which is the program's own placement. */
+    const midY = model.y + Math.floor(model.h / 2)
+    const midX = model.x + Math.floor(model.w / 2)
+    const edges = {
+      insideLeft: view.surface.pixel(model.x + 1, midY),
+      outsideLeft: view.surface.pixel(model.x - 3, midY),
+      insideRight: view.surface.pixel(model.x + model.w - 2, midY),
+      outsideRight: view.surface.pixel(model.x + model.w + 2, midY),
+      insideTop: view.surface.pixel(midX, model.y + 1),
+      insideBottom: view.surface.pixel(midX, model.y + model.h - 2),
     }
-    const samples = [sampleAt(2, 2), sampleAt(3, 2), sampleAt(2, 3)]
+    /* THE BLOCKS, read back out of the canvas the browser painted. Three samples: two in ONE source
+     * pixel's block and one in its neighbour, so a flat block is told from an interpolated edge —
+     * which is what `imageSmoothingEnabled = false` buys on an integer upscale, and what a smoothed
+     * blit would lose. The wanted colours are the logo's own two, the same literals
+     * `www/m10.html` asserts its corner and edge against. */
+    const blockAt = (bx, by, dx, dy) => {
+      const x = model.x + bx * model.scale + Math.floor(model.scale / 2) + (dx || 0)
+      const y = model.y + by * model.scale + Math.floor(model.scale / 2) + (dy || 0)
+      return { at: { x, y }, read: view.surface.pixel(x, y) }
+    }
+    const samples = [
+      { ...blockAt(0, 0), want: LOGO_CORNER },
+      { ...blockAt(0, 0, 1, 1), want: LOGO_CORNER },
+      { ...blockAt(1, 0), want: LOGO_EDGE },
+    ]
+    const drew = blits.length
+      ? { x: blits[0].a0, y: blits[0].a1, w: model.w, h: model.h, scale: model.scale }
+      : null
     readings.push({
       step,
       content: { cssW: view.win.bodyEl.clientWidth, cssH: view.win.bodyEl.clientHeight,
         devW: want, devH: wantH },
       store,
       settledMs: Math.round(settled),
-      rects: rects.length,
-      blocks: blocks.length,
+      blits: blits.length,
+      strips: expectStrips,
+      blitAt: blits.map((op) => ({ x: op.a0, y: op.a1 })),
+      /* WHERE EACH STRIP SHOULD HAVE LANDED: the picture's origin, then one strip height down per
+       * strip. A blit at the wrong y is a band of the picture in the wrong place, which is exactly
+       * what `www/m33.html`'s own frame-row-offset control is about for a framebuffer. */
+      blitWant: Array.from({ length: expectStrips }, (_, i) => ({
+        x: model.x, y: model.y + i * stripPlan(model.w, model.h).rows,
+      })),
       drew,
       model: { x: model.x, y: model.y, w: model.w, h: model.h, scale: model.scale },
+      edges,
       samples,
     })
   }
 
   const pixels = { source: { w: LOGO_SIDE, h: LOGO_SIDE, path: LOGO }, dpr, readings }
   const [first, second] = readings
-  // ONE FILL-RECT PER SOURCE PIXEL AT EVERY SIZE: the op count is the source's and the BLOCK is
-  // what grows, which is the difference between re-rendering and scaling.
-  pixels.onePerSourcePixel = readings.every((r) => r.rects === LOGO_SIDE * LOGO_SIDE)
+  // ONE BLIT PER STRIP, AND A PICTURE THIS SIZE IS ONE STRIP: a payload holds `DOBJ_MAX_BYTES`, so
+  // the count is the geometry's and not a constant. It replaced "one fill-rect per source pixel".
+  pixels.oneBlitPerStrip = readings.every((r) => r.blits === r.strips && r.strips >= 1)
+  /* AND EACH STRIP WHERE IT BELONGS. One blit at the right y is the difference between a picture
+   * and a picture with a band displaced through it; a one-strip size cannot show this, which is
+   * why the second reading here is big enough to need two. */
+  pixels.stripsLandInOrder = readings.every((r) => JSON.stringify(r.blitAt)
+    === JSON.stringify(r.blitWant))
   pixels.extentDiffers = Boolean(first && second && first.drew && second.drew
     && second.drew.w !== first.drew.w)
   pixels.matchesTheProgramsOwnArithmetic = readings.every(
-    (r) => r.drew && r.drew.scale === r.model.scale && r.drew.w === r.model.w
-      && r.drew.x === r.model.x && r.drew.y === r.model.y)
-  /* FLAT BLOCKS: every sample reads EXACTLY the colour its own op asked for, and the three samples
-   * are not all one colour — a single sample cannot tell a flat block from an interpolated one,
-   * and three identical ones would not either. */
+    (r) => r.drew && r.drew.x === r.model.x && r.drew.y === r.model.y)
+  
+  /* THE EDGES ARE WHERE THE MODEL SAYS: ink one step inside each of them, paper one step outside on
+   * the axis that has room. A picture that was CSS-stretched from an older store fails the outside
+   * probe; one that never redrew fails the inside probe. */
+  pixels.edgesAreWhereTheModelSays = readings.every((r) => r.edges
+    && r.edges.insideLeft !== PAPER && r.edges.insideRight !== PAPER
+    && r.edges.insideTop !== PAPER && r.edges.insideBottom !== PAPER
+    && r.edges.outsideLeft === PAPER && r.edges.outsideRight === PAPER)
+  /* FLAT BLOCKS: every sample reads EXACTLY the colour the source pixel under it holds, and the
+   * three samples are not all one colour — a single sample cannot tell a flat block from an
+   * interpolated one, and three identical ones would not either. Two of the three are inside ONE
+   * block, which is what a smoothed upscale would blur apart. */
   const everySample = readings.flatMap((r) => r.samples)
   pixels.flatBlocks = everySample.length > 0
     && everySample.every((s) => s.want !== null && s.read === s.want)
   pixels.blocksDiffer = readings.every(
     (r) => new Set(r.samples.map((s) => s.want)).size >= 2)
-  pixels.ok = pixels.onePerSourcePixel && pixels.extentDiffers
-    && pixels.matchesTheProgramsOwnArithmetic && pixels.flatBlocks && pixels.blocksDiffer
+  pixels.ok = pixels.oneBlitPerStrip && pixels.stripsLandInOrder && pixels.extentDiffers
+    && pixels.matchesTheProgramsOwnArithmetic && pixels.edgesAreWhereTheModelSays
+    && pixels.flatBlocks && pixels.blocksDiffer
   globalThis.M16.proofs.pixels = { ok: pixels.ok, evidence: pixels }
   say((pixels.ok ? 'ok  ' : 'BAD ') + 'pixels: extents ' +
     readings.map((r) => (r.drew ? `${r.drew.w}@${r.drew.scale}` : 'none')).join(' -> ') +
-    ', ' + (first ? first.rects : 0) + ' fill-rects, flat ' + pixels.flatBlocks)
+    ', ' + (first ? first.blits : 0) + ' blit(s), flat ' + pixels.flatBlocks +
+    ', edges ' + pixels.edgesAreWhereTheModelSays)
 }
 
 /* --------------------------------------------------------------------------------------------
@@ -872,8 +960,7 @@ async function proofSelect (k, host) {
  *
  * The selection is a full-width band one row tall — the only fill rect that is both — so it is
  * found by its SHAPE rather than by a colour this page would have to restate. The row index comes
- * back through `TOP_METRICS.rowTop`'s inverse, in CSS px, which is the program's own
- * arithmetic.
+ * back through `TOP_METRICS.rowTop`'s inverse, in CSS px, which is the program's own arithmetic.
  */
 function selectedRow (entry, scale) {
   const rects = fillRects(LAST_BATCH.get(entry.id))
@@ -1095,7 +1182,7 @@ async function stage (k, host) {
   const filesArgv = ['files', '/usr/bin']
   if (CFG.frozenSurface) filesArgv.push('--no-resurface')
   if (CFG.cssPxSurface) filesArgv.push('--css-px-surface')
-  const imgArgv = ['imgview', '-f', LOGO]
+  const imgArgv = ['img', '-f', LOGO]
   if (CFG.frozenSurface) imgArgv.push('--no-resurface')
   const mgrArgv = ['top']
   if (CFG.evBPointer) mgrArgv.push('--ev-b-pointer')
@@ -1103,19 +1190,19 @@ async function stage (k, host) {
 
   const pids = {}
   pids.files = (await spawnProgram(k, FILES, filesArgv)).pid
-  pids.imgview = (await spawnProgram(k, IMGVIEW, imgArgv)).pid
+  pids.img = (await spawnProgram(k, IMGVIEW, imgArgv)).pid
   // PINNED, AND THAT IS THE POINT: a program that asked for a resolution asked for a resolution,
   // so its store does not follow the frame. It is this page's aspect-ratio fixture.
   pids.paint = (await spawnProgram(k, PAINT, ['paint', '-w', String(PINNED_W),
     '-h', String(PINNED_H)])).pid
   pids.top = (await spawnProgram(k, TOP_URL, mgrArgv)).pid
 
-  for (const title of ['files', 'imgview', 'paint', 'Task Manager']) {
+  for (const title of ['files', 'img', 'paint', 'Task Manager']) {
     if (!await surfaced(host, title)) throw new Error(`${title} never surfaced`)
   }
   // Out of each other's way, so a grip press lands on the frame it was measured off.
   place(frameByTitle(host, 'files'), { x: 20, y: 20, w: 460, h: 300 })
-  place(frameByTitle(host, 'imgview'), { x: 500, y: 20, w: 320, h: 280 })
+  place(frameByTitle(host, 'img'), { x: 500, y: 20, w: 320, h: 280 })
   place(frameByTitle(host, 'paint'), { x: 840, y: 20, w: 400, h: 240 })
   place(frameByTitle(host, 'Task Manager'), { x: 500, y: 310, w: 620, h: 230 })
   await sleep(150)
@@ -1128,7 +1215,7 @@ async function stage (k, host) {
 async function live () {
   const { k, host } = await bootHost()
   await spawnProgram(k, FILES, ['files', '/usr/bin'])
-  await spawnProgram(k, IMGVIEW, ['imgview', '-f', LOGO])
+  await spawnProgram(k, IMGVIEW, ['img', '-f', LOGO])
   const row = await spawnProgram(k, TERM, ['term', '--ceiling', '3600000'])
   await until(() => host.frames.size >= 3, 15000)
   /* OUT OF EACH OTHER'S WAY, AND `Terminal` IS ITS TITLE AND NOT `term`. A match on `term` finds
@@ -1137,7 +1224,7 @@ async function live () {
    * `bench/m16-resize/probe.py` then reports the grip as undrivable. */
   for (const [title, box] of [
     ['files', { x: 20, y: 20, w: 460, h: 320 }],
-    ['imgview', { x: 500, y: 20, w: 320, h: 300 }],
+    ['img', { x: 500, y: 20, w: 320, h: 300 }],
     ['Terminal', { x: 20, y: 360, w: 800, h: 180 }],
   ]) {
     const entry = frameByTitle(host, title)
@@ -1168,7 +1255,7 @@ async function main () {
   const which = CFG.noSurfaceFill
     ? 'CONTROL: no_surface_fill (the canvas has no CSS box of its own).'
     : CFG.frozenSurface
-      ? 'CONTROL: frozen_surface (`files` and `imgview` ignore WEV_CLIENT).'
+      ? 'CONTROL: frozen_surface (`files` and `img` ignore WEV_CLIENT).'
       : CFG.cssPxSurface
         ? 'CONTROL: css_px_surface (`files` asks for the client box in CSS px — the unit error).'
         : CFG.evBPointer

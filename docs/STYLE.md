@@ -150,7 +150,7 @@ three recorded data in `docs/CONSTRAINTS.md`, since restored
 12,181 shouted runs over 394 files, and they are not 12,181 things a reader must not miss. The
 shouting is in the code and not the prose. A whole clause goes up in capitals — the comment above
 `surfaceControls.noFill` in `src/wm/surface.mjs` opens "THE CANVAS FILLS ITS CLIENT AREA, AND THIS
-IS NOT A SKIN CHOICE", and `pngSize`'s docstring in `src/bin/imgview.mjs` opens "THIS IS NOT A
+IS NOT A SKIN CHOICE", and `pngSize`'s docstring in `src/bin/img.mjs` opens "THIS IS NOT A
 DECODER" — where the sentence that follows it is the one carrying the reason.
 
 **Cited by the identifier the comment sits on, and not by a line number, because this rule has

@@ -77,7 +77,7 @@ A process that is spinning, or parked in `Atomics.wait`, runs no microtask and n
   over once.
 
 The working shape: do the awaited work **before** entering the frame loop, or structure the loop so
-it returns to the macrotask queue between frames. `src/bin/imgview.mjs` decodes up front for this
+it returns to the macrotask queue between frames. `src/bin/img.mjs` decodes up front for this
 reason.
 
 ## 5. The event loop: poll, then read (never a bare read)

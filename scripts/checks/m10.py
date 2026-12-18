@@ -200,9 +200,16 @@ def check_m10(env: Env) -> None:
                     {"corner": b.get("corner"), "edge": b.get("edge")})
     # AND THE PAYLOAD GOES BACK. The drop's fd was closed by the receiver, which is where a
     # kernel-owned allocation returns to the budget.
+    #
+    # MEASURED AFTER THE RECEIVER IS GONE, which is what this clause has always SAID. `data` is read
+    # while the viewer still holds its window, and that passed only while the viewer held no object
+    # of its own; `img` now holds its blit pool there - 692,232 bytes for a 416x416 picture - so the
+    # live figure is non-zero BY DESIGN. Both readings are kept: the live one is the evidence
+    # something was held, `dataAfter` that it came back.
     env.expect_that("the payload was released once the receiver closed it",
-                    data.get("bytes") == 0 and (data.get("pending") or []) == [],
-                    {"data": data})
+                    b.get("dataAfter") == 0 and (data.get("pending") or []) == [],
+                    {"whileAlive": data.get("bytes"), "afterItClosed": b.get("dataAfter"),
+                     "pending": data.get("pending")})
     env.expect_that("driven by a REAL mouse", b.get("drivenBy") == "check",
                     {"drivenBy": b.get("drivenBy")})
 
@@ -214,7 +221,7 @@ def check_m10(env: Env) -> None:
                     and "bitmap" not in (c.get("formats") or [])
                     and "png" not in (c.get("formats") or []),
                     {"formats": c.get("formats")})
-    # THE REFUSAL IS THE KERNEL'S ERRNO AND NOT THE PROGRAM'S OPINION: `imgview` asks for the
+    # THE REFUSAL IS THE KERNEL'S ERRNO AND NOT THE PROGRAM'S OPINION: `img` asks for the
     # bitmap on purpose so the name in its report is the one the kernel answered (constraint 247).
     env.expect_that("the image view refused it as ENOTSUP",
                     (c.get("shown") or {}).get("refused") == "ENOTSUP",
@@ -240,19 +247,26 @@ def check_m10(env: Env) -> None:
     env.expect_that("the kernel holds its bytes while anything references it",
                     (e.get("heldBytes") or 0) > 0 and e.get("heldRows") == 1,
                     {"bytes": e.get("heldBytes"), "rows": e.get("heldRows")})
-    # NOTHING HERE DECODES PNG, and that is the point: the header is what says the opaque bytes
-    # crossed two processes intact.
-    png = (e.get("shown") or {}).get("png") or {}
-    env.expect_that("the receiver reads its header and reports the size",
-                    png.get("w") == 16 and png.get("h") == 16 and png.get("bytes", 0) > 0,
-                    {"png": png, "shown": e.get("shown")})
-    # ASSERTED OF A PNG THAT ARRIVED, not of a window that drew nothing. The first version read
-    # only `drawn is not True`, which HELD under `--negative text-only` where no PNG arrives at
-    # all - the control found it, and a clause satisfied by an empty clipboard asserts the symptom
-    # rather than the invariant (CLAUDE.md, verification).
-    env.expect_that("and it refuses to draw what it cannot decode",
-                    bool(png) and (e.get("shown") or {}).get("drawn") is not True,
-                    {"shown": e.get("shown"), "png": png})
+    # THE DECODER'S OWN SIZE. This clause read an IHDR parse while nothing here could decode a PNG;
+    # `bench/img-formats/` measured a process decoding PNG, JPEG, GIF and WebP in both engines, so
+    # the figure is now what `createImageBitmap` handed back and the parse in the program is gone.
+    image = (e.get("shown") or {}).get("image") or {}
+    env.expect_that("the receiver decodes it and reports the size",
+                    image.get("format") == "png" and image.get("w") == 16
+                    and image.get("h") == 16 and image.get("bytes", 0) > 0,
+                    {"image": image, "shown": e.get("shown")})
+    # ASSERTED OF A PNG THAT ARRIVED, not of a window that drew something. The clause this replaced
+    # read "and it refuses to draw what it cannot decode" and its first version read only
+    # `drawn is not True`, which HELD under `--negative text-only` where no PNG arrives at all - the
+    # control found it, and a clause satisfied by an empty clipboard asserts the symptom rather than
+    # the invariant (CLAUDE.md, verification). The same trap applies inverted: `drawn is True` with
+    # no image row would pass for a bitmap paste, so the format is part of the clause.
+    shown = e.get("shown") or {}
+    env.expect_that("and it draws it, one blit per strip",
+                    bool(image) and shown.get("drawn") is True
+                    and (shown.get("blits") or 0) >= 1
+                    and shown.get("blits") == shown.get("strips"),
+                    {"shown": shown, "image": image})
     # THE PAGE REPORTS WHERE THE POINTER IS; WHAT A DRAG IS BELONGS TO THE KERNEL. Without the
     # refusal in `feed` a page could post a WEV_DROP naming an offer no object carries, and a
     # target would ask for a drop that does not exist (constraint 243).

@@ -11,15 +11,16 @@
 // One object, two formats, and the receiver picks (constraint 240).
 
 import {
-  DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP, DOBJ_WHERE_CLIPBOARD,
+  DOBJ_TEXT, DOBJ_PATHS, DOBJ_FORMATS, DOBJ_WHERE_CLIPBOARD,
   fmtsOf, fmtName,
 } from "/src/abi.mjs";
 
 const NAME = "xclip";
 
-const BY_NAME = Object.fromEntries(
-  [DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP].map((f) => [fmtName(f), f]),
-);
+/** Every format in the ABI, by its printed name. DERIVED FROM `DOBJ_FORMATS` AND NOT LISTED: the
+ *  four spelled out here went stale the moment the table grew, and the symptom was a clipboard
+ *  this program could neither name nor paste while `/proc` named it perfectly well. */
+const BY_NAME = Object.fromEntries(DOBJ_FORMATS.map((f) => [fmtName(f), f]));
 
 const USAGE = `usage: ${NAME} copy FILE... | ${NAME} copy - | ${NAME} paste [-f FORMAT] `
   + `| ${NAME} list\n       formats: ${Object.keys(BY_NAME).join(" ")}\n`;
