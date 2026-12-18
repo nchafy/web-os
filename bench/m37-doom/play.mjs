@@ -109,6 +109,19 @@ function readingsOf(mod, text) {
   const lvl = mod.readLevel(wad, "E1M1");
   const out = {};
 
+  /* The fire key is read out of the program and never spelled here. This rig had `"f"` at four
+   * sites, so moving the default to SPACE turned five clauses about the state chain and about
+   * walking while shooting into five clauses about a key nothing was bound to -- all five red, none
+   * of them for its own reason. A rig that spells a binding is a second definition of it, and the
+   * first thing a second definition does is stop matching. `KEY_TOKENS` resolves a named token to
+   * the character the ABI delivers; a letter token is already that character. */
+  const fireToken = mod.DEFAULT_BINDS.fire[0];
+  const FIRE = Object.prototype.hasOwnProperty.call(mod.KEY_TOKENS, fireToken)
+    ? mod.KEY_TOKENS[fireToken] : fireToken;
+  if (!FIRE || FIRE.length !== 1) {
+    throw new Error(`fire is bound to ${fireToken}, which is not one key`);
+  }
+
   const order = loopOrderHolds(text);
   out.loopOrderHeld = order.held ? 1 : 0;
   out.loopOrderProblem = order.held ? "" : JSON.stringify(order);
@@ -163,7 +176,7 @@ function readingsOf(mod, text) {
     s.p.weapon = 4; s.p.weapons[4] = true; s.p.ammo.bull = 9999;
     const before = s.p.ammo.bull;
     const kb = new Keyboard();
-    frame(s, kb.press("f"));
+    frame(s, kb.press(FIRE));
     for (let t = 0; t < 59; t += 1) frame(s, kb.tick());
     out.chaingunHeldShots = before - s.p.ammo.bull;
 
@@ -173,7 +186,7 @@ function readingsOf(mod, text) {
     s2.p.weapon = 4; s2.p.weapons[4] = true; s2.p.ammo.bull = 9999;
     const before2 = s2.p.ammo.bull;
     const kb2 = new Keyboard();
-    frame(s2, kb2.press("f"));
+    frame(s2, kb2.press(FIRE));
     for (let t = 0; t < 59; t += 1) {
       frame(s2, t === 4 ? kb2.press("w") : kb2.tick());
     }
@@ -196,7 +209,7 @@ function readingsOf(mod, text) {
     s.p.weapon = slot; s.p.weapons[slot] = true;
     s.p.ammo[ammo] = 9999;
     const before = s.p.ammo[ammo];
-    for (let t = 0; t < 60; t += 1) frame(s, [keyEvent("f")]);
+    for (let t = 0; t < 60; t += 1) frame(s, [keyEvent(FIRE)]);
     out[`${name}MashedShots`] = before - s.p.ammo[ammo];
   }
 
@@ -206,7 +219,7 @@ function readingsOf(mod, text) {
     s.p.weapon = 4; s.p.weapons[4] = true; s.p.ammo.bull = 9999;
     const x0 = s.p.x, y0 = s.p.y;
     const before = s.p.ammo.bull;
-    frame(s, [keyEvent("f"), keyEvent("w")]);
+    frame(s, [keyEvent(FIRE), keyEvent("w")]);
     for (let t = 0; t < 39; t += 1) frame(s);
     out.walkedWhileFiring = Math.round(Math.hypot(s.p.x - x0, s.p.y - y0));
     out.shotsWhileWalking = before - s.p.ammo.bull;

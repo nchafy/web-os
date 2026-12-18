@@ -160,7 +160,16 @@ def check_anchors(authored, override=None):
 # `:480` and is now newer than the line it quotes, so neither arm calls it suspect. It is deleted
 # rather than re-pointed, which is the whole value of the mechanism — if the condition returns, the
 # row comes back as a NEW suspect and fails the run instead of sitting here excused.
-SUSPECT_ANCHORS = {}
+# ...and the condition returned, which is what this row is. `USR_ENTRIES` gained a `bin/pdfview`
+# row and a `share/sample.pdf` row, both above line 180, so the line P18 quotes is newer than the
+# sentence quoting it once more. The anchor is excused and NOT re-pointed, for the reason above: a
+# repointed anchor would destroy the example, the whole claim being that `:180` is the wrong line.
+SUSPECT_ANCHORS = {
+    "docs/PRACTICES.md:480":
+        "P18's evidence list quotes a stale citation as an example of the defect it is about, so "
+        "`src/kernel/providerfs.mjs:180` is deliberately the wrong address and this arm is "
+        "reading a quotation rather than a claim.",
+}
 
 
 def blame_times(path, lines, unreadable):

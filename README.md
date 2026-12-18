@@ -25,6 +25,21 @@ process read it.
 The preflight checks seven capabilities the kernel needs and refuses with the name of the missing
 one rather than a blank page. `scripts/serve.py --no-isolation` fails it on purpose.
 
+**Edit mode: a save inside the OS lands in the working copy.**
+
+```sh
+scripts/serve.py --edit    # then edit /usr/... in the OS and save
+```
+
+Without it `/usr` is read-only and a write answers `EROFS`; the deployed site mounts `/usr`
+*writable* but in RAM, so a save there is thrown away on reload. `--edit` is the third world: the
+kernel asks the origin whether it will take a write (`GET /edit/`, 404 everywhere else — a mode
+cannot be selected by URL, because `check_landing` asserts the landing page carries no query
+parameter), and a `close` on a changed row writes the object back to the file it was read from.
+Only the `path:` rows of `src/kernel/providerfs.mjs` are writable, so a file created inside the OS
+after boot still lives only in RAM. Off by default: a browser tab that can rewrite your working
+copy is a thing to ask for.
+
 The proof pages at `www/m0.html` through `www/m25.html` are the harness's to open, not a reader's.
 A proof stages its own windows and then blocks waiting for a driver, so a person who opens one gets
 fixture windows and a thrown `nothing performed the … gesture`; each page says so in a banner when

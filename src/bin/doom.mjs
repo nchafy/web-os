@@ -614,6 +614,24 @@ export const W = 320;
 export const H = 200;
 const HALF_W = W / 2;
 const HALF_H = H / 2;
+/**
+ * The rows a reader can SEE, and the row the horizon sits on.
+ *
+ * The frame is `H` rows and the status bar is painted over the bottom `H - VIEW_H` of them rather
+ * than the view being shrunk to `VIEW_H` -- a cost §13 takes deliberately and states, because
+ * moving `H` would move every clause that measures the picture.
+ *
+ * **What that cost does NOT include is the horizon**, and leaving it at `H / 2` was a separate
+ * defect wearing the decision's clothes. `R_ExecuteSetViewSize` sets `centery = viewheight / 2`,
+ * which is 84 over a 168-row view; at 100 the eye line sits 16 rows below the middle of what the
+ * reader is shown, so the frame is biased a sixth of its height upward -- more ceiling than floor,
+ * the floor at the player's feet never drawn, and a view that reads as tilted up (466).
+ *
+ * `HALF_H` stays for what is about the FRAME rather than the world: §17's menu centres its text on
+ * the screen, and the screen is 200 rows whatever the horizon does.
+ */
+export const VIEW_H = 168;
+const CENTER_Y = VIEW_H / 2;
 /** 90 degrees horizontal at 320 wide: Doom's own `centerx`, and it is used VERTICALLY too.
  *  `R_InitTextureMapping` derives focallength from centerxfrac, and `yslope` from centerx again,
  *  so one number serves both axes and the 4:3 stretch of a 320x200 mode supplied the rest. */
@@ -773,9 +791,15 @@ function placeThings(level) {
  * The first version of this was guessed from the shape rather than derived, and it was far too
  * dark: a light-192 wall at 160 units came out at row 12 where Doom puts it at row 4, which drew
  * the lit half of a room as a black rectangle with hard edges. It looked like a missing texture.
+ *
+ * `bump` is Doom's fake contrast, and it is a whole light LEVEL and not a row: `R_StoreWallRange`
+ * does `lightnum--` for a seg whose two vertices share a `y` and `lightnum++` for one that shares
+ * an `x`, before indexing `scalelight` (`r_segs.c:566-578`). The clamp is on the level for the same
+ * reason -- a sector at light 0 cannot be darkened and one at 255 cannot be raised. Added here
+ * rather than to `light` so the caller cannot pass a level this function would then re-derive.
  */
-function wallLightRow(light, z) {
-  const i = Math.max(0, Math.min(15, light >> 4));
+function wallLightRow(light, z, bump = 0) {
+  const i = Math.max(0, Math.min(15, (light >> 4) + bump));
   const startmap = (15 - i) * 4;
   const j = Math.min(47, Math.max(0, Math.floor((FOCAL / Math.max(z, 1)) * 16)));
   let row = startmap - (j >> 1);
@@ -807,6 +831,8 @@ function planeLightRow(light, z) {
 }
 
 const SKY_FLAT = "F_SKY1";
+/** `R_InitSkyMap`'s `skytexturemid`: the sky texture's row 100 is the row the horizon is on. */
+const SKY_TEXTUREMID = 100;
 
 /** One frame. Returns the stats the probe reads. The frame is left in `r.frame` as palette
  *  indices, already lit -- RGBA conversion is a separate pass, once. */
@@ -821,6 +847,32 @@ export function renderFrame(r, view) {
     // plane whose columns in this range are free. Counted rather than asserted because a
     // clobber is SILENT -- the frame stays plausible and a region of it simply vanishes.
     planeSpanClobbers: 0,
+    /* Plane pixels painted where something was ALREADY painted. Zero by construction, because a
+     * seg hands its plane only the rows its own clip left open and then closes the clip over what
+     * it drew -- so the plane pass, which runs after every wall, can only reach bare frame.
+     *
+     * Counted because this one is silent the way a clobber is, and WORSE: the frame stays full, so
+     * `unwrittenPixels` reads 0 in both worlds. `--control stale-ceiling-clip` leaves 8,375 of
+     * 46,172 plane pixels of E1M1's first frame landing on painted ones -- the farthest sector's
+     * ceiling over the nearest walls -- with every existing reading in the probe green (467). */
+    planeOverwrites: 0,
+    /* The columns an UNPEGGED upper texture was drawn in, and how many of them anchor it at the
+     * wrong end of itself. Zero by construction: the texture's bottom rests on the back ceiling,
+     * so the texel at that row is the texture's height. `upperFootRows` is what stops a zero
+     * meaning "no upper was drawn" (464). */
+    upperFootRows: 0, upperFootOffBottom: 0,
+    /* Wall columns drawn one light level down and one level up -- Doom's fake contrast, counted
+     * by direction. Both arms and `columns` are three readings and not one: a frame where only one
+     * arm fires is a sign test written the wrong way round, and a frame where their sum is every
+     * column has lost the diagonal case (465). */
+    contrastDarker: 0, contrastBrighter: 0,
+    /* The eye line, read off the painted picture. A floor is below the eye and a ceiling above it,
+     * so a floor plane can never paint at or above the horizon and a ceiling plane never at or
+     * below it -- the row where the two meet IS `centery`, and a frame looking down a long room
+     * puts a pixel of each within a row or two of it. Published so the horizon can be asserted
+     * against the rows the status bar leaves visible rather than against the constant that set it
+     * (466). */
+    floorTopRow: H, ceilBottomRow: -1,
     sprites: 0, spritePixels: 0,
     /* The masked middle textures, counted by WHEN each was drawn: `maskedEarly` is a grate a
      * sprite in front of it rendered first, `maskedLate` is `R_DrawMasked`'s tail. Their sum is
@@ -976,7 +1028,7 @@ export function renderFrame(r, view) {
        * where the line hangs it. `+ ds.mYOff` is `dc_texturemid += rowoffset`, in texels, which
        * for a Doom texture is the same unit. */
       const vStep = 1 / ds.mScale[k];
-      const topScreen = HALF_H - ds.mMid * ds.mScale[k];
+      const topScreen = CENTER_Y - ds.mMid * ds.mScale[k];
       drawColumn(x, ds.mTop[k], ds.mBot[k], ds.mTex, ds.mu[k],
         (ds.mTop[k] - topScreen) * vStep + ds.mYOff, vStep, ds.mRow[k], false);
     }
@@ -1051,6 +1103,21 @@ export function renderFrame(r, view) {
       && (backSec.ceil <= frontSec.floor || backSec.floor >= frontSec.ceil);
     const solidWall = !twoSided || closed;
 
+    /**
+     * Doom's fake contrast, per seg: a wall running east-west is drawn one light level darker and
+     * one running north-south one level brighter (`r_segs.c:566-578`).
+     *
+     * It is not lighting and there is no light source -- it is the one cue that separates two
+     * perpendicular walls of the same texture at the same sector light, which would otherwise meet
+     * as one flat sheet with the corner invisible. Absent from this port for the whole milestone,
+     * and a reader reported the grey concrete of E1M1's store room reading as a single surface
+     * (465).
+     *
+     * The SEG's own vertices and not the linedef's, which is what vanilla reads, and the exact
+     * comparison is the whole test: a diagonal gets neither adjustment.
+     */
+    const contrast = y1w === y2w ? -1 : (x1w === x2w ? 1 : 0);
+
     const segLen = Math.hypot(x2w - x1w, y2w - y1w);
     const wallU0 = seg.offset + side.xOff + uA * segLen;
     const wallU1 = seg.offset + side.xOff + uB * segLen;
@@ -1071,6 +1138,26 @@ export function renderFrame(r, view) {
         ? checkPlane(planeFor(frontSec.ceil, frontSec.ceilPic, frontSec.light), a, b) : null;
       const floorPlane = frontSec.floor < view.z
         ? checkPlane(planeFor(frontSec.floor, frontSec.floorPic, frontSec.light), a, b) : null;
+      /**
+       * `markceiling` and `markfloor` (`R_StoreWallRange`, `r_segs.c:586-609`): does this seg
+       * REVEAL the plane, or merely stand in front of it?
+       *
+       * A two-sided line between two sectors whose floors agree in height, flat AND light reveals
+       * no floor -- the same surface runs under both sides -- so vanilla marks none and leaves the
+       * column open for the sector behind to mark. Having the plane is not the same question, and
+       * answering only that cost 21 pixels on E2M2: the mark closes the clip over the row the
+       * front floor sits on, and with nothing revealed there is no span to paint it (467).
+       *
+       * A one-sided line and a shut door mark both, which is what `solidWall` carries here.
+       * `effCeil` and not `frontSec.ceil`, so the sky hack's moved ceiling is compared against the
+       * back ceiling it was moved TO -- otherwise sky over sky reads as a revealed ceiling.
+       */
+      const markCeil = ceilPlane !== null && (solidWall
+        || backSec.ceil !== effCeil || backSec.ceilPic !== frontSec.ceilPic
+        || backSec.light !== frontSec.light);
+      const markFloor = floorPlane !== null && (solidWall
+        || backSec.floor !== frontSec.floor || backSec.floorPic !== frontSec.floorPic
+        || backSec.light !== frontSec.light);
       // A drawseg: the columns this seg occupied, the depth at each end, and the OPENING it left.
       // Sprites are drawn after every wall, so this is the only record of what is in front of what
       // -- without it a monster behind a wall is drawn over it, which is what a renderer with no
@@ -1116,22 +1203,44 @@ export function renderFrame(r, view) {
         const u = ((wallU0 * invA) + ((wallU1 * invB) - (wallU0 * invA)) * t) * z;
         const scale = FOCAL / z;
 
-        const cTop = Math.round(HALF_H - (effCeil - view.z) * scale);
-        const cBot = Math.round(HALF_H - (frontSec.floor - view.z) * scale);
+        /**
+         * **The top of a region ceils and its bottom floors, and that is what makes the
+         * spans tile the column.**
+         *
+         * `R_RenderSegLoop` takes `yl = (topfrac + HEIGHTUNIT - 1) >> HEIGHTBITS` -- a ceil -- and
+         * `yh = bottomfrac >> HEIGHTBITS` -- a floor (`r_segs.c:615-630`). The ceiling plane then
+         * gets `[ceilingclip + 1, yl - 1]`, the wall `[yl, yh]` and the floor plane
+         * `[yh + 1, floorclip - 1]`: three ranges that meet exactly, with no row owned twice and
+         * none owned by nobody.
+         *
+         * Rounding BOTH ends leaves rows nobody owns -- measured, and only that: the spans are
+         * derived from `cTop - 1` and `cBot + 1`, so no rounding can put one on top of the wall.
+         * E2M2's start loses 3 pixels to it at eight headings, on a zero-height sky boundary where
+         * a region's two ends round to one row, and the sliver is black because the frame is
+         * cleared each time (467). `--control round-both-ends` is that world.
+         */
+        const cTop = Math.ceil(CENTER_Y - (effCeil - view.z) * scale);
+        const cBot = Math.floor(CENTER_Y - (frontSec.floor - view.z) * scale);
         let yTop = Math.max(cTop, r.ceilClip[x] + 1);
         let yBot = Math.min(cBot, r.floorClip[x] - 1);
-        const row = wallLightRow(frontSec.light, z);
+        const row = wallLightRow(frontSec.light, z, contrast);
+        if (contrast < 0) stats.contrastDarker += 1;
+        else if (contrast > 0) stats.contrastBrighter += 1;
 
         // Ceiling and floor spans this column reveals, handed to their planes.
-        if (ceilPlane) {
+        if (markCeil) {
           const t0 = r.ceilClip[x] + 1, t1 = Math.min(cTop - 1, r.floorClip[x] - 1);
           if (t1 >= t0) {
             if (ceilPlane.top[x] !== -1) stats.planeSpanClobbers += 1;
             ceilPlane.top[x] = t0; ceilPlane.bottom[x] = t1;
           }
         }
-        if (floorPlane) {
-          const b0 = Math.max(cBot, r.ceilClip[x] + 1), b1 = r.floorClip[x] - 1;
+        if (markFloor) {
+          /* `cBot + 1` and not `cBot`: `R_RenderSegLoop` marks the floor from `yh + 1`, and `yh`
+           * is the wall's own last row. Starting at `cBot` hands the flat the row the wall drew,
+           * and the plane pass runs after every wall -- a one-pixel band of floor along the foot
+           * of every wall in the frame (467). */
+          const b0 = Math.max(cBot + 1, r.ceilClip[x] + 1), b1 = r.floorClip[x] - 1;
           if (b1 >= b0) {
             if (floorPlane.top[x] !== -1) stats.planeSpanClobbers += 1;
             floorPlane.top[x] = b0; floorPlane.bottom[x] = b1;
@@ -1145,41 +1254,99 @@ export function renderFrame(r, view) {
           // slides every door frame vertically.
           const pegTop = (line.flags & ML_DONTPEGBOTTOM)
             ? (frontSec.floor + (tex ? tex.h : 0)) : frontSec.ceil;
-          const vStart = (pegTop - view.z) * scale > 0
-            ? (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff
-            : (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff;
+          const vStart = (yTop - (CENTER_Y - (pegTop - view.z) * scale)) * vStep + side.yOff;
           drawColumn(x, yTop, yBot, tex, Math.floor(u), vStart, vStep, row);
           r.ceilClip[x] = H;
           r.floorClip[x] = -1;
           stats.columns += 1;
         } else {
-          // A window: an upper step, a lower step, and the gap left open for what is behind.
-          const bTopY = Math.round(HALF_H - (backSec.ceil - view.z) * scale);
-          const bBotY = Math.round(HALF_H - (backSec.floor - view.z) * scale);
+          /* A window: an upper step, a lower step, and the gap left open for what is behind.
+           *
+           * `bTopY` is the upper's LAST row and `bBotY` the lower's FIRST, which is why one floors
+           * and the other ceils -- `mid = pixhigh >> HEIGHTBITS` against
+           * `mid = (pixlow + HEIGHTUNIT - 1) >> HEIGHTBITS` (`r_segs.c:648-676`). The opening
+           * between them is `[bTopY + 1, bBotY - 1]`, and the two steps and that opening tile the
+           * column for the same reason `cTop`/`cBot` do. */
+          const bTopY = Math.floor(CENTER_Y - (backSec.ceil - view.z) * scale);
+          const bBotY = Math.ceil(CENTER_Y - (backSec.floor - view.z) * scale);
+          /**
+           * **A seg that marked a plane closes the column down to the wall it revealed**, whether
+           * or not it drew a step there.
+           *
+           * `R_RenderSegLoop`'s two-sided arm ends `else if (markceiling) ceilingclip[rw_x] =
+           * yl - 1;` and `else if (markfloor) floorclip[rw_x] = yh + 1;` (`r_segs.c:684-712`), and
+           * those two `else`s are the whole of it. `ceilPlane` and `floorPlane` ARE `markceiling`
+           * and `markfloor` -- each is null exactly when the plane does not exist -- so the test
+           * is their presence and never the back sector's heights.
+           *
+           * Advancing the clip only when the BACK ceiling or floor happened to land inside the
+           * opening, which is what this did, is false in exactly the case the `else` is for. The
+           * column kept a stale clip, every following seg marked a span from the same stale row,
+           * and the plane pass -- which runs after every wall -- painted those spans over the
+           * walls. The last plane created wins a column, so the FARTHEST sector's ceiling covered
+           * the nearest walls: a water flat hanging in a doorway, and a room's whole ceiling drawn
+           * over the shelves in front of it (467).
+           *
+           * `yTop - 1` and `yBot + 1` are vanilla's `yl - 1`/`yh + 1`: the clipped wall top and
+           * bottom, so the clip lands on the row the wall itself did not take.
+           */
           if (backSec.ceil < effCeil) {
-            const y0 = yTop, y1 = Math.min(bTopY - 1, yBot);
+            const y0 = yTop, y1 = Math.min(bTopY, yBot);
             const vStep = 1 / scale;
-            const pegTop = (line.flags & ML_DONTPEGTOP) ? frontSec.ceil : backSec.ceil;
-            drawColumn(x, y0, y1, upTex, Math.floor(u),
-              (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
-            if (y1 >= y0) r.ceilClip[x] = Math.max(r.ceilClip[x], y1);
-          } else if (bTopY - 1 >= yTop) {
-            r.ceilClip[x] = Math.max(r.ceilClip[x], bTopY - 1);
+            /* `ML_DONTPEGTOP` hangs the texture from the FRONT ceiling. Without it the texture's
+             * BOTTOM sits on the back ceiling: `vtop = backsector->ceilingheight +
+             * textureheight[toptexture]; rw_toptexturemid = vtop - viewz` (`r_segs.c:598-607`),
+             * whose own comment reads "bottom of texture".
+             *
+             * Anchoring row 0 at the back ceiling in both cases, which is what this did, draws
+             * every unpegged upper from the wrong end of its own texture -- a 128-row texture in a
+             * 32-row band showed its top 32 rows where vanilla shows its bottom 32, so a door's
+             * lintel and a window's head were cut from the wrong part of the art (464). */
+            const pegTop = (line.flags & ML_DONTPEGTOP)
+              ? frontSec.ceil : backSec.ceil + (upTex ? upTex.h : 0);
+            const vStart = (y0 - (CENTER_Y - (pegTop - view.z) * scale)) * vStep + side.yOff;
+            drawColumn(x, y0, y1, upTex, Math.floor(u), vStart, vStep, row);
+            /* Where an unpegged upper's own foot lands.
+             *
+             * **This is a ONE-TERM check on the anchor and not a reading of the picture**, which
+             * is worth stating because the arithmetic looks like more than it is: substituting
+             * `vStart` and `backRow`, every other term cancels and `vAtBack` reduces to
+             * `pegTop - backSec.ceil` for any scale, any `y0`, any `view.z` and any `side.yOff`.
+             * So it moves for a wrong anchor and CANNOT move for a wrong `vStep`, a wrong
+             * `backRow` or a sign error on `side.yOff`. It is written through the column's own
+             * terms rather than as `pegTop - backSec.ceil === upTex.h` so that a later change to
+             * how the column is walked has to pass back through here -- but the only thing
+             * coupling it to the drawn picture is `--control upper-anchored-at-the-back-ceiling`,
+             * and a reading of the painted texel is what it is still owed.
+             *
+             * Counted and not asserted, for `planeSpanClobbers`' reason: a texture anchored at the
+             * wrong end still draws, still fills its band, and still counts its pixels. */
+            if (upTex && !(line.flags & ML_DONTPEGTOP) && y1 >= y0) {
+              stats.upperFootRows += 1;
+              const backRow = CENTER_Y - (backSec.ceil - view.z) * scale;
+              const vAtBack = vStart + (backRow - y0) * vStep - side.yOff;
+              // A sixty-fourth of a texel: the arithmetic is all doubles, so the only slack this
+              // needs is float noise, and the error it is about is a whole texture height.
+              if (Math.abs(vAtBack - upTex.h) > 1 / 64) stats.upperFootOffBottom += 1;
+            }
+            r.ceilClip[x] = Math.max(r.ceilClip[x], y1 >= y0 ? y1 : yTop - 1);
+          } else if (markCeil) {
+            r.ceilClip[x] = Math.max(r.ceilClip[x], yTop - 1);
           }
           if (backSec.floor > frontSec.floor) {
             const y0 = Math.max(bBotY, yTop), y1 = yBot;
             const vStep = 1 / scale;
             const pegTop = (line.flags & ML_DONTPEGBOTTOM) ? frontSec.ceil : backSec.floor;
             drawColumn(x, y0, y1, lowTex, Math.floor(u),
-              (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
-            if (y1 >= y0) r.floorClip[x] = Math.min(r.floorClip[x], y0);
-          } else if (bBotY <= yBot) {
-            r.floorClip[x] = Math.min(r.floorClip[x], bBotY);
+              (y0 - (CENTER_Y - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
+            r.floorClip[x] = Math.min(r.floorClip[x], y1 >= y0 ? y0 : yBot + 1);
+          } else if (markFloor) {
+            r.floorClip[x] = Math.min(r.floorClip[x], yBot + 1);
           }
           if (ds.mTex) {
             const k = x - a;
             ds.mu[k] = Math.floor(u);
-            ds.mTop[k] = Math.max(yTop, bTopY);
+            ds.mTop[k] = Math.max(yTop, bTopY + 1);
             ds.mBot[k] = Math.min(yBot, bBotY - 1);
             ds.mScale[k] = scale;
             ds.mRow[k] = row;
@@ -1257,7 +1424,7 @@ export function renderFrame(r, view) {
       const gzt = m.z + patch.topOffset;
       r.vissprites.push({
         x1, x2, z: tz, scale, patch, mirror: false,
-        yTop: HALF_H - (gzt - view.z) * scale,
+        yTop: CENTER_Y - (gzt - view.z) * scale,
         light: sec.light,
         full: m.full,
       });
@@ -1333,7 +1500,7 @@ export function renderFrame(r, view) {
       const gzt = mo.z + patch.topOffset;
       r.vissprites.push({
         x1, x2, z: tz, scale, patch, mirror: fr.mirror[rot],
-        yTop: HALF_H - (gzt - view.z) * scale,
+        yTop: CENTER_Y - (gzt - view.z) * scale,
         light: sec.light,
         /* `FF_FULLBRIGHT`. Every `S_BEXP*` frame is `32768|n` in `info.c:944-948`, so an explosion
          * is lit by itself and not by the room -- a barrel going up in a dark corner must light
@@ -1400,7 +1567,7 @@ export function renderFrame(r, view) {
       // The patch's `topOffset` is where its own origin sits relative to the art.
       const base = spawnZ(sec, info);
       const gzt = base + patch.topOffset;
-      const yTop = HALF_H - (gzt - view.z) * scale;
+      const yTop = CENTER_Y - (gzt - view.z) * scale;
       r.vissprites.push({
         x1, x2, z: tz, scale, patch, mirror: fr.mirror[rot], yTop,
         light: info.mon || info.pickup ? sec.light : sec.light,
@@ -1479,8 +1646,9 @@ export function renderFrame(r, view) {
       continue;
     }
     // `view.z - height`, not the other way round. A plane is in front of the eye when the sign of
-    // its height difference matches the sign of `y - HALF_H`: a floor is below and drawn below the
-    // horizon, a ceiling above and above it. Written the natural way round, z came out NEGATIVE
+    // its height difference matches the sign of `y - CENTER_Y`: a floor is below and is
+    // drawn below the horizon, a ceiling above and above it. Written the natural way
+    // round, z came out NEGATIVE
     // for both and every plane pixel was skipped by the `z <= 0` guard -- 21 visplanes found with
     // correct spans and nothing drawn, which looks exactly like a missing flat.
     const dh = view.z - p.height;
@@ -1497,14 +1665,19 @@ export function renderFrame(r, view) {
             const ang = (view.angle + Math.atan2(xoff, 1)) / (Math.PI * 2);
             const u = Math.floor(ang * skyTex.w * 4) % skyTex.w;
             const uu = ((u % skyTex.w) + skyTex.w) % skyTex.w;
-            const v = Math.min(skyTex.h - 1, Math.max(0, y));
+            /* `dc_texturemid = skytexturemid` with `frac = dc_texturemid + (y - centery) * step`
+             * (`r_sky.c`, `R_DrawColumn`), so the sky's row 100 sits on the horizon and the
+             * texture rides UP and DOWN with it. Written as the raw `y` it is right only while
+             * `centery` is 100, which is the shape of a constant that was never derived (466). */
+            const v = Math.min(skyTex.h - 1, Math.max(0, y - CENTER_Y + SKY_TEXTUREMID));
+            if (r.coverage[y * W + x]) stats.planeOverwrites += 1;
             r.frame[y * W + x] = skyTex.pixels[uu * skyTex.h + v];
             r.coverage[y * W + x] = 1;
           }
           stats.planePixels += 1;
           continue;
         }
-        const denom = y - HALF_H;
+        const denom = y - CENTER_Y;
         if (denom === 0) continue;
         const z = (dh * FOCAL) / denom;
         if (z <= 0) continue;
@@ -1513,6 +1686,11 @@ export function renderFrame(r, view) {
         const fx = ((Math.floor(wx) % FLAT_SIDE) + FLAT_SIDE) % FLAT_SIDE;
         const fy = ((Math.floor(wy) % FLAT_SIDE) + FLAT_SIDE) % FLAT_SIDE;
         const row = planeLightRow(p.light, z);
+        // Counted at the WRITE and never at the top of the loop: a row this pass skips -- the
+        // horizon, or a plane behind the eye -- paints nothing and so overwrites nothing.
+        if (r.coverage[y * W + x]) stats.planeOverwrites += 1;
+        if (dh > 0) { if (y < stats.floorTopRow) stats.floorTopRow = y; }
+        else if (y > stats.ceilBottomRow) stats.ceilBottomRow = y;
         r.frame[y * W + x] = r.cmap.table[row * PAL_COLORS + flat[fy * FLAT_SIDE + fx]];
         r.coverage[y * W + x] = 1;
         stats.planePixels += 1;
@@ -6816,13 +6994,27 @@ export function drawPlayerSprite(r, player, stats) {
  * deliberately and stated. The gun's foot moves up to sit on the bar, which is vanilla's own
  * placement.
  *
+ * **The HORIZON was never part of that cost**, and for a milestone it was treated as though it
+ * were: `centery` is `viewheight / 2` and the viewheight a reader has is `VIEW_H`, so the eye line
+ * belongs on row 84 and sat on row 100 (466). The 32 rows under the bar are still drawn and still
+ * covered -- which is what keeps every pixel of the frame written for a probe that renders with no
+ * player -- and they are now the 32 rows BELOW the visible view rather than its bottom fifth.
+ *
  * The face is Doom's one piece of pure characterisation and the one thing here that is a lookup
  * rather than a number: `STFST<pain><n>` by health band, with `STFDEAD0` at zero.
  */
 
-/** Where the bar sits, and the row the numbers sit on. `st_stuff.c`'s `ST_Y` is 168. */
-export const ST_Y = 168;
+/** Where the bar sits, and the row the numbers sit on. `st_stuff.c`'s `ST_Y` is 168, and that is
+ *  §4's `VIEW_H` -- the rows the world is shown in -- so it is derived from it rather than written
+ *  twice. The renderer's horizon is `VIEW_H / 2`, and a bar that did not start exactly where the
+ *  view ends would put the eye line off the middle of what the reader sees (466). */
+export const ST_Y = VIEW_H;
 export const ST_HEIGHT = 32;
+
+if (ST_Y + ST_HEIGHT !== H) {
+  throw new Error(`the view is ${ST_Y} rows and the bar ${ST_HEIGHT}, which is not the `
+    + `${H}-row frame`);
+}
 
 /* The weapon must not show more than the view has room for, asserted here rather than in §12 for
  * constraint 301's reason: that section is above this one, so reading `ST_Y` there would read it
@@ -7795,6 +7987,24 @@ export function frameToStrips(r, pal, bufs, shape) {
  * says which default it stands in for, on `src/wm/chords.mjs`'s precedent for a chord this shell
  * may not have.
  *
+ * Adding that row would not recover Ctrl, and the reason is not the keysym table. `bytesForKey`
+ * (`src/wm/terminal.mjs`) has already spent the Ctrl modifier: with it held, a one-character key
+ * becomes a C0 control byte, which is where Ctrl-C's 0x03 comes from and what `ISIG` raises SIGINT
+ * on. So a fire bound to Ctrl would turn every letter binding into a byte `tokenOf` answers `""`
+ * for -- `w` arrives as 23, `a` as 1 -- and `,`, `.`, the digits and SPACE return null and are
+ * dropped in the page. Moving and shooting at once would work only on the arrows, and it would
+ * fail by doing nothing, which is 393's shape again. C0 also overlaps this file's own named
+ * tokens: `Ctrl-I` is byte 9 and reads as TAB, `Ctrl-[` is 27 and reads as ESC.
+ *
+ * So fire is SPACE, use is `e`, and the turn keys are the arrows alone. Three departures from
+ * `m_misc.c`, recorded here because a reader meets them here, and settled with the owner rather
+ * than chosen (P23). Doom's `key_use` is SPACE and `key_fire` is right Ctrl; fire takes SPACE
+ * because it is the one unspent key a press of which actually arrives, and use takes the letter
+ * that every game since has used for it. The `q`/`e` turn aliases were this port's own addition
+ * and are gone, which returns turning to the arrows and the mouse -- vanilla's own arrangement --
+ * and frees `f`, `g`, `m` and `c` for `am_map.c`, whose own table wants all four. Nothing is left
+ * bound to nothing: that is the whole of 393 and the reason `map` is absent below.
+ *
  * IT IS A DEFAULT AND NOT THE TABLE. §17 lets a reader rebind these, as `SETUP.EXE` did and as
  * `M_SaveDefaults` persisted, so this is `m_misc.c`'s `defaults[]` row and the live table is a
  * copy of it. Nothing reads this at run time except `makeBinds` and the menu's own reset.
@@ -7886,12 +8096,12 @@ export function isModToken(token) {
 export const DEFAULT_BINDS = Object.freeze({
   forward: Object.freeze(["UP", "w"]),
   back: Object.freeze(["DOWN", "s"]),
-  turnLeft: Object.freeze(["LEFT", "q"]),
-  turnRight: Object.freeze(["RIGHT", "e"]),
+  turnLeft: Object.freeze(["LEFT"]),
+  turnRight: Object.freeze(["RIGHT"]),
   strafeLeft: Object.freeze([",", "a"]),
   strafeRight: Object.freeze([".", "d"]),
-  use: Object.freeze(["SPACE"]),
-  fire: Object.freeze(["f"]),
+  use: Object.freeze(["e"]),
+  fire: Object.freeze(["SPACE"]),
   run: Object.freeze(["SHIFT"]),
   strafe: Object.freeze(["ALT"]),
   quit: Object.freeze(["x"]),

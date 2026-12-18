@@ -29,7 +29,7 @@ import {
   readPlaypal, readColormap, readPatch, readPnames, readTextureDirectory, readFlat,
   readLevel, pointOnSide, subsectorAt, sectorAt, SUBSECTOR_BIT, PAL_COLORS, FLAT_SIDE,
   readSpriteDefs, THING_SPRITES, THING_MARKERS, makeRenderer, renderFrame,
-  makeWorld, spawnPlayer,
+  makeWorld, spawnPlayer, VIEW_H,
 } from "../../src/bin/doom.mjs";
 /* `src/abi.mjs` and not a restated 8 + w*h*4: `fbShape` and `BITMAP_HEADER` are the ABI's, and a
  * probe that computed a payload's layout itself would be checking its own arithmetic. */
@@ -347,6 +347,19 @@ function readingsOf(mod) {
     wallPixels: st.wallPixels,
     distinctIndices: new Set(r.frame).size,
     planeSpanClobbers: st.planeSpanClobbers,
+    planeOverwrites: st.planeOverwrites,
+    upperFootRows: st.upperFootRows,
+    upperFootOffBottom: st.upperFootOffBottom,
+    contrastDarker: st.contrastDarker,
+    contrastBrighter: st.contrastBrighter,
+    wallColumns: st.columns,
+    floorTopRow: st.floorTopRow,
+    ceilBottomRow: st.ceilBottomRow,
+    /* How many visplanes one frame needs. A cost reading, and the one that can see `markceiling`
+     * and `markfloor`: a seg that marks a plane it does not reveal paints the same flat over the
+     * same rows, so no pixel of the frame differs -- `checkPlane` simply splits the plane again
+     * and the frame is built out of more of them. */
+    planes: st.planes,
     descentHits: (() => {
       let n = 0;
       for (let i = 0; i < lvl.subs.length; i += 1) {
@@ -396,6 +409,39 @@ function readingsOf(mod) {
        * who did not write it. */
       return `${per.join(",")} of ${w * h}`;
     })(),
+    /* Do the three ranges of a column meet exactly? Taken on E2M2 and at eight headings, for
+     * `skySweepHoles`' reason: E1M1's start has no zero-height region in view, and that is the one
+     * configuration where the rounding of a region's two ends decides whether a row is owned by
+     * the ceiling span, by the wall, by the floor span, by two of them, or by nobody. A reading
+     * taken on E1M1 alone cannot move for either half, which is what made two controls here reach
+     * their subject and report nothing (467).
+     *
+     * Two numbers and not one, because the two failures are opposite and a control that produced
+     * either would satisfy a combined reading: a row owned twice is a plane over a wall, a row
+     * owned by nobody is a hole. */
+    tileHoles: (() => {
+      const l = mod.readLevel(wad, "E2M2");
+      const rr = mod.makeRenderer(wad, l);
+      const sec = mod.sectorAt(l, l.spawn.x, l.spawn.y);
+      let u = 0;
+      for (let k = 0; k < 8; k += 1) {
+        mod.renderFrame(rr, { x: l.spawn.x, y: l.spawn.y,
+          z: l.sectors[sec].floor + 41, angle: k * Math.PI / 4 });
+        for (let i = 0; i < 320 * 200; i += 1) if (!rr.coverage[i]) u += 1;
+      }
+      return u;
+    })(),
+    tileOverwrites: (() => {
+      const l = mod.readLevel(wad, "E2M2");
+      const rr = mod.makeRenderer(wad, l);
+      const sec = mod.sectorAt(l, l.spawn.x, l.spawn.y);
+      let n = 0;
+      for (let k = 0; k < 8; k += 1) {
+        n += mod.renderFrame(rr, { x: l.spawn.x, y: l.spawn.y,
+          z: l.sectors[sec].floor + 41, angle: k * Math.PI / 4 }).planeOverwrites;
+      }
+      return n;
+    })(),
     nearFloorLit: floorPlane ? Math.round(bandMean(h - 40, h - 1)) : -1,
     midBandLit: Math.round(bandMean(100, 140)),
     sprites: st.sprites,
@@ -437,6 +483,57 @@ ok("walls and planes both contribute, and together they cover the frame",
   { wall: BASE.wallPixels, plane: BASE.planePixels });
 ok("no visplane span was written over another -- R_CheckPlane split where it had to",
   BASE.planeSpanClobbers === 0, { clobbers: BASE.planeSpanClobbers });
+/* A visplane may not paint a pixel something else already painted, and this is the reading
+ * `unwrittenPixels` cannot be. The plane pass runs after every wall, so a seg that marks a span
+ * it does not then clip away has the farthest sector's ceiling drawn over the nearest walls --
+ * and the frame stays FULL, so the holes clause above is 0 in that world too. 8,375 of 46,172
+ * plane pixels of this frame, with every other clause in this file green (467).
+ * `--control stale-ceiling-clip` is that world and prints both numbers. */
+ok("no visplane painted over a pixel a wall had already drawn",
+  BASE.planeOverwrites === 0, { overwrites: BASE.planeOverwrites, of: BASE.planePixels });
+/* An unpegged upper texture hangs by its FOOT. `R_StoreWallRange` puts `rw_toptexturemid` at
+ * `backsector->ceilingheight + textureheight[toptexture]` when `ML_DONTPEGTOP` is absent, so the
+ * texture's bottom edge rests on the back ceiling and a band shorter than the texture shows its
+ * LAST rows. Anchored at row 0 instead, a door's lintel is cut from the top of its own art -- the
+ * band is full, the pixel counts are identical, and the picture is of the wrong part of the
+ * texture. `--control upper-anchored-at-the-back-ceiling` is that world.
+ *
+ * The floor is a tenth of the frame's columns and not a round number: a zero here would otherwise
+ * read as "no unpegged upper was drawn", which is the shape of a clause that cannot fail. E1M1's
+ * first frame draws 96 of 320. */
+/* Doom's fake contrast. `R_StoreWallRange` darkens a seg whose vertices share a `y` by one light
+ * level and brightens one whose vertices share an `x` by one, which is the only cue separating two
+ * perpendicular walls of one texture at one sector light -- without it a corner is invisible and
+ * the two faces read as a single sheet.
+ *
+ * Three readings because one would not say it was transcribed: BOTH arms must fire, or the sign
+ * test is written the wrong way round and half the walls are adjusted backwards, and their sum
+ * must be less than the frame's wall columns, or the diagonal case has been lost. The amount is
+ * `wallLightRow`'s to carry and is a LEVEL rather than a colormap row -- a sector at light 0
+ * cannot be darkened further, which is why the clamp is on the level. */
+/* The eye line, read off the painted picture and asserted against the rows a reader is SHOWN.
+ *
+ * `centery` is `viewheight / 2` (`R_ExecuteSetViewSize`), and the viewheight a reader has here is
+ * `VIEW_H` -- the status bar covers the rest. A floor plane cannot paint at or above the horizon
+ * and a ceiling plane cannot paint at or below it, so the two readings straddle it; what pins the
+ * row is how CLOSE the floor gets, since a floor running away from the camera approaches the eye
+ * line and stops one or two rows short of it. At `H / 2` the nearest floor row is 102 against a
+ * visible middle of 84, which is the view biased a sixth of its height upward (466).
+ *
+ * The ceiling side carries no tightness bound: the nearest ceiling in this frame is a room away
+ * and stops eight rows short, which is the geometry and not the projection. */
+ok("the eye line sits at the middle of the rows the status bar leaves visible",
+  BASE.ceilBottomRow < VIEW_H / 2 && BASE.floorTopRow >= VIEW_H / 2
+    && BASE.floorTopRow - VIEW_H / 2 <= 2,
+  { eyeLine: VIEW_H / 2, nearestFloorRow: BASE.floorTopRow,
+    lowestCeilingRow: BASE.ceilBottomRow });
+ok("a wall running east-west is drawn darker and one running north-south brighter",
+  BASE.contrastDarker > 0 && BASE.contrastBrighter > 0
+    && BASE.contrastDarker + BASE.contrastBrighter < BASE.wallColumns,
+  { darker: BASE.contrastDarker, brighter: BASE.contrastBrighter, of: BASE.wallColumns });
+ok("an unpegged upper texture rests its own bottom on the back ceiling",
+  BASE.upperFootRows * 10 > 320 && BASE.upperFootOffBottom === 0,
+  { columns: BASE.upperFootRows, wrong: BASE.upperFootOffBottom });
 ok("the frame uses a wide spread of the palette, not one shade",
   BASE.distinctIndices >= 60, { distinct: BASE.distinctIndices });
 ok("no plane named a flat the WAD could not supply -- counted, not swallowed",
@@ -478,8 +575,9 @@ ok("every thing type the 36 shipped maps place is either a marker or has a sprit
 
 // The whole product, not one view: every map from its own start, at eight headings. A hole is a
 // region painted by nothing, and no camera position should produce one.
-let sweepHoles = 0, sweepFrames = 0, sweepSky = 0;
+let sweepHoles = 0, sweepFrames = 0, sweepSky = 0, sweepOver = 0;
 const holeAt = [];
+const overAt = [];
 for (let ep = 1; ep <= 4; ep += 1) {
   for (let mp = 1; mp <= 9; mp += 1) {
     let l = null;
@@ -489,10 +587,14 @@ for (let ep = 1; ep <= 4; ep += 1) {
     const sec = sectorAt(l, l.spawn.x, l.spawn.y);
     if (sec < 0) { holeAt.push(`E${ep}M${mp}: start outside every sector`); continue; }
     for (let k = 0; k < 8; k += 1) {
-      renderFrame(rr, { x: l.spawn.x, y: l.spawn.y,
+      const sst = renderFrame(rr, { x: l.spawn.x, y: l.spawn.y,
         z: l.sectors[sec].floor + 41, angle: k * Math.PI / 4 });
       sweepFrames += 1;
       if (rr.planes.some((pl) => pl.pic === "F_SKY1")) sweepSky += 1;
+      if (sst.planeOverwrites) {
+        sweepOver += sst.planeOverwrites;
+        if (overAt.length < 6) overAt.push(`E${ep}M${mp}@${k * 45}: ${sst.planeOverwrites}`);
+      }
       let u = 0;
       for (let i = 0; i < 320 * 200; i += 1) if (!rr.coverage[i]) u += 1;
       if (u) {
@@ -507,6 +609,11 @@ ok("every shipped map paints every pixel, from its own start, at eight headings"
   { frames: sweepFrames, holes: sweepHoles, where: holeAt });
 ok("and the sky is actually reached by that sweep, so the sky path is not untested",
   sweepSky > 50, { framesWithSky: sweepSky, of: sweepFrames });
+// The same sweep asked the other way round. A hole is a region painted by nothing; this is a
+// region painted TWICE, by a plane over a wall, which no camera position should produce either.
+ok("and no frame of that sweep has a visplane painted over a wall",
+  sweepOver === 0 && sweepFrames >= 280,
+  { frames: sweepFrames, overwrites: sweepOver, where: overAt });
 
 /* A GRATE IS DRAWN IN DEPTH ORDER WITH THE SPRITES. `R_DrawMasked` (`r_things.c:891-894`) renders
  * a two-sided line's middle texture interleaved with the vissprites: one BEHIND a sprite is
@@ -599,9 +706,14 @@ const BREAKS = {
     /* ONE edit that is really the shipped world: the column is drawn inline AND left unrecorded,
      * so the deferred pass finds nothing to draw. Adding the inline draw alone would paint the
      * grate TWICE and move `wallPixels` while `maskedPixels` held -- a control that reaches its
-     * subject and still reports the wrong thing. */
+     * subject and still reports the wrong thing.
+     *
+     * The opening starts at `bTopY + 1` and this read `bTopY` until 467 made `bTopY` the upper's
+     * LAST row rather than the opening's first. The control still passed, because its declared
+     * holds survived a row -- so a control and its subject had drifted by one row with nothing
+     * reporting it. */
     find: "            ds.mu[k] = Math.floor(u);",
-    with: "            drawColumn(x, Math.max(yTop, bTopY), Math.min(yBot, bBotY - 1), ds.mTex,"
+    with: "            drawColumn(x, Math.max(yTop, bTopY + 1), Math.min(yBot, bBotY - 1), ds.mTex,"
       + "\n              Math.floor(u), side.yOff, 1 / scale, row);"
       + "\n            ds.mu[k] = NO_MASKED;",
     /* `maskedSegs`, `maskedEarly` and `maskedLate` all HOLD, which is the informative half: the
@@ -613,9 +725,128 @@ const BREAKS = {
      * of pixels and then the gun paints over some of them. The count is the same picture; the
      * palette entries present are not. A declaration naming `wallPixels` was refused by the gate
      * for exactly that reason. */
-    mustMove: ["maskedPixels", "distinctIndices", "midBandLit"],
+    /* `midBandLit` was here and no longer moves. It is a luminance average over rows 100-140, and
+     * once the clips tile the column (467) that band is painted by surfaces this break does not
+     * touch -- the two worlds now agree to the rounded unit. `planeOverwrites` replaces it and is
+     * the better reading anyway: an inline draw puts wall pixels in the OPENING, which belongs to
+     * the sectors behind, and the plane pass then paints over them. */
+    mustMove: ["maskedPixels", "distinctIndices", "planeOverwrites", "tileOverwrites"],
     mustHold: ["maskedSegs", "maskedEarly", "maskedLate", "maskedFrames", "descentHits",
-      "unwrittenPixels", "planePixels", "wallPixels"],
+      "unwrittenPixels", "tileHoles", "planePixels", "wallPixels"],
+  },
+  /* The world that shipped, and the one a reader reported: a seg that marked a plane and drew no
+   * step left its column's clip where it found it, so every seg behind it marked a span from the
+   * same stale row and the plane pass painted those spans over the walls.
+   *
+   * `unwrittenPixels` HOLDS, and that is the whole reason `planeOverwrites` had to exist: the
+   * frame is FULL in this world, just full of the wrong surface. */
+  "stale-ceiling-clip": {
+    why: "a seg that marked a ceiling and drew no upper step leaves the clip alone, so the "
+      + "farthest sector's ceiling is painted over the nearest walls (467)",
+    /* The shipped test, verbatim: the BACK ceiling's own row, which in the no-upper case sits at
+     * or above the front ceiling's -- so the clip is left short of the span the seg just marked
+     * rather than past it. Writing it the other way round, `r.ceilClip[x] = bTopY`, OVER-closes
+     * the column and makes holes instead, which is a third world and not the one that shipped. */
+    find: "          } else if (markCeil) {"
+      + "\n            r.ceilClip[x] = Math.max(r.ceilClip[x], yTop - 1);",
+    with: "          } else if (bTopY - 1 >= yTop) {"
+      + "\n            r.ceilClip[x] = Math.max(r.ceilClip[x], bTopY - 1);",
+    /* `tileOverwrites` HOLDS at 0, and that is worth declaring rather than omitting: E2M2's own
+     * start stacks no ceilings and so cannot see this defect at all. A reading on one map is not
+     * a reading about the product, which is what the whole-sweep clause above is for. */
+    mustMove: ["planeOverwrites"],
+    mustHold: ["unwrittenPixels", "tileHoles", "tileOverwrites", "descentHits", "stripsWritten"],
+  },
+  /* The horizon left at the middle of the FRAME instead of the middle of the view. The bar still
+   * covers the bottom 32 rows, so the eye line sits 16 rows below the middle of what a reader is
+   * shown: more ceiling than floor, and the floor at the player's feet drawn into rows the bar is
+   * about to cover. Every pixel is still written and nothing is painted twice, which is why this
+   * needed a reading of its own. */
+  "horizon-at-the-middle-of-the-frame": {
+    why: "`centery` left at `H / 2` where `R_ExecuteSetViewSize` has it at `viewheight / 2`, so "
+      + "the eye line is 16 rows below the middle of the rows the status bar leaves visible (466)",
+    find: "const CENTER_Y = VIEW_H / 2;",
+    with: "const CENTER_Y = H / 2;",
+    mustMove: ["floorTopRow", "ceilBottomRow", "planePixels", "wallPixels"],
+    mustHold: ["unwrittenPixels", "tileHoles", "planeOverwrites", "tileOverwrites",
+      "planeSpanClobbers", "descentHits", "stripsWritten", "upperFootOffBottom"],
+  },
+  /* Doom without its fake contrast: every wall at its sector's own light, so two perpendicular
+   * faces of one texture meet with nothing between them. The counters go to zero and the picture
+   * moves with them, which is what says the adjustment reached pixels and not just a counter.
+   *
+   * `midBandLit` reads 32 against 33, and it did NOT move at all while the horizon was at the
+   * middle of the frame (466): rows 100-140 then straddled the eye line and the two arms cancelled
+   * in the mean. A luminance average is a poor instrument for a change that is symmetric by
+   * construction, and that it moves here is an accident of which surfaces that band now shows --
+   * which is why `distinctIndices` is the reading declared beside the counters. */
+  "no-fake-contrast": {
+    why: "every wall drawn at its sector's own light level, with no adjustment for the direction "
+      + "it runs, so a corner between two faces of one texture is invisible (465)",
+    find: "    const contrast = y1w === y2w ? -1 : (x1w === x2w ? 1 : 0);",
+    with: "    const contrast = 0;",
+    mustMove: ["contrastDarker", "contrastBrighter", "distinctIndices"],
+    mustHold: ["wallColumns", "wallPixels", "planePixels", "unwrittenPixels", "tileHoles",
+      "planeOverwrites", "descentHits", "stripsWritten"],
+  },
+  /* The anchor this port shipped: an unpegged upper texture hung by its TOP, where vanilla hangs
+   * it by its bottom. Every pixel count holds -- the band is drawn, filled and counted either way
+   * -- so the readings that move are the anchor's own and `distinctIndices`, the palette entries
+   * the wrong rows of the texture happen to carry. */
+  "upper-anchored-at-the-back-ceiling": {
+    why: "an unpegged upper texture anchored with row 0 at the back ceiling instead of its "
+      + "bottom edge, so a 128-row texture in a 32-row band shows its top rows where vanilla "
+      + "shows its bottom ones (464)",
+    find: "              ? frontSec.ceil : backSec.ceil + (upTex ? upTex.h : 0);",
+    with: "              ? frontSec.ceil : backSec.ceil;",
+    mustMove: ["upperFootOffBottom"],
+    mustHold: ["upperFootRows", "unwrittenPixels", "tileHoles", "planeOverwrites",
+      "planePixels", "wallPixels", "descentHits", "stripsWritten"],
+  },
+  /* Having the plane mistaken for revealing it. No pixel of the frame differs in this world, and
+   * that is why the reading is the visplane COUNT: the seg marks a plane whose height, flat and
+   * light are the back sector's own, so the span it hands over paints the identical rows in the
+   * identical colour, and the only trace is `checkPlane` splitting the plane to hold it.
+   *
+   * It is a cost and not a defect once the ranges tile, which is the honest statement of what the
+   * test buys. Before the rounding was fixed it WAS a defect: the clip closed a row the span did
+   * not cover and E2M2's start lost 21 pixels to it. */
+  "mark-without-revealing": {
+    why: "`markceiling` answered by whether the plane EXISTS rather than by whether this seg "
+      + "reveals it, so a line between two sectors with the same ceiling marks one anyway and the "
+      + "frame is built out of more visplanes than it needs (467)",
+    find: "      const markCeil = ceilPlane !== null && (solidWall",
+    with: "      const markCeil = ceilPlane !== null && (true || solidWall",
+    mustMove: ["planes"],
+    mustHold: ["unwrittenPixels", "tileHoles", "planeOverwrites", "tileOverwrites",
+      "descentHits", "stripsWritten", "planePixels", "wallPixels"],
+  },
+  /* The rounding, as one edit, and the direction it breaks in is measured rather than assumed: it
+   * leaves rows nobody owns and never a row owned twice. The spans are derived from `cTop - 1` and
+   * `cBot + 1`, so no rounding of `cTop`/`cBot` can put one on top of the wall -- the overlap has
+   * its own control below, and the two errors are separable for that reason. */
+  "round-both-ends": {
+    why: "the top and the bottom of a region both rounded, where `R_RenderSegLoop` ceils the top "
+      + "and floors the bottom, so a region whose two ends round together leaves a row the "
+      + "ceiling span, the wall and the floor span all exclude (467)",
+    find: "        const cTop = Math.ceil(CENTER_Y - (effCeil - view.z) * scale);"
+      + "\n        const cBot = Math.floor(CENTER_Y - (frontSec.floor - view.z) * scale);",
+    with: "        const cTop = Math.round(CENTER_Y - (effCeil - view.z) * scale);"
+      + "\n        const cBot = Math.round(CENTER_Y - (frontSec.floor - view.z) * scale);",
+    mustMove: ["tileHoles"],
+    mustHold: ["planeOverwrites", "tileOverwrites", "descentHits", "stripsWritten"],
+  },
+  /* The off-by-one on its own, with the clip rule intact. It moves `planeOverwrites` by a band one
+   * row deep along the foot of every wall and nothing else, which is what separates a flat eating
+   * one row from a ceiling eating a wall. */
+  "floor-span-on-the-wall-row": {
+    why: "the floor plane marked from the wall's own last row instead of the row below it, so a "
+      + "one-pixel band of flat is painted along the foot of every wall",
+    find: "          const b0 = Math.max(cBot + 1, r.ceilClip[x] + 1), b1 = r.floorClip[x] - 1;",
+    with: "          const b0 = Math.max(cBot, r.ceilClip[x] + 1), b1 = r.floorClip[x] - 1;",
+    mustMove: ["planeOverwrites", "tileOverwrites"],
+    mustHold: ["unwrittenPixels", "tileHoles", "descentHits", "stripsWritten",
+      "planeSpanClobbers"],
   },
   /* The wrap a wall column needs and a masked column must not have. `R_DrawMaskedColumn` walks
    * POSTS and stops; a row past the end of the texture has no post and shows what is behind the

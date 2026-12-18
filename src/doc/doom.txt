@@ -53,13 +53,12 @@ KEYS
   up, down     walk forward and back
   left, right  turn
   w  s         walk forward and back
-  q  e         turn
   a  d  ,  .   step sideways, as Doom's own strafe keys do
   shift        run, held with any of the above
   alt          strafe: held, the turn keys step sideways instead
-  space        open a door, work a switch, use what is in front of you
+  space        fire
+  e            open a door, work a switch, use what is in front of you
   1 - 7        select a weapon by slot
-  f            fire
   escape       the menu, which pauses
   x            quit
 
@@ -183,12 +182,27 @@ the ABI does not already send.
 
 Doom's own bindings are arrows to move and turn, Ctrl to fire, space to use,
 right Alt to strafe, right Shift to run, 1 to 7 for weapons and Tab for the
-map. All of those are honoured here except fire. A modifier is not subject to
-the missing release -- it rides the `mods` word of the event it modifies, so
-run and strafe are exact -- but fire is right Ctrl pressed ALONE, and the
-keysym table has no row for a bare modifier: a Ctrl press on its own reaches a
-program as nothing at all. So fire is on `f` here, and says so rather than
-appearing to be Doom's binding. Constraint 393 carries the reasoning.
+map. All of those are honoured here except fire and use. A modifier is not
+subject to the missing release -- it rides the `mods` word of the event it
+modifies, so run and strafe are exact -- but fire is right Ctrl pressed ALONE,
+and the keysym table has no row for a bare modifier: a Ctrl press on its own
+reaches a program as nothing at all. Constraint 393 carries the reasoning.
+
+Adding that row would not recover Ctrl, and the reason is not the keysym table.
+A key pressed with Ctrl held is already spent: the terminal turns it into a C0
+control byte, which is where Ctrl-C's 0x03 comes from and what raises SIGINT.
+So a fire on Ctrl would turn every letter binding into a byte this program has
+no spelling for -- `w` arrives as 23 and `a` as 1 -- while `,`, `.`, the digits
+and space are dropped before they leave the page. Moving and shooting at once
+would work on the arrows and nowhere else, and it would fail by doing nothing.
+C0 also collides with this program's own named keys: `Ctrl-I` is byte 9 and
+reads as Tab, `Ctrl-[` is 27 and reads as escape.
+
+So fire is space and use is `e`, which is one key further from Doom's table
+than the previous arrangement and one defect closer to it. Space is the one
+unspent key whose press actually arrives; `e` is where every game since has
+put use. The `q` and `e` turn aliases were this port's own addition and are
+gone, which leaves turning to the arrows and the mouse as Doom had it.
 
 What the mouse does not reproduce is the desk. The real driver read a relative
 motion from the mouse itself and never ran out of room; a pointer event here

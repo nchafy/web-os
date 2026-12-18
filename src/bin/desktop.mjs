@@ -153,7 +153,7 @@ const SKEL_LINKS = Object.freeze([
  */
 const OPENS_OWN_WINDOW = new Set([
   "term", "winopen", "files", "imgview", "paint", "editor", "top", "strace",
-  "doom", "syscount", "debugfs", "wchan", "inspect", CONTROL_PROG, NAME,
+  "doom", "syscount", "debugfs", "wchan", "inspect", "pdfview", CONTROL_PROG, NAME,
 ]);
 
 /** Programs the menu does not list even though they draw a window. ONE ENTRY AND A REASON: a second

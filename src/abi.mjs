@@ -2961,6 +2961,20 @@ export function schemeOfPalette(pal) {
  */
 export const BUILD_MANIFEST = "/build.json";
 
+/**
+ * Where edit mode answers: `GET` is the capability probe the kernel reads at boot, `PUT <prefix> +
+ * <provider path>` is the write that lands in the served working copy.
+ *
+ * IN THE ABI FOR `BUILD_MANIFEST`'S REASON — two readers on two sides of a language boundary, and
+ * this is the one module both may parse (`scripts/serve.py`'s `abi_const`). Two literals, one per
+ * language, is the pair that goes stale, and this pair goes stale SILENTLY: a server answering
+ * `/edit/` while the kernel probes `/write/` logs nothing, mounts `/usr` read-only, and loses every
+ * save with no error on either side.
+ *
+ * A prefix that is not A real directory, so no tree the server is pointed at can shadow it.
+ */
+export const EDIT_PREFIX = "/edit/";
+
 /** A sha256 as hex. A digest of any other length is not one, and is refused rather than compared. */
 export const DIGEST_HEX = 64;
 

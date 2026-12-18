@@ -4891,9 +4891,20 @@ and
     caller would have to remember the swap.
     **One default cannot be honoured and is labelled rather than quietly rebound.** `key_fire` is
     right Ctrl pressed ALONE, and `src/abi.mjs`'s keysym table has no row for a bare modifier, so
-    a Ctrl press on its own reaches a process as nothing. Fire is on `f`, and the manual page says
-    which default it stands in for — `src/wm/chords.mjs`'s precedent for a gesture this shell may
-    not have (312).
+    a Ctrl press on its own reaches a process as nothing. Fire is on SPACE and use is on `e`, and
+    the manual page says which defaults they stand in for — `src/wm/chords.mjs`'s precedent for a
+    gesture this shell may not have (312).
+    **Adding a keysym row for a bare modifier would not recover Ctrl, and the reason is not the
+    keysym table.** `bytesForKey` has already spent the modifier: with Ctrl held, a one-character
+    key becomes a C0 control byte, which is where Ctrl-C's 0x03 comes from and what `ISIG` raises
+    SIGINT on (106). So a fire bound to Ctrl turns every letter binding into a byte `tokenOf`
+    answers `""` for — `w` arrives as 23, `a` as 1 — while `,`, `.`, the digits and SPACE return
+    null and are dropped in the page before they reach any process. Moving and shooting at once
+    would work on the arrows and nowhere else, and it would fail by doing nothing, which is this
+    constraint's own defect. C0 overlaps the program's named tokens too: `Ctrl-I` is byte 9 and
+    reads as TAB, `Ctrl-[` is 27 and reads as ESC. A second blocker sits behind that one —
+    `MOD_TOKENS` already owns the strings `SHIFT`/`CTRL`/`ALT`/`META`, so a keysym token spelled
+    `CTRL` would collide with the modifier namespace `isModToken` and `bindRefusal` read.
     **The mouse is the half the missing release never reached, and it was being dropped on the
     floor.** The event loop read `ev.type !== WEV_KEY` and skipped everything else, so no pointer
     event had ever reached the program. A pointer event carries a POSITION rather than a held
@@ -7710,3 +7721,154 @@ and
     popup it opened is `row-actions` and that the pin row's index is NOT the program row's — a
     clause that would pass over a shell drawing the owner instead of the action.
 
+463. **A published bundle that could write to the origin that served it would let any visitor edit
+    the live site, and `/usr` is writable on exactly that build.** Edit mode's write-through is
+    refused by `cfg.ephemeral`, in `src/kernel/kernel.mjs`, and never by the absence of the
+    endpoint.
+    **The two polarities are opposite and they meet here.** A published bundle mounts `/usr`
+    WRITABLE — that is 397's RAM tree, where a reader may break the system and get a pristine one
+    back by reloading — while a developer tree mounts it read-only. Edit mode inverts that: it is
+    the developer tree whose writes must land, in the working copy, through the origin that served
+    the bytes. So the one combination that must never exist is `ephemeral + writeThrough`, and it is
+    refused at the probe: `editCap` is `null` when `cfg.ephemeral` is true, so the capability is
+    never even asked for.
+    **The belt that does not depend on a check staying correct.** The endpoint lives in
+    `scripts/serve.py`, a local development server, and `scripts/publish.py` ships no `scripts/` at
+    all; `wrangler.toml` is an assets-only Worker with no `main`, so the deployed site runs no code
+    that could accept a `PUT`, and `not_found_handling` stays `"none"` so no fallback answers 200
+    where a capability document is expected. Any one of those suffices. The `cfg.ephemeral` refusal
+    is the one that holds even if a future deploy breaks all three.
+    **`probeEdit` refuses a body it cannot parse**, which is what stops a host answering 200 with a
+    fallback page from reading as a capability — the case `src/kernel/providers.mjs`'s `local` row
+    records as no longer detectable by the range probe.
+    **Measured** by `bench/edit-mode/drive.py --control published-bundle`: the bundle is served with
+    `--edit`, so the origin is offering, and the shell write is still accepted into RAM and read
+    back by `cat` while the file on disk does not move. Against the deployed origin 2026-12-17,
+    `GET /edit/` answered 404 with an empty body and `PUT` of a provider row answered 404.
+    `noEditEndpointIsPublished` in `bench/m30-endpoint/probe.py` is the standing clause.
+464. **An unpegged upper texture hangs by its FOOT, and anchoring it by its head draws a door's
+    lintel from the wrong end of its own art.** `R_StoreWallRange` sets `rw_toptexturemid` to
+    `worldtop` when `ML_DONTPEGTOP` is present and to `backsector->ceilingheight +
+    textureheight[toptexture] - viewz` when it is not (`r_segs.c:598-607`), whose own comments read
+    "top of texture at top" and "bottom of texture". `src/bin/doom.mjs` used the back ceiling in
+    both cases, with no texture height added, so every unpegged upper in the game was drawn from
+    row 0 down: a 128-row texture in a 32-row band showed its top 32 rows where vanilla shows its
+    bottom 32. The lower texture was already right -- `ML_DONTPEGBOTTOM` picks between the front
+    ceiling and the back floor and neither takes a height -- which is why only one of the two was
+    wrong.
+    **Nothing about the frame changes except which rows of the texture are in it.** The band is
+    drawn, filled and counted either way, so `wallPixels`, `planePixels` and `unwrittenPixels` all
+    hold; the one reading that moves besides the anchor's own is `distinctIndices`, and only because
+    the wrong rows of the art happen to carry different palette entries.
+    **The reading is a ONE-TERM check on the anchor and reads no pixel, and saying so is the
+    point.** `upperFootOffBottom` is written through the drawn column's own `vStart` and `vStep` --
+    what texel does this column reach at the row the back ceiling sits on, which must be the
+    texture's height, one past its last row -- but substituting those terms, every other one
+    cancels and the expression reduces to `pegTop - backSec.ceil`. It therefore moves for a wrong
+    anchor, which is the defect, and cannot move for a wrong `vStep`, a wrong `backRow` or a sign
+    error on `side.yOff`. The only thing coupling it to the picture is
+    `--control upper-anchored-at-the-back-ceiling`; a reading of the painted texel is owed and is
+    recorded as owed rather than claimed. `upperFootRows` is beside it because a zero would
+    otherwise read as "no unpegged upper was drawn", and its floor is a tenth of the frame's
+    columns rather than a round number.
+    **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
+    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 96 of 320 columns of E1M1's first
+    frame draw an unpegged upper, 0 of them anchored wrongly after and 96 of 96 before.
+    `--control upper-anchored-at-the-back-ceiling` is that world, and it moves the anchor reading
+    alone.
+465. **Two perpendicular walls of one texture at one sector light meet as a single sheet with the
+    corner invisible, and the cue that separates them is not lighting.** `R_StoreWallRange` does
+    `lightnum--` for a seg whose two vertices share a `y` and `lightnum++` for one whose vertices
+    share an `x`, before indexing `scalelight` (`r_segs.c:566-578`). There is no light source and
+    nothing is computed: it is a flat offset by the direction a wall runs, and a diagonal gets
+    neither. `src/bin/doom.mjs` had none of it for the whole of M37, and a reader looking at E1M1's
+    store room reported its grey concrete as one surface.
+    **It is a light LEVEL and not a colormap row**, which is why `wallLightRow` takes the offset
+    rather than the caller adjusting `light`: the clamp belongs on the level, so a sector at 0
+    cannot be darkened further and one at 255 cannot be raised, and a caller passing an adjusted
+    `light` would have this function re-derive the level from it.
+    **The SEG's vertices and not the linedef's**, and an exact comparison, which is what makes a
+    diagonal fall through both arms.
+    **Three readings, because one would not say it was transcribed.** Both arms must fire -- a sign
+    test written the wrong way round adjusts half the walls backwards and still moves a single
+    counter -- and their sum must be under the frame's wall columns, or the diagonal case has been
+    lost. `--control no-fake-contrast` moves both and `distinctIndices` with them.
+    **`midBandLit` is a poor instrument for it and that is worth recording.** The two arms move a
+    band's mean in opposite directions, so while the horizon was at the middle of the FRAME (466)
+    the luminance average over rows 100-140 came out at the same rounded 36 with the adjustment and
+    without it -- that band straddled the eye line and the arms cancelled. With the horizon at 84 it
+    moves by one, which is an accident of which surfaces those rows now show and not a reading about
+    contrast. A symmetric change is invisible to a mean, however large it is per pixel.
+    **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
+    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 420 columns darker and 1,312 brighter
+    of E1M1's first frame. `--control no-fake-contrast` takes both to 0 and the frame's palette
+    entries from 114 to 116.
+466. **The status bar covering the bottom 32 rows of a 200-row frame is a stated cost; the horizon
+    staying at row 100 was not part of it, and left the view biased a sixth of its height upward.**
+    `R_ExecuteSetViewSize` sets `centery = viewheight / 2`, and the viewheight a reader of this port
+    has is 168 -- `src/bin/doom.mjs` draws all 200 rows and `drawStatusBar` paints over the bottom
+    32 -- so the eye line belongs on row 84. At 100 it sat 16 rows below the middle of what the
+    reader is shown: 100 rows of world above the horizon against 68 below it, more ceiling than
+    floor, the floor at the player's feet drawn only into rows the bar then covers, and a frame that
+    reads as though the player were looking up.
+    **The decision it hid behind is unchanged.** The frame is still `H` rows, the bar is still
+    painted over the bottom `H - VIEW_H` of them, and those rows are still drawn -- which is what
+    keeps every pixel of the frame written for a probe that renders with no player. What moved is
+    only which row the projection is centred on.
+    **`VIEW_H` is the one definition and `ST_Y` is derived from it**, because the horizon and the
+    bar must name the same boundary: a bar starting anywhere else would put the eye line off the
+    middle of the visible rows again, and the two were separate numbers that happened to agree.
+    `HALF_H` stays for what is about the FRAME -- §17's menu centres its text on a 200-row screen,
+    whatever the horizon does.
+    **The sky moves with the horizon.** `dc_texturemid = skytexturemid` is 100 and the column is
+    walked as `frac = dc_texturemid + (y - centery) * step`, so the sky's own row 100 sits on the
+    eye line. Written as the raw screen row, which is what this did, it is right only while
+    `centery` is 100 -- a constant that was never derived, and whose error is invisible until the
+    horizon moves.
+    **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
+    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: the nearest floor-plane row of E1M1's
+    first frame is 86 against a visible middle of 84, and 102 before -- read off the painted picture
+    rather than off the constant, since a floor plane cannot paint at or above the eye line and a
+    ceiling plane cannot paint at or below it. `--control horizon-at-the-middle-of-the-frame` is
+    that world and moves both rows by exactly 16, with every coverage reading holding.
+467. **A seg that marks a visplane and does not then clip its own column leaves every seg behind
+    it marking from the same stale row, and the plane pass -- which runs after every wall -- paints
+    those spans over the walls.** `R_RenderSegLoop`'s two-sided arm ends `else if (markceiling)
+    ceilingclip[rw_x] = yl - 1;` and `else if (markfloor) floorclip[rw_x] = yh + 1;`, and
+    `src/bin/doom.mjs` advanced the clip only where the BACK sector's own ceiling or floor happened
+    to land inside the opening -- false in exactly the case those two `else`s are for. The last
+    plane created wins a column, so the FARTHEST sector's ceiling covered the nearest walls: a
+    water flat hanging in a doorway two rooms away, and a room's whole ceiling drawn over the
+    shelves in front of it, both reported by a reader looking at the screen.
+    **The frame stays FULL, which is why nothing caught it.** `unwrittenPixels` is 0 in that world
+    and so are `planeSpanClobbers` and `missingFlats`; `wallPixels + planePixels` clears its floor
+    because the overwritten pixels are counted twice, once by each pass. `planeOverwrites` is the
+    reading that can see it and is counted at the WRITE, never at the top of the plane loop -- a row
+    the pass skips paints nothing and so overwrites nothing.
+    **Three ranges, meeting exactly, is the invariant underneath.** `yl` ceils and `yh` floors
+    (`r_segs.c:615-630`), which is what makes the ceiling span `[ceilingclip + 1, yl - 1]`, the wall
+    `[yl, yh]` and the floor span `[yh + 1, floorclip - 1]` tile the column with no row owned twice
+    and none owned by nobody. Rounding BOTH ends leaves rows nobody owns -- measured, and only
+    that, since the spans are derived from `cTop - 1` and `cBot + 1` and no rounding can put one on
+    top of the wall. Marking the floor from `cBot` rather than `cBot + 1` is the other half and the
+    other direction: a one-pixel band of flat along the foot of every wall.
+    **`markceiling`/`markfloor` are not "does the plane exist".** A two-sided line between two
+    sectors whose ceilings agree in height, flat and light reveals nothing, and vanilla marks
+    nothing; before the rounding was fixed, marking it anyway closed the clip over a row the span
+    did not cover and cost E2M2's start 21 pixels. Once the ranges tile it costs only visplanes,
+    which is the honest statement of what the test buys and is why its control reads the plane
+    COUNT.
+    **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
+    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: `planeOverwrites` 0 and
+    `tileOverwrites` 0, with the 288-frame sweep over all 36 maps reporting 0 holes and 0
+    overwrites. Four controls in that file, each declaring the subset it moves and each quoted as
+    that command prints it: `stale-ceiling-clip` takes `planeOverwrites` to 8,375 of 46,172 plane
+    pixels on E1M1's first frame while `unwrittenPixels` and both E2M2 readings HOLD;
+    `floor-span-on-the-wall-row` takes it to 1,131 and `tileOverwrites` to 6,760;
+    `round-both-ends` takes `tileHoles` to 3 with every overwrite reading holding; and
+    `mark-without-revealing` moves 128 visplanes to 129 and not one pixel of the frame.
+    **The figures move with the rest of the renderer and are quoted from the shipped controls for
+    that reason.** An earlier draft of this entry carried 35,992 of 55,096 plane pixels over eight
+    headings, and 81,823 on E1M2 -- true of the tree at the time, taken with a scratch harness, and
+    reproducible by no command in this repository once 466 moved the horizon. A normative figure
+    whose own cited harness contradicts it is the error this file records fixing once already.

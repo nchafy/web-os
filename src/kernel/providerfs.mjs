@@ -14,7 +14,7 @@ import {
   probeProvider, readRange, fetchBuildManifest, BUILD, MANIFEST_UNASKED, PROBE, PROVIDERS,
   READ_CEILING,
 } from "./providers.mjs";
-import { buildKeyFor, NAME_MAX } from "../abi.mjs";
+import { buildKeyFor, EIO, NAME_MAX } from "../abi.mjs";
 
 /**
  * The mode a row gets when it does not name one: read and EXECUTE, no write.
@@ -119,6 +119,11 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/control", path: "src/bin/control.mjs" }),
   Object.freeze({ name: "bin/files", path: "src/bin/files.mjs" }),
   Object.freeze({ name: "bin/imgview", path: "src/bin/imgview.mjs" }),
+  /* The PDF reader. Beside `imgview` because it is the same shape -- a window over a file the
+   * shell's association opens (`OPENS_FILES` in `src/libos/std.mjs`) -- and the parse it draws is
+   * `src/views/pdf.mjs`, named in `src/kernel/exec.mjs`'s allowlist rather than carried inside the
+   * program, so `bench/pdf/probe.mjs` can score it under plain node. */
+  Object.freeze({ name: "bin/pdfview", path: "src/bin/pdfview.mjs" }),
   Object.freeze({ name: "bin/desktop", path: "src/bin/desktop.mjs" }),
   Object.freeze({ name: "bin/fbtest", path: "src/bin/fbtest.mjs" }),
   Object.freeze({ name: "bin/man", path: "src/bin/man.mjs" }),
@@ -131,6 +136,21 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
+  /* The one PDF this tree ships, and the document `pdfview` opens when it is given no operand.
+   *
+   * A FILE UNDER `share/` AND NOT A NEW TOP-LEVEL DIRECTORY, which is a departure from this
+   * block's own rule above and is argued rather than assumed. The rule exists because a row added
+   * under `/usr/share` SHIFTS that directory's listing, and two checks sample it by position --
+   * `www/m10.html` drags a file out by NAME and `www/m23.html` reads a thumbnail by CELL INDEX.
+   * Directories sort first and then files sort by name, so the four directories and `logo.png`,
+   * `logo.rgba` and `readme.txt` all sort BEFORE `sample.pdf`: this row lands last and moves no
+   * existing index. A new DIRECTORY would have sorted above all three files and moved every one of
+   * them, which is exactly what `/usr/share/doom` did to `logo.rgba` (index 2 to 3, D44).
+   *
+   * `scripts/mkpdf.py` derives it and `--check` is the drift gate, for the reason the icons and
+   * the WAD have one: a committed binary has no diff, and what this document CONTAINS is part of
+   * what `bench/pdf/probe.mjs` asserts. */
+  Object.freeze({ name: "share/sample.pdf", path: "src/share/sample.pdf", mode: DATA_MODE }),
   /* Maps, not pictures, so it is `share/` and not `icons/`: `scripts/trimwad.mjs` derives it from
    * the full Freedoom IWAD and `src/bin/doom.mjs` is its one reader. Freedoom and not id's data,
    * which was never freely licensed (386); `src/share/doom/PROVENANCE.txt` carries the sha256 of
@@ -277,6 +297,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/fbtest.txt", path: "src/doc/fbtest.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/doom.txt", path: "src/doc/doom.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/imgview.txt", path: "src/doc/imgview.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/pdfview.txt", path: "src/doc/pdfview.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/paint.txt", path: "src/doc/paint.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/dpkg.txt", path: "src/doc/dpkg.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/sh.txt", path: "src/doc/sh.txt", mode: DATA_MODE }),
@@ -565,12 +586,25 @@ export class ProviderTree {
    * decides only two things: whether the published mode carries a write bit, and whether
    * `mountProvider` hands this object to `SynthFS` as its store at all.
    */
-  constructor(rows, { writable = false, now = Date.now } = {}) {
+  constructor(rows, {
+    writable = false, now = Date.now, writeThrough = null, onFlushFailed = null,
+  } = {}) {
     this.#writable = writable === true;
     this.#now = now;
+    this.#writeThrough = typeof writeThrough === "function" ? writeThrough : null;
+    this.#onFlushFailed = typeof onFlushFailed === "function" ? onFlushFailed : ((path, why) => {
+      // eslint-disable-next-line no-console
+      console.error(`provider: edit mode could not write ${path}: ${why}`);
+    });
+    this.#dirty = new Map();
     this.#rows = new Map();
     for (const row of rows) {
-      this.#rows.set(this.#key(`/${row.name}`), this.#make(FILE, row.mode, row.bytes));
+      const made = this.#make(FILE, row.mode, row.bytes);
+      // Only a row that came from a provider path can go back to one. A file created in the tree
+      // after boot has none, and `flush` answering 0 for it is the honest answer: nothing on the
+      // origin corresponds to it, so there is nothing to write and no error to report.
+      made.path = row.path ?? null;
+      this.#rows.set(this.#key(`/${row.name}`), made);
     }
     // SECOND PASS, so an implied directory overwrites a file row of the same name: see the header.
     this.#rows.set("/", this.#make(DIR, DIR_MODE));
@@ -589,6 +623,32 @@ export class ProviderTree {
   #writable;
 
   #now;
+
+  /** `({ path, bytes }) => Promise<{ ok, why }>`, or null where there is no edit mode. Held rather
+   *  than imported so this class stays testable under plain Node with no network at all. */
+  #writeThrough;
+
+  /**
+   * Keys whose bytes have changed since the last successful flush, each mapped to the edit number
+   * of its most recent change.
+   *
+   * A MAP AND NOT A SET, because the number is what closes a lost update. `flush` awaits a PUT, and
+   * a second write can land on the same row while it is in flight; clearing the mark on completion
+   * then discards a mark that belongs to bytes which never left. `flush` captures the number before
+   * the await and clears only if it is unchanged — measured: without it, fd A writing `AAA` and fd
+   * B writing `BBB` during A's PUT sends ONE request and `BBB` is lost with `close` reporting 0.
+   */
+  #dirty;
+
+  /** Monotonic, per tree. Only ever compared for equality, so it needs no meaning beyond "a
+   *  different edit"; a per-key counter would be the same comparison with more bookkeeping. */
+  #edits = 0;
+
+  /** `(path, why) => void`. A constructor option and not A private method, so a check under plain
+   *  Node can read the failure without a console and without the network: a swallowed flush
+   *  failure is this feature's worst outcome, so the channel that reports it is the one thing that
+   *  must itself be testable. */
+  #onFlushFailed;
 
   /** One normalization, so a trailing slash cannot make two rows out of one name. */
   #key(rel) {
@@ -718,6 +778,9 @@ export class ProviderTree {
     // EISDIR AND NOT EPERM, which is `src/fs/vfs.mjs`'s answer, so one `rm` reads the same refusal
     // on every mount.
     if (row.type === DIR) throw new FsError("EISDIR", rel);
+    // BEFORE the row goes, so `#discard` can still read its `path` to name what was dropped. A
+    // mark left behind here is a `dirtyCount()` that can never reach zero again.
+    this.#discard(key, "the row was unlinked with a save still pending; the bytes were discarded");
     this.#rows.delete(key);
   }
 
@@ -750,11 +813,36 @@ export class ProviderTree {
       if (key === a) moved.push([a, b, at]);
       else if (key.startsWith(`${a}/`)) moved.push([key, `${b}${key.slice(a.length)}`, at]);
     }
+    /**
+     * A renamed row loses its provider path, and that is the whole of the fix for A real hijack.
+     *
+     * `path` is where the row's bytes came from, not where the row now lives. Carried across a
+     * rename it becomes a write aimed at a file the reader did not name: measured against this
+     * module, `mv /usr/doc/editor.txt /usr/doc/copy.txt` then `echo HIJACK > /usr/doc/copy.txt`
+     * PUT to `src/doc/editor.txt` — a source file silently overwritten, exit status 0, with
+     * `mv` and `cp` both sitting in `/usr/bin` where a prompt can reach them.
+     *
+     * Null and not re-POINTED, because there is no honest new value. Nothing on the origin
+     * corresponds to `copy.txt`, and inventing the path would mean edit mode CREATING files in the
+     * working tree from a name typed in a shell. A renamed row is therefore exactly a row created
+     * after boot: writable, RAM-only, and `flush` answers 0 for it.
+     *
+     * The file the row came from is left alone on disk. Edit mode writes content and never
+     * deletes: a `rm` or `mv` inside the OS removing a reader's source file would be a far worse
+     * surprise than a stale one, and the reload that rebuilds `/usr` restores the name anyway.
+     */
+    for (const [was] of moved) {
+      this.#discard(was, "the row was renamed with a save still pending; the bytes were discarded");
+    }
     // THE WHOLE SUBTREE IS LIFTED OUT BEFORE ANY OF IT IS PUT BACK. Deleting and setting in one
     // pass over a growing Map is how a move onto a deeper name under the same parent loses rows.
     for (const [was] of moved) this.#rows.delete(was);
+    this.#discard(b, "the row was replaced by a rename with a save still pending");
     this.#rows.delete(b);
-    for (const [, now, at] of moved) this.#rows.set(now, at);
+    for (const [, now, at] of moved) {
+      at.path = null;
+      this.#rows.set(now, at);
+    }
   }
 
   chmod(rel, mode) {
@@ -789,6 +877,7 @@ export class ProviderTree {
     next.set(src, at);
     row.bytes = next;
     row.mtime = this.#now();
+    this.#mark(this.#key(rel));
     return src.length;
   }
 
@@ -800,6 +889,89 @@ export class ProviderTree {
     next.set(row.bytes.subarray(0, Math.min(size, row.bytes.length)), 0);
     row.bytes = next;
     row.mtime = this.#now();
+    this.#mark(this.#key(rel));
+    return 0;
+  }
+
+  /** Note that `key`'s bytes changed. One place, so the edit number cannot be bumped by one
+   *  mutation path and not another. */
+  #mark(key) {
+    this.#edits += 1;
+    this.#dirty.set(key, this.#edits);
+  }
+
+  /**
+   * Drop `key`'s pending bytes because the row is going away, and SAY SO where there were any.
+   *
+   * A row can be unlinked or renamed with A save still pending, and edit mode cannot honour it: the
+   * bytes were destined for a provider object the row no longer stands for. Clearing the mark
+   * silently is the defect this exists to avoid — `dirtyCount()` would never return to zero and the
+   * save would report success — so the discard goes through the same channel a failed flush does.
+   */
+  #discard(key, why) {
+    if (!this.#dirty.has(key)) return;
+    this.#dirty.delete(key);
+    const row = this.#rows.get(key);
+    if (this.#writeThrough && row && row.path) this.#onFlushFailed(row.path, why);
+  }
+
+  /** Whether `rel` has unflushed bytes. For a gate and for `/proc`: a reader asking "did my save
+   *  land" needs the answer from the tree, not from the editor's own status strip. */
+  isDirty(rel) {
+    return this.#dirty.has(this.#key(rel));
+  }
+
+  /** Whether this tree has anywhere to flush TO. `flush` exists on every `ProviderTree` and is
+   *  `async`, so it always answers a promise; `files.mjs` must not park a `close` on a mount that
+   *  has no edit mode, which on the deployed ephemeral build is every provider mount. */
+  get writesThrough() {
+    return this.#writeThrough !== null;
+  }
+
+  /** How many rows are waiting. Reported beside `writable` so a check can tell a tree that flushed
+   *  from one that never had anywhere to flush to. */
+  dirtyCount() {
+    return this.#dirty.size;
+  }
+
+  /**
+   * Write `rel`'s current bytes back to the provider. Resolves 0 on success, or a negative errno —
+   * the same shape every `KIND_OPS` row answers in, so `files.mjs` can return it unchanged.
+   *
+   * A clean row resolves 0 WITHOUT A REQUEST. `close` runs on every descriptor, including the ones
+   * that only read, and a PUT per close would rewrite the whole of `/usr` on a `grep`.
+   *
+   * A row with no `path` RESOLVES 0 TOO, and that is the one quiet success here: a file created in
+   * the tree after boot has no object on the origin, so there is nothing to write. It is reported
+   * through `dirtyCount` rather than an errno because it is not a failure — but it IS the case
+   * where a reader's new file lives only in RAM, which `/usr`'s own doc states.
+   *
+   * Every other failure is -eio and names itself. The row stays dirty on failure, so a second
+   * `close` retries rather than reporting a success the disk never saw.
+   */
+  async flush(rel) {
+    const key = this.#key(rel);
+    if (!this.#dirty.has(key)) return 0;
+    const row = this.#rows.get(key);
+    if (!row || row.type !== FILE) return 0;
+    if (!this.#writeThrough || !row.path) return 0;
+    /* The edit number these bytes are, captured before the await. A second write can land on this
+     * row while the PUT is in flight, and clearing the mark on completion would then discard a mark
+     * belonging to bytes that never left — one request sent, `close` answering 0, the later write
+     * lost. `bytes` is read here too, so the request carries the version this number names. */
+    const sending = this.#dirty.get(key);
+    const bytes = row.bytes;
+    const result = await this.#writeThrough({ path: row.path, bytes });
+    if (!result || result.ok !== true) {
+      // NAMED, not swallowed. A save that reported success while the file on disk did not change
+      // is the worst outcome this feature has; the kernel log is the channel a reader has.
+      this.#onFlushFailed(row.path, (result && result.why) || "no reason given");
+      return -EIO;
+    }
+    // cleared only if nothing else edited the row. A newer number means a write landed during the
+    // request and the row is still dirty for it — leaving the mark is what makes the next `close`
+    // resend rather than report a success those bytes never had.
+    if (this.#dirty.get(key) === sending) this.#dirty.delete(key);
     return 0;
   }
 }
@@ -819,9 +991,18 @@ export class ProviderTree {
  * caller passing `true` is `src/kernel/kernel.mjs`, off `cfg.ephemeral` and off nothing else.
  * `ramMode` is NOT the flag: it is also true for a browser that refused the OPFS sync handle
  * (363), and `--negative patched-no-opfs` forces it inside the suite.
+ *
+ * `writeThrough` is edit mode, and it is the other polarity entirely. `writable` alone is the
+ * EPHEMERAL build's RAM tree — edits that a reload throws away. `writeThrough` is a DEVELOPER
+ * tree's: the bytes go back to the origin that served them, so a save lands in the working copy.
+ * The two are independent on purpose and the combination that must never ship is
+ * `ephemeral + writeThrough`, which would let a published page write to whatever served it;
+ * `src/kernel/kernel.mjs` is the one caller and passes it only for a durable volume whose origin
+ * answered the capability probe.
  */
 export async function mountProvider({
   id, entries = USR_ENTRIES, fetchImpl = fetch, build = MANIFEST_UNASKED, writable = false,
+  writeThrough = null,
 } = {}) {
   if (!PROVIDERS[id]) throw new FsError("ENODEV", "", `no provider ${JSON.stringify(id)}`);
   if (!entries.length) {
@@ -988,8 +1169,12 @@ export async function mountProvider({
   const tree = new ProviderTree(
     entries.map((entry, i) => ({
       name: entry.name, bytes: bytesAt[i], mode: entry.mode ?? DEFAULT_MODE,
+      // the provider path, carried onto the row. Edit mode writes an object back by the path it
+      // was read from, and `entries` is parallel to the tree only here — once `lookup` has
+      // normalized a name there is no index left to recover it from.
+      path: entry.path,
     })),
-    { writable },
+    { writable, writeThrough },
   );
 
   // WHICH WORLD THE VERIFICATION IS IN, and never a claim it did not earn: `VERIFIED` needs every
@@ -1019,6 +1204,10 @@ export async function mountProvider({
       // DATA FOR A GATE, beside `store`/`storeWhy` (364): a writable `/usr` and a read-only one are
       // the same desktop, so a check has no other way to tell the two builds apart.
       writable,
+      // and edit mode is A third world, not a shade of `writable`. A RAM-writable ephemeral build
+      // and a write-through developer tree both report `writable: true` and behave oppositely on
+      // reload, so a gate reading only that flag cannot tell them apart.
+      writeThrough: writeThrough !== null,
       probe: probe.why,
       contentRange: probe.contentRange,
       // THIS MOUNT'S PROBE AND READS, AND NOT THE MANIFEST'S. The manifest is read once for the

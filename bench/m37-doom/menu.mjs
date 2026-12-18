@@ -73,10 +73,33 @@ const BACK = () => keyEv("\u007f");
 
 /* ---- §1 the pure half: the font, the responder, the table, the file ------------------------- */
 
+/**
+ * The character the default fire key delivers, read out of the program and never spelled here.
+ *
+ * A rig that spells a binding is a second definition of it, and the first thing a second definition
+ * does is stop matching: moving the default off `f` turned the banked-fight clause into a clause
+ * about a key bound to nothing, which reads as a restart defect rather than as a stale rig.
+ * `KEY_TOKENS` resolves a named token to the character the ABI delivers; a letter token already is
+ * that character. Two callers -- `readingsOf` and `drivenOf` -- so it is one function and not a
+ * `const` in each.
+ */
+function fireKeyOf(mod) {
+  const token = mod.DEFAULT_BINDS.fire[0];
+  const ch = Object.prototype.hasOwnProperty.call(mod.KEY_TOKENS, token)
+    ? mod.KEY_TOKENS[token] : token;
+  if (!ch || ch.length !== 1) throw new Error(`fire is bound to ${token}, which is not one key`);
+  return ch;
+}
+
 function readingsOf(mod) {
   const wad = mod.parseWad(raw);
   const lvl = mod.readLevel(wad, "E1M1");
   const out = {};
+
+  const FIRE = fireKeyOf(mod);
+  /* Published so the clash clause can assert the row kept its own default rather than a letter:
+   * the claim there is that a refused parse changes nothing, not that fire is `f`. */
+  out.fireDefault = mod.DEFAULT_BINDS.fire[0];
 
   /* ---- the font ---------------------------------------------------------------------------- */
 
@@ -757,6 +780,7 @@ function mainModRows() {
 const perFrame = (...evs) => evs.map((e) => (e === null ? [] : [e]));
 
 async function drivenOf(mod) {
+  const FIRE = fireKeyOf(mod);
   const out = {};
 
   /* ---- the pause ----------------------------------------------------------------------------
@@ -873,7 +897,7 @@ async function drivenOf(mod) {
    * then restarted reported a zero for every figure the fight produced. Read as `monstersWoke`
    * over a run that wakes the level and then restarts it: the reading is a count that SURVIVES. */
   {
-    const fire = Array.from({ length: 24 }, () => [keyEv("f")]);
+    const fire = Array.from({ length: 24 }, () => [keyEv(FIRE)]);
     const script = [...fire, [ESC()], [ENTER()], [ENTER()],
       ...Array.from({ length: 6 }, () => [])];
     const r = await driveRun(mod, script, ["-n", "40", "-f", "0", "-k", "4"]);
@@ -1320,7 +1344,8 @@ ok("an action a file left with no key is named rather than filled in",
 ok("an upper-case token is refused, not read as a key that can never match",
   BASE.upperTokenRefused === 1, BASE.upperTokenRefused);
 ok("a file putting a modifier on a key row, or a key on a modifier row, is refused whole by name",
-  BASE.clashNamed === 1 && BASE.clashKeptFire === "f" && BASE.clashKeptRun === "SHIFT", BASE);
+  BASE.clashNamed === 1 && BASE.clashKeptFire === BASE.fireDefault
+  && BASE.clashKeptRun === "SHIFT", BASE);
 
 ok("a closed menu draws nothing at all", BASE.closedDrawsNothing === 0, BASE.closedDrawsNothing);
 ok("the main page draws, title and all", BASE.mainPixels > 1000, BASE.mainPixels);
