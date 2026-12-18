@@ -1670,7 +1670,7 @@ export function readFont(doc, dict) {
     composite: false,
     /** A composite font's CID-to-GID table as bytes, or null for the identity mapping. */
     cidToGid: null,
-    /* Code to GLYPH NAME, which is a different question from code to character. A Type 1 program
+    /* Code to glyph name, which is a different question from code to character. A Type 1 program
      * is addressed BY NAME, so `/Differences [65 /alpha]` has to reach the font as `alpha` and not
      * as the character an alpha is. `differences` answers the second question and this the first;
      * merging them would make a glyph a font cannot name indistinguishable from one it can. */
@@ -1866,7 +1866,9 @@ export function readFont(doc, dict) {
       font.program = {
         // An `/OpenType` program is an sfnt wrapper and reduces to one of the other two; which
         // one is a question for the sfnt's own table directory, not for this layer.
-        kind: key === "FontFile3" && sub !== "OpenType" ? "cff" : (sub === "OpenType" ? "sfnt" : kind),
+        kind: key === "FontFile3" && sub !== "OpenType"
+          ? "cff"
+          : (sub === "OpenType" ? "sfnt" : kind),
         subtype: sub,
         bytes: got.out,
       };

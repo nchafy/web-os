@@ -233,8 +233,9 @@ const GLYPH_CACHE_CAP = 4096;
  *  spacing look uneven. Three phases is the resolution a reader can see at text sizes. */
 const PHASES = 3;
 
-/** A glyph that exists and draws nothing. Distinct from `null`, which means the font has no such
- *  glyph: one is a space and the other is a hole in the page, and a reader is owed the difference. */
+/** A glyph that exists and draws nothing. Distinct from `null`, which means the font has no
+ *  such glyph: one is a space and the other is a hole in the page, and a reader is owed the
+ *  difference. */
 const BLANK = Object.freeze({ blank: true });
 
 export function statusLine(state) {

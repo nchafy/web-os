@@ -260,7 +260,7 @@ export function readType1(bytes) {
  *
  * The operator set is the Type 1 specification's. `seac` — an accented character built from two
  * others — is honoured because every accented letter in a TeX document is one, and `callothersubr`
- * is honoured only as far as FLEX and HINT REPLACEMENT need, which is the only use real fonts make
+ * is honoured only as far as flex and hint replacement need, which is the only use real fonts make
  * of it: a flex is drawn as the two curves its reference points describe, and a hint replacement
  * is a subroutine call whose outline contribution is nothing.
  */
@@ -838,6 +838,561 @@ function emitContour(path, xs, ys, flags, from, end) {
   path.close();
 }
 
+/* ── CFF ─────────────────────────────────────────────────────────────────────────────────────
+ *
+ * Compact Font Format: a header, then four INDEX structures — names, top dictionaries, strings and
+ * global subroutines — with everything else reached by an offset out of the top dictionary. The
+ * outlines are TYPE 2 charstrings, which share Type 1's model and almost none of its encoding: the
+ * operators overlap by number but not by meaning, the operands can be fixed-point, the width is an
+ * optional ODD leading argument rather than `hsbw`, and subroutine numbers are BIASED.
+ *
+ * It is the same format as a bare `/FontFile3 /Type1C` and as the `CFF ` table of an OpenType
+ * face, so one reader serves both.
+ */
+
+/** An INDEX: a count, an offset size, count+1 offsets, then the data. Returns the slices. */
+function readIndex(bytes, at) {
+  if (at + 2 > bytes.length) return { items: [], end: at + 2 };
+  const count = u16(bytes, at);
+  if (count === 0) return { items: [], end: at + 2 };
+  const offSize = bytes[at + 2];
+  if (offSize < 1 || offSize > 4) return { items: [], end: at + 3 };
+  const offAt = at + 3;
+  const readOff = (i) => {
+    let v = 0;
+    for (let k = 0; k < offSize; k += 1) v = (v << 8) | bytes[offAt + i * offSize + k];
+    return v >>> 0;
+  };
+  const dataAt = offAt + (count + 1) * offSize - 1;
+  const items = [];
+  for (let i = 0; i < count; i += 1) {
+    const from = dataAt + readOff(i);
+    const to = dataAt + readOff(i + 1);
+    items.push(bytes.subarray(Math.min(from, bytes.length), Math.min(to, bytes.length)));
+  }
+  return { items, end: dataAt + readOff(count) };
+}
+
+/**
+ * A CFF dictionary: operator to its operand list.
+ *
+ * Two-byte operators are keyed as `1200 + op2`, which is this module's own spelling of the
+ * format's `12 x` escape and is why `1207` below is the FontMatrix.
+ */
+function readDict(bytes) {
+  const dict = new Map();
+  let operands = [];
+  for (let i = 0; i < bytes.length;) {
+    const b = bytes[i];
+    if (b <= 21) {
+      let op = b;
+      i += 1;
+      if (b === 12) { op = 1200 + bytes[i]; i += 1; }
+      dict.set(op, operands);
+      operands = [];
+    } else if (b === 28) {
+      operands.push(i16(bytes, i + 1));
+      i += 3;
+    } else if (b === 29) {
+      operands.push((bytes[i + 1] << 24) | (bytes[i + 2] << 16)
+        | (bytes[i + 3] << 8) | bytes[i + 4]);
+      i += 5;
+    } else if (b === 30) {
+      // A real number, as packed nibbles. The terminator is nibble 0xf.
+      let str = "";
+      i += 1;
+      let done = false;
+      while (i < bytes.length && !done) {
+        const byte = bytes[i];
+        i += 1;
+        for (const nib of [byte >> 4, byte & 15]) {
+          if (nib <= 9) str += String(nib);
+          else if (nib === 10) str += ".";
+          else if (nib === 11) str += "E";
+          else if (nib === 12) str += "E-";
+          else if (nib === 14) str += "-";
+          else if (nib === 15) { done = true; break; }
+        }
+      }
+      operands.push(Number(str) || 0);
+    } else if (b >= 32 && b <= 246) {
+      operands.push(b - 139);
+      i += 1;
+    } else if (b >= 247 && b <= 250) {
+      operands.push((b - 247) * 256 + bytes[i + 1] + 108);
+      i += 2;
+    } else if (b >= 251 && b <= 254) {
+      operands.push(-((b - 251) * 256) - bytes[i + 1] - 108);
+      i += 2;
+    } else i += 1;
+  }
+  return dict;
+}
+
+/** The subroutine bias, which is the format's own table and not a choice. */
+function bias(n) {
+  if (n < 1240) return 107;
+  if (n < 33900) return 1131;
+  return 32768;
+}
+
+/**
+ * Parse a CFF program into `{ charstrings, gsubrs, subrs, charsetNames, upem, cid }`.
+ *
+ * `charsetNames` maps a glyph NAME to its index, which is how a simple CFF font is addressed; a
+ * CID-keyed one is addressed by CID through the same table, the charset holding CIDs rather than
+ * name ids.
+ */
+export function readCff(bytes) {
+  const font = {
+    kind: "cff", charstrings: [], gsubrs: [], subrs: [], charsetNames: new Map(),
+    cidToGid: null, upem: DEFAULT_UPEM, cid: false, fdSelect: null, fdSubrs: [], why: "",
+  };
+  if (bytes.length < 4) {
+    font.why = "too short to be CFF";
+    return font;
+  }
+  const hdrSize = bytes[2];
+  const names = readIndex(bytes, hdrSize);
+  const tops = readIndex(bytes, names.end);
+  const strings = readIndex(bytes, tops.end);
+  const gsubrs = readIndex(bytes, strings.end);
+  font.gsubrs = gsubrs.items;
+  if (tops.items.length === 0) {
+    font.why = "no top dictionary";
+    return font;
+  }
+  const top = readDict(tops.items[0]);
+
+  const fm = top.get(1207);
+  if (fm && fm.length >= 4 && fm[0] > 0) font.upem = Math.round(1 / fm[0]);
+  font.cid = top.has(1230);
+
+  const csAt = (top.get(17) || [])[0];
+  if (!csAt || csAt >= bytes.length) {
+    font.why = "no CharStrings offset";
+    return font;
+  }
+  const cs = readIndex(bytes, csAt);
+  font.charstrings = cs.items;
+  if (font.charstrings.length === 0) {
+    font.why = "the CharStrings INDEX is empty";
+    return font;
+  }
+
+  // The private dictionary, whose Subrs offset is relative to the private dict itself.
+  const priv = top.get(18);
+  if (priv && priv.length >= 2) {
+    const [size, off] = [priv[0], priv[1]];
+    if (off > 0 && off + size <= bytes.length) {
+      const pd = readDict(bytes.subarray(off, off + size));
+      const sub = (pd.get(19) || [])[0];
+      if (sub) font.subrs = readIndex(bytes, off + sub).items;
+    }
+  }
+
+  /* The charset: glyph index to name id, or to CID for a CID-keyed font. Format 0 is a flat list
+   * and formats 1 and 2 are ranges; glyph 0 is always `.notdef` and is not in the table. */
+  const charsetAt = (top.get(15) || [])[0];
+  if (charsetAt > 2 && charsetAt < bytes.length) {
+    const sids = [0];
+    const fmt = bytes[charsetAt];
+    let at = charsetAt + 1;
+    if (fmt === 0) {
+      while (sids.length < font.charstrings.length && at + 1 < bytes.length) {
+        sids.push(u16(bytes, at));
+        at += 2;
+      }
+    } else if (fmt === 1 || fmt === 2) {
+      while (sids.length < font.charstrings.length && at + 2 < bytes.length) {
+        const first = u16(bytes, at);
+        const left = fmt === 1 ? bytes[at + 2] : u16(bytes, at + 2);
+        at += fmt === 1 ? 3 : 4;
+        for (let k = 0; k <= left && sids.length < font.charstrings.length; k += 1) {
+          sids.push(first + k);
+        }
+      }
+    }
+    if (font.cid) {
+      font.cidToGid = new Map();
+      for (let g = 0; g < sids.length; g += 1) font.cidToGid.set(sids[g], g);
+    } else {
+      for (let g = 0; g < sids.length; g += 1) {
+        font.charsetNames.set(sidName(sids[g], strings.items), g);
+      }
+    }
+  } else if (!font.cid) {
+    /* No charset means ISOAdobe order, which is StandardEncoding's glyph order. A font relying on
+     * it is addressed by the standard strings, so the names are the standard ones in sequence. */
+    for (let g = 0; g < font.charstrings.length; g += 1) {
+      font.charsetNames.set(sidName(g, strings.items), g);
+    }
+  }
+
+  /* A CID-keyed font keeps its subroutines per font dictionary, selected per glyph, because it is
+   * several fonts in one file. Without this the wrong Subrs are used and the outlines come out as
+   * noise rather than as the wrong letters. */
+  if (font.cid) {
+    const fdaAt = (top.get(1236) || [])[0];
+    if (fdaAt && fdaAt < bytes.length) {
+      for (const fd of readIndex(bytes, fdaAt).items) {
+        const d = readDict(fd);
+        const p = d.get(18);
+        let subrs = [];
+        if (p && p.length >= 2 && p[1] > 0 && p[1] + p[0] <= bytes.length) {
+          const pd = readDict(bytes.subarray(p[1], p[1] + p[0]));
+          const sub = (pd.get(19) || [])[0];
+          if (sub) subrs = readIndex(bytes, p[1] + sub).items;
+        }
+        font.fdSubrs.push(subrs);
+      }
+    }
+    const fdsAt = (top.get(1237) || [])[0];
+    if (fdsAt && fdsAt < bytes.length) {
+      font.fdSelect = readFdSelect(bytes, fdsAt, font.charstrings.length);
+    }
+  }
+  return font;
+}
+
+/** `FDSelect`, as glyph index to font-dict index. Formats 0 and 3 are the only two. */
+function readFdSelect(bytes, at, numGlyphs) {
+  const out = new Uint8Array(numGlyphs);
+  const fmt = bytes[at];
+  if (fmt === 0) {
+    for (let g = 0; g < numGlyphs && at + 1 + g < bytes.length; g += 1) out[g] = bytes[at + 1 + g];
+    return out;
+  }
+  if (fmt === 3) {
+    const ranges = u16(bytes, at + 1);
+    let p = at + 3;
+    for (let i = 0; i < ranges; i += 1) {
+      const first = u16(bytes, p);
+      const fd = bytes[p + 2];
+      const next = u16(bytes, p + 3);
+      for (let g = first; g < next && g < numGlyphs; g += 1) out[g] = fd;
+      p += 3;
+    }
+    return out;
+  }
+  return out;
+}
+
+/**
+ * The 391 standard strings, by their id, for the ones a text font reaches.
+ *
+ * Only the ASCII repertoire is listed, which is the range `.notdef` through `z` in the
+ * specification's own order: a CFF font that relies on the standard strings is relying on exactly
+ * that order, so the table is the order and not a lookup anyone chose. Beyond it a name comes from
+ * the file's own string INDEX, which `sidName` reads.
+ */
+const CFF_STANDARD = [
+  ".notdef", "space", "exclam", "quotedbl", "numbersign", "dollar", "percent", "ampersand",
+  "quoteright", "parenleft", "parenright", "asterisk", "plus", "comma", "hyphen", "period",
+  "slash", "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+  "colon", "semicolon", "less", "equal", "greater", "question", "at", "A", "B", "C", "D", "E",
+  "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X",
+  "Y", "Z", "bracketleft", "backslash", "bracketright", "asciicircum", "underscore",
+  "quoteleft", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
+  "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "braceleft", "bar", "braceright",
+  "asciitilde", "exclamdown", "cent", "sterling", "fraction", "yen", "florin", "section",
+  "currency", "quotesingle", "quotedblleft", "guillemotleft", "guilsinglleft", "guilsinglright",
+  "fi", "fl", "endash", "dagger", "daggerdbl", "periodcentered", "paragraph", "bullet",
+  "quotesinglbase", "quotedblbase", "quotedblright", "guillemotright", "ellipsis",
+  "perthousand", "questiondown", "grave", "acute", "circumflex", "tilde", "macron", "breve",
+  "dotaccent", "dieresis", "ring", "cedilla", "hungarumlaut", "ogonek", "caron", "emdash",
+];
+
+/** The name a string id means: a standard string, or one out of the file's own INDEX. */
+function sidName(sid, strings) {
+  if (sid < CFF_STANDARD.length) return CFF_STANDARD[sid];
+  const i = sid - 391;
+  if (i >= 0 && i < strings.length) return latin1(strings[i], 0, strings[i].length);
+  return `sid${sid}`;
+}
+
+/**
+ * Run a Type 2 charstring into `path`, in font units.
+ *
+ * The differences from Type 1 that actually bite, each of which draws a plausible wrong shape
+ * rather than nothing when it is got wrong:
+ *
+ *   - the WIDTH is an optional extra leading operand on the first stack-clearing operator, so an
+ *     odd count there means the first operand is a width and not a coordinate
+ *   - `hintmask` and `cntrmask` carry inline bytes after the operator, one bit per stem, and a
+ *     reader that does not skip them interprets a bitmask as operators
+ *   - subroutine numbers are biased by the subroutine count
+ *   - `hlineto` and `vlineto` ALTERNATE axis for every operand, rather than taking one pair
+ */
+export function runType2(font, cs, path, st) {
+  if (!cs || st.depth > MAX_DEPTH) return;
+  const s = st.stack;
+  for (let i = 0; i < cs.length;) {
+    const v = cs[i];
+    if (v >= 32 || v === 28) {
+      if (v === 28) { s.push(i16(cs, i + 1)); i += 3; }
+      else if (v <= 246) { s.push(v - 139); i += 1; }
+      else if (v <= 250) { s.push((v - 247) * 256 + cs[i + 1] + 108); i += 2; }
+      else if (v <= 254) { s.push(-((v - 251) * 256) - cs[i + 1] - 108); i += 2; }
+      else {
+        // 16.16 fixed point, which is the only place a Type 2 operand is fractional.
+        const n = (cs[i + 1] << 24) | (cs[i + 2] << 16) | (cs[i + 3] << 8) | cs[i + 4];
+        s.push(n / 65536);
+        i += 5;
+      }
+      continue;
+    }
+    i += 1;
+    switch (v) {
+      case 1: case 3: case 18: case 23: // hstem, vstem, hstemhm, vstemhm
+        if (!st.widthDone && s.length % 2 === 1) st.widthDone = true;
+        st.stems += s.length >> 1;
+        s.length = 0;
+        st.widthDone = true;
+        break;
+      case 19: case 20: { // hintmask, cntrmask
+        if (!st.widthDone && s.length % 2 === 1) st.widthDone = true;
+        st.stems += s.length >> 1;
+        s.length = 0;
+        st.widthDone = true;
+        // The mask itself: one bit per stem, rounded up to whole bytes.
+        i += (st.stems + 7) >> 3;
+        break;
+      }
+      case 21: // rmoveto
+        if (!st.widthDone && s.length > 2) s.shift();
+        st.widthDone = true;
+        st.x += s[0] || 0;
+        st.y += s[1] || 0;
+        path.moveTo(st.x, st.y);
+        s.length = 0;
+        break;
+      case 22: // hmoveto
+        if (!st.widthDone && s.length > 1) s.shift();
+        st.widthDone = true;
+        st.x += s[0] || 0;
+        path.moveTo(st.x, st.y);
+        s.length = 0;
+        break;
+      case 4: // vmoveto
+        if (!st.widthDone && s.length > 1) s.shift();
+        st.widthDone = true;
+        st.y += s[0] || 0;
+        path.moveTo(st.x, st.y);
+        s.length = 0;
+        break;
+      case 5: // rlineto
+        for (let k = 0; k + 1 < s.length; k += 2) {
+          st.x += s[k];
+          st.y += s[k + 1];
+          path.lineTo(st.x, st.y);
+        }
+        s.length = 0;
+        break;
+      case 6: case 7: { // hlineto, vlineto: the axis ALTERNATES per operand
+        let horiz = v === 6;
+        for (let k = 0; k < s.length; k += 1) {
+          if (horiz) st.x += s[k];
+          else st.y += s[k];
+          path.lineTo(st.x, st.y);
+          horiz = !horiz;
+        }
+        s.length = 0;
+        break;
+      }
+      case 8: // rrcurveto
+        for (let k = 0; k + 5 < s.length; k += 6) curve(path, st, s, k);
+        s.length = 0;
+        break;
+      case 24: { // rcurveline: curves then one line
+        let k = 0;
+        for (; k + 5 < s.length - 2; k += 6) curve(path, st, s, k);
+        st.x += s[k] || 0;
+        st.y += s[k + 1] || 0;
+        path.lineTo(st.x, st.y);
+        s.length = 0;
+        break;
+      }
+      case 25: { // rlinecurve: lines then one curve
+        let k = 0;
+        for (; k + 1 < s.length - 6; k += 2) {
+          st.x += s[k];
+          st.y += s[k + 1];
+          path.lineTo(st.x, st.y);
+        }
+        curve(path, st, s, k);
+        s.length = 0;
+        break;
+      }
+      case 26: case 27: { // vvcurveto, hhcurveto
+        let k = 0;
+        let d = 0;
+        if (s.length % 4 === 1) { d = s[0]; k = 1; }
+        for (; k + 3 < s.length; k += 4) {
+          let x1;
+          let y1;
+          if (v === 26) { x1 = st.x + d; y1 = st.y + s[k]; }
+          else { x1 = st.x + s[k]; y1 = st.y + d; }
+          const x2 = x1 + s[k + 1];
+          const y2 = y1 + s[k + 2];
+          if (v === 26) { st.x = x2; st.y = y2 + s[k + 3]; }
+          else { st.x = x2 + s[k + 3]; st.y = y2; }
+          path.curveTo(x1, y1, x2, y2, st.x, st.y);
+          d = 0;
+        }
+        s.length = 0;
+        break;
+      }
+      case 30: case 31: { // vhcurveto, hvcurveto: alternating, with an optional final operand
+        let horiz = v === 31;
+        let k = 0;
+        while (k + 3 < s.length) {
+          const last = k + 8 > s.length;
+          let x1;
+          let y1;
+          if (horiz) { x1 = st.x + s[k]; y1 = st.y; } else { x1 = st.x; y1 = st.y + s[k]; }
+          const x2 = x1 + s[k + 1];
+          const y2 = y1 + s[k + 2];
+          if (horiz) {
+            st.y = y2 + s[k + 3];
+            st.x = x2 + (last && k + 4 < s.length ? s[k + 4] : 0);
+          } else {
+            st.x = x2 + s[k + 3];
+            st.y = y2 + (last && k + 4 < s.length ? s[k + 4] : 0);
+          }
+          path.curveTo(x1, y1, x2, y2, st.x, st.y);
+          k += 4;
+          horiz = !horiz;
+        }
+        s.length = 0;
+        break;
+      }
+      case 10: { // callsubr
+        const n = s.pop() + bias(st.subrs.length);
+        st.depth += 1;
+        runType2(font, st.subrs[n], path, st);
+        st.depth -= 1;
+        if (st.ended) return;
+        break;
+      }
+      case 29: { // callgsubr
+        const n = s.pop() + bias(font.gsubrs.length);
+        st.depth += 1;
+        runType2(font, font.gsubrs[n], path, st);
+        st.depth -= 1;
+        if (st.ended) return;
+        break;
+      }
+      case 11: // return
+        return;
+      case 14: // endchar
+        path.close();
+        st.ended = true;
+        return;
+      case 12: {
+        const op = cs[i];
+        i += 1;
+        if (op === 35) { // flex
+          curve(path, st, s, 0);
+          curve(path, st, s, 6);
+        } else if (op === 34) { // hflex
+          const y0 = st.y;
+          const x1 = st.x + s[0];
+          const y1 = st.y;
+          const x2 = x1 + s[1];
+          const y2 = y1 + s[2];
+          const x3 = x2 + s[3];
+          const y3 = y2;
+          path.curveTo(x1, y1, x2, y2, x3, y3);
+          const x4 = x3 + s[4];
+          const y4 = y2;
+          const x5 = x4 + s[5];
+          const y5 = y0;
+          st.x = x5 + s[6];
+          st.y = y0;
+          path.curveTo(x4, y4, x5, y5, st.x, st.y);
+        } else if (op === 36) { // hflex1
+          const y0 = st.y;
+          const x1 = st.x + s[0];
+          const y1 = st.y + s[1];
+          const x2 = x1 + s[2];
+          const y2 = y1 + s[3];
+          const x3 = x2 + s[4];
+          const y3 = y2;
+          path.curveTo(x1, y1, x2, y2, x3, y3);
+          const x4 = x3 + s[5];
+          const y4 = y2;
+          const x5 = x4 + s[6];
+          const y5 = y4 + s[7];
+          st.x = x5 + s[8];
+          st.y = y0;
+          path.curveTo(x4, y4, x5, y5, st.x, st.y);
+        } else if (op === 37) { // flex1
+          const sx = st.x;
+          const sy = st.y;
+          let dx = 0;
+          let dy = 0;
+          for (let k = 0; k < 10; k += 2) { dx += s[k]; dy += s[k + 1]; }
+          const x1 = st.x + s[0];
+          const y1 = st.y + s[1];
+          const x2 = x1 + s[2];
+          const y2 = y1 + s[3];
+          const x3 = x2 + s[4];
+          const y3 = y2 + s[5];
+          path.curveTo(x1, y1, x2, y2, x3, y3);
+          const x4 = x3 + s[6];
+          const y4 = y3 + s[7];
+          const x5 = x4 + s[8];
+          const y5 = y4 + s[9];
+          /* `flex1`'s last point returns to the axis that moved LESS, which is the whole point of
+           * the operator: a flex is a curve that is almost a straight line, and the operand it
+           * omits is the one the start and end share. Reading it the other way puts the second
+           * curve's end a few units off and shows up as a kink in a stem. */
+          if (Math.abs(dx) > Math.abs(dy)) {
+            st.x = x5 + s[10];
+            st.y = sy;
+          } else {
+            st.x = sx;
+            st.y = y5 + s[10];
+          }
+          path.curveTo(x4, y4, x5, y5, st.x, st.y);
+        }
+        s.length = 0;
+        break;
+      }
+      default:
+        s.length = 0;
+        break;
+    }
+  }
+}
+
+/** One `rrcurveto`-shaped curve out of six operands starting at `k`. */
+function curve(path, st, s, k) {
+  const x1 = st.x + (s[k] || 0);
+  const y1 = st.y + (s[k + 1] || 0);
+  const x2 = x1 + (s[k + 2] || 0);
+  const y2 = y1 + (s[k + 3] || 0);
+  st.x = x2 + (s[k + 4] || 0);
+  st.y = y2 + (s[k + 5] || 0);
+  path.curveTo(x1, y1, x2, y2, st.x, st.y);
+}
+
+/** The outline for CFF glyph index `gid`, in font units. Empty when the glyph is blank. */
+export function cffOutline(font, gid) {
+  const cs = font.charstrings[gid];
+  if (!cs) return null;
+  const path = new Path();
+  // A CID-keyed font selects its subroutines per glyph; a simple one has the single Private set.
+  const fd = font.fdSelect ? font.fdSelect[gid] : -1;
+  const subrs = fd >= 0 && font.fdSubrs[fd] ? font.fdSubrs[fd] : font.subrs;
+  runType2(font, cs, path, {
+    x: 0, y: 0, stack: [], stems: 0, depth: 0, widthDone: false, ended: false, subrs,
+  });
+  path.close();
+  return path;
+}
+
 /**
  * Parse a PDF font's embedded program, once, caching the result on the font object.
  *
@@ -863,17 +1418,34 @@ export function openProgram(font) {
   }
   if (prog.kind === "truetype" || prog.kind === "sfnt") {
     const tt = readTrueType(prog.bytes);
-    // An `OTTO` sfnt carries CFF outlines and no `glyf`; it is not a TrueType face at all.
-    if (tt.kind === "sfnt-cff") {
-      font.programWhy = "an OpenType wrapper around CFF, which is not read yet";
+    /* An `OTTO` sfnt carries CFF outlines and no `glyf`, so it is not a TrueType face at all: the
+     * wrapper is unwrapped and the CFF reader takes it from here. The `cmap` is kept, because an
+     * OpenType face's code-to-glyph mapping is in the sfnt and not in the CFF. */
+    if (tt.kind === "sfnt-cff" && tt.cffBytes) {
+      const inner = readCff(tt.cffBytes);
+      if (inner.charstrings.length) {
+        inner.cmap = tt.cmap;
+        inner.symbolCmap = tt.symbolCmap;
+        inner.macCmap = tt.macCmap;
+        inner.numGlyphs = inner.charstrings.length;
+        font.parsed = inner;
+        return inner;
+      }
+      font.programWhy = inner.why || "an OpenType wrapper whose CFF is empty";
       return null;
     }
     font.parsed = tt.glyf && tt.loca && tt.numGlyphs > 0 ? tt : null;
     if (!font.parsed) font.programWhy = tt.why || "no outlines";
     return font.parsed;
   }
-  // CFF is not read yet. Saying so is what keeps a caller's fallback honest.
-  font.programWhy = `${prog.kind} is not read yet`;
+  if (prog.kind === "cff") {
+    const cff = readCff(prog.bytes);
+    font.parsed = cff.charstrings.length ? cff : null;
+    if (font.parsed) cff.numGlyphs = cff.charstrings.length;
+    else font.programWhy = cff.why || "no charstrings";
+    return font.parsed;
+  }
+  font.programWhy = `${prog.kind} is not a font program this module reads`;
   return null;
 }
 
@@ -959,7 +1531,7 @@ export function glyphNameFor(font, program, code) {
 }
 
 /**
- * The outline for one code, in FONT UNITS, or null.
+ * The outline for one code, in font units, or null.
  *
  * Font units and not pixels: the caller scales, because the same outline is wanted at several
  * sizes and scaling a flattened path is not the same as flattening a scaled one — the second is
@@ -974,6 +1546,27 @@ export function outlineFor(font, program, code) {
   }
   if (program.kind === "truetype") {
     return trueTypeOutline(program, gidFor(font, program, code, unicodeOf(font, code)));
+  }
+  if (program.kind === "cff") {
+    /* Three ways into a CFF, in the order the font's own structure decides.
+     *
+     * A CID-keyed font's charset maps CID to glyph index. A simple one is addressed BY NAME, like
+     * Type 1 — which is why `glyphNameFor` is shared. An OpenType-wrapped CFF has a `cmap` from
+     * the sfnt and is addressed through that, since its charset is usually `.notdef` plus
+     * nothing useful. */
+    if (program.cid) {
+      const viaCid = program.cidToGid ? program.cidToGid.get(code) : code;
+      return cffOutline(program, viaCid === undefined ? code : viaCid);
+    }
+    const name = glyphNameFor(font, program, code);
+    if (name && program.charsetNames.has(name)) {
+      return cffOutline(program, program.charsetNames.get(name));
+    }
+    if (program.cmap && program.cmap.size) {
+      return cffOutline(program, gidFor(font, program, code, unicodeOf(font, code)));
+    }
+    // A simple CFF whose charset does not name the glyph: the code as an index is what is left.
+    return cffOutline(program, code);
   }
   return null;
 }
