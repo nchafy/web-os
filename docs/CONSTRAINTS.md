@@ -7962,3 +7962,45 @@ and
     `--control no-host-dir` leaves the desktop up, the mount absent and the disk untouched. The
     published bundle answers 404 to `/host/`, `/host/tree` and a `PUT`, asserted standing by
     `noHostMountIsPublished` in `bench/m30-endpoint/probe.py`.
+471. **A rename field bounded by `DLT_ELLIPSIS` is bounded by nothing, so the name a reader is
+    typing is drawn outside its own box — and on the desktop the box is ten characters wide.**
+    `renameField` in `src/bin/files.mjs` is the one place a cell view's field is drawn, and
+    `tailTo` beside it is the bound the renderer does not supply.
+    **The gestures were never the gap.** F2 over a selected desktop icon, the Rename row on the
+    icon's own context menu, the draft, `rename(2)` and the re-list all worked: measured on the bare
+    URL, renaming `probe-rename.txt` moved the inode and `ls ~/Desktop` showed the new name. What a
+    reader could not do was read what they were typing. So "can a file be renamed from the desktop"
+    had a true answer and a useless one, which is why the clauses are split between the field and
+    the filesystem.
+    **Why the box has to leave its cell.** `DESKTOP_VIEW.cellW` is 80 px, so a desktop cell's label
+    box is 76 and `monoFit` puts ten mono characters in it — short of every name this desktop ships.
+    Windows 7 widens the box past the icon and `renameField` does the same, centred on the cell and
+    then pushed inside the viewport, so a field at lane 0 is pushed inside the left edge rather than
+    losing the start of the name. That is why it is an overlay: a box wider than its cell is painted
+    over by the next cell in `paint`'s own loop, and its ops are built before that loop so the
+    `DL_MAX_OPS` reservation counts them instead of guessing.
+    **The viewport and not the surface, and the overlay is what made that a question.** Drawn inside
+    `paint`'s loop the field vanished with its row; lifted out of it, it is drawn for `editing.row`
+    whatever the scroll, so it needs the loop's own visibility test — `inView`, one definition
+    shared with `order`. Nothing cancels a rename on a scroll: `relist`, `stepView`, `openPath` and
+    `openSearch` cancel, and `relist`'s own comment names the defect as "a box floating over a
+    different file". In `FLOW_COLUMNS` the scroll is the x axis, so a cell scrolled off the left has
+    a negative `x` and a clamp into the surface pins the box at the edge over whatever lane is there
+    now — the same defect reached by a wheel instead of by a change of view, and the field goes on
+    taking keys for a file nobody can see. Found by a critic and not by a run, which is why
+    `--control field-ignores-the-viewport` exists.
+    **Two clauses and not one, which the controls settled rather than the design.** "The whole name
+    is in the field" and "the glyphs fit the plate" are independent: narrowing the box with `tailTo`
+    in place cuts the name and keeps the fit; dropping `tailTo` keeps the name and loses the fit.
+    The world that shipped passed the first of them. A single clause over both would have been green
+    in one of the two defects.
+    **Measured.** `bench/desktop-rename/probe.py` drives the bare URL at 1400x980 / dpr 2 in
+    Chrome headless — a real press to select, a real F2, real keys, a real Enter — and reads the
+    field off the desktop's own surface rather than a screenshot, because `labelPoints` in
+    `www/deskgrid.mjs` excludes every `DLT_MONO` run and an open field is one. 10 clauses green;
+    `--control as-it-shipped` moves 3, `--control field-in-the-cell` 2, `--control no-caret` 1 and
+    `--control field-ignores-the-viewport` 1, each exactly its declared subset. The scroll phase's
+    premise is itself a clause — a companion icon read off the drawing, present before the wheel and
+    absent after — because the first spelling asserted `scrollMaxFor`'s computed figure, which
+    answers 242 over a desktop no wheel ever moved. Constraint 355 is the renderer-side defect this
+    works around and does not close.

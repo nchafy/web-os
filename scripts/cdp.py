@@ -301,6 +301,11 @@ class Session:
         # (src/wm/terminal.mjs) produces byte 127 off `event.key` alone, and a `text`-carrying
         # keyDown would also put the character into whatever the focus is.
         "Backspace": (8, ""),
+        # The rename gesture is driven with this, and it must not carry inserted text for
+        # `Backspace`'s reason. `bytesForKey` (src/wm/terminal.mjs) encodes a key only when
+        # `key.length === 1`, so "F2" produces no bytes and travels as `WKEY_F2` instead —
+        # `keysymForKey` (src/wm/winhost.mjs) is the one table that maps it.
+        "F2": (113, ""),
         # M32 steps a frozen trace with these: Left/Right walk one record and these walk to the
         # ends of the snapshot. They carry NO inserted text for `Backspace`'s reason — a
         # text-carrying keyDown would also put a character into whatever has the focus.
