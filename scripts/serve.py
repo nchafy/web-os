@@ -134,6 +134,11 @@ BUILD_MANIFEST_PATH = abi_const("BUILD_MANIFEST").lstrip("/")
 #: probe mounts `/usr` read-only and loses every save, with no error on either side.
 EDIT_PREFIX = abi_const("EDIT_PREFIX")
 
+#: Where a host directory mount answers. Derived for `EDIT_PREFIX`'s reason; the two are separate
+#: prefixes because they rest on different safety properties — membership in a manifest there,
+#: containment under a served root here — and one parse serving both would reach both guarantees.
+HOST_PREFIX = abi_const("HOST_PREFIX")
+
 #: WHERE THE STORAGE FLAG LIVES IN A PUBLISHED BUNDLE, and the one definition of that path.
 #:
 #: IT IS HERE AND NOT IN `scripts/publish.py` BECAUSE THREE READERS NEED IT AND ONLY THIS MODULE IS
@@ -340,6 +345,12 @@ class Handler(SimpleHTTPRequestHandler):
     #: negative control — with it absent the capability probe 404s and `/usr` mounts read-only,
     #: which is the world every existing check already asserts.
     edit = False
+    #: `--host-dir <path>`: the one directory a host mount answers for, as an absolute real path, or
+    #: None for a server that offers no mount. Off by default for `edit`'s reason, and the stakes
+    #: are higher: edit mode can write only the `path:` rows of a manifest, while this writes
+    #: anything under the directory a reader named. The CHOICE IS THE SERVER'S AND NEVER THE PAGE'S
+    #: — `docs/LEARNING-MODE.md` §6's rule that a mount must never take a caller-supplied path.
+    host_dir = None
 
     #: First `<title>` element, however it is spelled. `DOTALL` because a title may wrap.
     _TITLE_RE = re.compile(rb"<title\b[^>]*>.*?</title>", re.IGNORECASE | re.DOTALL)
@@ -542,18 +553,34 @@ class Handler(SimpleHTTPRequestHandler):
         return origin not in (f"http://{host}", f"https://{host}")
 
     def do_PUT(self):
-        """`PUT /edit/<provider path>` — the bytes of one `/usr` row, written to this tree.
+        """`PUT /edit/<provider path>` or `PUT /host/f/<rel>` — one file's bytes.
 
-        404 AND NOT 405 when edit mode is off, so a tree serving without `--edit` is byte-for-byte
+        404 AND NOT 405 when the mode is off, so a tree serving without the flag is byte-for-byte
         the origin every existing check already describes: the kernel's probe cannot tell this
-        server from the deployed one, which is what makes `--edit`'s absence a real negative
+        server from the deployed one, which is what makes the flag's absence a real negative
         control rather than a different error code.
         """
         from urllib.parse import urlparse
+        path = urlparse(self.path).path
+        # THE FORGERY TEST IS BEFORE EITHER ROUTE AND COVERS BOTH. A host mount writes anything
+        # under the served directory, so a rebound page reaching it is worse than reaching edit
+        # mode, and a guard applied per route is one a new route forgets.
+        if path.startswith(HOST_PREFIX):
+            if not self.host_dir:
+                self.send_error(404, "Not Found")
+                return
+            if self._edit_forged():
+                self.send_error(403, "Forbidden")
+                return
+            rest = path[len(HOST_PREFIX):]
+            if not rest.startswith("f/"):
+                self.send_error(404, "Not Found")
+                return
+            self._host_write(rest[2:])
+            return
         if not self.edit:
             self.send_error(404, "Not Found")
             return
-        path = urlparse(self.path).path
         if not path.startswith(EDIT_PREFIX):
             self.send_error(404, "Not Found")
             return
@@ -622,6 +649,225 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    # ---- the host directory mount -------------------------------------------------------------
+    #
+    # EVERY PATH GOES THROUGH `_host_target`, AND THAT IS THE WHOLE SAFETY PROPERTY. Edit mode could
+    # rest on membership — no spelling of `..` is a `path:` row — and this cannot: a reader names a
+    # directory and every file under it is writable. So containment is re-derived per request with
+    # `realpath`, after decoding, rather than being inferred from the spelling of the request.
+
+    def _host_target(self, raw, *, must_exist=False):
+        """The absolute path `raw` names under the served directory, or None if it must be refused.
+
+        `realpath` AND NOT A STRING TEST. `..`, a percent-encoded separator, an absolute path and a
+        SYMLINK INSIDE THE DIRECTORY POINTING OUT OF IT are all refused by the same comparison,
+        because the question asked is where the path actually lands and not how it was written. A
+        prefix test over the raw text answers the second question and is the one that gets this
+        wrong.
+        """
+        from urllib.parse import unquote
+        root = self.host_dir
+        if not root:
+            return None
+        rel = unquote(raw).strip("/")
+        if rel in ("", "."):
+            return root
+        # A NUL cannot reach a syscall, and `os.path` raises on one rather than refusing.
+        if "\x00" in rel:
+            return None
+        target = os.path.realpath(os.path.join(root, rel))
+        if target != root and not target.startswith(root + os.sep):
+            return None
+        if must_exist and not os.path.exists(target):
+            return None
+        return target
+
+    def _host_probe(self):
+        """`GET /host/` — the capability, and the name of the directory being offered.
+
+        The name is published so a reader can SEE which directory the OS has mounted; the kernel
+        uses it for the mount's label and nothing else. The absolute path is deliberately NOT sent:
+        it is the server's business, and a page that could read it could display a reader's home
+        directory layout to anything sharing the origin.
+        """
+        import json
+        if not self.host_dir:
+            return False
+        body = json.dumps({
+            "host": True,
+            "prefix": HOST_PREFIX,
+            "name": os.path.basename(self.host_dir) or "host",
+        }).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for name, value in ISOLATION_HEADERS if self.isolate else ():
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return True
+
+    def _host_tree(self):
+        """`GET /host/tree` — every file and directory under the root, read once at mount.
+
+        FLAT ROWS AND NOT A NESTED DOCUMENT: `ProviderTree` takes `{name, bytes, mode}` rows and
+        derives its directories, so a nested shape would be built here and taken apart there.
+
+        A SYMLINK IS REPORTED AND NOT FOLLOWED. `os.walk` with `followlinks=False` cannot loop, and
+        a link pointing outside the root would otherwise be read as a file inside it — the same
+        refusal `_host_target` makes, taken at listing time so the tree never holds the row.
+        """
+        import json
+        if not self.host_dir:
+            return False
+        root = self.host_dir
+        rows = []
+        truncated = False
+        ceiling = read_ceiling_cached()
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            for fn in filenames:
+                if fn.startswith("."):
+                    continue
+                full = os.path.join(dirpath, fn)
+                if os.path.islink(full) or not os.path.isfile(full):
+                    continue
+                if self._host_target(os.path.relpath(full, root)) is None:
+                    continue
+                try:
+                    st = os.stat(full)
+                except OSError:
+                    continue
+                if st.st_size > ceiling:
+                    # NAMED RATHER THAN DROPPED. A file silently missing from the mount is a reader
+                    # asking why their document is not there; `READ_CEILING` is the mount's own
+                    # bound and the row says which file hit it.
+                    truncated = True
+                    print(f"serve.py: host mount skips {fn}: {st.st_size} B is over "
+                          f"READ_CEILING ({ceiling} B)", file=sys.stderr)
+                    continue
+                rows.append({
+                    "name": os.path.relpath(full, root).replace(os.sep, "/"),
+                    "size": st.st_size,
+                    "mtime": int(st.st_mtime * 1000),
+                })
+        body = json.dumps({"root": os.path.basename(root), "files": rows,
+                           "truncated": truncated}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for name, value in ISOLATION_HEADERS if self.isolate else ():
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return True
+
+    def _send_host_file(self, target):
+        """One host file's bytes, honouring `Range`.
+
+        A 206 IS SENT WHERE ONE IS ASKED FOR, even though `local` declares `rangeOptional` and the
+        mount would accept a 200: `probeProvider` reports `PROBE.SLICED` for that and `readRange`
+        pays a whole transfer per read, so a mount of a large directory would silently cost its
+        total size per object read. Answering the range is what keeps the cheap path cheap (347).
+        """
+        import io
+        try:
+            data = open(target, "rb").read()
+        except OSError as e:
+            self.send_error(500, f"could not read: {e}")
+            return None
+        start, end, partial = 0, len(data) - 1, False
+        asked = self.headers.get("Range") if self.ranges else None
+        if asked:
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", asked.strip())
+            if not m or (not m.group(1) and not m.group(2)):
+                self.send_error(416, "Requested Range Not Satisfiable")
+                return None
+            if m.group(1):
+                start = int(m.group(1))
+                end = int(m.group(2)) if m.group(2) else len(data) - 1
+            else:
+                start = max(0, len(data) - int(m.group(2)))
+            if start >= len(data) or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{len(data)}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            end = min(end, len(data) - 1)
+            partial = True
+        chunk = data[start:end + 1]
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type", "application/octet-stream")
+        if partial:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(len(chunk)))
+        self.send_header("Cache-Control", "no-store")
+        for name, value in ISOLATION_HEADERS if self.isolate else ():
+            self.send_header(name, value)
+        self.end_headers()
+        return io.BytesIO(chunk)
+
+    def _host_write(self, raw):
+        """`PUT /host/f/<rel>` — the bytes of one file, created if it does not exist.
+
+        The parent is created with it, because a reader making `notes/a.md` in the OS has made a
+        directory too, and refusing the write would be refusing the gesture rather than the path.
+        """
+        target = self._host_target(raw)
+        if target is None or target == self.host_dir:
+            self.send_error(403, "not a path under the served directory")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self.send_error(411, "Length Required")
+            return
+        if length < 0:
+            self.send_error(400, "negative Content-Length")
+            return
+        ceiling = read_ceiling_cached()
+        if length > ceiling:
+            self.send_error(413, f"over READ_CEILING ({ceiling} B)")
+            return
+        body = self.rfile.read(length) if length else b""
+        if len(body) != length:
+            self.send_error(400, "short body")
+            return
+        try:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            # `mkstemp` per request, as edit mode's does: `Server` is threading, so a per-process
+            # name is one name in every thread and two saves of one file interleave.
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".host.tmp")
+            try:
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(body)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, target)
+            except OSError:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+        except OSError as e:
+            where = os.path.relpath(target, self.host_dir)
+            self.send_error(500, f"could not write {where}: {e}")
+            return
+        print(f"serve.py: host wrote {len(body)} B to "
+              f"{os.path.relpath(target, self.host_dir)}", file=sys.stderr)
+        self.send_response(204)
+        for name, value in ISOLATION_HEADERS if self.isolate else ():
+            self.send_header(name, value)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _edit_probe(self):
         """`GET /edit/` — what the kernel reads to decide whether write-through exists.
 
@@ -666,6 +912,23 @@ class Handler(SimpleHTTPRequestHandler):
         if path == EDIT_PREFIX or path.startswith(EDIT_PREFIX):
             if path == EDIT_PREFIX and self._edit_probe():
                 return None
+            self.send_error(404, "Not Found")
+            return None
+        # The host mount owns its whole prefix for the same reason, and answers three readable
+        # things under it: the probe, the listing, and one file's bytes. Anything else 404s.
+        if path == HOST_PREFIX or path.startswith(HOST_PREFIX):
+            rest = path[len(HOST_PREFIX):] if path != HOST_PREFIX else ""
+            if rest == "" and self._host_probe():
+                return None
+            if rest == "tree" and self._host_tree():
+                return None
+            if rest.startswith("f/") and self.host_dir:
+                target = self._host_target(rest[2:], must_exist=True)
+                # Served through `translate_path`'s own machinery rather than read here, so a host
+                # file gets the same range handling every provider object does — `mountProvider`
+                # issues ranged reads and refuses an origin that answers 200 for all of them.
+                if target is not None and os.path.isfile(target):
+                    return self._send_host_file(target)
             self.send_error(404, "Not Found")
             return None
         # BEFORE the range path, so a named server cannot serve an HTML document whose title was
@@ -832,6 +1095,16 @@ def main(argv: list[str] | None = None) -> int:
         % (EDIT_PREFIX, EDIT_PREFIX, "src/kernel/providerfs.mjs"),
     )
     ap.add_argument(
+        "--host-dir",
+        default=None,
+        metavar="PATH",
+        help="Mount this host directory inside the OS at /mnt/host. The OS lists it, reads it, and "
+        "writes files back to it, so a document authored in there lands on real disk under this "
+        "path. Off by default, and the directory is THIS PROCESS'S choice: a page cannot name one. "
+        "Anything under it is writable by the OS, so point it at a working directory and not at a "
+        "home directory.",
+    )
+    ap.add_argument(
         "--name",
         default=None,
         help="the feature branch this tree holds. Serves it at http://<name>"
@@ -913,6 +1186,24 @@ def main(argv: list[str] | None = None) -> int:
     port = args.port if args.port is not None else (
         review_port(label) if label else DEFAULT_PORT)
     Handler.edit = args.edit
+    if args.host_dir:
+        # RESOLVED AND CHECKED AT STARTUP, not at the first request. A directory that does not
+        # exist, or a file passed where a directory was meant, is an error a reader can act on; met
+        # at mount time it is an empty filesystem with no reason given.
+        host_dir = os.path.realpath(os.path.expanduser(args.host_dir))
+        if not os.path.isdir(host_dir):
+            print(f"serve.py: --host-dir {args.host_dir} is not a directory", file=sys.stderr)
+            return 2
+        # REFUSED AT OR ABOVE THE SERVED ROOT. The OS may write anything under the mount, so a root
+        # that contains the repository would let a page rewrite `src/libos/*` — which the next boot
+        # evaluates — through a mount that carries none of edit mode's manifest allowlist.
+        served = os.path.realpath(root)
+        if served == host_dir or served.startswith(host_dir + os.sep):
+            print(f"serve.py: --host-dir {host_dir} contains the served tree {served}. "
+                  "The OS would be able to rewrite the code it is running. Point it at a "
+                  "directory outside this repository.", file=sys.stderr)
+            return 2
+        Handler.host_dir = host_dir
     Handler.review_name = args.name
     Handler.review_host_name = label
     Handler.review_port_num = port
@@ -937,6 +1228,8 @@ def main(argv: list[str] | None = None) -> int:
         # One word, as every sibling label in this string is (`ISOLATED`, `CACHEABLE`). A two-word
         # label here would also be a shouted span, which S3 scores and this file is held to.
         state += f", EDITABLE ({len(writable)} writable rows)"
+    if Handler.host_dir:
+        state += ", HOSTMOUNT"
     print(f"serve.py: {root}", file=sys.stderr)
     if label:
         print(f"serve.py: review server for branch {args.name}", file=sys.stderr)
@@ -956,6 +1249,12 @@ def main(argv: list[str] | None = None) -> int:
         # that can rewrite their working copy.
         print(f"serve.py:   edit mode  PUT http://{host}:{port}{EDIT_PREFIX}<provider path> "
               f"writes into {root}", file=sys.stderr)
+    if Handler.host_dir:
+        # Said out loud for edit mode's reason, and louder: this one writes ANY path under the
+        # directory, with none of the manifest allowlist that bounds edit mode.
+        print(f"serve.py:   host mount /mnt/host is {Handler.host_dir}", file=sys.stderr)
+        print("serve.py:              the OS can create and overwrite any file under it",
+              file=sys.stderr)
     if not Handler.isolate:
         print(
             "serve.py: SharedArrayBuffer will be undefined. The kernel cannot boot.",
