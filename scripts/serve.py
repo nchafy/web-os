@@ -29,6 +29,7 @@ import argparse
 import os
 import re
 import sys
+import tempfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 #: Sent on every response, including errors. A header set on only the document is not enough:
@@ -43,6 +44,53 @@ ISOLATION_HEADERS = (
 #: worker's entry path is `src/kernel/kernel.mjs`'s business (`RUNTIME_URL`), so a server that
 #: named the file would be a second copy of a constant the kernel owns.
 PROCESS_REALM_PREFIX = "/src/libos/"
+
+#: The ONE answer to "which files may edit mode write". Derived from `publish.py`'s `provider_rows`,
+#: which parses every `path:` row out of `src/kernel/providerfs.mjs` and REFUSES an empty parse —
+#: so this is the same list the published manifest is built from, and a file that is not part of
+#: `/usr` is not writable here however it is spelled.
+#:
+#: MEMBERSHIP AND NOT A TRAVERSAL CHECK, and that is the whole defence: `..`, a symlink, an absolute
+#: path and a percent-encoded separator are all refused by not being in the list, so there is no
+#: normalization bug to get right. `_edit_target` still resolves and re-checks containment, because
+#: a row that is itself a symlink out of the tree would otherwise pass membership.
+def edit_paths(root: str) -> frozenset[str]:
+    """`provider_rows` over the manifest in the tree being SERVED, cached per root.
+
+    IMPORTED FROM `publish.py` RATHER THAN RE-PARSED. A second regex over the same manifest is the
+    copy that goes stale, and the direction it goes stale in is the dangerous one: a stale list
+    refuses a row the kernel will happily hold dirty bytes for, so a save reports success and the
+    file on disk never changes.
+
+    THE SERVED ROOT AND NOT `REPO`. `--root` can point at another tree, and the manifest that
+    decides what `/usr` holds is that tree's — reading this file's own repository would allowlist
+    rows the served tree does not have and refuse rows it does.
+    """
+    cache = getattr(edit_paths, "_cached", None)
+    if cache is None:
+        cache = {}
+        edit_paths._cached = cache
+    if root not in cache:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from publish import PROVIDER_MANIFEST, provider_rows  # noqa: PLC0415
+        with open(os.path.join(root, PROVIDER_MANIFEST), encoding="utf-8") as fh:
+            cache[root] = frozenset(provider_rows(fh.read()))
+    return cache[root]
+
+
+def read_ceiling_cached() -> int:
+    """`READ_CEILING`, via `publish.py`'s reader rather than a number repeated here.
+
+    The bound a PUT is checked against must be the bound the MOUNT reads back with, or edit mode
+    accepts a file the next boot refuses — a save that reports success and disappears.
+    """
+    cached = getattr(read_ceiling_cached, "_cached", None)
+    if cached is None:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from publish import read_ceiling  # noqa: PLC0415
+        cached = read_ceiling()
+        read_ceiling_cached._cached = cached
+    return cached
 
 #: What this server sends on everything, and what the deployed `_headers` sends on the build
 #: manifest alone. Named so the two cannot disagree about that one file: a cached manifest
@@ -79,6 +127,12 @@ def abi_const(name: str) -> str:
 #: across two launches — constraint 359's mixed read with every clause green. Spelled relative, as
 #: a request path arrives.
 BUILD_MANIFEST_PATH = abi_const("BUILD_MANIFEST").lstrip("/")
+
+#: Where edit mode answers: `GET` is the kernel's capability probe and `PUT <prefix><provider path>`
+#: is the write. DERIVED through `abi_const` for `BUILD_MANIFEST_PATH`'s reason, and this pair goes
+#: stale in the worst direction of all of them — a server answering a prefix the kernel does not
+#: probe mounts `/usr` read-only and loses every save, with no error on either side.
+EDIT_PREFIX = abi_const("EDIT_PREFIX")
 
 #: WHERE THE STORAGE FLAG LIVES IN A PUBLISHED BUNDLE, and the one definition of that path.
 #:
@@ -279,6 +333,13 @@ class Handler(SimpleHTTPRequestHandler):
     #: The port `review_host_name`'s redirect must name. Set beside it or the redirect sends a
     #: reader to the default port, where a different branch is answering.
     review_port_num = None
+    #: `--edit`: accept `PUT /edit/<provider path>` and write those bytes to the file in this tree.
+    #: OFF BY DEFAULT, and that polarity is the feature's only safety property that does not depend
+    #: on getting a check right: a reader who did not ask for edit mode is served by a process that
+    #: cannot write, so a page's bug cannot reach their working tree at all. `--edit` is also the
+    #: negative control — with it absent the capability probe 404s and `/usr` mounts read-only,
+    #: which is the world every existing check already asserts.
+    edit = False
 
     #: First `<title>` element, however it is spelled. `DOTALL` because a title may wrap.
     _TITLE_RE = re.compile(rb"<title\b[^>]*>.*?</title>", re.IGNORECASE | re.DOTALL)
@@ -421,6 +482,172 @@ class Handler(SimpleHTTPRequestHandler):
         # bytes as a cost of the mount.
         super().send_error(int(code), message, explain)
 
+    def _edit_root(self):
+        return os.path.realpath(getattr(self, "directory", os.getcwd()))
+
+    def _edit_target(self, raw):
+        """The absolute file `raw` names, or None if edit mode must refuse it.
+
+        TWO GATES AND THEY ANSWER DIFFERENT QUESTIONS. Membership in `edit_paths` answers "is this
+        part of `/usr`", which is what makes traversal a non-question — no spelling of `..` is a
+        `path:` row. `realpath` containment answers "does the row still land inside the served
+        tree", which membership CANNOT answer: a `path:` row that is a symlink pointing out of the
+        repository is a legitimate member whose bytes live somewhere else.
+        """
+        from urllib.parse import unquote
+        rel = unquote(raw)
+        if rel not in edit_paths(self._edit_root()):
+            return None
+        target = os.path.realpath(os.path.join(self._edit_root(), rel))
+        if target != self._edit_root() and not target.startswith(self._edit_root() + os.sep):
+            return None
+        return target
+
+    def _edit_forged(self):
+        """True when a request must not be treated as coming from this server's own page.
+
+        TWO TESTS, AND THE `Host` ONE IS THE LOAD-BEARING ONE.
+
+        The `Origin`-equals-`Host` test alone is defeated by DNS REBINDING, and binding to
+        127.0.0.1 does not help — rebinding is what defeats a loopback bind. A page on
+        `evil.example` whose DNS re-resolves to 127.0.0.1 is SAME-ORIGIN in the browser's view, so
+        no preflight is sent, `Origin: http://evil.example:8771` equals `http://{Host}`, and the PUT
+        lands in the developer's working tree. `src/libos/*` is in `provider_rows`, so that is
+        arbitrary code in the files the next boot executes.
+
+        So `Host` itself is allowlisted to the names this server actually answers to: loopback,
+        `localhost`, and `<branch>.localhost` for a review server (`REVIEW_HOST_SUFFIX`, which the
+        resolver sends to 127.0.0.1 too). Anything else is a name that reached us through someone
+        else's DNS.
+
+        A PUT is also not a simple request, so a genuinely cross-origin page must preflight it and
+        this server answers no `Access-Control-*` header on any method. That stops the ordinary
+        case; these two tests stop the rebinding case and a replayed request.
+        """
+        host = (self.headers.get("Host") or "").strip()
+        bare = host.rsplit(":", 1)[0] if ":" in host and not host.endswith("]") else host
+        bare = bare.strip("[]").lower()
+        # THE SUFFIX KEEPS ITS DOT. `REVIEW_HOST_SUFFIX` is `.localhost`, and stripping the dot to
+        # compare would admit `evillocalhost` — a name an attacker can register, which is exactly
+        # the DNS this test exists to refuse.
+        allowed = (
+            bare in ("127.0.0.1", "::1", "localhost")
+            or bare.endswith(REVIEW_HOST_SUFFIX)
+        )
+        if not allowed:
+            return True
+        origin = self.headers.get("Origin")
+        if not origin:
+            return False
+        return origin not in (f"http://{host}", f"https://{host}")
+
+    def do_PUT(self):
+        """`PUT /edit/<provider path>` — the bytes of one `/usr` row, written to this tree.
+
+        404 AND NOT 405 WHEN EDIT MODE IS OFF, so a tree serving without `--edit` is byte-for-byte
+        the origin every existing check already describes: the kernel's probe cannot tell this
+        server from the deployed one, which is what makes `--edit`'s absence a real negative
+        control rather than a different error code.
+        """
+        from urllib.parse import urlparse
+        if not self.edit:
+            self.send_error(404, "Not Found")
+            return
+        path = urlparse(self.path).path
+        if not path.startswith(EDIT_PREFIX):
+            self.send_error(404, "Not Found")
+            return
+        if self._edit_forged():
+            self.send_error(403, "Forbidden")
+            return
+        target = self._edit_target(path[len(EDIT_PREFIX):])
+        if target is None:
+            # NAMES WHICH GATE REFUSED. A reader who added a row to the manifest and restarted
+            # nothing gets a 403 on a path that is plainly in the file they just edited, and the
+            # cause is this process's cached parse.
+            self.send_error(403, "not a /usr row this server may write")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self.send_error(411, "Length Required")
+            return
+        # A NEGATIVE LENGTH IS NOT AN OVERSIZE ONE. Sharing the branch answered
+        # `413 over READ_CEILING` for `Content-Length: -5`, which refuses correctly and names the
+        # wrong thing — and this file's own rule is that an error path names what failed.
+        if length < 0:
+            self.send_error(400, "negative Content-Length")
+            return
+        ceiling = read_ceiling_cached()
+        if length > ceiling:
+            # The mount's own ceiling, not a second number: a file this server accepted and the
+            # kernel then refused to read back would be a save that vanished on the next boot.
+            self.send_error(413, f"over READ_CEILING ({ceiling} B)")
+            return
+        body = self.rfile.read(length) if length else b""
+        if len(body) != length:
+            self.send_error(400, "short body")
+            return
+        # ATOMIC, AND THE TEMP FILE IS A SIBLING. A half-written source file is worse than a
+        # refused write: the kernel would mount a truncated object next boot and the row's digest
+        # would disagree with the manifest. `os.replace` is atomic within one filesystem, which a
+        # sibling guarantees and `/tmp` does not.
+        #
+        # `mkstemp` AND NOT A PID-DERIVED NAME. `Server` is a `ThreadingHTTPServer`, so a per-PROCESS
+        # name is the SAME name in every thread: two tabs saving one row both opened it `"wb"`,
+        # interleaved their writes, and the second `os.replace` raised `FileNotFoundError` — the
+        # half-written file this comment claims to prevent, produced by the mechanism meant to
+        # prevent it. `mkstemp` is per request and never collides.
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".edit.tmp")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(body)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, target)
+        except OSError as e:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            # The errno, named. A read-only checkout and a full disk are different instructions.
+            self.send_error(500, f"could not write {os.path.relpath(target, self._edit_root())}: {e}")
+            return
+        print(f"serve.py: edit wrote {len(body)} B to "
+              f"{os.path.relpath(target, self._edit_root())}", file=sys.stderr)
+        self.send_response(204)
+        for name, value in ISOLATION_HEADERS if self.isolate else ():
+            self.send_header(name, value)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _edit_probe(self):
+        """`GET /edit/` — what the kernel reads to decide whether write-through exists.
+
+        The capability is the ORIGIN'S ANSWER and never the reader's choice: `check_landing`
+        asserts the landing page carries no query parameter, so a mode cannot be selected by URL,
+        and a published bundle has no `--edit` to pass. A 404 here is the only other answer, and it
+        is the answer the deployed origin gives for free.
+        """
+        import json
+        if not self.edit:
+            return False
+        body = json.dumps({
+            "edit": True,
+            "prefix": EDIT_PREFIX,
+            "paths": sorted(edit_paths(self._edit_root())),
+        }).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for name, value in ISOLATION_HEADERS if self.isolate else ():
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return True
+
     def send_head(self):
         # The default root is the repository root, which contains .git and .claude. Nothing
         # dot-prefixed is ever part of the OS being served, so refuse it rather than rely on
@@ -430,6 +657,14 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         path = unquote(urlparse(self.path).path)
         if any(seg.startswith(".") and seg not in ("", ".") for seg in path.split("/")):
+            self.send_error(404, "Not Found")
+            return None
+        # EDIT MODE OWNS ITS WHOLE PREFIX. The probe is the one readable thing under it; every
+        # other path 404s whether or not `--edit` was passed, so the prefix can never serve a file
+        # out of a tree that happens to hold an `edit/` directory.
+        if path == EDIT_PREFIX or path.startswith(EDIT_PREFIX):
+            if path == EDIT_PREFIX and self._edit_probe():
+                return None
             self.send_error(404, "Not Found")
             return None
         # BEFORE the range path, so a named server cannot serve an HTML document whose title was
@@ -587,6 +822,15 @@ def main(argv: list[str] | None = None) -> int:
         % DEFAULT_PORT,
     )
     ap.add_argument(
+        "--edit",
+        action="store_true",
+        help="EDIT MODE. Answer `GET %s` with a capability document and `PUT %s<provider path>` by "
+        "writing those bytes to the file in this tree, so a save in the OS's own editor lands in "
+        "the working copy. Only the `path:` rows of %s may be written. Off by default: without it "
+        "this process cannot write, and `/usr` mounts read-only as it does today."
+        % (EDIT_PREFIX, EDIT_PREFIX, "src/kernel/providerfs.mjs"),
+    )
+    ap.add_argument(
         "--name",
         default=None,
         help="the feature branch this tree holds. Serves it at http://<name>"
@@ -667,6 +911,7 @@ def main(argv: list[str] | None = None) -> int:
     # without renaming the branch.
     port = args.port if args.port is not None else (
         review_port(label) if label else DEFAULT_PORT)
+    Handler.edit = args.edit
     Handler.review_name = args.name
     Handler.review_host_name = label
     Handler.review_port_num = port
@@ -678,6 +923,17 @@ def main(argv: list[str] | None = None) -> int:
         state += ", RANGE IGNORED (--ignore-range)"
     if Handler.cacheable:
         state += ", CACHEABLE (--cacheable)"
+    if Handler.edit:
+        # THE PARSE IS FORCED HERE, not left to the first save. A manifest this process cannot read
+        # is a startup error a reader can act on; discovered on `PUT` it is a 403 on a path they can
+        # see in the file, with the real cause two layers down.
+        try:
+            writable = edit_paths(os.path.realpath(root))
+        except Exception as e:  # noqa: BLE001 - reported, then fatal; see the print below
+            print(f"serve.py: --edit cannot read the provider manifest under {root}: {e}",
+                  file=sys.stderr)
+            return 2
+        state += f", EDIT MODE ({len(writable)} writable rows)"
     print(f"serve.py: {root}", file=sys.stderr)
     if label:
         print(f"serve.py: review server for branch {args.name}", file=sys.stderr)
@@ -691,6 +947,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"serve.py:   preflight  http://{host}:{port}/www/", file=sys.stderr)
     if os.path.isdir(os.path.join(root, "mockups")):
         print(f"serve.py:   mockups    http://{host}:{port}/mockups/", file=sys.stderr)
+    if Handler.edit:
+        # SAID OUT LOUD, because it is the one mode of this server that changes files on disk. A
+        # reader who passed `--edit` to try the feature and left the process up has a browser tab
+        # that can rewrite their working copy.
+        print(f"serve.py:   edit mode  PUT http://{host}:{port}{EDIT_PREFIX}<provider path> "
+              f"writes into {root}", file=sys.stderr)
     if not Handler.isolate:
         print(
             "serve.py: SharedArrayBuffer will be undefined. The kernel cannot boot.",
