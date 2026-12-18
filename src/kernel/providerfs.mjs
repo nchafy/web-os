@@ -579,7 +579,7 @@ export class ProviderTree {
     this.#rows = new Map();
     for (const row of rows) {
       const made = this.#make(FILE, row.mode, row.bytes);
-      // Only a row that CAME FROM a provider path can go back to one. A file created in the tree
+      // Only a row that came from a provider path can go back to one. A file created in the tree
       // after boot has none, and `flush` answering 0 for it is the honest answer: nothing on the
       // origin corresponds to it, so there is nothing to write and no error to report.
       made.path = row.path ?? null;
@@ -608,7 +608,7 @@ export class ProviderTree {
   #writeThrough;
 
   /**
-   * Keys whose bytes have changed since the last successful flush, each mapped to the EDIT NUMBER
+   * Keys whose bytes have changed since the last successful flush, each mapped to the edit number
    * of its most recent change.
    *
    * A MAP AND NOT A SET, because the number is what closes a lost update. `flush` awaits a PUT, and
@@ -623,7 +623,7 @@ export class ProviderTree {
    *  different edit"; a per-key counter would be the same comparison with more bookkeeping. */
   #edits = 0;
 
-  /** `(path, why) => void`. A CONSTRUCTOR OPTION AND NOT A PRIVATE METHOD, so a check under plain
+  /** `(path, why) => void`. A constructor option and not A private method, so a check under plain
    *  Node can read the failure without a console and without the network: a swallowed flush
    *  failure is this feature's worst outcome, so the channel that reports it is the one thing that
    *  must itself be testable. */
@@ -793,20 +793,20 @@ export class ProviderTree {
       else if (key.startsWith(`${a}/`)) moved.push([key, `${b}${key.slice(a.length)}`, at]);
     }
     /**
-     * A RENAMED ROW LOSES ITS PROVIDER PATH, AND THAT IS THE WHOLE OF THE FIX FOR A REAL HIJACK.
+     * A renamed row loses its provider path, and that is the whole of the fix for A real hijack.
      *
-     * `path` is where the row's bytes CAME FROM, not where the row now lives. Carried across a
+     * `path` is where the row's bytes came from, not where the row now lives. Carried across a
      * rename it becomes a write aimed at a file the reader did not name: measured against this
      * module, `mv /usr/doc/editor.txt /usr/doc/copy.txt` then `echo HIJACK > /usr/doc/copy.txt`
      * PUT to `src/doc/editor.txt` — a source file silently overwritten, exit status 0, with
      * `mv` and `cp` both sitting in `/usr/bin` where a prompt can reach them.
      *
-     * NULL AND NOT RE-POINTED, because there is no honest new value. Nothing on the origin
+     * Null and not re-POINTED, because there is no honest new value. Nothing on the origin
      * corresponds to `copy.txt`, and inventing the path would mean edit mode CREATING files in the
      * working tree from a name typed in a shell. A renamed row is therefore exactly a row created
      * after boot: writable, RAM-only, and `flush` answers 0 for it.
      *
-     * THE FILE THE ROW CAME FROM IS LEFT ALONE ON DISK. Edit mode writes content and never
+     * The file the row came from is left alone on disk. Edit mode writes content and never
      * deletes: a `rm` or `mv` inside the OS removing a reader's source file would be a far worse
      * surprise than a stale one, and the reload that rebuilds `/usr` restores the name anyway.
      */
@@ -882,7 +882,7 @@ export class ProviderTree {
   /**
    * Drop `key`'s pending bytes because the row is going away, and SAY SO where there were any.
    *
-   * A ROW CAN BE UNLINKED OR RENAMED WITH A SAVE STILL PENDING, and edit mode cannot honour it: the
+   * A row can be unlinked or renamed with A save still pending, and edit mode cannot honour it: the
    * bytes were destined for a provider object the row no longer stands for. Clearing the mark
    * silently is the defect this exists to avoid — `dirtyCount()` would never return to zero and the
    * save would report success — so the discard goes through the same channel a failed flush does.
@@ -914,18 +914,18 @@ export class ProviderTree {
   }
 
   /**
-   * Write `rel`'s current bytes back to the provider. Resolves 0 on success, or a NEGATIVE ERRNO —
+   * Write `rel`'s current bytes back to the provider. Resolves 0 on success, or a negative errno —
    * the same shape every `KIND_OPS` row answers in, so `files.mjs` can return it unchanged.
    *
-   * A CLEAN ROW RESOLVES 0 WITHOUT A REQUEST. `close` runs on every descriptor, including the ones
+   * A clean row resolves 0 WITHOUT A REQUEST. `close` runs on every descriptor, including the ones
    * that only read, and a PUT per close would rewrite the whole of `/usr` on a `grep`.
    *
-   * A ROW WITH NO `path` RESOLVES 0 TOO, and that is the one quiet success here: a file created in
+   * A row with no `path` RESOLVES 0 TOO, and that is the one quiet success here: a file created in
    * the tree after boot has no object on the origin, so there is nothing to write. It is reported
    * through `dirtyCount` rather than an errno because it is not a failure — but it IS the case
    * where a reader's new file lives only in RAM, which `/usr`'s own doc states.
    *
-   * EVERY OTHER FAILURE IS -EIO AND NAMES ITSELF. The row stays dirty on failure, so a second
+   * Every other failure is -eio and names itself. The row stays dirty on failure, so a second
    * `close` retries rather than reporting a success the disk never saw.
    */
   async flush(rel) {
@@ -934,7 +934,7 @@ export class ProviderTree {
     const row = this.#rows.get(key);
     if (!row || row.type !== FILE) return 0;
     if (!this.#writeThrough || !row.path) return 0;
-    /* THE EDIT NUMBER THESE BYTES ARE, CAPTURED BEFORE THE AWAIT. A second write can land on this
+    /* The edit number these bytes are, captured before the await. A second write can land on this
      * row while the PUT is in flight, and clearing the mark on completion would then discard a mark
      * belonging to bytes that never left — one request sent, `close` answering 0, the later write
      * lost. `bytes` is read here too, so the request carries the version this number names. */
@@ -942,12 +942,12 @@ export class ProviderTree {
     const bytes = row.bytes;
     const result = await this.#writeThrough({ path: row.path, bytes });
     if (!result || result.ok !== true) {
-      // NAMED, NOT SWALLOWED. A save that reported success while the file on disk did not change
+      // NAMED, not swallowed. A save that reported success while the file on disk did not change
       // is the worst outcome this feature has; the kernel log is the channel a reader has.
       this.#onFlushFailed(row.path, (result && result.why) || "no reason given");
       return -EIO;
     }
-    // CLEARED ONLY IF NOTHING ELSE EDITED THE ROW. A newer number means a write landed during the
+    // cleared only if nothing else edited the row. A newer number means a write landed during the
     // request and the row is still dirty for it — leaving the mark is what makes the next `close`
     // resend rather than report a success those bytes never had.
     if (this.#dirty.get(key) === sending) this.#dirty.delete(key);
@@ -971,7 +971,7 @@ export class ProviderTree {
  * `ramMode` is NOT the flag: it is also true for a browser that refused the OPFS sync handle
  * (363), and `--negative patched-no-opfs` forces it inside the suite.
  *
- * `writeThrough` IS EDIT MODE, AND IT IS THE OTHER POLARITY ENTIRELY. `writable` alone is the
+ * `writeThrough` is edit mode, and it is the other polarity entirely. `writable` alone is the
  * EPHEMERAL build's RAM tree — edits that a reload throws away. `writeThrough` is a DEVELOPER
  * tree's: the bytes go back to the origin that served them, so a save lands in the working copy.
  * The two are independent on purpose and the combination that must never ship is
@@ -1148,7 +1148,7 @@ export async function mountProvider({
   const tree = new ProviderTree(
     entries.map((entry, i) => ({
       name: entry.name, bytes: bytesAt[i], mode: entry.mode ?? DEFAULT_MODE,
-      // THE PROVIDER PATH, CARRIED ONTO THE ROW. Edit mode writes an object back by the path it
+      // the provider path, carried onto the row. Edit mode writes an object back by the path it
       // was read from, and `entries` is parallel to the tree only here — once `lookup` has
       // normalized a name there is no index left to recover it from.
       path: entry.path,
@@ -1183,7 +1183,7 @@ export async function mountProvider({
       // DATA FOR A GATE, beside `store`/`storeWhy` (364): a writable `/usr` and a read-only one are
       // the same desktop, so a check has no other way to tell the two builds apart.
       writable,
-      // AND EDIT MODE IS A THIRD WORLD, not a shade of `writable`. A RAM-writable ephemeral build
+      // and edit mode is A third world, not a shade of `writable`. A RAM-writable ephemeral build
       // and a write-through developer tree both report `writable: true` and behave oppositely on
       // reload, so a gate reading only that flag cannot tell them apart.
       writeThrough: writeThrough !== null,
