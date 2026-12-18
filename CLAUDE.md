@@ -233,6 +233,14 @@ src/
                   its own grab zone, the character budget a drag leaves a column, and the clip
                   that makes narrowing mean anything. The clipping itself is `src/abi.mjs`'
                   `clipTo` and is not re-implemented here
+    scrollbar.mjs a scroll bar's arithmetic: the track, the thumb's length and position, what a
+                  drag of the thumb means as an offset, and which part of which bar a point is on.
+                  `src/bin/editor.mjs` held it until `src/bin/pdfview.mjs` came to need a thumb —
+                  a program may not import another program, so the second window's choice was a
+                  copy or a view. It imports NOTHING, not even `/src/abi.mjs`. **What a press on
+                  the TRACK means is deliberately not here**: both callers page towards the press
+                  by their own viewport through their own clamp, so an `offsetAtTrack` would be a
+                  second idea of how far a page is, in the one file that must not hold one
   wm/             userland window manager
     window.mjs    the frame: geometry, clamp, drag, arrow keys, the four glass strips, the eight
                   resize grips, Aero Snap's three thresholds, and `boxForState`
@@ -461,6 +469,7 @@ time says nothing about a reader who later docks a keyboard (370) |
 | What `/proc/idle` says, and its grammar | `formatIdleText`/`parseIdleText` + `IDLE_PATH` in `src/abi.mjs`, declared inverses asserted at module load, with `idleText` in `src/kernel/procfs.mjs` as the writer and `src/bin/screensaver.mjs` as the reader. **In the ABI for `parseSchemeText`'s reason** — two readers on two sides of the boundary, and this is the one module both may import; `src/bin/debugfs.mjs` carries a `parseKeyed` of its own for `/proc/fsstat`, which is the copy this avoids being a third of. **A missing key is a refusal and never a zero**: a reader that defaulted `idlems` to 0 would hold a desktop awake for ever over bytes it failed to parse, and the screen simply never blanks. `ctx.wins ?` and not `ctx.wins()` — `SynthFS.listRel` calls `lookup` on every child, so a bare `ls /proc` renders this file and `bench/fs-observe/probe.mjs` builds a ctx with no window manager at all |
 | What the screen-saver role means, and who enforces it | `WROLE_SCREENSAVER` in `src/abi.mjs`; the kernel's half is `setRole`, `setState`, `screensaver()` and `#pinScreensaver` in `src/kernel/wins.mjs`; the geometry is **one word** in `Win.boxForState` (`src/wm/window.mjs`) — `this.surface()` and not the work area, which is the whole difference from `WST_MAX` (458); the z-index over the taskbar and an open start menu is `.is-screensaver` in `src/wm/aero.mjs`, because that chrome is the page's and the kernel does not order it. **Unique, un-owned, un-minimizable, pinned to the end of the stack.** Two savers would not LOOK like a defect, which is why -EBUSY matters more here than for the desktop: both are full-screen opaque frames and the lower one would repaint a surface nobody sees. **The pin is reachable without a reader** — `win_raise` and `win_create` are syscalls — and the raise is GRANTED rather than refused. **Nothing was added to the taskbar, Alt+Tab or `appFrames`**: `inWindowList` is an inclusion list (`role === WROLE_NORMAL`), so the new role is excluded by construction |
 | What covers the boot's blank gap, and what it must never cover | `#splash` + `splashOn`/`splashPhase`/`splashOff` and `report.splash` in `www/index.html`. Raised only AFTER `requireIsolation` returns true and taken down by three paths — after `stageDesktop`, by the `catch` before the panel reopens, and by `alertReader` (459). `hidden` is in the MARKUP, so a page whose module fails to parse shows the preflight table instead. `position: fixed` and not a flex item, or it would take height from `#desktop`, which the taskbar reserves out of. The duration is `report.splash.ms`, measured per load, and is deliberately not a figure in any document |
+| What a scroll bar is, and where in a document a reader is | `src/views/scrollbar.mjs` — `BAR_W`, `THUMB_MIN`, `barAxis`, `offsetFor`, `barBoxes` and `barAt`, with `src/bin/editor.mjs` and `src/bin/pdfview.mjs` the two readers. It moved out of the editor when the viewer came to need a thumb: a program may not import another program, so the second window's choice was a copy or a view, and two bars with two ideas of where the end of a document is is the drift this table exists to stop. **It imports NOTHING, not even `/src/abi.mjs`**, which is how it meets `PROGRAM_IMPORTS`' test. **The numbers are CSS px**, so a thumb floored in surface px is half the length it claims at dpr 2 (302). **A press on the TRACK is deliberately not here**: `barAt` answers which part of which bar a point is on, and both callers then page towards it by their own viewport through their own clamp — `scrollYBy` and `scrollBy` — so an `offsetAtTrack` here would be a second idea of how far a page is. `bench/m29-editor/probe.mjs` and `bench/pdf/viewer.mjs` are the two gates |
 | What a PDF says, and what this system cannot read in one | `src/views/pdf.mjs`, with `src/bin/pdfview.mjs` the only window over it. The parse is one place: the filters (`flateDecode`, `lzwDecode`, `asciiHexDecode`, `ascii85Decode`, `runLengthDecode`, `unpredict`), the object model (`Parser`, `Name`, `Ref`, `PdfStream`), the file (`parseDocument`, `PdfDocument.resolve`/`object`/`scan`), the page (`readPage`, `mediaBoxOf`, `contentOf`, `runContent`) and the layout (`fitPage`, `layoutPage`, `textLines`). **The glyphs drawn are this system's and never the document's**, the outlines being in embedded font programs the display list has no op for, so what the parse owes a reader is a COUNT of everything it could not draw: `dropped` per cause, `substituted`, `unmapped`, `invisible`, and `culled` on a layout. **A composite font with no `ToUnicode` names no characters at all** — `blind` — so its runs are drawn as bars of exactly the width its own `/W` gives and never as letters inferred from a glyph index; the invented-letter world is `--control blind-font-invents-letters` and it put 484 plausible characters on one real page. **The ceiling on `inflateRaw` is not a precaution**: encrypted bytes are noise a deflate decoder accepts and expands without end, measured at a 4,831,838,208 byte allocation on a real file, so `decodeStream` refuses an encrypted document before a filter sees it AND the decoder is bounded, two guards neither of which implies the other. `route` says whether the cross-reference table was read or the file was scanned, and a probe asserts `scanned !== true` rather than the route alone, because `object` falls back to the scan and a broken table otherwise opens a document that looks correct. `bench/pdf/probe.mjs` is the gate, with seven controls each declaring the clause subset it moves, and `scripts/mkpdf.py` owns every figure it asserts about the shipped document |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
@@ -1462,6 +1471,56 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/probe.mjs --co
                                      # deleting the guard, because deleting it alone spins forever
                                      # at the allocation cap and a control that hangs reports
                                      # nothing
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/viewer.mjs
+                                     # CAN A READER SCROLL AND ZOOM THE DOCUMENT, and does a key
+                                     # that cannot move the page leave the window alone? 33 clauses
+                                     # over the real `src/bin/pdfview.mjs` `run()` against doubles,
+                                     # in plain node. The window double RESOLVES EACH BATCH'S BLITS
+                                     # the way the kernel does — all six strips of one frame share
+                                     # one data-object fd, so a double keeping the last payload per
+                                     # fd reads every strip as the 97-row tail and reported 372 of
+                                     # 0 rows written. Every gesture is scored against a BASELINE
+                                     # run at the same zoom with no gesture, since an absolute
+                                     # scroll includes wherever `+` left the reader
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/viewer.mjs --prove-failure
+                                     # ...seven controls, each patching a COPY of the program and
+                                     # declaring the clauses it moves, scored BOTH ways.
+                                     # `the-tree-as-it-shipped` carries TWO needles and is the only
+                                     # world that reproduces what the reader saw: the repaint guard
+                                     # and the page crossing each stop Down redrawing a one-page
+                                     # document on their own, so either alone is a control that
+                                     # moves nothing
+python3 bench/pdf/blink.py           # ...AND THE BLINK AS FRAMES, which node has none of.
+                                     # SERIALISE IT LIKE A FULL SWEEP: it launches its own Chrome.
+                                     # An in-page `requestAnimationFrame` recorder over the page
+                                     # area, read out once at the end -- a per-sample
+                                     # `page.evaluate` is a 15-18 ms round trip and takes one
+                                     # sample per frame, which is what made three harnesses print
+                                     # 0.0% (453). Two readings: `Surface.batches`, the renderer's
+                                     # own record of whether the program drew, and the ink on eight
+                                     # rows of the page area. **THE ASSERTION IS THAT THE INK DOES
+                                     # NOT MOVE and not that it never reaches zero** -- a cleared
+                                     # frame is rarely caught whole (352 of 2222 on one run, five
+                                     # sixths of the page missing and an `ink == 0` test scoring it
+                                     # clean), and a fraction-of-maximum threshold is ruled out
+                                     # because a ZOOM legitimately changes the ink. A key that
+                                     # moves nothing owes an IDENTICAL picture, so `lo == hi` needs
+                                     # no constant. `+` runs in EVERY world as the positive control
+                                     # and must both draw and MOVE the ink. Measured: the fixed
+                                     # tree holds 169 frames at ink 2026 over eight Downs, 0
+                                     # batches
+python3 bench/pdf/blink.py --control the-tree-as-it-shipped
+                                     # ...and ONE control with THREE needles, which is the finding
+                                     # rather than a convenience: the blink is two mechanisms and
+                                     # neither is visible alone. The repaint guard removed by
+                                     # itself redraws the SAME picture -- 56 wasted batches with
+                                     # the ink constant at 2026, measured -- and the `DL_CLEAR` put
+                                     # back by itself is UNREACHABLE, since with the guard in place
+                                     # a key that cannot move the page draws nothing for a clear to
+                                     # precede. Together: 56 batches and the ink dipping to 352 of
+                                     # 2026, which is the window the reader reported. It patches
+                                     # the SERVED file and reverts in a `finally` -- `serve.py`
+                                     # reads from disk per request, so no build step stands between
 node bench/m3-provider/probe.mjs     # the provider mount: reads six at a time, names the
                                      # lowest-indexed failure (350), and retries a transport
                                      # blip without masking a row the provider lacks (357)

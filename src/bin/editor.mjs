@@ -157,6 +157,12 @@ import {
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
+/* THE BARS' ARITHMETIC, WHICH USED TO BE SIX DECLARATIONS IN THIS FILE. It moved out when
+ * `src/bin/pdfview.mjs` came to need a thumb: a program may not import another program, so the
+ * second window's choice was a copy or a view, and two bars with two ideas of where the end is is
+ * the drift the one-source table exists to stop. `EDITOR_METRICS` re-exports them below, which is
+ * an alias and not a second copy. */
+import { BAR_W, THUMB_MIN, barAxis, offsetFor, barBoxes, barAt } from "/src/views/scrollbar.mjs";
 
 const NAME = "editor";
 
@@ -785,70 +791,6 @@ function viewBox(wCss, hCss) {
 }
 
 /**
- * BOTH BARS ARE ALWAYS RESERVED.
- *
- * THE OBVIOUS DESIGN IS A FEEDBACK LOOP. Showing a bar only when its axis overflows makes the
- * viewport SMALLER, which can make the other axis overflow, which shows the other bar, which makes
- * the viewport smaller again — the input to the decision is the decision's own output, which is the
- * shape that settles into a stuck state (`CLAUDE.md`, the blur governor). The correction is to make
- * the input independent of the action, and a reserved gutter is that in one line, with no settling
- * pass and no hysteresis.
- */
-const BAR_W = 14;
-/** The shortest a thumb may be drawn, CSS px. A 50,000-line file's thumb is a fraction of a pixel
- *  of its track, and a thumb a reader cannot see is a thumb they cannot grab — so the length is
- *  floored and the POSITION arithmetic is told about it (`trackTravel`). */
-const THUMB_MIN = 18;
-
-/**
- * ONE AXIS OF A SCROLL BAR, AS NUMBERS: `{len, thumb, at, travel, max}`, all CSS px.
- *
- * ONE FUNCTION FOR BOTH BARS, AND THE AXES DIFFER ONLY IN WHAT IS HANDED TO IT. A vertical bar and
- * a horizontal one are the same arithmetic over a different content length, so a second copy is how
- * the two come to disagree about what "at the end" means — which is the defect the one-source table
- * in `CLAUDE.md` exists to prevent, stated for a thumb.
- *
- * `travel` IS THE TRACK LESS THE THUMB and is the denominator of every conversion in both
- * directions. It is returned rather than recomputed by the callers because `THUMB_MIN` makes it
- * NOT `len - len * view / content`: a floored thumb shortens the travel, and a drag that converted
- * with the unfloored figure would reach the bottom of the file before the bottom of the track.
- *
- * `max` IS `scrollMax`'S ANSWER AND IS PASSED IN. The clamp has one definition (`clampScrollY`) and
- * this must not be a second: a bar that could scroll past where the wheel can is a bar that shows
- * a reader blank paper.
- */
-function barAxis(trackLen, contentLen, viewLen, offset) {
-  const len = Math.max(0, trackLen);
-  const max = Math.max(0, contentLen - viewLen);
-  if (len <= 0) return { len: 0, thumb: 0, at: 0, travel: 0, max };
-  /* A THUMB IS THE VIEWPORT'S SHARE OF THE CONTENT, and it FILLS THE TRACK when there is no
-   * content past the viewport — which is how this program says "there is nowhere to go". */
-  const share = contentLen > 0 ? Math.min(1, viewLen / contentLen) : 1;
-  const thumb = max <= 0 ? len : Math.min(len, Math.max(THUMB_MIN, Math.round(len * share)));
-  const travel = Math.max(0, len - thumb);
-  const at = max <= 0 || travel <= 0 ? 0 : Math.round(travel * (Math.min(offset, max) / max));
-  return { len, thumb, at, travel, max };
-}
-
-/**
- * HOW FAR THE VIEW MOVES FOR A THUMB DRAGGED `dPos` ALONG ITS TRACK — `barAxis`'s declared partner.
- *
- * A DELTA AND NOT AN ABSOLUTE POSITION, AND THAT IS WHY THE VIEW DOES NOT JUMP WHEN YOU GRAB. A
- * scrollbar that recomputed the offset from the pointer's absolute position would have to know
- * where inside the thumb the reader took hold of it, and any rounding in that round trip is a view
- * that lurches on a press that moved nothing. Against a delta the press is exactly `offset0` by
- * construction: `offsetFor(axis, 0) === 0` for every axis, which is the property a reader feels and
- * which `bench/m29-editor/probe.mjs` sweeps.
- *
- * `travel <= 0` ANSWERS 0 rather than dividing. A thumb that fills its track has nowhere to go, and
- * so has the view.
- */
-function offsetFor(axis, dPos) {
-  if (!axis || axis.travel <= 0 || axis.max <= 0) return 0;
-  return (dPos * axis.max) / axis.travel;
-}
-
-/**
  * THE WIDEST LINE, IN VISUAL COLUMNS — the horizontal axis's content length, in cells.
  *
  * `visColOf(line, chars(line).length)` IS THE SAME ANSWER and this is the fast path: `visColOf`
@@ -907,51 +849,6 @@ function yOfLine(i, scrollY, box) {
  *  caller clamps, because "above the document" and "line 0" are two different facts. */
 function lineAtY(yCss, scrollY, box) {
   return Math.floor((yCss - box.y + scrollY) / LINE_H);
-}
-
-/**
- * THE TWO BARS' RECTANGLES AND THE CORNER BETWEEN THEM, CSS px, from ONE viewport.
- *
- * THE DRAWING AND THE HIT TEST READ THIS AND NOTHING ELSE, which is `columnBoxes`/`columnAt`'s
- * rule in `src/bin/files.mjs`: two readings of one rectangle are how a press comes to land
- * somewhere the paint is not. `barAt` below is the inverse and it takes these same boxes.
- */
-function barBoxes(box) {
-  return {
-    v: { x: box.x + box.w, y: box.y, w: BAR_W, h: box.h },
-    h: { x: box.x, y: box.y + box.h, w: box.w, h: BAR_W },
-    corner: { x: box.x + box.w, y: box.y + box.h, w: BAR_W, h: BAR_W },
-  };
-}
-
-/**
- * WHICH PART OF WHICH BAR A POINT IS IN: `{axis, part, pos}`, or null for a point in neither.
- *
- * `barBoxes`'S DECLARED INVERSE. `axis` is `"v"` or `"h"`, `part` is `"thumb"` or `"track"`, and
- * `pos` is the point's distance ALONG that bar's track — the one number a drag needs, in the one
- * unit `barAxis` speaks.
- *
- * THE CORNER BELONGS TO NEITHER BAR AND ANSWERS NULL. A press there is a press on chrome, and
- * giving it to one of the two axes would make a reader aiming at the bottom-right of a window
- * scroll sideways by the height of a bar.
- *
- * THE THUMB IS TESTED AGAINST THE SAME `at`/`thumb` THE PAINT USED, passed in rather than recomputed
- * — so "on the thumb" means the pixels a reader is looking at and not a second arithmetic that
- * happens to agree today.
- */
-function barAt(pointCss, box, axes) {
-  const boxes = barBoxes(box);
-  const inside = (r) => pointCss.x >= r.x && pointCss.x < r.x + r.w
-    && pointCss.y >= r.y && pointCss.y < r.y + r.h;
-  if (inside(boxes.corner)) return null;
-  for (const axis of ["v", "h"]) {
-    if (!inside(boxes[axis])) continue;
-    const pos = axis === "v" ? pointCss.y - boxes.v.y : pointCss.x - boxes.h.x;
-    const a = axes[axis];
-    const onThumb = Boolean(a) && pos >= a.at && pos < a.at + a.thumb;
-    return { axis, part: onThumb ? "thumb" : "track", pos };
-  }
-  return null;
 }
 
 /**

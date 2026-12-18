@@ -82,6 +82,39 @@ A drop. A PDF has no data-object format in this ABI, so a drag can never carry
 one. Open a document from the file manager or at a prompt.
 
 
+A SCROLL THAT REACHES THE EDGE TURNS THE PAGE
+
+A document is a stack of pages here and not one continuous strip, so the foot
+of a page is the end of what there is to scroll. Rather than stopping dead,
+Down and a wheel at the foot turn to the next page and land at its head, and Up
+at the head turns back and lands at the previous page's foot -- which is where a
+reader scrolling backwards expects to arrive.
+
+A page that fits the window has nothing to scroll, so the first press is the
+turn. A key that can move nothing at all -- Down on the last page, Up on the
+first -- draws nothing and says why on the band. It used to redraw the window,
+which read as a flash.
+
+
+THE POINTER
+
+  drag the page           move it under the hand
+  drag a thumb            scroll that axis
+  press the track         a viewport towards the press
+  wheel                   scroll down the page
+  shift and a wheel       scroll across it
+  ctrl and a wheel        zoom about the pointer
+
+The bars are along the right edge and the foot. A thumb is as long a fraction
+of its track as the view is of the page, so a bar states how much of the page
+is on screen as well as where in it the reader is. A page that fits the window
+fills both tracks, which is a bar saying there is nothing to scroll.
+
+There is no selection and no caret: the letters are filled from outlines and
+this program holds no map from a pixel back to a character, so a press on the
+page has nothing to mean but a grab.
+
+
 WHEN THE CROSS-REFERENCE TABLE IS WRONG
 
 The table is read when it parses and the file is scanned for objects when it
@@ -119,9 +152,9 @@ KEYS
   End             the last page
   Page Down       the next page
   Page Up         the previous page
-  arrows          scroll, by a fraction of the view
-  +               zoom in one step
-  -               zoom out one step
+  arrows          scroll by a fraction of the view, and turn at the edge
+  +               zoom in one step, about the middle of the view
+  -               zoom out one step, about the middle of the view
   0               back to fitting the window
   r               turn the page a quarter, which the glyphs do not follow
   t               write this page's text to stdout

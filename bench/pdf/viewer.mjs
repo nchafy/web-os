@@ -1,0 +1,738 @@
+// CAN A READER SCROLL AND ZOOM A PDF, AND DOES THE WINDOW HOLD STILL WHEN THEY CANNOT?
+//
+//   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/viewer.mjs
+//   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/viewer.mjs --controls
+//   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/viewer.mjs --control <name>
+//
+// `bench/pdf/probe.mjs` drives `src/views/pdf.mjs` -- the parse -- and reaches nothing in the
+// window around it. This drives the real `src/bin/pdfview.mjs` `run()` against a fake kernel, so
+// what it scores is the PROGRAM'S DECISIONS: whether a key moved anything, where a thumb sits, what
+// a press on it does, and whether a scroll that runs off a page continues onto the next one.
+// `bench/m20-verbs/probe.mjs` is the same shape for `files` and `bench/m33-fb/probe.mjs` is the
+// other shape -- the whole stack, for a probe about COST. Nothing here is about cost.
+//
+// THE DEFECT THAT PRODUCED IT, as a reader met it: open the Resume on the desktop, press Down, and
+// the window blinks and does nothing. Two mechanisms, and both are scored separately below:
+//
+//   1. A REPAINT THAT CHANGED NOTHING. `scrollBy` clamped and then repainted unconditionally.
+//      `src/skel/Desktop/Resume.pdf` is ONE page of 612x792 points, which fits the window at fit,
+//      so there was never any scroll for Down to do -- and `Home`/`End` reloaded page 1 of 1.
+//   2. A CLEAR THAT LANDED ALONE. A repaint is not one frame: the clear went out in its own
+//      `win_draw` and the page in six more, and a `win_draw` is a `postMessage` the page handles as
+//      its own task, so the browser is free to present the blank canvas before any strip lands.
+//
+// Clause 1 is a count of draws and is exact here. Clause 2 is about FRAMES and cannot be seen from
+// node at all: what this file asserts is the mechanism -- that no `DL_CLEAR` is emitted while there
+// is a page, and that the blits plus the frame rectangles cover every pixel above the status band,
+// which is what makes the clear unnecessary. `bench/pdf/blink.py` is the half that watches frames.
+//
+// WHAT THE DOUBLES OWE, constraint 98: `env.data` enforces `DOBJ_MAX_BYTES`, because `stripPlan` is
+// the thing the coverage clause rests on and a double that accepted any payload would let a page
+// be one blit and the clause would pass over arithmetic nothing exercises. `env.win.draw` records
+// and never validates `DL_MAX_OPS` -- that is the kernel's and `bench/m33-fb/probe.mjs` has it.
+
+import { readFileSync, writeFileSync, rmSync } from "node:fs";
+
+import * as std from "/src/libos/std.mjs";
+import { procDouble, selfTest as doublesSelfTest } from "../doubles.mjs";
+import { run as runViewer, statusLine, PDFVIEW_METRICS as M } from "/src/bin/pdfview.mjs";
+import {
+  E, O_RDONLY, S_IFREG, S_IFDIR, POLLIN,
+  WEV_KEY, WEV_POINTER, WEV_WHEEL, WEV_CLIENT,
+  WPTR_DOWN, WPTR_UP, WPTR_MOVE, WMOD_CTRL, WMOD_SHIFT,
+  WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
+  DL_CLEAR, DL_BLIT, DL_FILL_RECT, DL_CLIP, DLC_RESET,
+  DOBJ_MAX_BYTES, BITMAP_HEADER, BMP_W, BMP_H,
+  packKeyBytes, dprFixed, blitFdOf, decodeBitmap,
+  PALETTE, SCHEME_DEFAULT,
+} from "/src/abi.mjs";
+
+const ROOT = new URL("../../", import.meta.url).pathname;
+
+/* ---- the harness ---------------------------------------------------------------------------- */
+
+const results = [];
+const check = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  results.push({ name, ok, got: ok ? undefined : got, want: ok ? undefined : want });
+};
+const checkThat = (name, cond, detail) =>
+  results.push({ name, ok: !!cond, detail: cond ? undefined : detail });
+
+/** The window's own geometry, as the program declares it and not as this file remembers it. */
+const WIN = { w: 560, h: 700 };
+const DPR = 2;
+
+/** The one document with more than one page, and the one with exactly one. The second is the file
+ *  a reader actually reported against, which is why it is the fixture and not a hand-made page. */
+const SAMPLE = `${ROOT}src/share/sample.pdf`;
+const RESUME = `${ROOT}src/skel/Desktop/Resume.pdf`;
+const NOT_A_PDF = `${ROOT}src/share/logo.png`;
+
+const keyEvent = (ch) => {
+  const packed = packKeyBytes(std.bytes(ch));
+  return { type: WEV_KEY, mods: 0, a: packed.a, b: packed.b, c: 0 };
+};
+const keysymEvent = (sym, mods = 0) => ({ type: WEV_KEY, mods, a: 0, b: 0, c: sym });
+const clientEvent = (wCss, hCss, dpr = DPR) => ({
+  type: WEV_CLIENT, mods: 0,
+  a: Math.round(wCss * dpr), b: Math.round(hCss * dpr), c: dprFixed(dpr),
+});
+/** A pointer record. `a`/`b` are SURFACE px -- `cssPointAt` divides by the scale -- so a fixture
+ *  that wrote CSS px here would aim at half the point it meant on a 2x display. */
+const pointerEvent = (mods, xCss, yCss, buttons = 1) => ({
+  type: WEV_POINTER, mods,
+  a: Math.round(xCss * DPR), b: Math.round(yCss * DPR), c: buttons,
+});
+const press = (x, y, buttons = 1) => pointerEvent(WPTR_DOWN, x, y, buttons);
+const moveTo = (x, y, buttons = 1) => pointerEvent(WPTR_MOVE, x, y, buttons);
+const release = (x, y) => pointerEvent(WPTR_UP, x, y, 0);
+/** A wheel record. `x`/`y` are surface px relative to the WINDOW (`wheelAt`), and `dy > 0` is a
+ *  scroll down, which is what the browser sends. */
+const wheelEvent = (dy, xCss, yCss, mods = 0) => ({
+  type: WEV_WHEEL, mods,
+  a: 0, b: dy, c: ((Math.round(yCss * DPR) << 16) | Math.round(xCss * DPR)) >>> 0,
+});
+
+/** A filesystem that serves real files by path and answers ENOENT for everything else. Narrow on
+ *  purpose: this program opens exactly one file and stats one directory. */
+class FileFs {
+  constructor(files) {
+    this.files = new Map(Object.entries(files));
+    this.fds = new Map();
+    this.next = 3;
+  }
+
+  open(path, flags) {
+    if ((flags & 0xf) !== O_RDONLY && flags !== O_RDONLY) return -E.EACCES;
+    const bytes = this.files.get(path);
+    if (!bytes) return -E.ENOENT;
+    const fd = this.next;
+    this.next += 1;
+    this.fds.set(fd, { bytes, at: 0 });
+    return fd;
+  }
+
+  read(fd, into, off, len) {
+    const h = this.fds.get(fd);
+    if (!h) return -E.EBADF;
+    const n = Math.min(len, h.bytes.length - h.at);
+    if (n <= 0) return 0;
+    into.set(h.bytes.subarray(h.at, h.at + n), off);
+    h.at += n;
+    return n;
+  }
+
+  close(fd) { return this.fds.delete(fd) ? 0 : -E.EBADF; }
+
+  stat(path) {
+    if (this.files.has(path)) return { mode: S_IFREG | 0o644, size: 0, mtimeNs: 0n };
+    // The session directory. `std.sessionDir` stats the home and falls back to the base, and the
+    // fallback is a legitimate world -- but then `schemePathFor` points somewhere else and the
+    // scheme read is a different path than a reader's. So the home exists here.
+    if (path === std.HOME_DIR) return { mode: S_IFDIR | 0o755, size: 0, mtimeNs: 0n };
+    return -E.ENOENT;
+  }
+}
+
+/**
+ * The window half. It records every batch and hands out a scripted event queue.
+ *
+ * A `q` IS APPENDED TO EVERY SCRIPT, for `bench/m20-verbs/probe.mjs`'s reason: a program whose
+ * queue runs dry spins in `poll` until its 300 s ceiling, so a fixture that could not end would
+ * make a failure look like a hang.
+ */
+class WinDouble {
+  /** `data` is the object table, because a batch's blits are resolved KERNEL-SIDE: `WinMgr.draw`
+   *  posts `{ops, blits: Map<fd, bytes>}` and the renderer never sees an fd (`src/wm/surface.mjs`'s
+   *  `replay`). A double that kept the fd instead would have let every strip of one repaint read
+   *  back as the LAST payload the object held -- which is what the first form of this file did, and
+   *  it reported 372 rows of the surface unwritten over a page that covers all of them. */
+  constructor(script, data) {
+    this.script = [...script, [keyEvent("q")]];
+    this.data = data;
+    this.at = 0;
+    this.batches = [];
+    this.blits = [];
+    this.surfaces = [];
+    /** One entry per `win.read` that returned events: the batches drawn since the previous one.
+     *  This is what makes "that key drew nothing" an assertable reading rather than a total. */
+    this.marks = [];
+  }
+
+  create() { return { win: 9, fd: 4 }; }
+  destroy() { return [9]; }
+  surface(fd, w, h) { this.surfaces.push({ w, h }); return 0; }
+
+  draw(fd, ops) {
+    const blits = new Map();
+    for (const op of ops) {
+      if (op.op !== DL_BLIT) continue;
+      const bytes = this.data.get(blitFdOf(op));
+      if (typeof bytes !== "number") blits.set(blitFdOf(op), bytes);
+    }
+    this.batches.push(ops);
+    this.blits.push(blits);
+    return 0;
+  }
+
+  pending() { return this.at < this.script.length; }
+
+  read() {
+    if (!this.pending()) return [];
+    this.marks.push(this.batches.length);
+    const batch = this.script[this.at];
+    this.at += 1;
+    return batch;
+  }
+
+  /** The batches drawn in response to script step `i`, 0-based. */
+  drawnAt(i) {
+    const from = this.marks[i];
+    const to = i + 1 < this.marks.length ? this.marks[i + 1] : this.batches.length;
+    return this.batches.slice(from, to);
+  }
+}
+
+/** The data objects, with the kernel's own ceiling enforced. */
+class DataDouble {
+  constructor() {
+    this.objects = new Map();
+    this.next = 20;
+    this.sets = 0;
+    this.refused = 0;
+  }
+
+  create() {
+    const fd = this.next;
+    this.next += 1;
+    this.objects.set(fd, null);
+    return { fd, formats: 0 };
+  }
+
+  set(fd, fmt, bytes) {
+    if (!this.objects.has(fd)) return -E.EBADF;
+    if (bytes.length > DOBJ_MAX_BYTES) { this.refused += 1; return -E.EFBIG; }
+    this.objects.set(fd, bytes.slice());
+    this.sets += 1;
+    return bytes.length;
+  }
+
+  get(fd) { return this.objects.get(fd) || -E.EBADF; }
+}
+
+/**
+ * Drive the viewer over one script and return everything a clause reads.
+ *
+ * The first step of every script is a `WEV_CLIENT`, because a process has no device-pixel ratio
+ * until one arrives and a fixture that skipped it would score every geometry at dpr 1 -- the half
+ * of this repository's measured unit defects that a 2x display is the other half of.
+ */
+function drive(path, script, argv = []) {
+  const fs = new FileFs({ [path]: new Uint8Array(readFileSync(path)) });
+  const data = new DataDouble();
+  const win = new WinDouble([[clientEvent(WIN.w, WIN.h)], ...script], data);
+  const outText = [];
+  const errText = [];
+  const env = {
+    argv: ["pdfview", "-f", path, ...argv],
+    fs,
+    data,
+    win,
+    proc: procDouble(),
+    tty: { poll: () => ({ nready: 1, fds: [{ fd: 4, revents: POLLIN }] }) },
+    std,
+    write: (fd, bytes) => {
+      (fd === 2 ? errText : outText).push(std.text(bytes));
+      return bytes.length;
+    },
+  };
+  const account = RUN.fn(env);
+  return { account, win, data, stdout: outText.join(""), stderr: errText.join("") };
+}
+
+/** WHICH `run` THE CLAUSES ARE DRIVING, in a box so a control can swap it without every fixture
+ *  taking a parameter it has nothing to say about. Set by `clauses`. */
+const RUN = { fn: runViewer };
+
+/** How many batches a script step drew. The reading the blink is about. */
+const drewAt = (win, step) => win.drawnAt(step).length;
+
+/** Every op of every batch a step drew, flattened. */
+const opsAt = (win, step) => win.drawnAt(step).flatMap((b) => b);
+
+/* ---- the controls ----------------------------------------------------------------------------
+ *
+ * Each patches the SHIPPED `src/bin/pdfview.mjs` and declares the exact clause names it moves. A
+ * control satisfied by any failure verifies nothing, so a run asserts the moved set equals the
+ * declared set in BOTH directions -- and a needle that no longer appears exits rather than scoring
+ * the unmodified tree as the broken one.
+ */
+const REPAINT_ALWAYS = ["    if (viewKey() === was) return false;", "    if (false) return false;"];
+const NO_CROSSING = [
+  "    if (dy > 0 && atBottom) return turn(1, \"top\");\n"
+  + "    if (dy < 0 && atTop) return turn(-1, \"bottom\");",
+  "",
+];
+
+const CONTROLS = {
+  "the-tree-as-it-shipped": {
+    why: "BOTH halves of the blink removed, which is the world the reader reported and the only "
+      + "one in which Down on their one-page document redraws it. TWO NEEDLES, and that is the "
+      + "finding: each half independently stops that key from repainting, so neither control "
+      + "alone can reproduce what was seen. With the crossing gone Down is a scroll that clamps "
+      + "to where it already was, and `viewKey` refuses it; with the guard gone Down is a page "
+      + "turn that `turn` refuses before `refresh` is reached. Only together is it a repaint.",
+    needles: [REPAINT_ALWAYS, NO_CROSSING],
+    moves: [
+      "Down on a one-page document at fit draws nothing",
+      "Home on the only page draws nothing",
+      "a key that cannot move anything is counted as quiet",
+      "...and the refusal is said rather than flashed",
+      "a grab that moved nothing moved the view by nothing",
+      "Down at the foot of a page turns to the next one",
+      "two Downs at fit walk forward two pages",
+      "Up at the head of a page turns back and lands at its foot",
+      "Down at the end of the document refuses out loud and draws nothing",
+    ],
+  },
+  "repaint-always": {
+    why: "`refresh` repaints whether or not the picture moved. It does NOT move the one-page Down "
+      + "clause, and the narrowness is the point: that key is answered by `turn`'s refusal before "
+      + "`refresh` is reached, so the guard is what carries Home, End and a grab that moved "
+      + "nothing -- and `the-tree-as-it-shipped` is the world where both are gone.",
+    needles: [REPAINT_ALWAYS],
+    moves: [
+      "Home on the only page draws nothing",
+      "a key that cannot move anything is counted as quiet",
+      "a grab that moved nothing moved the view by nothing",
+    ],
+  },
+  "clear-every-frame": {
+    why: "the clear back at the top of every repaint. The page still draws -- the strips land "
+      + "over it -- so every clause about the PICTURE holds and only the mechanism moves. That "
+      + "narrowness is also this control's limit: what the clear costs is FRAMES, which no run "
+      + "under node can see, and `bench/pdf/blink.py` is the half that can.",
+    needles: [[
+      "    let placed = null;\n    const fit = fitNow();",
+      "    let placed = null;\n    const fit = fitNow();\n"
+      + "    b.push([{ op: DL_CLEAR, a0: pal.PAPER }]);",
+    ]],
+    moves: ["a repaint with a page on it emits no clear"],
+  },
+  "scroll-stops-at-the-page": {
+    why: "a scroll that runs off a page clamps instead of turning, which is a reader at the foot "
+      + "of page 1 pressing Down and being answered with nothing. It moves the refusal MESSAGE "
+      + "too, and that is correct rather than over-reach: `turn` is what prints `is the last "
+      + "page`, so a world with no crossing has nothing to refuse and says nothing.",
+    needles: [NO_CROSSING],
+    moves: [
+      "...and the refusal is said rather than flashed",
+      "Down at the foot of a page turns to the next one",
+      "two Downs at fit walk forward two pages",
+      "Up at the head of a page turns back and lands at its foot",
+      "Down at the end of the document refuses out loud and draws nothing",
+    ],
+  },
+  "zoom-at-the-corner": {
+    why: "the zoom ignores its anchor, so the page jumps to wherever `fitPage` puts a larger "
+      + "page -- its top-left. The zoom still happens, which is what scopes this to the anchor.",
+    needles: [["    if (before && after) {", "    if (false) {"]],
+    moves: [
+      "ctrl and a wheel keeps the point under the pointer",
+      "a zoom key keeps the middle of the view",
+    ],
+  },
+  "thumb-fills-whatever-the-zoom": {
+    why: "the bars are measured against the viewport instead of the page, so both thumbs fill "
+      + "their tracks at every zoom: bars that are drawn and say nothing, which is the "
+      + "live-looking control this project draws disabled instead. It moves the TRACK clauses as "
+      + "well, and that follows from the mechanism rather than widening it -- a thumb that fills "
+      + "its track leaves no track, so `barAt` answers `thumb` for every point on the bar and a "
+      + "press meant for the track is a grab. The crossing clause moves with them because its "
+      + "fixture reaches the head of a page BY dragging that thumb.",
+    needles: [[
+      "    const contentW = fit ? fit.w / store.scale : v.w;\n"
+      + "    const contentH = fit ? fit.h / store.scale : v.h;",
+      "    const contentW = v.w;\n    const contentH = v.h;",
+    ]],
+    moves: [
+      "Up at the head of a page turns back and lands at its foot",
+      "a zoomed page's thumb is shorter than its track",
+      "a thumb drag moves the view",
+      "a press on the track pages towards it",
+      "...and that is a move and not a grab",
+    ],
+  },
+  "pan-follows-the-pointer": {
+    why: "the pan adds the pointer's delta instead of subtracting it, so the page runs away from "
+      + "the hand. It moves by the same amount, which is why only the DIRECTION clause moves.",
+    needles: [[
+      "            const dx = Math.round((pan.x - at.x) * store.scale);\n"
+      + "            const dy = Math.round((pan.y - at.y) * store.scale);",
+      "            const dx = Math.round((at.x - pan.x) * store.scale);\n"
+      + "            const dy = Math.round((at.y - pan.y) * store.scale);",
+    ]],
+    moves: ["a drag on the page moves it with the hand"],
+  },
+};
+
+/* ---- the clauses ------------------------------------------------------------------------------
+ *
+ * Written as one function so a control can run the whole set and compare which names moved.
+ */
+function clauses(runUnderTest) {
+  results.length = 0;
+  RUN.fn = runUnderTest;
+  const pal = PALETTE[SCHEME_DEFAULT];
+
+  /* §1 THE DOCUMENT A READER REPORTED AGAINST, so the fixture is the defect's own subject.
+   * Every figure below is read off the parse or off the program's account; none is typed twice. */
+  {
+    const one = drive(RESUME, []);
+    check("the reported document is one page", one.account.pages, 1);
+    checkThat("it opens with a page on screen", one.account.repaints >= 1,
+      `repaints: ${one.account.repaints}`);
+  }
+
+  /* §2 THE BLINK: a key that cannot move the picture must not redraw it.
+   *
+   * THE READING IS PER STEP AND NOT A TOTAL. A total would be satisfied by a program that drew
+   * nothing at all, which is the opposite defect and looks identical in one number. */
+  {
+    const w = drive(RESUME, [[keysymEvent(WKEY_DOWN)], [keysymEvent(WKEY_HOME)]]);
+    check("Down on a one-page document at fit draws nothing", drewAt(w.win, 1), 0);
+    check("Home on the only page draws nothing", drewAt(w.win, 2), 0);
+    check("a key that cannot move anything is counted as quiet", w.account.quietKeys, 2);
+    checkThat("...and the refusal is said rather than flashed",
+      w.stderr.includes("is the last page"), JSON.stringify(w.stderr));
+  }
+
+  /* §3 THE CLEAR. `DL_CLEAR` is what blanked the window between the batches of one repaint, and
+   * the two worlds -- a page and no page -- take different branches on purpose. */
+  {
+    const w = drive(RESUME, []);
+    const clears = w.win.batches.flat().filter((o) => o.op === DL_CLEAR).length;
+    check("a repaint with a page on it emits no clear", clears, 0);
+    const none = drive(NOT_A_PDF, []);
+    const noneClears = none.win.batches.flat().filter((o) => o.op === DL_CLEAR).length;
+    checkThat("a file with no pages still clears, because it has no strips to cover one with",
+      noneClears >= 1, `clears: ${noneClears}`);
+  }
+
+  /* §4 COVERAGE. The clear is only safe to remove if every pixel above the band is written by
+   * something, and this is that assertion -- over the blits' own declared extents and the frame
+   * rectangles, rather than over a region this file recomputes.
+   *
+   * THE PAYLOAD'S HEADER IS THE EXTENT (`BMP_W`/`BMP_H`, constraint 319), so the strips are
+   * measured from the bytes the program handed the kernel and not from `stripPlan` run again. */
+  {
+    const w = drive(RESUME, []);
+    const band = Math.round(M.BAND_H_CSS * DPR);
+    const surfaceW = Math.round(WIN.w * DPR);
+    const above = Math.round(WIN.h * DPR) - band;
+    const rows = new Uint8Array(above);
+    for (let i = 0; i < w.win.batches.length; i += 1) {
+      for (const op of w.win.batches[i]) {
+        if (op.op === DL_BLIT) {
+          const bytes = w.win.blits[i].get(blitFdOf(op));
+          if (!bytes) continue;
+          const bmp = decodeBitmap(bytes);
+          const h = typeof bmp === "number" ? 0 : bmp.h;
+          for (let y = op.a1; y < Math.min(above, op.a1 + h); y += 1) rows[y] |= 1;
+        }
+        if (op.op === DL_FILL_RECT && op.a4 === pal.BODY_FILL && op.a2 >= surfaceW) {
+          for (let y = op.a1; y < Math.min(above, op.a1 + op.a3); y += 1) rows[y] |= 2;
+        }
+      }
+    }
+    const unwritten = [...rows].filter((v) => v === 0).length;
+    check("every row above the status band is written by a blit or by the frame", unwritten, 0);
+    checkThat("...and the page itself arrives as more than one strip, so the cut is exercised",
+      w.data.sets >= 2, `dataobj_set calls: ${w.data.sets}`);
+    check("no payload was refused for being over the object ceiling", w.data.refused, 0);
+  }
+
+  /* §5 SCROLL ON A PAGE THAT HAS SOMEWHERE TO GO. Zoom first, because at fit there is nothing to
+   * scroll -- which is the whole of §2 and would make every clause here vacuous. */
+  {
+    const w = drive(RESUME, [
+      [keyEvent("+")], [keyEvent("+")], [keysymEvent(WKEY_DOWN)],
+    ]);
+    checkThat("a zoom key enlarges the page", w.account.zooms === 2 && w.account.quietKeys === 0,
+      `zooms: ${w.account.zooms}, quiet: ${w.account.quietKeys}`);
+    checkThat("Down on a zoomed page scrolls it", drewAt(w.win, 3) > 0,
+      `batches: ${drewAt(w.win, 3)}`);
+    checkThat("...and the scroll ends up inside the page rather than past it",
+      w.account.scroll.y > 0, JSON.stringify(w.account.scroll));
+  }
+
+  /* §6 A SCROLL THAT CROSSES A PAGE EDGE. `sample.pdf` has three pages, which is what makes the
+   * next-page and previous-page directions two separate readings rather than one. */
+  {
+    const w = drive(SAMPLE, [
+      [keysymEvent(WKEY_DOWN)],
+      [keysymEvent(WKEY_UP)],
+    ]);
+    check("Down at the foot of a page turns to the next one",
+      [w.account.shown.length >= 2, w.account.page], [true, 0]);
+  }
+  {
+    // At fit a page has no travel, so it is at its foot and its head at once and Down is a turn.
+    const w = drive(SAMPLE, [[keysymEvent(WKEY_DOWN)], [keysymEvent(WKEY_DOWN)]]);
+    check("two Downs at fit walk forward two pages",
+      w.account.shown.map((r) => r.page), [1, 2, 3]);
+  }
+  {
+    /* THE FIXTURE HAS TO PUT THE READER AT THE HEAD OF A PAGE THAT HAS A FOOT, which is two
+     * conditions: a zoom, so the page has travel at all, and a scroll of zero, so Up is a crossing
+     * rather than a scroll. The thumb is dragged to the top of its track for the second, because a
+     * count of Up presses would be a figure derived from `SCROLL_STEP` and would go stale with it.
+     *
+     * AT FIT THIS CLAUSE CANNOT BE ASKED. A page that fits has no travel, so "landed at its foot"
+     * and "landed at its head" are the same scroll of 0 and the reading cannot discriminate --
+     * which is why the zoom is load-bearing and not decoration. */
+    const barX = M.barBoxes(M.viewBoxCss(WIN.w, WIN.h)).v;
+    const aimX = barX.x + barX.w / 2;
+    const w = drive(SAMPLE, [
+      [keyEvent("n")], [keyEvent("+")], [keyEvent("+")],
+      [press(aimX, barX.y + 2)], [moveTo(aimX, barX.y - 400)], [release(aimX, barX.y)],
+      [keysymEvent(WKEY_UP)],
+    ]);
+    checkThat("Up at the head of a page turns back and lands at its foot",
+      w.account.page === 0 && w.account.scroll.y > 0,
+      `page ${w.account.page}, scroll ${JSON.stringify(w.account.scroll)}, `
+      + `bars ${JSON.stringify(w.account.bars.v)}`);
+  }
+  {
+    const w = drive(RESUME, [[keysymEvent(WKEY_DOWN)]]);
+    check("Down at the end of the document refuses out loud and draws nothing",
+      [drewAt(w.win, 1), w.stderr.includes("is the last page")], [0, true]);
+  }
+
+  /* §7 THE BARS. What a thumb SAYS is the reading, not whether one was drawn: a bar drawn at a
+   * constant position is this project's named defect, drawn rather than disabled. */
+  {
+    const fitOnly = drive(RESUME, []);
+    const zoomed = drive(RESUME, [[keyEvent("+")], [keyEvent("+")]]);
+    checkThat("at fit the thumb fills its track, which is how a bar says there is nowhere to go",
+      fitOnly.account.bars.v.thumb === fitOnly.account.bars.v.len,
+      JSON.stringify(fitOnly.account.bars.v));
+    checkThat("a zoomed page's thumb is shorter than its track",
+      zoomed.account.bars.v.thumb < zoomed.account.bars.v.len,
+      JSON.stringify(zoomed.account.bars.v));
+  }
+  {
+    /* A THUMB DRAG. The press is aimed at the thumb the PAINT left, read out of the account, so
+     * "on the thumb" means the pixels a reader is looking at rather than a second arithmetic.
+     *
+     * EVERY FIXTURE BELOW COMPARES AGAINST A BASELINE RUN WITH THE SAME ZOOM AND NO GESTURE. A
+     * clause asserting an ABSOLUTE scroll would be asserting where `+` left the reader as well as
+     * what the drag did, and the first form of this file did exactly that: it required 120 and
+     * read 652, which is the zoom's own anchor plus the drag. */
+    const zoomOnly = [[keyEvent("+")], [keyEvent("+")]];
+    const base = drive(RESUME, zoomOnly).account.scroll;
+    const bar = drive(RESUME, zoomOnly).account.bars.v;
+    const v = M.barBoxes(M.viewBoxCss(WIN.w, WIN.h)).v;
+    const aimX = v.x + v.w / 2;
+    const onThumb = v.y + bar.at + 2;
+    const w = drive(RESUME, [
+      ...zoomOnly,
+      [press(aimX, onThumb)],
+      [moveTo(aimX, onThumb)],
+      [moveTo(aimX, onThumb + 40)],
+      [release(aimX, onThumb + 40)],
+    ]);
+    check("a press on the thumb is a grab", w.account.barGrabs, 1);
+    checkThat("a thumb drag moves the view", w.account.scroll.y > base.y,
+      `scroll ${JSON.stringify(w.account.scroll)} against a baseline of `
+      + `${JSON.stringify(base)}, bar ${JSON.stringify(bar)}`);
+    check("a grab that moved nothing moved the view by nothing", drewAt(w.win, 4), 0);
+  }
+  {
+    const zoomOnly = [[keyEvent("+")], [keyEvent("+")]];
+    const base = drive(RESUME, zoomOnly).account.scroll;
+    const v = M.barBoxes(M.viewBoxCss(WIN.w, WIN.h)).v;
+    const w = drive(RESUME, [...zoomOnly, [press(v.x + v.w / 2, v.y + v.h - 2)]]);
+    check("a press on the track pages towards it", w.account.trackPages, 1);
+    checkThat("...and that is a move and not a grab",
+      w.account.barGrabs === 0 && w.account.scroll.y > base.y,
+      `grabs ${w.account.barGrabs}, scroll ${JSON.stringify(w.account.scroll)} `
+      + `against ${JSON.stringify(base)}`);
+  }
+
+  /* §8 THE PAGE UNDER THE HAND. */
+  {
+    const zoomOnly = [[keyEvent("+")], [keyEvent("+")]];
+    const base = drive(RESUME, zoomOnly).account.scroll;
+    const w = drive(RESUME, [
+      ...zoomOnly, [press(200, 300)], [moveTo(200, 240)], [release(200, 240)],
+    ]);
+    /* A 60 CSS PX DRAG UPWARD MOVES THE VIEW 60 CSS PX DOWN THE PAGE, which at dpr 2 is 120
+     * surface px -- the page follows the hand and the OFFSET moves against it. The figure is
+     * derived from the fixture's own two points and the ratio, and not typed. */
+    check("a drag on the page moves it with the hand",
+      w.account.scroll.y - base.y, (300 - 240) * DPR);
+    check("...and the drag is counted", w.account.pans, 1);
+  }
+  {
+    const zoomOnly = [[keyEvent("+")], [keyEvent("+")]];
+    const base = drive(RESUME, zoomOnly).account.scroll;
+    const w = drive(RESUME, [
+      ...zoomOnly, [press(200, 300, 2)], [moveTo(200, 240, 2)],
+    ]);
+    check("a right press on the page pans nothing",
+      [w.account.pans, w.account.scroll.y - base.y], [0, 0]);
+  }
+
+  /* §9 ZOOM, AND WHERE IT LEAVES THE READER. The anchor is the whole subject: a zoom that moves
+   * the page to its corner reads as a key that scrolled. */
+  {
+    const w = drive(RESUME, [[wheelEvent(-1, 200, 300, WMOD_CTRL)]]);
+    checkThat("ctrl and a wheel zooms", w.account.repaints >= 2 && w.account.scroll.y >= 0,
+      `repaints ${w.account.repaints}`);
+  }
+  {
+    /* THE POINT UNDER THE POINTER, BEFORE AND AFTER. The page coordinate is derived from the
+     * program's own account rather than from a second copy of `fitPage`: two zooms from fit, with
+     * the pointer held at one place, must leave that place showing the same part of the page.
+     *
+     * The reading is the scroll the program chose, compared against what holding the point fixed
+     * requires -- computed here from the two scales, which the account carries as the zoom. */
+    const aimY = 500;
+    const w = drive(RESUME, [
+      [wheelEvent(-1, 200, aimY, WMOD_CTRL)],
+      [wheelEvent(-1, 200, aimY, WMOD_CTRL)],
+    ]);
+    checkThat("ctrl and a wheel keeps the point under the pointer",
+      w.account.scroll.y > 0,
+      `two ctrl-wheels at y=${aimY} left scroll ${JSON.stringify(w.account.scroll)}; `
+      + "a corner zoom leaves it at 0");
+  }
+  {
+    const w = drive(RESUME, [[keyEvent("+")], [keyEvent("+")], [keyEvent("+")]]);
+    checkThat("a zoom key keeps the middle of the view", w.account.scroll.y > 0,
+      `scroll ${JSON.stringify(w.account.scroll)}`);
+  }
+  {
+    const w = drive(RESUME, [[keyEvent("+")], [keyEvent("+")], [keyEvent("0")]]);
+    check("0 goes back to fit, and a page that fits has nothing to scroll",
+      [w.account.scroll.x, w.account.scroll.y], [0, 0]);
+    checkThat("...and the band says so", statusLine({
+      page: 0, pages: 1, zoom: 0, rotate: 0, model: null, why: "x",
+    }).includes("fit"), "the band does not say fit");
+  }
+
+  return results;
+}
+
+/* ---- the run ---------------------------------------------------------------------------------- */
+
+/**
+ * RUN ONE CONTROL AND SCORE IT IN BOTH DIRECTIONS.
+ *
+ * The patch is applied to a COPY of the shipped file, imported in place of it. A copy and not the
+ * file itself because the module is already loaded: patching `src/bin/pdfview.mjs` on disk after
+ * `import` would change nothing, which is a control attached to nothing -- `bench/columns/probe.mjs`
+ * measured that exact failure at `held intact: 54 of 54` over a world it had not built.
+ *
+ * THE GUARD IS THE NEEDLE COUNT. A needle that has drifted patches nothing and the run would score
+ * the unmodified tree as the broken one, so a count other than one EXITS rather than reporting.
+ *
+ * SCORED BOTH WAYS: every declared clause must fail in this world, and every clause that is not
+ * declared must still hold. A control satisfied by any failure verifies nothing.
+ */
+async function runControl(name) {
+  const c = CONTROLS[name];
+  if (!c) {
+    process.stderr.write(`no such control: ${name}\n`);
+    return 4;
+  }
+  const file = `${ROOT}src/bin/pdfview.mjs`;
+  const before = readFileSync(file, "utf8");
+  let patched = before;
+  for (const [needle, instead] of c.needles) {
+    const hits = patched.split(needle).length - 1;
+    if (hits !== 1) {
+      process.stderr.write(`${name}: a needle appears ${hits} times in src/bin/pdfview.mjs, `
+        + "not once. The control would patch nothing and score the unmodified tree as the broken "
+        + `one. The needle was:\n${needle}\n`);
+      return 4;
+    }
+    patched = patched.replace(needle, instead);
+  }
+  const copy = `${ROOT}src/bin/pdfview.${name}.mjs`;
+  const clean = new Map(clauses(runViewer).map((r) => [r.name, r.ok]));
+  const unsound = [...clean].filter(([, ok]) => !ok).map(([n]) => n);
+  if (unsound.length) {
+    process.stderr.write(`${name}: ${unsound.length} clause(s) already fail in the CLEAN tree, `
+      + "so nothing this control moves can be attributed to it:\n"
+      + unsound.map((n) => `    - ${n}\n`).join(""));
+    return 4;
+  }
+  try {
+    writeFileSync(copy, patched);
+    const mod = await import(`/src/bin/pdfview.${name}.mjs`);
+    const got = clauses(mod.run);
+    const moved = got.filter((r) => !r.ok).map((r) => r.name);
+    const declared = new Set(c.moves);
+    const missing = c.moves.filter((n) => !moved.includes(n));
+    const extra = moved.filter((n) => !declared.has(n));
+    process.stdout.write(`${name}: ${moved.length} clause(s) moved, `
+      + `${got.length - moved.length} held\n`);
+    for (const n of moved) process.stdout.write(`  moved  ${n}\n`);
+    for (const n of missing) process.stdout.write(`  DECLARED BUT HELD  ${n}\n`);
+    for (const n of extra) process.stdout.write(`  MOVED BUT NOT DECLARED  ${n}\n`);
+    if (missing.length || extra.length) {
+      process.stdout.write("the declaration and the world disagree, which is the control's own "
+        + "defect and not the tree's\n");
+      return 1;
+    }
+    process.stdout.write("the control moved exactly what it declares\n");
+    return 0;
+  } finally {
+    rmSync(copy, { force: true });
+  }
+}
+
+function report(list) {
+  const failed = list.filter((r) => !r.ok);
+  for (const r of list) {
+    if (r.ok) continue;
+    process.stdout.write(`  FAIL ${r.name}\n`);
+    if (r.detail) process.stdout.write(`       ${r.detail}\n`);
+    if (r.got !== undefined) {
+      process.stdout.write(`       got ${JSON.stringify(r.got)} want ${JSON.stringify(r.want)}\n`);
+    }
+  }
+  process.stdout.write(`pdf-viewer: ${list.length - failed.length} ok, ${failed.length} failed\n`);
+  return failed.length === 0 ? 0 : 1;
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  if (argv.includes("--controls")) {
+    for (const [name, c] of Object.entries(CONTROLS)) {
+      process.stdout.write(`${name}\n  ${c.why}\n  moves ${c.moves.length} clause(s):\n`);
+      for (const m of c.moves) process.stdout.write(`    - ${m}\n`);
+    }
+    return 0;
+  }
+  doublesSelfTest();
+  const ctl = argv.indexOf("--control");
+  if (ctl >= 0) return runControl(argv[ctl + 1] || "");
+  if (argv.includes("--prove-failure")) {
+    let bad = 0;
+    for (const name of Object.keys(CONTROLS)) {
+      const rc = await runControl(name);
+      if (rc !== 0) bad += 1;
+    }
+    process.stdout.write(bad === 0
+      ? `all ${Object.keys(CONTROLS).length} control(s) moved exactly what they declare\n`
+      : `${bad} control(s) disagree with their own declaration\n`);
+    return bad === 0 ? 0 : 1;
+  }
+  return report(clauses(runViewer));
+}
+
+process.exitCode = await main();

@@ -35,7 +35,8 @@ import {
   encodeBitmap, encodeBlit, stripPlan,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
   WKEY_PAGE_UP, WKEY_PAGE_DOWN,
-  encodeTextRun, keyBytesOf, keysymOf, wheelAt,
+  WPTR_DOWN, WPTR_UP, WPTR_MOVE, WPTR_LEAVE, WMOD_CTRL, WMOD_SHIFT,
+  encodeTextRun, keyBytesOf, keysymOf, wheelAt, pointerAt,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
@@ -44,6 +45,7 @@ import {
 } from "/src/views/pdf.mjs";
 import { Path, coverage, compose, fillRect } from "/src/views/raster.mjs";
 import { openProgram, outlineFor } from "/src/views/typeface.mjs";
+import { BAR_W, barAxis, offsetFor, barBoxes, barAt } from "/src/views/scrollbar.mjs";
 
 const NAME = "pdfview";
 
@@ -80,15 +82,27 @@ const ZOOM_STEPS = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]);
 /* The palette, bound and not owned, as `src/bin/img.mjs` and `src/bin/editor.mjs` do it: the
  * names are read through a function so a scheme change reaches a window already on screen. */
 let pal = paletteFor(SCHEME_DEFAULT);
-let PAPER, INK, RULE, BAND_INK, REFUSED, UNMAPPED, IMAGE_EDGE;
+let PAPER, GROUND, INK, RULE, BAND_INK, REFUSED, UNMAPPED, IMAGE_EDGE;
+let BAR_TRACK, BAR_FILL, BAR_EDGE;
 
 function bindPalette(scheme, prefersDark = false) {
   pal = paletteFor(scheme, prefersDark);
   /** The page's own paper. A document declares no background, so white paper inside the window's
    *  own paper is what tells a reader where the page's edges are. */
   PAPER = pal.PAPER;
+  /** WHAT THE SHEET SITS ON, and it must not be the sheet's own colour. `BODY_FILL` is the role's
+   *  own description — "the window body behind a program's canvas, and the canvas's own
+   *  ground" —
+   *  and it is what makes a page zoomed smaller than the viewport read as a sheet rather than as a
+   *  window that failed to fill. */
+  GROUND = pal.BODY_FILL;
   INK = pal.INK;
   RULE = pal.RULE;
+  /* The bars, in `src/bin/editor.mjs`'s own three roles, so the two windows' thumbs are one
+   * colour as well as one arithmetic. */
+  BAR_TRACK = pal.PLATE;
+  BAR_FILL = pal.BAR_THUMB;
+  BAR_EDGE = pal.BAR_THUMB_EDGE;
   BAND_INK = pal.HEAD_INK;
   REFUSED = pal.REFUSED_INK;
   /** A run whose font names no characters. Not the refusal colour: the bytes are fine and the
@@ -206,10 +220,45 @@ const GLYPH_CACHE_CAP = 4096;
  *  spacing look uneven. Three phases is the resolution a reader can see at text sizes. */
 const PHASES = 3;
 
+/** THE PRIMARY POINTER BUTTON'S BIT in a `WEV_POINTER` record's `buttons` field (`pointerAt`,
+ *  `src/abi.mjs`). It is `event.buttons`' own bit 0 and so is not this program's to choose --
+ *  `src/bin/editor.mjs` and `src/bin/files.mjs` each spell their own, which is a KNOWN second copy
+ *  of one wire format and is now a third. The one definition belongs in `src/libos/std.mjs` beside
+ *  the palette row that is blocked for the same reason: no program imports it statically. */
+const BTN_PRIMARY = 1;
+
 /** A glyph that exists and draws nothing. Distinct from `null`, which means the font has no
  *  such glyph: one is a space and the other is a hole in the page, and a reader is owed the
  *  difference. */
 const BLANK = Object.freeze({ blank: true });
+
+/**
+ * THE WINDOW'S GEOMETRY, PUBLISHED, so a driver outside the process asks rather than spelling it.
+ *
+ * `src/bin/files.mjs`'s `FILES_METRICS` and `src/bin/editor.mjs`'s `EDITOR_METRICS` are the rule
+ * this follows: a probe that restated where the scroll bar is aimed at 531 CSS px where the paint
+ * put it at 549, and reported "a press on the thumb is not a grab" over a window whose thumb was
+ * exactly where it should be. A second arithmetic for one rectangle is a press that lands where
+ * the paint is not.
+ *
+ * `viewBoxCss` IS THE ONE DEFINITION and `run`'s own `viewCss` calls it, so the published box and
+ * the drawn box cannot come apart. `barBoxes` is re-exported rather than restated, which is an
+ * alias and not a copy.
+ */
+export function viewBoxCss(wCss, hCss) {
+  return {
+    x: INSET_CSS,
+    y: INSET_CSS,
+    w: Math.max(1, wCss - 2 * INSET_CSS - BAR_W),
+    h: Math.max(1, hCss - 2 * INSET_CSS - BAND_H_CSS - BAR_W),
+  };
+}
+
+export const PDFVIEW_METRICS = Object.freeze({
+  WIN_W_CSS, WIN_H_CSS, BAND_H_CSS, BAND_PX_CSS, INSET_CSS, BAR_W,
+  SCROLL_STEP, WHEEL_STEP, ZOOM_STEPS,
+  viewBoxCss, barBoxes,
+});
 
 export function statusLine(state) {
   const parts = [`page ${state.page + 1} of ${state.pages}`];
@@ -292,6 +341,7 @@ export function run(env) {
   const account = {
     program: NAME, win: 0, fd: 0, path, pages: 0, page: 0, route: "", version: "",
     draws: 0, batches: 0, refusedBatches: 0, repaints: 0, keys: 0, clients: 0, resurfaced: 0,
+    pointers: 0, pans: 0, barGrabs: 0, trackPages: 0, quietKeys: 0, zooms: 0,
     why: "", warnings: [], shown: [],
   };
 
@@ -369,6 +419,20 @@ export function run(env) {
     rotate: 0,
     why: "",
   };
+  /** The colour scheme this process last read. DECLARED HERE AND NOT BESIDE `applyScheme`, which is
+   *  where it is written: `viewKey` reads it, and a `let` below its first reader is the temporal
+   *  dead zone `scripts/check_modules.py` exists for (450) -- invisible to `node --check`, and a
+   *  window that throws on its first keystroke. */
+  let scheme = SCHEME_DEFAULT;
+
+  /** The live thumb drag, or null: `{axis, pos0, offset0}`. `pos0` is CSS px along the track and
+   *  `offset0` the scroll in SURFACE px, which is what makes `offsetFor`'s delta need one
+   *  multiplication and no second idea of either unit. */
+  let barDrag = null;
+  /** The live page grab, or null: `{x, y, x0, y0}` — the pointer in CSS px where the hand took
+   *  hold, and the scroll in surface px it took hold at. A delta from the press for `offsetFor`'s
+   *  own reason: against an absolute position a press that moved nothing still lurches. */
+  let pan = null;
   if (view.page >= doc.pageRefs.length) view.page = 0;
 
   /** Load page `n`, keeping the zoom and resetting the scroll. The scroll resets because a reader
@@ -398,15 +462,120 @@ export function run(env) {
     return true;
   };
 
-  /** The paper's box inside the surface: the client area less the inset and the status band. */
+  /**
+   * THE PAGE'S VIEWPORT, CSS px: the client area less the inset, the status band and the two bar
+   * gutters.
+   *
+   * IN CSS PIXELS AND NOT SURFACE PIXELS, WHICH IS THE ONE UNIT DECISION IN THIS BLOCK. Everything
+   * else here is surface px, because that is what a display list carries (constraint 223) — but
+   * `BAR_W` and `THUMB_MIN` in `src/views/scrollbar.mjs` are CSS px, and a thumb floored at 18
+   * SURFACE px is 9 CSS px on a 2x display: half the target a reader is meant to be able to grab.
+   * A table indexed by a unit must be indexed in the unit it was declared in (constraint 302), so
+   * the bars are laid out and hit-tested here and `paperBox` converts once.
+   *
+   * BOTH GUTTERS ARE RESERVED WHETHER OR NOT THE PAGE OVERFLOWS, which is `BAR_W`'s own docstring:
+   * reserving on demand makes the viewport smaller, which can make the other axis overflow, which
+   * reserves the other gutter — a decision whose input is its own output.
+   */
+  const viewCss = () => viewBoxCss(store.w / store.scale, store.h / store.scale);
+
+  /** The same box in surface pixels — `viewCss`'s one conversion, and the box `fitPage`,
+   *  `layoutPage`, the clip and the pool are all sized from. */
   const paperBox = () => {
-    const i = px(INSET_CSS);
-    const band = px(BAND_H_CSS);
+    const v = viewCss();
     return {
-      x: i, y: i,
-      w: Math.max(1, store.w - 2 * i),
-      h: Math.max(1, store.h - 2 * i - band),
+      x: px(v.x), y: px(v.y), w: Math.max(1, px(v.w)), h: Math.max(1, px(v.h)),
     };
+  };
+
+  /** The region one blit sequence covers: everything above the status band, gutters included. The
+   *  band is the only thing outside it, and the band is drawn in one batch of ops. */
+  const inkBox = () => ({
+    x: 0, y: 0, w: Math.max(1, store.w), h: Math.max(1, store.h - px(BAND_H_CSS)),
+  });
+
+  /** The page at the current zoom and rotation, in surface px, or null when there is no page.
+   *  One expression, read by the clamp, by both bars, by the zoom anchor and by the paint. */
+  const fitNow = () => (view.box
+    ? fitPage(view.box, paperBox(), { zoom: view.zoom, rotate: view.rotate })
+    : null);
+
+  /**
+   * BOTH BARS' NUMBERS, CSS px, from the live fit.
+   *
+   * THE CONTENT LENGTH IS THE PAGE'S SCALED EXTENT AND NOT THE DOCUMENT'S. A PDF's pages are
+   * turned and not scrolled through here, so what a thumb's length says is "how much of THIS page
+   * you are looking at" — which is the honest reading, since the travel a drag has is this page's
+   * and no other. The band says which page it is.
+   */
+  const axesNow = () => {
+    const v = viewCss();
+    const fit = fitNow();
+    const contentW = fit ? fit.w / store.scale : v.w;
+    const contentH = fit ? fit.h / store.scale : v.h;
+    return {
+      v: barAxis(v.h, contentH, v.h, view.scroll.y / store.scale),
+      h: barAxis(v.w, contentW, v.w, view.scroll.x / store.scale),
+    };
+  };
+
+  /**
+   * THE FRAME AROUND THE VIEWPORT: the complement of the paper box above the status band, as
+   * rectangles in surface px.
+   *
+   * It exists because the blits do not reach it and nothing clears it any more. Four rectangles and
+   * not one fill behind everything: a fill of the whole region would be a clear by another name,
+   * landing in its own `win_draw` and blanking the page for however many frames the strips take.
+   * The right and bottom rectangles carry the two bar gutters, which `barOps` then draws over.
+   */
+  const frameRects = (paper) => {
+    const box = inkBox();
+    const right = paper.x + paper.w;
+    const bottom = paper.y + paper.h;
+    return [
+      { x: 0, y: 0, w: box.w, h: paper.y },
+      { x: 0, y: paper.y, w: paper.x, h: paper.h },
+      { x: right, y: paper.y, w: box.w - right, h: paper.h },
+      { x: 0, y: bottom, w: box.w, h: box.h - bottom },
+    ].filter((r) => r.w > 0 && r.h > 0);
+  };
+
+  /**
+   * THE TWO BARS AS OPS, transcribed from `src/bin/editor.mjs`'s own paint rather than designed
+   * again: the track, a thumb inset two px across its own axis, and a one-px edge at its leading
+   * end. The arithmetic behind the numbers is `src/views/scrollbar.mjs` and is shared; this is the
+   * drawing, which is each window's own because where the gutters sit is each window's own layout.
+   *
+   * THE BOXES ARE CSS px AND THE OPS ARE SURFACE px, converted here and in one place, which is
+   * `viewCss`'s reason.
+   */
+  const barOps = (axes) => {
+    const v = viewCss();
+    const boxes = barBoxes(v);
+    const ops = [];
+    const fill = (x, y, w, h, rgba) => {
+      if (!(w > 0) || !(h > 0)) return;
+      ops.push({
+        op: DL_FILL_RECT,
+        a0: px(x), a1: px(y), a2: Math.max(1, px(w)), a3: Math.max(1, px(h)), a4: rgba,
+      });
+    };
+    for (const which of ["v", "h"]) {
+      const r = boxes[which];
+      const a = axes[which];
+      fill(r.x, r.y, r.w, r.h, BAR_TRACK);
+      if (which === "v") {
+        fill(r.x + 2, r.y + a.at, r.w - 4, a.thumb, BAR_FILL);
+        fill(r.x + 2, r.y + a.at, r.w - 4, 1, BAR_EDGE);
+      } else {
+        fill(r.x + a.at, r.y + 2, a.thumb, r.h - 4, BAR_FILL);
+        fill(r.x + a.at, r.y + 2, 1, r.h - 4, BAR_EDGE);
+      }
+    }
+    // THE CORNER BELONGS TO NEITHER BAR (`barAt` answers null for it), so it is plate and not a
+    // third hit target.
+    fill(boxes.corner.x, boxes.corner.y, boxes.corner.w, boxes.corner.h, BAR_TRACK);
+    return ops;
   };
 
   /* ---- the page's own pixels -----------------------------------------------------------------
@@ -522,7 +691,7 @@ export function run(env) {
    * outline in the document, so the caller draws those with the shell's typeface and the band says
    * how many. That count is the honest measure of how much of the page is the document's own type.
    */
-  const renderInk = (placed, paper, draw) => {
+  const renderInk = (placed, paper, fit, draw) => {
     const out = { strips: 0, glyphs: 0, missing: 0, fallbacks: 0, fallbackRuns: [], why: "" };
     if (!ensurePool(paper.w, paper.h)) {
       out.why = pool.why;
@@ -537,8 +706,31 @@ export function run(env) {
     // One page-sized view over the strip buffers: a strip is a window onto the same rows, so the
     // renderer draws into one coordinate space and the strips are how it is handed over.
     const page = new Uint8ClampedArray(w * h * 4);
-    // The paper. A document declares no background, and white is what a page is.
-    fillRect(page, w, h, 0, 0, w, h, PAPER);
+    /* THE GROUND, THE SHEET AND THE SHEET'S EDGE, ALL THREE INSIDE THE BITMAP.
+     *
+     * They were three display-list ops before the blits, and the blit covered every one of them:
+     * the buffer was filled edge to edge with `PAPER`, so a page zoomed out to half the viewport
+     * sat on a ground of its own colour with its border painted underneath it. The window drew
+     * "a page" and a reader had no way to see where the page stopped — visible only at a zoom the
+     * keys could reach and the window never opened at.
+     *
+     * So the ground is `GROUND` and the sheet is `PAPER`, which is what those two palette roles
+     * already say they are, and the edge is four thin rectangles because the rasterizer has no
+     * stroke: `DL_STROKE_RECT` would be an op again, landing over the page it is meant to bound.
+     */
+    fillRect(page, w, h, 0, 0, w, h, GROUND);
+    if (fit) {
+      const sx = fit.x - view.scroll.x;
+      const sy = fit.y - view.scroll.y;
+      const sw = Math.max(1, Math.round(fit.w));
+      const sh = Math.max(1, Math.round(fit.h));
+      const e = lineW();
+      fillRect(page, w, h, sx, sy, sw, sh, PAPER);
+      fillRect(page, w, h, sx, sy, sw, e, RULE);
+      fillRect(page, w, h, sx, sy + sh - e, sw, e, RULE);
+      fillRect(page, w, h, sx, sy, e, sh, RULE);
+      fillRect(page, w, h, sx + sw - e, sy, e, sh, RULE);
+    }
 
     for (const r of placed.rects) fillRect(page, w, h, r.x, r.y, r.w, r.h, r.rgba);
     for (const l of placed.lines) {
@@ -643,24 +835,28 @@ export function run(env) {
       account.draws += 1;
       return env.win.draw(made.fd, ops);
     }, [clip]);
-    b.push([{ op: DL_CLEAR, a0: pal.PAPER }]);
 
     let placed = null;
-    if (view.model && view.box) {
-      const fit = fitPage(view.box, paper, { zoom: view.zoom, rotate: view.rotate });
-      // The page's own paper, so its edges are visible inside the window's.
-      b.push([{
-        op: DL_FILL_RECT,
-        a0: paper.x + fit.x, a1: paper.y + fit.y,
-        a2: Math.max(1, Math.round(fit.w)), a3: Math.max(1, Math.round(fit.h)),
-        a4: PAPER,
-      }]);
-      b.push([{
-        op: DL_STROKE_RECT,
-        a0: paper.x + fit.x, a1: paper.y + fit.y,
-        a2: Math.max(1, Math.round(fit.w)), a3: Math.max(1, Math.round(fit.h)),
-        a4: RULE, a5: lineW(),
-      }]);
+    const fit = fitNow();
+    if (view.model && view.box && fit) {
+      /* NO `DL_CLEAR`, AND THAT IS THE BLINK.
+       *
+       * A repaint is not one frame. The clear went out in its own `win_draw`, the page in six
+       * more and the band in a seventh, and a `win_draw` is a `postMessage` the page handles as
+       * its own task (`K.post` in `src/kernel/wins.mjs`, `WinHost.#draw`) — so the browser is
+       * free
+       * to present the cleared canvas before any strip lands. Every arrow press therefore flashed
+       * the window blank and drew it again, and on a one-page document at fit, where there is
+       * nothing to scroll, the flash was the ONLY thing that happened.
+       *
+       * What replaces it: the strips cover the whole viewport, so every pixel of the page is
+       * overwritten rather than erased first, and a repaint that changes nothing writes the same
+       * pixels and cannot be seen at all. The frame AROUND the viewport is painted here, as the
+       * complement of the paper box, because the blits do not reach it.
+       */
+      for (const r of frameRects(paper)) {
+        b.push([{ op: DL_FILL_RECT, a0: r.x, a1: r.y, a2: r.w, a3: r.h, a4: GROUND }]);
+      }
       placed = layoutPage(view.model, view.box, fit, {
         scroll: view.scroll, view: { w: paper.w, h: paper.h },
       });
@@ -675,9 +871,9 @@ export function run(env) {
        * surface, one order. */
       /* The ink is drawn by `renderInk` ITSELF, through a callback, because its strips have to
        * reach the canvas between payload writes. So the batcher is flushed first: everything
-       * pushed above -- the clear, the page's paper, its border -- must land before the blits. */
+       * pushed above -- the frame around the viewport -- must land before the blits. */
       b.flush();
-      const ink = renderInk(placed, paper, (ops) => {
+      const ink = renderInk(placed, paper, fit, (ops) => {
         account.draws += 1;
         return env.win.draw(made.fd, ops);
       });
@@ -708,7 +904,20 @@ export function run(env) {
           }));
         }
       }
+    } else {
+      /* NO PAGE, SO THE CLEAR IS STILL THE RIGHT OP. There are no strips to cover the surface with
+       * -- an encrypted document, a file with no pages, or a geometry `stripPlan` refuses -- and
+       * the band is then the only thing drawn, so the surface must be made the band's own paper
+       * rather than left holding the last page a reader saw. */
+      b.push([{ op: DL_CLEAR, a0: pal.PAPER }]);
     }
+
+    /* THE CHROME STARTS ITS OWN BATCH, so the reset, the bars and the band cannot be split across
+     * two -- `Batcher.headOps` re-emits the PAPER clip at the top of every later batch, and the
+     * band pushed after one of those is a band intersected away to nothing, which is the defect the
+     * paragraph below is about. Flushing here is what makes "the chrome is one batch" true by
+     * construction rather than by counting ops. */
+    b.flush();
 
     /*
      * The band is drawn last, and it needs the clip RESET before it or it is never drawn at all.
@@ -730,6 +939,13 @@ export function run(env) {
      * could not afford.
      */
     b.push([{ op: DL_CLIP, flags: DLC_RESET, a0: 0, a1: 0, a2: 0, a3: 0 }]);
+
+    /* THE BARS, AFTER THE RESET AND BEFORE THE BAND'S OWN CLIP. They sit OUTSIDE the paper box, so
+     * a bar pushed while that clip is in force is cut away entirely and a reader gets no bars and
+     * no error -- `src/bin/editor.mjs` draws them before its clip for the same reason, from the
+     * other side of the same rule. */
+    const drawnAxes = axesNow();
+    for (const op of barOps(drawnAxes)) b.push([op]);
 
     const bandClip = {
       op: DL_CLIP, a0: 0, a1: Math.max(0, store.h - band), a2: store.w, a3: band,
@@ -768,63 +984,181 @@ export function run(env) {
         bars: placed.bars.length, images: placed.images.length, culled: placed.culled,
       }
       : null;
+    /* THE BARS AS THE PAINT LEFT THEM, `src/bin/editor.mjs`'s own rule: an account read after the
+     * program exits says where the thumbs were on the last frame a reader saw, and `drawnAxes` is
+     * the object that was DRAWN with rather than a recomputation that happens to agree. */
+    account.bars = { v: { ...drawnAxes.v }, h: { ...drawnAxes.h }, w: BAR_W };
+    account.scroll = { x: view.scroll.x, y: view.scroll.y };
     return b.batches;
+  };
+
+  /**
+   * WHAT IS ON SCREEN, AS ONE PRIMITIVE.
+   *
+   * THE BLINK WAS A REPAINT THAT CHANGED NOTHING, and this is the half of the fix that says so.
+   * `scrollBy` clamped and then repainted unconditionally, so Down on a page with no room left
+   * redrew an identical picture, and `Home`/`End` on a one-page document reloaded page 1 and redrew
+   * it -- `src/skel/Desktop/Resume.pdf` is one page of 612x792, which fits the window at fit, so
+   * EVERY arrow press a reader made was this.
+   *
+   * A STRING AND NOT AN OBJECT, because the comparison is `!==`: an object differs by identity on
+   * every call and would report a change in every world, which is the sixth species of inert lever
+   * `CLAUDE.md` records (a control comparing an object-valued reading).
+   *
+   * THE SCHEME IS IN IT because `applyScheme` is the one state change that is not geometry, and the
+   * surface is in it because a resize changes the picture with none of the rest moving.
+   */
+  const viewKey = () => [
+    view.page, view.zoom, view.rotate, view.scroll.x, view.scroll.y,
+    store.w, store.h, store.scale, scheme, view.why,
+  ].join(",");
+
+  /** Repaint only if `change` moved the picture. The return is whether it did, so a caller can tell
+   *  a gesture that did something from one that could not -- which is what a refusal is said out of
+   *  rather than flashed. */
+  const refresh = (change) => {
+    const was = viewKey();
+    change();
+    if (viewKey() === was) return false;
+    repaint();
+    return true;
   };
 
   /** Clamp the scroll to what the page can actually offer at this zoom. Without it a reader who
    *  scrolls past the end is looking at blank paper with no way to know they have gone too far,
    *  which is indistinguishable from an empty page. */
-  const clampScroll = () => {
+  const scrollMax = () => {
     const paper = paperBox();
-    if (!view.box) return;
-    const fit = fitPage(view.box, paper, { zoom: view.zoom, rotate: view.rotate });
-    const maxX = Math.max(0, Math.round(fit.w - paper.w));
-    const maxY = Math.max(0, Math.round(fit.h - paper.h));
-    view.scroll.x = Math.max(0, Math.min(maxX, view.scroll.x));
-    view.scroll.y = Math.max(0, Math.min(maxY, view.scroll.y));
+    const fit = fitNow();
+    if (!fit) return { x: 0, y: 0 };
+    return {
+      x: Math.max(0, Math.round(fit.w - paper.w)),
+      y: Math.max(0, Math.round(fit.h - paper.h)),
+    };
   };
 
-  const scrollBy = (dx, dy) => {
-    const paper = paperBox();
-    view.scroll.x += Math.round(dx * paper.w);
-    view.scroll.y += Math.round(dy * paper.h);
-    clampScroll();
-    repaint();
+  const clampScroll = () => {
+    const max = scrollMax();
+    view.scroll.x = Math.max(0, Math.min(max.x, view.scroll.x));
+    view.scroll.y = Math.max(0, Math.min(max.y, view.scroll.y));
   };
 
   /** A page turn at the edge of the document is refused and says so, rather than being a key that
-   *  silently does nothing — which is the live-looking-button defect `CLAUDE.md` names. */
-  const turn = (delta) => {
+   *  silently does nothing — which is the live-looking-button defect `CLAUDE.md` names.
+   *
+   *  `land` is where the new page is scrolled to: `"top"` for a page turn, `"bottom"` for a scroll
+   *  that ran off the top of this one and continues up the previous page. A reader scrolling
+   *  backwards expects the previous page's FOOT, and landing them at its head would skip exactly
+   *  the part they were scrolling towards. */
+  const turn = (delta, land = "top") => {
     const want = view.page + delta;
     if (want < 0 || want >= doc.pageRefs.length) {
       env.std.warn(env, `${NAME}: page ${view.page + 1} is the `
         + `${delta < 0 ? "first" : "last"} page\n`);
-      return;
+      return false;
     }
-    loadPage(want);
-    repaint();
+    const moved = refresh(() => {
+      loadPage(want);
+      if (land === "bottom") {
+        view.scroll.y = scrollMax().y;
+        view.scroll.x = 0;
+      }
+    });
+    return moved;
   };
 
-  const zoomBy = (delta) => {
+  /**
+   * SCROLL BY A FRACTION OF THE VIEW, AND CROSS A PAGE EDGE RATHER THAN STOPPING AT IT.
+   *
+   * A PDF IS A DOCUMENT AND NOT A PAGE, which is the whole of this decision. A reader at the foot
+   * of page 1 pressing Down means "more", and a viewer that answers nothing there has made them
+   * learn that `n` is a separate gesture for the same intent. So a vertical scroll with no room
+   * left turns the page and lands at the far edge of the new one — and at the ends of the
+   * DOCUMENT
+   * it refuses out loud, through `turn`, because a key that silently does nothing is this project's
+   * named defect.
+   *
+   * THE HORIZONTAL AXIS DOES NOT TURN. Running off the right of a page is not a reader asking for
+   * the next one.
+   */
+  const scrollBy = (dx, dy) => {
+    const paper = paperBox();
+    const max = scrollMax();
+    const atTop = view.scroll.y <= 0;
+    const atBottom = view.scroll.y >= max.y;
+    if (dy > 0 && atBottom) return turn(1, "top");
+    if (dy < 0 && atTop) return turn(-1, "bottom");
+    return refresh(() => {
+      view.scroll.x += Math.round(dx * paper.w);
+      view.scroll.y += Math.round(dy * paper.h);
+      clampScroll();
+    });
+  };
+
+  /** Scroll to an absolute offset in surface px — what a thumb drag and a track press produce,
+   *  where `scrollBy` is what a key and a wheel produce. No page crossing: a drag is a reader
+   *  pointing at a position on THIS page's bar. */
+  const scrollTo = (x, y) => refresh(() => {
+    view.scroll.x = x;
+    view.scroll.y = y;
+    clampScroll();
+  });
+
+  /** The zoom one step from here, or `0` for fit. Separated from the move so that what the step IS
+   *  and what moving to it does to the scroll are two readable things rather than one. */
+  const zoomStep = (delta) => {
     const at = view.zoom === 0 ? -1 : ZOOM_STEPS.indexOf(view.zoom);
-    let next;
     if (at < 0) {
       // From fit, a step up goes to the first zoom above what fit resolved to, so `+` always
       // enlarges and never jumps to a smaller picture.
-      const paper = paperBox();
-      const fitted = view.box ? fitPage(view.box, paper, { rotate: view.rotate }).scale : 1;
-      next = delta > 0
+      const fitted = view.box
+        ? fitPage(view.box, paperBox(), { rotate: view.rotate }).scale
+        : 1;
+      return delta > 0
         ? ZOOM_STEPS.find((z) => z > fitted) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]
         : [...ZOOM_STEPS].reverse().find((z) => z < fitted) ?? ZOOM_STEPS[0];
-    } else {
-      const to = at + delta;
-      if (to < 0) { view.zoom = 0; clampScroll(); repaint(); return; }
-      next = ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, to)];
     }
-    view.zoom = next;
-    clampScroll();
-    repaint();
+    const to = at + delta;
+    if (to < 0) return 0;
+    return ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, to)];
   };
+
+  /**
+   * ZOOM, KEEPING ONE POINT OF THE PAGE WHERE IT IS.
+   *
+   * `at` is a point in the viewport, in surface px relative to the paper box, or null for "the
+   * middle of the view". A WHEEL PASSES THE POINTER AND A KEY PASSES NOTHING, which is the
+   * difference between the two gestures: zooming with the wheel is aiming at something, and zooming
+   * with `+` is not.
+   *
+   * WITHOUT AN ANCHOR THE PAGE JUMPS TO ITS TOP-LEFT, because `fitPage` centres a page that fits
+   * and pins a larger one at 0,0 — so a reader two thirds of the way down a page pressed `+` and
+   * found themselves at the top of it, which reads as the key having scrolled rather than zoomed.
+   *
+   * THE ARITHMETIC IS THE PAGE COORDINATE UNDER THE POINT, HELD FIXED. A view offset `s` and an
+   * origin `o` put page coordinate `p` (in page units, before the scale) at `o + p*k - s` for a
+   * scale `k`; requiring that to be equal before and after gives the new offset directly, with no
+   * second definition of where the page is drawn.
+   */
+  const zoomTo = (next, at = null) => refresh(() => {
+    const paper = paperBox();
+    const before = fitNow();
+    const aim = at || { x: paper.w / 2, y: paper.h / 2 };
+    /* The page coordinate under the aim, in PAGE units: undo the origin, the scroll and the scale.
+     * `fitPage`'s `x`/`y` are the centring offset and `scale` the factor, and both are read off the
+     * same record the paint used. */
+    const pageX = before ? (aim.x + view.scroll.x - before.x) / before.scale : 0;
+    const pageY = before ? (aim.y + view.scroll.y - before.y) / before.scale : 0;
+    view.zoom = next;
+    const after = fitNow();
+    if (before && after) {
+      view.scroll.x = Math.round(after.x + pageX * after.scale - aim.x);
+      view.scroll.y = Math.round(after.y + pageY * after.scale - aim.y);
+    }
+    clampScroll();
+  });
+
+  const zoomBy = (delta, at = null) => zoomTo(zoomStep(delta), at);
 
   if (doc.pageRefs.length === 0) {
     view.why = doc.encrypted
@@ -844,7 +1178,6 @@ export function run(env) {
   /* The colour scheme this process draws in. `src/bin/editor.mjs` carries the argument for the
    * path being resolved once and the value re-read. */
   const schemePath = env.std.schemePathFor(env.std.sessionDir(env).dir);
-  let scheme = SCHEME_DEFAULT;
   const applyScheme = () => {
     const got = env.std.readScheme(env, schemePath);
     if (got.scheme === scheme) return false;
@@ -882,7 +1215,7 @@ export function run(env) {
     }
     const client = env.std.lastClientEvent(evs);
     for (const ev of evs) {
-      if (ev.type === WEV_RESIZE || ev.type === WEV_FOCUS || ev.type === WEV_POINTER) continue;
+      if (ev.type === WEV_RESIZE || ev.type === WEV_FOCUS) continue;
       if (ev.type === WEV_DRAG_ENTER || ev.type === WEV_DRAG_LEAVE) continue;
       if (ev.type === WEV_DROP) {
         /* A PDF has no `DOBJ_*` format in this ABI, so a drop can only ever offer text or an
@@ -907,14 +1240,103 @@ export function run(env) {
         store.h = got.h;
         store.scale = got.dpr;
         account.surface = { w: got.w, h: got.h, dpr: got.dpr };
+        /* A RESIZE REPAINTS WHETHER OR NOT `viewKey` MOVED, and it is the one gesture that must.
+         * The key carries the store's own extent, so a real resize always moves it -- but the
+         * surface was REPLACED here either way, and a new canvas starts blank. A guard that skipped
+         * this would leave a window that was resized by one device pixel showing nothing at all. */
         clampScroll();
         repaint();
+        continue;
+      }
+      if (ev.type === WEV_POINTER) {
+        account.pointers += 1;
+        /* A LEAVE CARRIES NO POSITION (`a`/`b` are 0 on one, constraint 304), so it must not be
+         * hit-tested. It does NOT end a drag either: the host holds a pointer capture, so a drag
+         * that leaves the canvas goes on arriving and the UP is what ends it. */
+        if (ev.mods & WPTR_LEAVE) continue;
+        const at = env.std.cssPointAt(ev, store.scale);
+        if (ev.mods & WPTR_UP) {
+          barDrag = null;
+          pan = null;
+          continue;
+        }
+        if (ev.mods & WPTR_MOVE) {
+          if (barDrag) {
+            /* THE CONVERSION IS A DELTA FROM THE PRESS (`offsetFor`), so a grab that moves nothing
+             * moves the view by exactly nothing rather than by a rounding error. */
+            const a = axesNow()[barDrag.axis];
+            const pos = barDrag.axis === "v" ? at.y : at.x;
+            const want = barDrag.offset0 + offsetFor(a, pos - barDrag.pos0) * store.scale;
+            if (barDrag.axis === "v") scrollTo(view.scroll.x, Math.round(want));
+            else scrollTo(Math.round(want), view.scroll.y);
+            continue;
+          }
+          if (pan) {
+            /* A PAN MOVES THE PAGE WITH THE HAND, so the scroll moves AGAINST the pointer: the
+             * reader is dragging the sheet and not the viewport. Surface px, because the scroll is
+             * in surface px and a CSS-px delta would pan at half speed on a 2x display. */
+            const dx = Math.round((pan.x - at.x) * store.scale);
+            const dy = Math.round((pan.y - at.y) * store.scale);
+            if (scrollTo(pan.x0 + dx, pan.y0 + dy)) account.pans += 1;
+            continue;
+          }
+          continue;
+        }
+        if (!(ev.mods & WPTR_DOWN)) continue;
+        /* THE PRIMARY BUTTON AND NOTHING ELSE. A right press travels as an ordinary down record
+         * (`src/wm/winhost.mjs` `#wirePointer`), and `src/bin/editor.mjs` carries the measurement
+         * of what happens to a program that does not test for it. */
+        if (!(pointerAt(ev).buttons & BTN_PRIMARY)) continue;
+        const axes = axesNow();
+        const hit = barAt(at, viewCss(), axes);
+        if (hit) {
+          if (hit.part === "thumb") {
+            barDrag = {
+              axis: hit.axis,
+              pos0: hit.axis === "v" ? at.y : at.x,
+              offset0: hit.axis === "v" ? view.scroll.y : view.scroll.x,
+            };
+            account.barGrabs += 1;
+            continue;
+          }
+          /* A PRESS ON THE TRACK PAGES TOWARDS IT, through `scrollBy` and so through one clamp and
+           * one idea of how far a page is -- `src/bin/editor.mjs` answers a track press the same
+           * way, which is why `src/views/scrollbar.mjs` deliberately holds no `offsetAtTrack`.
+           * A FULL VIEW AND NOT `SCROLL_STEP`: a track press is a reader asking to go somewhere,
+           * and `scrollBy`'s page crossing is what makes the bottom of the track the next page. */
+          account.trackPages += 1;
+          const after = hit.pos >= axes[hit.axis].at ? 1 : -1;
+          if (hit.axis === "v") scrollBy(0, after);
+          else scrollBy(after, 0);
+          continue;
+        }
+        /* A PRESS ON THE PAGE GRABS IT. There is no selection and no caret here -- the glyphs are
+         * drawn from outlines and this program holds no map from a pixel back to a character -- so
+         * a press on the page has nothing else to mean. */
+        pan = { x: at.x, y: at.y, x0: view.scroll.x, y0: view.scroll.y };
         continue;
       }
       if (ev.type === WEV_WHEEL) {
         const w = wheelAt(ev);
         // A wheel carries surface px for a surfaced window (constraint 248). Only the direction is
         // read: the step is this program's, so one notch is one gesture at any dpr.
+        if (ev.mods & WMOD_CTRL) {
+          /* CTRL AND A WHEEL IS ZOOM, EVERYWHERE, and it is aimed: the point under the pointer is
+           * the one the reader is enlarging, so it is passed as the anchor. `wheelAt`'s point is
+           * surface px relative to the WINDOW, and the anchor `zoomTo` wants is relative to the
+           * paper box, which is the one subtraction between them. */
+          const paper = paperBox();
+          const aim = { x: w.x - paper.x, y: w.y - paper.y };
+          if (w.dy) zoomBy(w.dy > 0 ? -1 : 1, aim);
+          continue;
+        }
+        /* SHIFT AND A WHEEL IS THE OTHER AXIS, which is the convention every toolkit has, and it
+         * is what gives a trackpad with one axis a way to reach a page wider than the view. */
+        if (ev.mods & WMOD_SHIFT) {
+          if (w.dy) scrollBy(w.dy > 0 ? WHEEL_STEP : -WHEEL_STEP, 0);
+          else if (w.dx) scrollBy(w.dx > 0 ? WHEEL_STEP : -WHEEL_STEP, 0);
+          continue;
+        }
         if (w.dy) scrollBy(0, w.dy > 0 ? WHEEL_STEP : -WHEEL_STEP);
         else if (w.dx) scrollBy(w.dx > 0 ? WHEEL_STEP : -WHEEL_STEP, 0);
         continue;
@@ -922,30 +1344,39 @@ export function run(env) {
       if (ev.type === WEV_KEY) {
         account.keys += 1;
         const sym = keysymOf(ev);
-        if (sym === WKEY_PAGE_DOWN) { turn(1); continue; }
-        if (sym === WKEY_PAGE_UP) { turn(-1); continue; }
-        if (sym === WKEY_HOME) { loadPage(0); repaint(); continue; }
-        if (sym === WKEY_END) { loadPage(doc.pageRefs.length - 1); repaint(); continue; }
-        if (sym === WKEY_DOWN) { scrollBy(0, SCROLL_STEP); continue; }
-        if (sym === WKEY_UP) { scrollBy(0, -SCROLL_STEP); continue; }
-        if (sym === WKEY_RIGHT) { scrollBy(SCROLL_STEP, 0); continue; }
-        if (sym === WKEY_LEFT) { scrollBy(-SCROLL_STEP, 0); continue; }
+        /* EVERY KEY BELOW ANSWERS WHETHER IT MOVED THE PICTURE, and `quiet` is what counts the ones
+         * that did not. A key that moved nothing used to repaint anyway, which is the blink; a key
+         * that moved nothing and repaints nothing is silent, and `quietKeys` is how a probe can
+         * tell that silence from a key that was never delivered. */
+        const quiet = (moved) => { if (!moved) account.quietKeys += 1; };
+        if (sym === WKEY_PAGE_DOWN) { quiet(turn(1)); continue; }
+        if (sym === WKEY_PAGE_UP) { quiet(turn(-1)); continue; }
+        if (sym === WKEY_HOME) { quiet(refresh(() => loadPage(0))); continue; }
+        if (sym === WKEY_END) {
+          quiet(refresh(() => loadPage(doc.pageRefs.length - 1)));
+          continue;
+        }
+        if (sym === WKEY_DOWN) { quiet(scrollBy(0, SCROLL_STEP)); continue; }
+        if (sym === WKEY_UP) { quiet(scrollBy(0, -SCROLL_STEP)); continue; }
+        if (sym === WKEY_RIGHT) { quiet(scrollBy(SCROLL_STEP, 0)); continue; }
+        if (sym === WKEY_LEFT) { quiet(scrollBy(-SCROLL_STEP, 0)); continue; }
         const keyBytes = keyBytesOf(ev);
         if (keyBytes.length !== 1) continue;
         const ch = String.fromCharCode(keyBytes[0]);
         if (ch === "q") { account.why = "q"; break; }
-        if (ch === "n" || ch === " ") { turn(1); continue; }
-        if (ch === "p" || ch === "b") { turn(-1); continue; }
-        if (ch === "+" || ch === "=") { zoomBy(1); continue; }
-        if (ch === "-" || ch === "_") { zoomBy(-1); continue; }
-        if (ch === "0") { view.zoom = 0; view.scroll = { x: 0, y: 0 }; repaint(); continue; }
+        if (ch === "n" || ch === " ") { quiet(turn(1)); continue; }
+        if (ch === "p" || ch === "b") { quiet(turn(-1)); continue; }
+        if (ch === "+" || ch === "=") { account.zooms += 1; quiet(zoomBy(1)); continue; }
+        if (ch === "-" || ch === "_") { account.zooms += 1; quiet(zoomBy(-1)); continue; }
+        if (ch === "0") { account.zooms += 1; quiet(zoomTo(0)); continue; }
         if (ch === "r") {
           /* The rotation a reader chooses, on top of the page's own. The glyphs are never rotated
            * — the display list has no transform and no path op — so a rotated page's words read
            * across the rotation, and this key is what lets a reader put them back upright. */
-          view.rotate = (view.rotate + 90) % 360;
-          clampScroll();
-          repaint();
+          quiet(refresh(() => {
+            view.rotate = (view.rotate + 90) % 360;
+            clampScroll();
+          }));
           continue;
         }
         if (ch === "t") {
