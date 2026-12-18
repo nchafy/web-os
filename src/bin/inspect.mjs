@@ -317,6 +317,9 @@ export function run(env) {
   const sc = tabs[0];
   sc.counter = SYSCOUNT.makeCounter({ selfPid: env.pid, naiveLatency: false, pairByNr: false });
   sc.fmt = { zeroUntimed: false };
+  /** Which column head the pointer is resting on, or -1. The gloss box is drawn from this
+   *  and nothing else, so clearing it is how the box goes away. */
+  sc.glossCol = -1;
   sc.table = [];
   sc.procRows = [];
   sc.traceHead = Object.create(null);
@@ -616,6 +619,7 @@ export function run(env) {
         fmt: sc.fmt,
         gridW: tab.tableW, mib: sc.mib, noCensus: false,
         procRows: sc.procRows, selfPid: env.pid, sortAt: sc.sortAt, table: sc.table,
+        glossCol: sc.glossCol,
       };
     }
     if (tab === dbg) {
@@ -919,7 +923,12 @@ export function run(env) {
         account.scrollCss = next;
         paint();
       } else if (ev.type === WEV_POINTER) {
-        if (ev.mods & WPTR_LEAVE) continue;
+        if (ev.mods & WPTR_LEAVE) {
+          // The gloss goes with the pointer, and this record has no position to re-test.
+          const gone = active();
+          if (gone.glossCol >= 0) { gone.glossCol = -1; paint(); }
+          continue;
+        }
         /* A press or a drag SAMPLE, and the second test is what makes a drag reachable at all.
            `WPTR_DOWN` is set on the DOWN record only; a move with a button still held carries
            `event.buttons` in `ev.c` and no down bit (`pointerAt` in src/abi.mjs). Testing the bit
@@ -935,9 +944,23 @@ export function run(env) {
              clears a hold that is already clear, and `applySeamVerb` answers `changed: false`
              there, so an idle pointer costs no repaint. */
           const idle = active();
-          if (typeof idle.spec.view.releaseVerb !== "function") continue;
+          /* The header gloss, on the same record and before the release: a buttonless move is the
+             only thing that says a pointer is RESTING on a head, and a view that has no
+             `releaseVerb` would otherwise `continue` past it. Repainted only when the answer
+             CHANGED -- a still pointer delivers a sample per animation frame. */
+          let lit = false;
+          if (typeof idle.spec.view.glossColAt === "function") {
+            const g = std.cssPointAt(ev, S);
+            const was = idle.glossCol;
+            idle.glossCol = idle.spec.view.glossColAt(g.x, g.y, idle.table, idle.tableW, idle.fmt);
+            lit = idle.glossCol !== was;
+          }
+          if (typeof idle.spec.view.releaseVerb !== "function") {
+            if (lit) paint();
+            continue;
+          }
           const up = idle.spec.view.releaseVerb(idle);
-          if (up && applyAndSettle(idle, up)) paint();
+          if ((up && applyAndSettle(idle, up)) || lit) paint();
           continue;
         }
         const at = std.cssPointAt(ev, S);
