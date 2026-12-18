@@ -486,9 +486,9 @@ ok("no visplane span was written over another -- R_CheckPlane split where it had
 /* A visplane may not paint a pixel something else already painted, and this is the reading
  * `unwrittenPixels` cannot be. The plane pass runs after every wall, so a seg that marks a span
  * it does not then clip away has the farthest sector's ceiling drawn over the nearest walls --
- * and the frame stays FULL, so the holes clause above is 0 in that world too. 35,992 of 55,096
- * plane pixels over eight headings at E1M1's start, with every other clause in this file green
- * (467). `--control stale-ceiling-clip` is that world. */
+ * and the frame stays FULL, so the holes clause above is 0 in that world too. 8,375 of 46,172
+ * plane pixels of this frame, with every other clause in this file green (467).
+ * `--control stale-ceiling-clip` is that world and prints both numbers. */
 ok("no visplane painted over a pixel a wall had already drawn",
   BASE.planeOverwrites === 0, { overwrites: BASE.planeOverwrites, of: BASE.planePixels });
 /* An unpegged upper texture hangs by its FOOT. `R_StoreWallRange` puts `rw_toptexturemid` at
@@ -706,9 +706,14 @@ const BREAKS = {
     /* ONE edit that is really the shipped world: the column is drawn inline AND left unrecorded,
      * so the deferred pass finds nothing to draw. Adding the inline draw alone would paint the
      * grate TWICE and move `wallPixels` while `maskedPixels` held -- a control that reaches its
-     * subject and still reports the wrong thing. */
+     * subject and still reports the wrong thing.
+     *
+     * The opening starts at `bTopY + 1` and this read `bTopY` until 467 made `bTopY` the upper's
+     * LAST row rather than the opening's first. The control still passed, because its declared
+     * holds survived a row -- so a control and its subject had drifted by one row with nothing
+     * reporting it. */
     find: "            ds.mu[k] = Math.floor(u);",
-    with: "            drawColumn(x, Math.max(yTop, bTopY), Math.min(yBot, bBotY - 1), ds.mTex,"
+    with: "            drawColumn(x, Math.max(yTop, bTopY + 1), Math.min(yBot, bBotY - 1), ds.mTex,"
       + "\n              Math.floor(u), side.yOff, 1 / scale, row);"
       + "\n            ds.mu[k] = NO_MASKED;",
     /* `maskedSegs`, `maskedEarly` and `maskedLate` all HOLD, which is the informative half: the

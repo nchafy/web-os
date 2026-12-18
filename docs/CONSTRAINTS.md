@@ -7749,13 +7749,17 @@ and
     drawn, filled and counted either way, so `wallPixels`, `planePixels` and `unwrittenPixels` all
     hold; the one reading that moves besides the anchor's own is `distinctIndices`, and only because
     the wrong rows of the art happen to carry different palette entries.
-    **The reading is taken off the DRAWN column.** `upperFootOffBottom` asks what texel the column
-    `drawColumn` walked reaches at the row the back ceiling sits on, using that column's own
-    `vStart` and `vStep`, and the answer must be the texture's height -- one past its last row,
-    which is what "the bottom edge rests here" means. The broken world answers 0, by a whole
-    texture height. `upperFootRows` is beside it because a zero would otherwise read as "no
-    unpegged upper was drawn", and its floor is a tenth of the frame's columns rather than a round
-    number.
+    **The reading is a ONE-TERM check on the anchor and reads no pixel, and saying so is the
+    point.** `upperFootOffBottom` is written through the drawn column's own `vStart` and `vStep` --
+    what texel does this column reach at the row the back ceiling sits on, which must be the
+    texture's height, one past its last row -- but substituting those terms, every other one
+    cancels and the expression reduces to `pegTop - backSec.ceil`. It therefore moves for a wrong
+    anchor, which is the defect, and cannot move for a wrong `vStep`, a wrong `backRow` or a sign
+    error on `side.yOff`. The only thing coupling it to the picture is
+    `--control upper-anchored-at-the-back-ceiling`; a reading of the painted texel is owed and is
+    recorded as owed rather than claimed. `upperFootRows` is beside it because a zero would
+    otherwise read as "no unpegged upper was drawn", and its floor is a tenth of the frame's
+    columns rather than a round number.
     **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
     ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 96 of 320 columns of E1M1's first
     frame draw an unpegged upper, 0 of them anchored wrongly after and 96 of 96 before.
@@ -7786,8 +7790,8 @@ and
     contrast. A symmetric change is invisible to a mean, however large it is per pixel.
     **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
     ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 420 columns darker and 1,312 brighter
-    of E1M1's first frame, against 0 and 0 before, with the frame's palette entries moving 117 to
-    114.
+    of E1M1's first frame. `--control no-fake-contrast` takes both to 0 and the frame's palette
+    entries from 114 to 116.
 466. **The status bar covering the bottom 32 rows of a 200-row frame is a stated cost; the horizon
     staying at row 100 was not part of it, and left the view biased a sixth of its height upward.**
     `R_ExecuteSetViewSize` sets `centery = viewheight / 2`, and the viewheight a reader of this port
@@ -7844,10 +7848,16 @@ and
     which is the honest statement of what the test buys and is why its control reads the plane
     COUNT.
     **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
-    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 35,992 of 55,096 plane pixels landing
-    on painted ones over eight headings at E1M1's start, 81,823 at E1M2's and 9,274 at E1M3's,
-    against 0 after, with the 288-frame sweep over all 36 maps reporting 0 holes and 0 overwrites.
-    Four controls in that file, each declaring the subset it moves: `stale-ceiling-clip` (11,341
-    overwrites, holes HOLD at 0), `floor-span-on-the-wall-row` (1,131), `round-both-ends` (3 holes,
-    overwrites hold) and `mark-without-revealing` (130 visplanes to 136, and not one pixel of the
-    frame).
+    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: `planeOverwrites` 0 and
+    `tileOverwrites` 0, with the 288-frame sweep over all 36 maps reporting 0 holes and 0
+    overwrites. Four controls in that file, each declaring the subset it moves and each quoted as
+    that command prints it: `stale-ceiling-clip` takes `planeOverwrites` to 8,375 of 46,172 plane
+    pixels on E1M1's first frame while `unwrittenPixels` and both E2M2 readings HOLD;
+    `floor-span-on-the-wall-row` takes it to 1,131 and `tileOverwrites` to 6,760;
+    `round-both-ends` takes `tileHoles` to 3 with every overwrite reading holding; and
+    `mark-without-revealing` moves 128 visplanes to 129 and not one pixel of the frame.
+    **The figures move with the rest of the renderer and are quoted from the shipped controls for
+    that reason.** An earlier draft of this entry carried 35,992 of 55,096 plane pixels over eight
+    headings, and 81,823 on E1M2 -- true of the tree at the time, taken with a scratch harness, and
+    reproducible by no command in this repository once 466 moved the horizon. A normative figure
+    whose own cited harness contradicts it is the error this file records fixing once already.

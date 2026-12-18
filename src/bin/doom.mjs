@@ -852,9 +852,9 @@ export function renderFrame(r, view) {
      * it drew -- so the plane pass, which runs after every wall, can only reach bare frame.
      *
      * Counted because this one is silent the way a clobber is, and WORSE: the frame stays full, so
-     * `unwrittenPixels` reads 0 in both worlds. A stale clip left 35,992 of 55,096 plane pixels
-     * landing on painted ones over eight headings at E1M1's start -- the farthest sector's ceiling
-     * over the nearest walls -- with every existing reading here green (467). */
+     * `unwrittenPixels` reads 0 in both worlds. `--control stale-ceiling-clip` leaves 8,375 of
+     * 46,172 plane pixels of E1M1's first frame landing on painted ones -- the farthest sector's
+     * ceiling over the nearest walls -- with every existing reading in the probe green (467). */
     planeOverwrites: 0,
     /* The columns an UNPEGGED upper texture was drawn in, and how many of them anchor it at the
      * wrong end of itself. Zero by construction: the texture's bottom rests on the back ceiling,
@@ -1306,13 +1306,18 @@ export function renderFrame(r, view) {
               ? frontSec.ceil : backSec.ceil + (upTex ? upTex.h : 0);
             const vStart = (y0 - (CENTER_Y - (pegTop - view.z) * scale)) * vStep + side.yOff;
             drawColumn(x, y0, y1, upTex, Math.floor(u), vStart, vStep, row);
-            /* Where an unpegged upper's own foot lands, read off the column that was DRAWN.
+            /* Where an unpegged upper's own foot lands.
              *
-             * `vStart` and `vStep` are what `drawColumn` walked, so this asks the picture's own
-             * question: at the row the back ceiling sits on, which texel does this column reach?
-             * The texture's bottom edge rests there, so the answer is the texture's height -- one
-             * past its last row -- and `+ side.yOff` is a shift of the whole run and is removed
-             * before the comparison. The broken world answers 0, by a whole texture height.
+             * **This is a ONE-TERM check on the anchor and not a reading of the picture**, which
+             * is worth stating because the arithmetic looks like more than it is: substituting
+             * `vStart` and `backRow`, every other term cancels and `vAtBack` reduces to
+             * `pegTop - backSec.ceil` for any scale, any `y0`, any `view.z` and any `side.yOff`.
+             * So it moves for a wrong anchor and CANNOT move for a wrong `vStep`, a wrong
+             * `backRow` or a sign error on `side.yOff`. It is written through the column's own
+             * terms rather than as `pegTop - backSec.ceil === upTex.h` so that a later change to
+             * how the column is walked has to pass back through here -- but the only thing
+             * coupling it to the drawn picture is `--control upper-anchored-at-the-back-ceiling`,
+             * and a reading of the painted texel is what it is still owed.
              *
              * Counted and not asserted, for `planeSpanClobbers`' reason: a texture anchored at the
              * wrong end still draws, still fills its band, and still counts its pixels. */
