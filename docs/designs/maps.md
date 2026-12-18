@@ -99,11 +99,14 @@ only then is the filesystem built, so `/usr` costs its whole size in memory
 (`src/kernel/providerfs.mjs:1`-`:4`, constraint 78 at `docs/CONSTRAINTS.md:528`). That constraint
 names the three things a lazy volume would want — "the lazy ranged read `providers.mjs` already
 implements, a cache, and a description kind that can block on it" — as not built.
-5. **A synthetic filesystem cannot wait.** `SynthFS` is synchronous throughout: `openDecision`
-snapshots the bytes at open (`src/kernel/synth.mjs:241`) and `F_SYNTH` has "no handle, so `read`
-returns a count and `settle()` is never entered" (`src/kernel/files.mjs:127`). `synth.mjs`,
-`procfs.mjs` and `devfs.mjs` contain no `await` between them. (`providerfs.mjs` has thirteen, and
-is also a generated filesystem — but they are all on the boot-time mount path, not on a read.)
+5. **A synthetic filesystem's READ cannot wait — but one of its rows now can.** `openDecision`
+snapshots the bytes at open (`src/kernel/synth.mjs:241`) and `F_SYNTH`'s read is synchronous: "no
+handle, so `read` returns a count and `settle()` is never entered" (`src/kernel/files.mjs:127`).
+`synth.mjs`, `procfs.mjs` and `devfs.mjs` contain no `await` between them. **Edit mode changed the
+rest of that claim**: `F_SYNTH`'s `close` returns `d.mut.flush(d.rel)` — a promise —
+(`src/kernel/files.mjs:206`-`:208`, from `bcd881c`), and `FdTable.close` passes it to `settle`,
+which parks the caller exactly as `F_OPFS` already relies on. So the machinery for a parking
+synthetic row exists in the tree now, on `close`. §4.3 is where that lands.
 
 **And one thing that is already permitted, which the whole renderer rests on.** Constraint 318: a
 process can decode an image, and only in an awaited turn. `createImageBitmap` is not among the
@@ -318,6 +321,16 @@ ops method MAY return a promise, the call then becoming PENDING with `later()` a
    paid by every generated mount's open path, and asserted as off for the three that have it today
    — or `tilefs` carries its own adapter and duplicates what `SynthFS` does. **That choice is not
    made here**, and it is the first thing M39 owes.
+
+**Edit mode supplies the precedent, and reopens one question.** `F_SYNTH`'s `close` already
+returns a promise that `settle` parks on (`src/kernel/files.mjs:206`-`:208`), so "a synth row
+returns a promise and the caller parks" is no longer a mechanism this design has to argue for — it
+is a shape the tree ships, and `close` was chosen there because "a save is one request rather than
+one per buffer". The question it reopens is **where the tile's park belongs**: this design puts it
+at `open`, but `settle` on a first `read` would answer `stat` from cache, keep the open cheap, and
+reuse the row edit mode just proved. That is a real alternative and it is NOT settled here;
+whoever builds M39 owes a choice between them, with the atomicity argument below as the case for
+`open`.
 
 What survives intact: the fetch happens at `open` rather than `read`, which is where the snapshot
 already happens, and which is what makes a tile atomic — a process reading a tile in two `read()`
@@ -729,3 +742,28 @@ before it was acted on. Eight findings changed the design rather than its wordin
 Two findings were style and are not recorded. One claim the reviewer could not check — §3's network
 measurements — is re-measurable from the commands §3 names, and §9.4 makes it a committed probe for
 that reason.
+
+---
+
+## 14. What the rebase onto `742abaa` changed
+
+This document was written against `371445f` and rebased onto `742abaa`, which landed **edit mode**
+in eight commits. Re-taken per P17 rather than assumed, because every address here is load-bearing.
+
+- **Ten cited lines moved.** `src/kernel/providers.mjs` grew 110 lines and `scripts/serve.py` 262,
+  so the addresses for `urlFor`'s substitution, `sliceWhole`'s empty-body refusal, the module-load
+  ceiling loop, `REMOTE_PROVIDERS`, `PROCESS_REALM_CSP`, `later`, `SynthFS.stat` and procedure 6's
+  `DATA_MODE` step are all re-pointed. No cited claim changed meaning.
+- **One premise was weakened, in this design's favour.** §2 said a synthetic filesystem cannot
+  wait. Its read still cannot; its `close` now can, and parks through `settle`.
+- **One argument gained a precedent.** `editUrlFor` composes by prefixing what `urlFor` returns and
+  deliberately adds no second path parser — which is the shape §4.1 proposes for a tile path.
+- **Nothing contradicted the design.** Edit mode writes only to `local` and only to rows already in
+  `publish.py`'s allowlist, so it adds no outbound origin and takes nothing away from §4.2.
+
+What it does add to §10's work: a tile mount is a **writable-adjacent** question it was not before.
+`writesThrough(d)` (`src/kernel/files.mjs:141`) exists because testing `d.mut.flush` detected
+nothing — every provider-tree descriptor went PENDING through `settle` on a site with no edit mode,
+and a `grep` over `/usr` started paying round-trips. A tile mount MUST declare itself non-writable
+and MUST NOT acquire a `mut`, or every `close` of a tile fd becomes a flush attempt against an
+origin that has no handler.
