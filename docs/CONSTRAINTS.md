@@ -7962,3 +7962,61 @@ and
     `--control no-host-dir` leaves the desktop up, the mount absent and the disk untouched. The
     published bundle answers 404 to `/host/`, `/host/tree` and a `PUT`, asserted standing by
     `noHostMountIsPublished` in `bench/m30-endpoint/probe.py`.
+471. **A windowed program's deadline bounds IDLE TIME, and `src/bin/editor.mjs` measured it from the
+    program's start.** Constraint 239 decided this for `term` and the editor broke it again, in the
+    worst window in this shell to break it in: the reader's report was "Editor closes unexpectedly
+    after a while", and the while was `CEILING_MS`, 120,000 ms of **wall clock since `t0`**, reset by
+    nothing. A document open for two minutes closed itself while it was being typed into, taking
+    whatever had not been saved with it.
+    **It is silent by construction, which is why the report said "unexpectedly".** The loop names
+    every exit in `account.why` and `env.std.say` writes it to **stdout**, and a windowed program
+    spawned from the shell has no terminal a reader is looking at. Nothing is refused, nothing
+    throws, and the frame is gone — the shape CLAUDE.md's "a live-looking button that silently does
+    nothing is the defect" warns about, arriving as a control that silently *stops existing*.
+    **The fix is `term`'s, taken verbatim rather than designed again**: the deadline is measured from
+    `lastWake`, every poll with `nready > 0` resets it, the default is thirty minutes of silence, and
+    `--ceiling` overrides it with constraint 173's refusal rather than `Number(x) || default`.
+    `lastWake` is set AFTER the window, the surface and `/dev/advance`, which is 239's second
+    paragraph: setup is the editor starting and not the editor idling. `t0` stays and is a different
+    reading — the whole lifetime, consumed only by `account.ms`.
+    **Both edges are checked, because one of them is not a check.** "It survives being used" also
+    describes a deadline that was deleted, so `bench/editor-ceiling/probe.mjs` asserts the idle arm
+    too: nothing touches it and it closes naming its own deadline, with `wakes: 0` proving the
+    silence. The busy arm drives 20 keys past a 200 ms deadline and asserts the program lived
+    several deadlines. `--control from-the-start` is the world that shipped and
+    `--control never-wakes` the same defect reached by not resetting the clock it counted; both close
+    the editor at poll 5 with 5 of 20 keys delivered, and each is scored on the clauses it declared.
+    **And the symptom is observed in a real browser, because a double cannot have one.** The defect's
+    whole reading is a window disappearing, so `bench/editor-ceiling/drive.py` opens the editor at a
+    real prompt with `--ceiling 4000` — the program's own flag, so the rig changes an operand and not
+    a code path — types ten keys across 12.1 s, **3.0 deadlines**, and finds the window still there;
+    then holds 7.0 s of silence and finds it gone. `--control from-the-start` serves the shipped
+    expression from memory and the same ten keys leave `open=False`: the reported defect, reproduced.
+    The quiet phase dispatches NOTHING, pointer included — a hover reaches a window's ring whether or
+    not `noteInput` counts it as a reader (457), so a rig that nudged the mouse while waiting would
+    reset the clock it is waiting on, which is 456's mistake one program along.
+    **The arithmetic is deliberately not the subject.** `now - X > ceiling` is correct for either
+    reading of `X`, so a clause over an extracted pure predicate would assert its own copy of the
+    bug's absence and pass over the program that shipped. The probe drives the real loop against the
+    real clock for that reason.
+    **Five more programs have it and are NOT fixed here, named so none is mistaken for sound.**
+    The metric is
+
+        grep -cE 'now\(\) - t0 > (ceiling|CEILING_MS)' src/bin/*.mjs
+
+    and **the alternation is the whole point**: `paint`, `img` and `pdfview` compare against the
+    uppercase constant directly, so the obvious `grep -c 'now() - t0 > ceiling'` returns five files
+    and **misses three of the five this paragraph names**, while three of the five it does return are
+    the fixtures excused below. An auditor using the shorter pattern gets a clean bill on exactly the
+    unfixed ones. The fixed shape is `grep -l lastWake src/bin/*.mjs`, which is nine programs:
+    `control`, `debugfs`, `editor`, `inspect`, `strace`, `syscount`, `term`, `top` and `wchan` — so
+    the idle-measuring form is the MAJORITY here and the `t0` ones are the stragglers, which is the
+    reverse of how a first reading of this entry sounds. Still on `t0`:
+    `src/bin/desktop.mjs` (3,600,000 ms — **the whole shell**, and
+    `src/doc/desktop.txt` already describes it as "how long the process may sit idle", so the code
+    contradicts its own documentation), `src/bin/files.mjs` (300,000 ms), `src/bin/paint.mjs`
+    (120,000 ms), `src/bin/pdfview.mjs` and `src/bin/img.mjs`. `files` at five minutes is the one a
+    reader meets next and `paint` loses unsaved bytes the way the editor did.
+    `src/bin/winopen.mjs`, `src/bin/fbtest.mjs` and `src/bin/screensaver.mjs` are deliberately on
+    `t0`: the first two are fixtures with a frame budget rather than a reader, and the saver's is
+    opt-in (`ceiling > 0 &&`).
