@@ -269,16 +269,19 @@ written. **Three committed clauses do move, and all three are in §10's work:**
   - `bench/m3-provider/probe.mjs:239`, `check("three providers are committed", …, ["ghraw",
     "jsdelivr", "local"])` — an enumeration that two new rows turn red.
   - `bench/m3-provider/probe.mjs:256`, `REMOTE_PROVIDERS` sorted equals `["ghraw", "jsdelivr"]`.
-    Both SHOULD become derived rather than enumerated: partition by strategy and assert that every
-    `bytes` remote row refuses a 200, which is the property these clauses were protecting. That is
-    a change to a committed assertion, and §11 keeps it an open question, because an enumeration is
-    what makes a new outbound origin a visible diff.
+    **Settled 2026-12-18: both stay enumerated and are extended to name the new rows.** Deriving
+    them by strategy was rejected, and the thing it would have cost is the reason: an enumeration
+    is what makes a new outbound origin a diff a person has to approve, and this is the one file
+    in the tree that reaches the network. A derived clause protects the property and lets the next
+    origin in unreviewed. The property SHOULD be asserted too — every remote `bytes` row refuses a
+    200 — but as a clause beside the list, never instead of it.
   - `www/m3.html:259`-`:261` probes **every** `REMOTE_PROVIDERS` id at the hard-coded path
     `npm/jquery@3.7.1/package.json`. If a tile row joins that list the page requests
     `https://tiles.openfreemap.org/npm/jquery@3.7.1/package.json`; if it does not,
     `src/kernel/providers.mjs:112` leaves two public-internet rows whose probe is not
-    excused when the network is unreachable. Neither branch is free, and the design owes a choice:
-    a third category, `tile`, probed at a committed tile coordinate.
+    excused when the network is unreachable. Neither branch is free. **Settled 2026-12-18: a third
+    category, `tile`, probed at a committed tile coordinate** — which follows from keeping the
+    enumeration, since a category that has to be named per row is the same reviewable diff.
 
 **One mechanical consequence.** `src/kernel/providers.mjs:787` throws at module load if any row's
 `maxObject <= READ_CEILING` (8 MiB), because "`READ_CEILING` is the bytes a mount keeps from one
@@ -320,17 +323,33 @@ ops method MAY return a promise, the call then becoming PENDING with `later()` a
    two functions in a new file. Either `SynthFS` gains a declared per-mount async open — a cost
    paid by every generated mount's open path, and asserted as off for the three that have it today
    — or `tilefs` carries its own adapter and duplicates what `SynthFS` does. **That choice is not
-   made here**, and it is the first thing M39 owes.
+   made here** — **settled 2026-12-18: `SynthFS` gains the declared source**, and the precedent is
+   in that same constructor. `mut` was added there for edit mode (397) with the discipline this
+   needs: default `null`, so `/proc` and `/dev` pass nothing and are unchanged *by construction*
+   rather than by a test somebody has to keep passing. The rejected arm duplicates `#need`,
+   `#info`, `node()`, the mode checks and the refusal machinery, which is a second definition of
+   the decision record — and `src/kernel/files.mjs:113` already names this `openDecision` as the
+   one definition of the snapshot rule.
+
+   **The blast radius is one branch and eight justified non-reaches.** `openDecision` has nine
+   call sites across seven files, and the declared source makes none of them async: only a tile
+   mount's `bytes` is a promise, and only the `open` handler parks on one. Each other site is
+   unreachable for its own stated reason — `src/kernel/exec.mjs:215` asks `wantX` and a tile
+   carries no execute bit, `src/kernel/calls.mjs:791` asks `wantW` and a tile mount answers
+   `EROFS`, `src/kernel/calls.mjs:1785`-`:1788` open directories and a tile directory node is
+   synchronous because only the leaf fetches, and `seed.mjs`, `hostfiles.mjs` and `tmpfs.mjs`
+   never resolve under `/net`. **M39 owes a check that each of those is still true**, because
+   every one of them is a path a later edit could make reach a tile.
 
 **Edit mode supplies the precedent, and reopens one question.** `F_SYNTH`'s `close` already
 returns a promise that `settle` parks on (`src/kernel/files.mjs:206`-`:208`), so "a synth row
 returns a promise and the caller parks" is no longer a mechanism this design has to argue for — it
 is a shape the tree ships, and `close` was chosen there because "a save is one request rather than
-one per buffer". The question it reopens is **where the tile's park belongs**: this design puts it
-at `open`, but `settle` on a first `read` would answer `stat` from cache, keep the open cheap, and
-reuse the row edit mode just proved. That is a real alternative and it is NOT settled here;
-whoever builds M39 owes a choice between them, with the atomicity argument below as the case for
-`open`.
+one per buffer". The question it reopened is **where the tile's park belongs**, since `settle` on a
+first `read` would keep the open cheap and reuse the row edit mode just proved. **Settled
+2026-12-18: the park is at `open`**, on the atomicity argument below. What the rejected arm costs
+is the thing that makes a tile a file: a process reading one tile in two `read()` calls could
+straddle two different tiles, and `stat` would have to answer before any bytes existed.
 
 What survives intact: the fetch happens at `open` rather than `read`, which is where the snapshot
 already happens, and which is what makes a tile atomic — a process reading a tile in two `read()`
@@ -358,9 +377,15 @@ make a bound mandatory rather than prudent.
 shows one tile ranges 22 KB to 333 KB. Proposed ceiling 8 MiB, which is about one screen at the
 default view plus its neighbours, and which is `READ_CEILING`'s number for a reason that does not
 apply — so it must be its own constant with its own derivation beside it.
-- **Budget.** A per-process tile allowance over a rolling window, refusing with `-EAGAIN` past it.
-This is a rate limit on an outbound capability, so the number belongs in `src/abi.mjs` as data and
-must be asserted as data, not by a check that waits for it (P12, `docs/PRACTICES.md:260`).
+- **Budget — two limits, settled 2026-12-18.** A per-process tile allowance over a rolling window
+under a system-wide ceiling, each refusing with `-EAGAIN`. Two numbers because the one-number
+forms fail in opposite directions and both failures are real: a per-process allowance alone lets
+two map windows double the rate a host sees from one reader, and a system allowance alone makes
+one program's pan another program's refusal, with the cause living outside the process that got
+refused. Both are rate limits on an outbound capability, so both belong in `src/abi.mjs` as data
+and MUST be asserted as data, not by a check that waits for one (P12, `docs/PRACTICES.md:260`).
+**A refusal MUST name which limit refused it**, or the two are one limit with a vague error: the
+per-process case is the program's own pan to slow down and the system case is not.
 - **Coalescing.** Two processes asking for the same uncached tile share one request. Without this,
 two map windows double the host's load for one reader's pan.
 - **What is not cached is as load-bearing.** A zero-length tile (§3) is a cached *answer*, not a
@@ -489,8 +514,10 @@ renderer, not a map feature.
 
 The honest alternative is `ctx.fillText` on the same `OffscreenCanvas`, with the platform's own
 fonts. **It will not look like liberty**, and that is a declared divergence rather than a defect:
-the glyphs, the metrics and the halo are the platform's. The `ofmfonts` row in §4.2 exists so the
-harder path stays open, and the first milestone must not pretend to it.
+the glyphs, the metrics and the halo are the platform's. §4.2 refuses a glyph row and this section
+inherits the reason: `fonts/{fontstack}/{range}.pbf` has two string slots and no integer grammar,
+so the SDF path wants an outbound origin with no bounded caller behind it. Whatever milestone
+builds that path owes the row; the first one must not pretend to it.
 
 Note the system already refuses to hand a process a measuring capability for its own text — the
 measured glyph advances are data in `/dev` and "a program reads the numbers that were measured
@@ -538,6 +565,8 @@ terms govern ArcGIS Online basemaps and generally contemplate an account for app
 that **nobody has confirmed this use is licensed**. A 30-day challenge page documenting that risk
 is one thing; an operating system published at `nickchafy.com` with a Satellite button is another.
 It stays out until the terms are confirmed, and that is a question for a person, not a probe.
+**Asked and answered 2026-12-18: it does not ship.** So the switcher carries two rows, not three,
+and the absence is a stated licence position rather than an unfinished feature.
 - **An in-OS web browser.** Still impossible, and for the reason D14 gives — the embedded sites' own
 `X-Frame-Options`, not COEP.
 - **A geocoder, routing, or search.** Each is another origin and another licence.
@@ -553,8 +582,13 @@ It stays out until the terms are confirmed, and that is a question for a person,
 | **D-c** | `range: "whole"` as a declared strategy | Declaring `rangeOptional` on remote rows, which would weaken the one probe that catches a CDN ignoring `Range`, and break `bench/m3-provider/probe.mjs:248`-`:250` to do it |
 | **D-d** | The *open* parks; reads stay synchronous | A new blocking description kind. The snapshot already happens at open, `src/kernel/calls.mjs:43` already permits a promise, and a tile read in two calls must not straddle two tiles |
 | **D-e** | The paint table is derived and committed | Fetching and interpreting liberty's 111-layer style at runtime, which is a style-spec interpreter on the first frame's critical path |
-| **D-f** | Labels via `fillText`, divergence declared | An SDF glyph pipeline, which is a text renderer and a milestone of its own. The `ofmfonts` row keeps it reachable |
+| **D-f** | Labels via `fillText`, divergence declared | An SDF glyph pipeline, which is a text renderer and a milestone of its own. §4.2 refuses the glyph row it would need |
 | **D-g** | Flat, north-up, no compass | Porting the satnav tilt. There is no 3D camera to tilt, and a compass over a fixed bearing is furniture |
+| **D-h** | `SynthFS` gains the declared async source | `tilefs` carrying its own adapter, which is a second definition of the decision record. `mut` is the precedent: added to that same constructor for edit mode (397), default `null`, so the existing mounts are unchanged by construction |
+| **D-i** | Two budget limits, per-process under a system ceiling | Either one alone. A per-process allowance lets two windows double the host's rate; a system allowance makes one pan another's refusal. Both failures are real, so both numbers exist and a refusal names which one it was |
+| **D-j** | `REMOTE_PROVIDERS` stays enumerated | Deriving it by strategy, which protects the property and lets the next outbound origin land without a diff anyone approves. The property is asserted beside the list, never instead of it |
+| **D-k** | `satellite` does not ship | Shipping it with the risk flagged. Esri's terms are unconfirmed for this use; a challenge page documenting that is not an OS published with the button wired |
+| **D-l** | The program is `maps` | `mapview`, after this tree's `imgview`. GNOME's name won; the icon leaf is invented either way, `doom.png` being the precedent |
 
 ---
 
@@ -584,7 +618,7 @@ the `{build}` segment, or an empty tile.
 guess until this exists, and OpenTopoMap's terms turn a wrong guess into a terms violation.
 
 **Before the provider rows are written**, and not after: load the `builder-security` skill and check
-ARCC. `docs/LEARNING-MODE.md` already names this for a bucket policy; adding three outbound
+ARCC. `docs/LEARNING-MODE.md` already names this for a bucket policy; adding two outbound
 origins to the one privileged realm is the same question with a different answer shape.
 
 ---
@@ -596,7 +630,7 @@ which one broke.
 
 ### M39 — a tile reaches a process
 
-**What lands.** `src/kernel/tilefs.mjs`; the three provider rows and `readWhole`; `range: "whole"`
+**What lands.** `src/kernel/tilefs.mjs`; the two provider rows and `readWhole`; `range: "whole"`
 and the scoping of the module-load assertion; the promise-returning `openDecision` and the open
 handler's `later`; the cache and the budget.
 
@@ -681,22 +715,19 @@ is fetched, is M39's to decide and is not decided here.
 
 ## 11. Open questions
 
-1. **The program's name.** `maps` follows GNOME; `mapview` follows this tree's own `imgview`. The
-freedesktop icon naming spec has no map icon, so the icon id is invented either way — `doom.png`
-is the precedent for an app-specific leaf. Cheap to settle, cheap to change, and it should be
-settled before the manifest rows are written rather than after.
-2. **Which `REMOTE_PROVIDERS` clause survives.** §4.2 proposes deriving it by strategy. That is a
-change to a committed assertion and wants the owner's eye, because the enumerated form is what
-makes a new remote origin a visible diff — which is a feature, and this design adds three.
-3. **Does the budget belong to the process or to the system?** A per-process allowance lets two map
-windows double the outbound rate. A system allowance makes one program's pan another's refusal.
-4. **Smooth pan or whole-tile pan.** §5.3 shows a horizontal pan dirties every strip. A map
-   that pans in tile steps is cheap and feels wrong; a smooth one is 1.58 MB a frame. The
-   answer is probably a
-measurement (§9.3) rather than a preference.
-5. **Whether `liberty`'s raster hillshade source is in scope.** The style also carries
+Six were settled with the owner on 2026-12-18 and have moved to §8 as D-d, D-h, D-i, D-j, D-k and
+D-l: where the park belongs, whether `SynthFS` gains the source, the budget's scope, the
+`REMOTE_PROVIDERS` form, whether `satellite` ships, and the program's name. Two remain, and
+neither is a preference.
+
+1. **Smooth pan or whole-tile pan.** §5.3 shows a horizontal pan dirties every strip. A map that
+pans in tile steps is cheap and feels wrong; a smooth one is 1.58 MB a frame. **This is §9.3's
+measurement and not an opinion**, and it stays open because answering it from taste is how a design
+commits to a frame cost nobody has priced.
+2. **Whether `liberty`'s raster hillshade source is in scope.** The style also carries
 `ne2_shaded` raster tiles to zoom 6. A vector-only renderer silently drops it, which is a
-divergence worth stating rather than discovering.
+divergence worth stating rather than discovering. Note it needs a **third** provider row, so it is
+not free under D-j: another enumerated outbound origin, another reviewable diff.
 
 ---
 
