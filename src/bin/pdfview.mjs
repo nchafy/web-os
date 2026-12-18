@@ -233,6 +233,10 @@ const GLYPH_CACHE_CAP = 4096;
  *  spacing look uneven. Three phases is the resolution a reader can see at text sizes. */
 const PHASES = 3;
 
+/** A glyph that exists and draws nothing. Distinct from `null`, which means the font has no such
+ *  glyph: one is a space and the other is a hole in the page, and a reader is owed the difference. */
+const BLANK = Object.freeze({ blank: true });
+
 export function statusLine(state) {
   const parts = [`page ${state.page + 1} of ${state.pages}`];
   if (state.zoom > 0) parts.push(`${Math.round(state.zoom * 100)}%`);
@@ -480,6 +484,12 @@ export function run(env) {
       glyphs.set(key, null);
       return null;
     }
+    // A glyph that exists and is blank — a space — is cached as `BLANK` so it is neither drawn
+    // nor counted as a glyph this program could not find.
+    if (outline.edges.length === 0) {
+      glyphs.set(key, BLANK);
+      return BLANK;
+    }
     const upem = program.upem || 1000;
     const k = scale / upem;
     const sub = phase / PHASES;
@@ -515,7 +525,7 @@ export function run(env) {
    * how many. That count is the honest measure of how much of the page is the document's own type.
    */
   const renderInk = (placed, paper) => {
-    const out = { blits: [], glyphs: 0, fallbacks: 0, fallbackRuns: [], why: "" };
+    const out = { blits: [], glyphs: 0, missing: 0, fallbacks: 0, fallbackRuns: [], why: "" };
     if (!ensurePool(paper.w, paper.h)) {
       out.why = pool.why;
       // Every run falls back when there is no bitmap to draw into.
@@ -564,7 +574,8 @@ export function run(env) {
         const penY = t.baseY;
         const phase = Math.min(PHASES - 1, Math.floor((penX - Math.floor(penX)) * PHASES));
         const g = glyphBitmap(font, program, t.codes[i], t.emScale, phase);
-        if (!g) continue;
+        if (g === BLANK) { drew += 1; continue; }
+        if (!g) { out.missing += 1; continue; }
         const ox = Math.floor(penX) + g.left;
         const oy = Math.round(penY) + g.top;
         compose(page, w, h, g.cov, g.w, g.h, ox, oy, t.rgba);

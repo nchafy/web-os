@@ -1666,6 +1666,10 @@ export function readFont(doc, dict) {
     /* The embedded program, when there is one: `{kind, subtype, bytes}`. Null means this font has
      * no outlines here and a caller must fall back to the shell's own typeface. */
     program: null,
+    symbolic: false,
+    composite: false,
+    /** A composite font's CID-to-GID table as bytes, or null for the identity mapping. */
+    cidToGid: null,
     /* Code to GLYPH NAME, which is a different question from code to character. A Type 1 program
      * is addressed BY NAME, so `/Differences [65 /alpha]` has to reach the font as `alpha` and not
      * as the character an alpha is. `differences` answers the second question and this the first;
@@ -1741,6 +1745,12 @@ export function readFont(doc, dict) {
     // document's own claim and outranks a guess from the name.
     if (flags & 0x1) font.mono = true;
     if (flags & 0x2) font.serif = true;
+    /* Bit 3 is Symbolic, and it decides which `cmap` subtable a TrueType face is looked up
+     * through: a symbolic font's codes index its own `(3, 0)` table directly, where a
+     * non-symbolic font's codes name characters that `(3, 1)` maps. Reading the wrong one gives
+     * a page of the wrong letters rather than no letters, so it is not a defect that announces
+     * itself. */
+    font.symbolic = (flags & 0x4) !== 0;
     if (flags & 0x40) font.italic = true;
     if (flags & 0x40000) font.bold = true;
     const weight = Number(doc.resolve(descriptor.get("FontWeight"))) || 0;
@@ -1897,6 +1907,21 @@ export function readFont(doc, dict) {
    * position, the size and the width are the document's; the characters are declared missing.
    */
   font.blind = font.twoByte && !font.toUnicode;
+
+  /* A composite font's CID to its glyph index. `Identity` means the two are the same number, which
+   * is what nearly every writer emits; a stream is a flat table of 2-byte indices. Without it a
+   * CID-keyed TrueType face draws whatever glyph happens to sit at the CID's position. */
+  if (font.subtype === "Type0") {
+    font.composite = true;
+    const kids2 = doc.resolve(dict.get("DescendantFonts"));
+    const kid = Array.isArray(kids2) ? doc.resolve(kids2[0]) : null;
+    const c2g = kid instanceof Map ? doc.resolve(kid.get("CIDToGIDMap")) : null;
+    if (c2g instanceof PdfStream) {
+      const got = decodeStream(doc, c2g);
+      if (got.ok) font.cidToGid = got.out;
+      else doc.warn(`a CIDToGIDMap did not decode: ${got.why}`);
+    }
+  }
   return font;
 }
 

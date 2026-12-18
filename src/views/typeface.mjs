@@ -465,6 +465,379 @@ export function runType1(font, cs, path, state) {
   return st;
 }
 
+/* ── TrueType ────────────────────────────────────────────────────────────────────────────────
+ *
+ * An sfnt: a table directory, then tables. Four are needed — `head` for the em size and the index
+ * format, `maxp` for the glyph count, `loca` for where each glyph's outline is and `glyf` for the
+ * outline itself — and `cmap` for the one case a PDF cannot answer on its own.
+ *
+ * The outlines are QUADRATIC and their on-curve points may be IMPLIED: two consecutive off-curve
+ * points have an on-curve point at their midpoint, which the format leaves out. A reader that
+ * treats every point as on-curve draws a polygon through the control points, which is legible and
+ * wrong — the letterforms come out visibly angular rather than absent, so it is the kind of defect
+ * that ships.
+ */
+
+function u16(b, at) { return (b[at] << 8) | b[at + 1]; }
+function i16(b, at) { const v = u16(b, at); return v & 0x8000 ? v - 0x10000 : v; }
+function u32(b, at) {
+  return ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
+}
+
+/**
+ * Parse an sfnt into `{ tables, upem, loca, glyf, numGlyphs, cmap }`.
+ *
+ * A `ttcf` collection and an `OTTO` (CFF-flavoured) sfnt both land here: the first is refused
+ * because a PDF embeds a single face, and the second has no `glyf` at all and is handed to the
+ * CFF reader by its caller.
+ */
+export function readTrueType(bytes) {
+  const font = {
+    kind: "truetype", upem: 1000, numGlyphs: 0, loca: null, glyf: null,
+    cmap: new Map(), tables: new Map(), why: "",
+  };
+  if (bytes.length < 12) {
+    font.why = "too short to be an sfnt";
+    return font;
+  }
+  const tag = latin1(bytes, 0, 4);
+  if (tag === "ttcf") {
+    font.why = "a font collection, where a PDF embeds one face";
+    return font;
+  }
+  const numTables = u16(bytes, 4);
+  if (numTables === 0 || numTables > 512) {
+    font.why = `a table directory claiming ${numTables} tables`;
+    return font;
+  }
+  for (let i = 0; i < numTables; i += 1) {
+    const at = 12 + i * 16;
+    if (at + 16 > bytes.length) break;
+    const name = latin1(bytes, at, at + 4);
+    const off = u32(bytes, at + 8);
+    const len = u32(bytes, at + 12);
+    if (off < bytes.length) {
+      font.tables.set(name, bytes.subarray(off, Math.min(bytes.length, off + len)));
+    }
+  }
+  // `OTTO` carries its outlines as CFF; the sfnt is only a wrapper and the caller unwraps it.
+  const cff = font.tables.get("CFF ");
+  if (cff) {
+    font.cffBytes = cff;
+    font.kind = "sfnt-cff";
+  }
+  const head = font.tables.get("head");
+  if (head && head.length >= 54) {
+    const upem = u16(head, 18);
+    if (upem >= 16 && upem <= 16384) font.upem = upem;
+    font.indexToLoc = i16(head, 50);
+  }
+  const maxp = font.tables.get("maxp");
+  if (maxp && maxp.length >= 6) font.numGlyphs = Math.min(MAX_GLYPHS, u16(maxp, 4));
+  font.loca = font.tables.get("loca") || null;
+  font.glyf = font.tables.get("glyf") || null;
+  if (font.kind === "truetype" && (!font.loca || !font.glyf)) {
+    font.why = "there is no glyf or loca table";
+  }
+  const cmap = font.tables.get("cmap");
+  if (cmap) readCmap(font, cmap);
+  return font;
+}
+
+/**
+ * The `cmap` subtables a PDF actually needs, into `font.cmap` and `font.macCmap`.
+ *
+ * Two are read and they answer different questions. `(3, 1)` is Windows Unicode and is what a
+ * NON-symbolic font is looked up through, by the character its encoding names. `(3, 0)` is Windows
+ * Symbol and is looked up by the raw code with `0xF0` in the high byte, which is the convention
+ * every symbolic TrueType font in a PDF relies on; `(1, 0)` is Mac Roman and is the fallback for
+ * an old font with neither.
+ */
+function readCmap(font, cmap) {
+  if (cmap.length < 4) return;
+  const n = u16(cmap, 2);
+  for (let i = 0; i < n; i += 1) {
+    const at = 4 + i * 8;
+    if (at + 8 > cmap.length) break;
+    const platform = u16(cmap, at);
+    const encoding = u16(cmap, at + 2);
+    const off = u32(cmap, at + 4);
+    if (off >= cmap.length) continue;
+    const table = cmap.subarray(off);
+    const into = new Map();
+    readCmapSubtable(table, into);
+    if (into.size === 0) continue;
+    if (platform === 3 && (encoding === 1 || encoding === 10)) font.cmap = into;
+    else if (platform === 3 && encoding === 0) font.symbolCmap = into;
+    else if (platform === 1 && encoding === 0) font.macCmap = into;
+    else if (platform === 0) font.cmap = font.cmap.size ? font.cmap : into;
+  }
+}
+
+/** Formats 0, 4, 6 and 12, which is every format a PDF-embedded face uses. */
+function readCmapSubtable(t, into) {
+  if (t.length < 4) return;
+  const format = u16(t, 0);
+  if (format === 0) {
+    for (let c = 0; c < 256 && 6 + c < t.length; c += 1) into.set(c, t[6 + c]);
+    return;
+  }
+  if (format === 4) {
+    const segX2 = u16(t, 6);
+    const segs = segX2 >> 1;
+    const endAt = 14;
+    const startAt = endAt + segX2 + 2;
+    const deltaAt = startAt + segX2;
+    const rangeAt = deltaAt + segX2;
+    for (let s = 0; s < segs; s += 1) {
+      const end = u16(t, endAt + s * 2);
+      const start = u16(t, startAt + s * 2);
+      const delta = u16(t, deltaAt + s * 2);
+      const rangeOff = u16(t, rangeAt + s * 2);
+      if (start > end) continue;
+      for (let c = start; c <= end && c !== 0x10000; c += 1) {
+        let g;
+        if (rangeOff === 0) g = (c + delta) & 0xffff;
+        else {
+          const gi = rangeAt + s * 2 + rangeOff + (c - start) * 2;
+          if (gi + 1 >= t.length) continue;
+          g = u16(t, gi);
+          if (g !== 0) g = (g + delta) & 0xffff;
+        }
+        if (g) into.set(c, g);
+      }
+    }
+    return;
+  }
+  if (format === 6) {
+    const first = u16(t, 6);
+    const count = u16(t, 8);
+    for (let i = 0; i < count && 10 + i * 2 + 1 < t.length; i += 1) {
+      into.set(first + i, u16(t, 10 + i * 2));
+    }
+    return;
+  }
+  if (format === 12) {
+    const groups = u32(t, 12);
+    for (let g = 0; g < groups && g < 200000; g += 1) {
+      const at = 16 + g * 12;
+      if (at + 12 > t.length) break;
+      const start = u32(t, at);
+      const end = u32(t, at + 4);
+      const gid = u32(t, at + 8);
+      if (end - start > 65536) continue;
+      for (let c = start; c <= end; c += 1) into.set(c, gid + (c - start));
+    }
+  }
+}
+
+/**
+ * Where glyph `gid`'s outline is, as `[from, to)` into `glyf`.
+ *
+ * `null` means there is no such glyph. `EMPTY` means the glyph exists and has no outline, which is
+ * what a SPACE is — and the two must not be one answer: a page's spaces would otherwise be counted
+ * as glyphs this program failed to draw, which on a letter-sized page of prose is a sixth of the
+ * characters on it reported as missing. Measured at 185 of 1,220 on one real page.
+ */
+const EMPTY = Object.freeze([0, 0]);
+
+function locaRange(font, gid) {
+  if (!font.loca || gid < 0 || gid >= font.numGlyphs) return null;
+  let from;
+  let to;
+  if (font.indexToLoc === 1) {
+    if ((gid + 2) * 4 > font.loca.length) return null;
+    from = u32(font.loca, gid * 4);
+    to = u32(font.loca, gid * 4 + 4);
+  } else {
+    if ((gid + 2) * 2 > font.loca.length) return null;
+    from = u16(font.loca, gid * 2) * 2;
+    to = u16(font.loca, gid * 2 + 2) * 2;
+  }
+  if (to <= from) return EMPTY;
+  return [from, Math.min(to, font.glyf.length)];
+}
+
+/**
+ * The outline for glyph `gid`, in font units, or null.
+ *
+ * A composite glyph is assembled from components, which is how every accented letter in a TrueType
+ * font is built; only the offset form of the component transform is honoured, since a scaled or
+ * rotated component is rare outside display faces and honouring it wrongly is worse than drawing
+ * the base letter correctly.
+ */
+export function trueTypeOutline(font, gid, depth = 0) {
+  const range = locaRange(font, gid);
+  if (!range || depth > MAX_DEPTH) return null;
+  // A glyph that exists and is blank answers an EMPTY path, which a caller draws as nothing and
+  // does not count as a miss.
+  if (range === EMPTY) return new Path();
+  const g = font.glyf.subarray(range[0], range[1]);
+  if (g.length < 10) return new Path();
+  const contours = i16(g, 0);
+  const path = new Path();
+  if (contours < 0) {
+    // Composite: a chain of components, each a glyph index and an offset.
+    let at = 10;
+    for (let guard = 0; guard < 16; guard += 1) {
+      if (at + 4 > g.length) break;
+      const flags = u16(g, at);
+      const index = u16(g, at + 2);
+      at += 4;
+      let dx = 0;
+      let dy = 0;
+      if (flags & 1) { // ARG_1_AND_2_ARE_WORDS
+        dx = i16(g, at);
+        dy = i16(g, at + 2);
+        at += 4;
+      } else {
+        dx = (g[at] << 24) >> 24;
+        dy = (g[at + 1] << 24) >> 24;
+        at += 2;
+      }
+      // The transform is skipped over rather than applied; see this function's docstring.
+      if (flags & 8) at += 2;
+      else if (flags & 0x40) at += 4;
+      else if (flags & 0x80) at += 8;
+      if (!(flags & 2)) { dx = 0; dy = 0; } // ARGS_ARE_XY_VALUES is clear: they are point indices
+      const sub = trueTypeOutline(font, index, depth + 1);
+      if (sub) {
+        for (let i = 0; i < sub.edges.length; i += 4) {
+          path.edges.push(sub.edges[i] + dx, sub.edges[i + 1] + dy,
+            sub.edges[i + 2] + dx, sub.edges[i + 3] + dy);
+          path.minX = Math.min(path.minX, sub.edges[i] + dx, sub.edges[i + 2] + dx);
+          path.maxX = Math.max(path.maxX, sub.edges[i] + dx, sub.edges[i + 2] + dx);
+          path.minY = Math.min(path.minY, sub.edges[i + 1] + dy, sub.edges[i + 3] + dy);
+          path.maxY = Math.max(path.maxY, sub.edges[i + 1] + dy, sub.edges[i + 3] + dy);
+        }
+      }
+      if (!(flags & 0x20)) break; // MORE_COMPONENTS
+    }
+    return path;
+  }
+
+  if (contours === 0) return new Path();
+  let at = 10;
+  const ends = [];
+  for (let i = 0; i < contours; i += 1) {
+    if (at + 2 > g.length) return null;
+    ends.push(u16(g, at));
+    at += 2;
+  }
+  const points = ends[ends.length - 1] + 1;
+  if (points <= 0 || points > 10000) return null;
+  const insLen = u16(g, at);
+  at += 2 + insLen;
+  // Flags, run-length encoded by the REPEAT bit.
+  const flags = new Uint8Array(points);
+  for (let i = 0; i < points && at < g.length;) {
+    const f = g[at];
+    at += 1;
+    flags[i] = f;
+    i += 1;
+    if (f & 8) {
+      let rep = g[at];
+      at += 1;
+      while (rep > 0 && i < points) { flags[i] = f; i += 1; rep -= 1; }
+    }
+  }
+  const xs = new Int32Array(points);
+  let v = 0;
+  for (let i = 0; i < points; i += 1) {
+    const f = flags[i];
+    if (f & 2) {
+      const d = g[at];
+      at += 1;
+      v += (f & 16) ? d : -d;
+    } else if (!(f & 16)) {
+      v += i16(g, at);
+      at += 2;
+    }
+    xs[i] = v;
+  }
+  const ys = new Int32Array(points);
+  v = 0;
+  for (let i = 0; i < points; i += 1) {
+    const f = flags[i];
+    if (f & 4) {
+      const d = g[at];
+      at += 1;
+      v += (f & 32) ? d : -d;
+    } else if (!(f & 32)) {
+      v += i16(g, at);
+      at += 2;
+    }
+    ys[i] = v;
+  }
+
+  let from = 0;
+  for (const end of ends) {
+    if (end < from) { from = end + 1; continue; }
+    emitContour(path, xs, ys, flags, from, end);
+    from = end + 1;
+  }
+  return path;
+}
+
+/**
+ * One TrueType contour, with the implied on-curve points filled in.
+ *
+ * The rule is the format's: a point is on-curve if bit 0 of its flag is set, and between two
+ * consecutive off-curve points there is an implied on-curve point at their midpoint. A contour
+ * that STARTS off-curve begins at that implied midpoint, which is why the start is searched for
+ * rather than assumed to be point zero.
+ */
+function emitContour(path, xs, ys, flags, from, end) {
+  const n = end - from + 1;
+  if (n < 2) return;
+  const on = (i) => (flags[from + ((i % n) + n) % n] & 1) !== 0;
+  const px = (i) => xs[from + ((i % n) + n) % n];
+  const py = (i) => ys[from + ((i % n) + n) % n];
+
+  let start = -1;
+  for (let i = 0; i < n; i += 1) if (on(i)) { start = i; break; }
+  let sx;
+  let sy;
+  if (start < 0) {
+    // Every point is off-curve, which real fonts do for a perfect ellipse: the contour starts at
+    // the midpoint of the last and first control points.
+    start = 0;
+    sx = (px(-1) + px(0)) / 2;
+    sy = (py(-1) + py(0)) / 2;
+  } else {
+    sx = px(start);
+    sy = py(start);
+  }
+  path.moveTo(sx, sy);
+  let i = start;
+  let steps = 0;
+  while (steps < n) {
+    i += 1;
+    steps += 1;
+    if (on(i)) {
+      path.lineTo(px(i), py(i));
+      continue;
+    }
+    // An off-curve point is a control point; its end point is the next on-curve point, or the
+    // midpoint to the following off-curve one.
+    const cx = px(i);
+    const cy = py(i);
+    let ex;
+    let ey;
+    if (on(i + 1)) {
+      ex = px(i + 1);
+      ey = py(i + 1);
+      i += 1;
+      steps += 1;
+    } else {
+      ex = (cx + px(i + 1)) / 2;
+      ey = (cy + py(i + 1)) / 2;
+    }
+    path.quadTo(cx, cy, ex, ey);
+  }
+  path.close();
+}
+
 /**
  * Parse a PDF font's embedded program, once, caching the result on the font object.
  *
@@ -488,9 +861,87 @@ export function openProgram(font) {
     if (!font.parsed) font.programWhy = t1.why || "no charstrings";
     return font.parsed;
   }
-  // CFF, TrueType and sfnt are not read yet. Saying so is what keeps a caller's fallback honest.
+  if (prog.kind === "truetype" || prog.kind === "sfnt") {
+    const tt = readTrueType(prog.bytes);
+    // An `OTTO` sfnt carries CFF outlines and no `glyf`; it is not a TrueType face at all.
+    if (tt.kind === "sfnt-cff") {
+      font.programWhy = "an OpenType wrapper around CFF, which is not read yet";
+      return null;
+    }
+    font.parsed = tt.glyf && tt.loca && tt.numGlyphs > 0 ? tt : null;
+    if (!font.parsed) font.programWhy = tt.why || "no outlines";
+    return font.parsed;
+  }
+  // CFF is not read yet. Saying so is what keeps a caller's fallback honest.
   font.programWhy = `${prog.kind} is not read yet`;
   return null;
+}
+
+/**
+ * The glyph index a code means in a TrueType face.
+ *
+ * Three routes, and which one applies is a property of the FONT and not of the code:
+ *
+ *   - a composite font's code is a CID, and `CIDToGIDMap` turns it into an index. This is first
+ *     because a CID is not a character and must never reach a `cmap`.
+ *   - a symbolic font's codes index its own `(3, 0)` subtable, which is conventionally keyed at
+ *     `0xF000 + code`; the bare code is tried too, because writers disagree about the high byte.
+ *   - a non-symbolic font's code names a CHARACTER, through `/Differences` or its base encoding,
+ *     and `(3, 1)` maps that character to an index.
+ *
+ * The last resort is the code as an index, which is what a subset font with no usable `cmap`
+ * leaves: wrong for some faces, and the alternative is drawing nothing at all.
+ */
+export function gidFor(font, program, code, unicode) {
+  if (font && font.composite) {
+    if (font.cidToGid && code * 2 + 1 < font.cidToGid.length) {
+      return (font.cidToGid[code * 2] << 8) | font.cidToGid[code * 2 + 1];
+    }
+    return code;
+  }
+  if (font && font.symbolic) {
+    const sym = program.symbolCmap;
+    if (sym) {
+      const hit = sym.get(0xf000 + code) ?? sym.get(code);
+      if (hit) return hit;
+    }
+    if (program.macCmap) {
+      const hit = program.macCmap.get(code);
+      if (hit) return hit;
+    }
+  }
+  if (unicode && program.cmap && program.cmap.size) {
+    const hit = program.cmap.get(unicode);
+    if (hit) return hit;
+  }
+  if (program.cmap && program.cmap.size) {
+    const hit = program.cmap.get(0xf000 + code) ?? program.cmap.get(code);
+    if (hit) return hit;
+  }
+  if (program.symbolCmap) {
+    const hit = program.symbolCmap.get(0xf000 + code) ?? program.symbolCmap.get(code);
+    if (hit) return hit;
+  }
+  if (program.macCmap) {
+    const hit = program.macCmap.get(code);
+    if (hit) return hit;
+  }
+  return code;
+}
+
+/** The character a code stands for, as a code point, read off the font's own tables. Used only to
+ *  index a `cmap`; what a reader SEES is `charsOf`'s answer in `src/views/pdf.mjs`. */
+function unicodeOf(font, code) {
+  if (!font) return 0;
+  if (font.toUnicode && font.toUnicode.has(code)) {
+    const s = font.toUnicode.get(code);
+    if (s && s.length) return s.codePointAt(0);
+  }
+  if (font.differences && font.differences.has(code)) {
+    const s = font.differences.get(code);
+    if (s && s.length) return s.codePointAt(0);
+  }
+  return code;
 }
 
 /**
@@ -520,6 +971,9 @@ export function outlineFor(font, program, code) {
     const name = glyphNameFor(font, program, code);
     if (!name) return null;
     return type1Outline(program, name);
+  }
+  if (program.kind === "truetype") {
+    return trueTypeOutline(program, gidFor(font, program, code, unicodeOf(font, code)));
   }
   return null;
 }
@@ -586,8 +1040,12 @@ export function type1Outline(font, name, depth = 0) {
           a.edges[i + 2] + dx, a.edges[i + 3] + dy);
       }
     }
-    if (out.edges.length === 0) return null;
+    if (out.edges.length === 0) return new Path();
     return out;
   }
-  return path.edges.length ? path : null;
+  /* The PATH and not `null`, even when it is empty: a Type 1 `space` is a real charstring whose
+   * body is `hsbw endchar`, so an empty outline here means "this glyph is blank" and a `null`
+   * would mean "this font has no such glyph". Returning null for both counted every space on the
+   * page as a glyph that failed to draw. */
+  return path;
 }
