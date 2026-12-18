@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>what happens when the image is a real screenshot?</title>
+<style>body{background:#111;color:#ddd;font:13px/1.5 ui-monospace,Menlo,monospace;margin:16px}
+.ok{color:#8f8}.bad{color:#f88}</style></head>
+<body>
+<pre id="log">starting…</pre>
+<script>
+  globalThis.IMGBIG = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    cases: [], errors: [], faults: [], notes: [],
+  }
+</script>
+<script type="module">
+/**
+ * WHAT HAPPENS WHEN THE IMAGE IS A REAL SCREENSHOT, AND NOT THIS REPO'S 16x16 LOGO?
+ *
+ * A reader reported that `img` fails to open a 1,836x1,232 PNG screenshot of 1,435,534 bytes. Every
+ * figure in `bench/img-formats/` was taken against `/usr/share/logo.png`, which is 146 bytes, so the
+ * whole format measurement was made at a size no reader's file will ever have — and a ceiling is
+ * invisible to a corpus that sits a factor of ten thousand under it.
+ *
+ * THE SUBJECT IS THE REAL `/usr/bin/img` AND THE REAL KERNEL, never a program written here. The
+ * sibling `program.mjs` asks what `createImageBitmap` can decode and is right to be its own program;
+ * this asks what the SHIPPED viewer does with a file, which only the shipped viewer can answer. A
+ * double that re-implemented `openFile` would be gentler than the thing it stands for in exactly
+ * the way constraint 98 names: the refusal under test is `openFile`'s own.
+ *
+ * TWO ROUTES, BECAUSE A READER HAS TWO AND THEY FAIL DIFFERENTLY.
+ *
+ *   -f   the file manager's double-click. `openerForPath` spawns `img -f PATH`, `openFile` reads
+ *        the bytes with `readFileBytes` and then writes them into a DATA OBJECT before showing
+ *        them. The object's ceiling is `DOBJ_MAX_BYTES`.
+ *   drop the reader drags the file in from their own computer. `HostFiles.deliver` stages the bytes
+ *        on `/tmp` and offers the drop as `DOBJ_PATHS` — so what reaches `img` is a path list and
+ *        never an image.
+ *
+ * THE SIZES ARE CHOSEN AROUND THE CEILING AND NOT AROUND THE REPORT. One case sits just under
+ * `DOBJ_MAX_BYTES`, one just over, and one at the reported file's own 1,435,534 bytes. A rig that
+ * only ran the reported size could not tell "this file" from "any file past the ceiling", which is
+ * the difference between a bug report and a mechanism.
+ *
+ * THE BYTES ARE GENERATED AND NOT SHIPPED. A 1.4 MB fixture in the repository would be the largest
+ * file in `bench/` by an order of magnitude and would be carried for ever to re-measure a ceiling
+ * that is a constant. `pngOfAbout` builds NOISE, because a PNG of flat colour at these dimensions
+ * compresses to a few kilobytes and would measure nothing: the filter and deflate stages decide
+ * the encoded length, so the only way to hit a target byte count is to give them incompressible
+ * input and search the dimension.
+ */
+import { bootKernel, shutdown as shutdownKernel, ask } from '/www/pagekernel.mjs'
+import { DOBJ_MAX_BYTES, WEV_KEY, packKeyBytes } from '/src/abi.mjs'
+
+/** The reader's own file, as reported: 1,836x1,232 RGBA PNG. */
+const REPORTED_BYTES = 1435534
+
+const out = document.getElementById('log')
+const say = (s) => { out.textContent += s + '\n'; out.scrollTop = out.scrollHeight }
+
+if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
+  globalThis.IMGBIG.state = 'aborted'
+  globalThis.IMGBIG.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
+    '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No figures: without a SAB there is ' +
+    'no kernel, no process and no viewer to ask.'
+  out.className = 'bad'
+  say(globalThis.IMGBIG.why)
+} else {
+  main().catch((e) => {
+    globalThis.IMGBIG.state = 'error'
+    globalThis.IMGBIG.why = String((e && e.stack) || e)
+    say(globalThis.IMGBIG.why)
+  })
+}
+
+/**
+ * A PNG of ABOUT `want` bytes, as a `Uint8Array`, by searching the square side.
+ *
+ * NOISE AND NOT A PICTURE, for the reason the header gives. The search is on the side length
+ * because the encoded size is monotonic in it for a fixed noise density, and it stops at the first
+ * side that reaches the target — overshooting is fine and undershooting is not, since the question
+ * is always "is this past the ceiling".
+ */
+async function pngOfAbout (want) {
+  let side = 256
+  let last = null
+  for (let i = 0; i < 12; i += 1) {
+    const c = new OffscreenCanvas(side, side)
+    const g = c.getContext('2d')
+    const img = g.createImageData(side, side)
+    const d = img.data
+    for (let p = 0; p < d.length; p += 4) {
+      d[p] = (Math.random() * 256) | 0
+      d[p + 1] = (Math.random() * 256) | 0
+      d[p + 2] = (Math.random() * 256) | 0
+      d[p + 3] = 255
+    }
+    g.putImageData(img, 0, 0)
+    const blob = await c.convertToBlob({ type: 'image/png' })
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    last = { side, bytes }
+    if (bytes.length >= want) return last
+    side = Math.max(side + 16, Math.ceil(side * Math.sqrt(want / bytes.length)))
+  }
+  return last
+}
+
+async function main () {
+  say('what does the shipped `img` do with a file a reader would actually open?')
+  say('DOBJ_MAX_BYTES is ' + DOBJ_MAX_BYTES + ' B; the reported file is ' + REPORTED_BYTES + ' B')
+  say('')
+
+  /* THE THREE SIZES, each named for what it is about rather than for its number. */
+  const WANT = [
+    { id: 'under-the-object-ceiling', want: Math.floor(DOBJ_MAX_BYTES * 0.6) },
+    { id: 'just-over-the-object-ceiling', want: DOBJ_MAX_BYTES + 1 },
+    { id: 'the-reported-screenshot', want: REPORTED_BYTES },
+  ]
+
+  say('building the fixtures (noise, so deflate cannot shrink them past the target)…')
+  const made = []
+  for (const w of WANT) {
+    const png = await pngOfAbout(w.want)
+    made.push({ ...w, side: png.side, bytes: png.bytes })
+    say('  ' + w.id.padEnd(30) + png.side + 'x' + png.side + '  ' + png.bytes.length + ' B')
+  }
+  globalThis.IMGBIG.fixtures = made.map((m) => ({ id: m.id, side: m.side, bytes: m.bytes.length }))
+  say('')
+
+  const k = await bootKernel({ bench: 1 }, globalThis.IMGBIG, say)
+  try {
+    for (const m of made) await oneCase(k, m)
+  } finally {
+    await shutdownKernel(k, globalThis.IMGBIG)
+  }
+
+  globalThis.IMGBIG.state = 'done'
+  say('')
+  say('route  size        case                            drew  refusals')
+  for (const c of globalThis.IMGBIG.cases) {
+    say('  ' + c.route.padEnd(7) + String(c.bytes).padEnd(12) + c.id.padEnd(32) +
+      String(c.drew === true ? 'YES' : 'no').padEnd(6) + (c.refusals || []).join(' | '))
+  }
+  const openFailed = globalThis.IMGBIG.cases.filter((c) => c.route === '-f' && c.drew !== true)
+  out.className = openFailed.length === 0 ? 'ok' : 'bad'
+}
+
+/**
+ * ONE FIXTURE, BOTH ROUTES.
+ *
+ * The order is forced: `host-files` needs a window that may receive a drop, so the viewer is
+ * spawned first and the drop route is measured on the window that already exists. The `-f` route
+ * then reuses the path that drop staged, which is also what a reader does — the file manager opens
+ * the file the upload landed.
+ */
+async function oneCase (k, m) {
+  const name = m.id + '.png'
+
+  /* THE DROP ROUTE. A viewer with no file, a host drop onto its window, then `q`. */
+  const drop = await runViewer(k, ['img'], async (win) => {
+    k.post({ t: 'host-files', win, x: 20, y: 20, files: [{ name, bytes: m.bytes }] })
+    const posted = await k.expect('host-files', 20000)
+    /* THE GESTURE'S OWN DIRECTORY, READ FROM THE IMPORTER'S REPORT. The `host-files` post carries
+     * `names` and those are BASE names, so joining them to `STAGE_DIR` opens nothing: each gesture
+     * stages under `STAGE_DIR/<seq>` and only `report().spool` names it. The rig's first version
+     * spelled the path itself and every `-f` case answered ENOENT — a refusal that looks exactly
+     * like the product refusing a file. */
+    const ds = await ask(k, 'data-state')
+    const spool = ((ds.hostFiles || {}).spool) || []
+    return { hostFiles: posted, dir: spool[spool.length - 1] || '' }
+  })
+  const dir = (drop.extra && drop.extra.dir) || ''
+  const leaf = ((drop.extra && drop.extra.hostFiles && drop.extra.hostFiles.names) || [])[0] || ''
+  const staged = dir && leaf ? dir + '/' + leaf.split('/').pop() : ''
+  globalThis.IMGBIG.cases.push({
+    route: 'drop', id: m.id, bytes: m.bytes.length, staged,
+    drew: drop.row ? (drop.row.extentRows || 0) > 0 : null,
+    refusals: (drop.row && drop.row.refusals) || [],
+    shown: (drop.row && drop.row.shown) || [],
+    hostFiles: drop.extra && drop.extra.hostFiles,
+  })
+
+  /* THE OPEN ROUTE, over the path the drop staged. */
+  if (!staged) {
+    globalThis.IMGBIG.notes.push(m.id + ': nothing staged, so the -f route has no path to open')
+    return
+  }
+  const open = await runViewer(k, ['img', '-f', staged], async () => ({}))
+  globalThis.IMGBIG.cases.push({
+    route: '-f', id: m.id, bytes: m.bytes.length, staged,
+    drew: open.row ? (open.row.extentRows || 0) > 0 : null,
+    refusals: (open.row && open.row.refusals) || [],
+    shown: (open.row && open.row.shown) || [],
+    opened: (open.row && open.row.opened) || '',
+    blits: (open.row && open.row.blits) || 0,
+  })
+}
+
+/**
+ * Spawn the REAL `/usr/bin/img` with `argv`, run `during` once its window exists, then send `q` and
+ * return the account.
+ *
+ * `q` AND NOT A DESTROY, because the account is what carries the refusals and a destroyed window
+ * takes the process's own report with it (`www/m23.html`'s measured shape). The viewer's `run` loop
+ * exits on that byte, so the result row is the program's own last word.
+ */
+async function runViewer (k, argv, during) {
+  k.post({ t: 'spawn', count: 1, programUrl: '/src/bin/img.mjs',
+    cfg: { argv, uid: 1000, gid: 1000 }, readyTimeoutMs: 20000 })
+  const spawned = await k.expect('spawned', 20000)
+  if (spawned.refused) throw new Error('spawn refused: ' + spawned.why)
+  const pid = spawned.pids[0]
+  await k.expect('ready', 20000)
+  k.post({ t: 'go', go: { mode: 'park', pid } })
+
+  const win = await untilWindow(k, pid)
+  const extra = await during(win)
+  /* THE VIEWER IS GIVEN A TURN TO DECODE BEFORE IT IS ASKED TO QUIT. The decode is awaited between
+   * syscalls (constraint 318), so a `q` delivered in the same task as the drop would be read first
+   * and the account would say the program never tried. */
+  await new Promise((r) => setTimeout(r, 400))
+  /* `packKeyBytes` AND NOT A HAND-PACKED RECORD. `WEV_KEY`'s `a` is a BYTE COUNT and `b` the bytes
+   * themselves, little-endian (`src/abi.mjs`), so `{a: 'q'.charCodeAt(0), b: 1}` is a 113-byte key
+   * whose payload is 0x01 — which the viewer reads as neither `q` nor anything else, and it never
+   * exits. The codec is the one place that packing lives. */
+  const key = packKeyBytes([0x71])
+  k.post({ t: 'win-in', win, evs: [{ type: WEV_KEY, a: key.a, b: key.b, c: 0 }] })
+
+  const results = await k.expect('results', 30000)
+  const row = (results.results || []).find((r) => r.pid === pid) || null
+  return { row, extra, win }
+}
+
+/** The pid's first window id, from the kernel's own window state.
+ *
+ *  `windows` AND NOT `wins`: the reply carries both, and `wins` is `WinMgr.report()` — an object of
+ *  counters with no `find`. Reading it threw a TypeError rather than timing out, which is the
+ *  better failure and is why the field is named here rather than destructured loosely. */
+async function untilWindow (k, pid) {
+  for (let i = 0; i < 100; i += 1) {
+    const st = await ask(k, 'win-state')
+    const mine = (st.windows || []).find((w) => w.pid === pid)
+    if (mine) return mine.id
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  throw new Error('pid ' + pid + ' never opened a window')
+}
+</script>
+</body>
+</html>

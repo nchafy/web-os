@@ -7884,3 +7884,54 @@ and
     headings, and 81,823 on E1M2 -- true of the tree at the time, taken with a scratch harness, and
     reproducible by no command in this repository once 466 moved the horizon. A normative figure
     whose own cited harness contradicts it is the error this file records fixing once already.
+
+468. **A viewer that renders a file by writing its bytes into a data object puts that object's
+    ceiling in front of every file it will ever open, and nothing anywhere states the number.**
+    `img`'s `-f` built a `DOBJ_*` object from the file's bytes so that one renderer -- `show` --
+    served a drop, a paste and a file alike. One renderer for three gestures is right; routing the
+    FILE through an object to get it is not. `DOBJ_MAX_BYTES` is 1,048,576 B, so a reader's
+    1,435,534 B screenshot answered `dataobj_set: EFBIG` with the file already read whole and
+    `createImageBitmap` never called. Reported by a reader with a photograph of the window.
+    **Nothing in the product carried the figure.** It is a clipboard and drag-payload bound
+    (constraint 241), the thumbnail path's own ceiling is `THUMB_SOURCE_MAX` at 4,194,304 B and
+    accepted the same file, and `hostFileMax(64 MiB)` is 8 MiB so the drop that staged it was
+    nowhere near a limit. A reader meets a window that refuses a file the file manager has already
+    drawn a thumbnail of.
+    **The fix is that a file is not a data object.** `showBytes` is the picture and takes bytes;
+    `show` is the object's half and resolves a format from an fd. `openFile` reads the bytes and
+    calls `showBytes`, so the only ceilings a file meets are the decoder's and the surface's.
+    **Measured** 2026-12-18 by `python3 bench/img-formats/bigfile.py`, three noise PNGs sized
+    either side of the object ceiling, each opened through both routes at a real window: 630,890 B,
+    1,049,264 B and 1,436,706 B all draw. `--control object-round-trip` is the tree as it shipped
+    and refuses the two above the ceiling on BOTH routes while the one below still draws -- which
+    is what says the reading is the SIZE and not the program.
+
+469. **A file dragged in from the reader's own computer arrives as a path and nothing else, so a
+    window that takes only image formats refuses every screenshot anyone ever drops on it, at every
+    size.** `HostFiles.deliver` stages the bytes under `/tmp/.upload/<seq>/` and `DataMgr.hostDrop`
+    offers `DOBJ_PATHS` alone (`src/kernel/hostfiles.mjs`), which is correct -- the kernel has
+    staged a file, not decoded a picture. `img` answered `no image here -- it offers paths
+    (ENOTSUP)` and drew the refusal, so the gesture looked handled and the account named a format
+    the reader had never heard of.
+    **This is not constraint 247 being given back.** 247 forbids a window RENDERING a filename as a
+    picture, and a `DOBJ_TEXT`-only drop is still refused by name. Opening the file a path names is
+    resolution.
+    **Three tests, and two of them were learned by being wrong.** Exactly ONE path, because a
+    window shows one picture and a reader who dragged four files and was shown one has been told
+    nothing about the other three. The path must name a format `TAKES` holds: without that,
+    `xclip`'s copy of `/usr/share/readme.txt` -- which offers text AND paths -- was resolved,
+    1,168 bytes of prose were handed to `createImageBitmap`, and a TEXT icon was drawn reading
+    "The source image could not be decoded". Nothing threw; `m10`'s `the image view refused it as
+    ENOTSUP` is what caught it. And the resolution must return the same ROW every other branch
+    returns: an errno there is a number, and `WEV_DROP`'s handler writing the drop point onto it
+    threw `Cannot create property 'at' on number '-22'`, faulting the process and taking its window
+    -- a refusal arriving as a HANG, found only under `--control object-round-trip`, the one world
+    where a file refuses.
+    **`TAKES_MASK` is not the gate and a control pointed at it verifies nothing.** The mask decides
+    the colour of the hover frame on a `WEV_DRAG_ENTER`, and a host-file drop raises no enter at
+    all -- `src/kernel/dataobj.mjs` is the only raiser of one, for an in-OS drag. A control on the
+    mask was written first and under-reached: every size still drew.
+    **Measured** 2026-12-18 by `python3 bench/img-formats/bigfile.py`, which drops each fixture on
+    a real `img` window through `host-files` and then opens the staged path. `--control
+    no-path-drop` is the tree as it shipped: all three sizes refused on the drop route, all three
+    still drawing through `-f`, and that asymmetry is what separates this from 468.

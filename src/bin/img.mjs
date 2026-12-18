@@ -60,7 +60,7 @@ import {
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_CLIP,
   DLT_BOLD, DLT_CENTER,
-  DOBJ_BITMAP, DOBJ_PNG, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP,
+  DOBJ_BITMAP, DOBJ_PNG, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP, DOBJ_PATHS,
   DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
   BITMAP_HEADER, decodeBitmap, encodeBitmap, encodeBlit, stripPlan,
   encodeTextRun, fmtBit, fmtsOf, fmtName, keyBytesOf,
@@ -131,14 +131,23 @@ bindPalette(SCHEME_DEFAULT);
  * process decoding, in both engines. The order is the order `show` asks an object for its bytes in,
  * so an object offering both a bitmap and a PNG is drawn from the bitmap.
  *
- * ONE LIST, READ THREE TIMES: `show` walks it, `WEV_DRAG_ENTER` builds its "can I take this?" mask
- * from it, and the usage line prints it. The three spellings this replaced are how a window came to
- * highlight for a format it would then refuse.
+ * ONE LIST, READ TWICE: `show` walks it, and `TAKES_MASK` below is what `WEV_DRAG_ENTER` asks "can
+ * I take this?" with. The three spellings this replaced are how a window came to highlight for a
+ * format it would then refuse.
  */
 const TAKES = Object.freeze([DOBJ_BITMAP, DOBJ_PNG, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP]);
 
-/** Every format in `TAKES`, as an offer mask. Derived, never written as a number. */
-const TAKES_MASK = TAKES.reduce((m, f) => m | fmtBit(f), 0);
+/**
+ * Every format in `TAKES`, as an offer mask, PLUS the path list — derived, never written as a
+ * number.
+ *
+ * `DOBJ_PATHS` IS IN THE MASK AND NOT IN `TAKES`, and the split is the whole point: `TAKES` is what
+ * this window can DRAW and the mask is what it can ACCEPT, which are different questions. A path is
+ * accepted because `show` opens the file it names (see there); it is kept out of `TAKES` because
+ * nothing decodes a path, so a `TAKES` entry would have `show` ask an object for path bytes and
+ * hand them to `beginsAs`.
+ */
+const TAKES_MASK = TAKES.reduce((m, f) => m | fmtBit(f), 0) | fmtBit(DOBJ_PATHS);
 
 /**
  * THE FIRST BYTES OF EACH ENCODING, so "these bytes are not a PNG" can be said BEFORE a decoder is
@@ -688,6 +697,103 @@ export async function run(env) {
    * Show one object, by asking for the formats this program can use — IN ORDER OF PREFERENCE, and
    * refusing by name when none of them is there.
    */
+  /**
+   * DRAW `bytes` AS `format` AND ACCOUNT WHAT HAPPENED, with NO DATA OBJECT ANYWHERE IN IT.
+   *
+   * SPLIT OUT OF `show` BECAUSE A FILE'S BYTES ARE ALREADY IN THIS PROCESS. `openFile` used to
+   * write them into an object and read them straight back so that this code had an fd to call
+   * `dataobj_get` on, and a data object holds at most `DOBJ_MAX_BYTES` — so a reader's 1,435,534
+   * byte screenshot was refused `dataobj_set: EFBIG` by the viewer's own round trip, with the file
+   * read whole and the decoder never asked (`bench/img-formats/bigfile.py`; 630,922 B draws,
+   * 1,049,187 B does not). The object is inherent to a clipboard or a drop, where the bytes belong
+   * to another process, and to nothing else.
+   *
+   * `row` is the caller's, already carrying `source` and `offered`, because what an object OFFERED
+   * is the caller's fact and a file offers only what its extension names.
+   */
+  const showBytes = async (format, got, source, row) => {
+    /* EVERY PATH BELOW FALLS THROUGH TO THE ONE `account.shown.push(row)`, and the two that
+     * returned early did not — a critic found it. A payload offered but never written (-ENOENT),
+     * or one whose header lies about its size, refused correctly and then left NO ROW: the page
+     * and the check both read `shown[0]`, so that failure arrived as a missing row or as the
+     * PREVIOUS paste's row, with the evidence pointing at the wrong object. A refusal is a
+     * result and has to be reported as one. */
+    if (!beginsAs(format, got)) {
+      /* BYTES THAT DO NOT EVEN BEGIN AS WHAT THEY CLAIM. Refused and not handed to a decoder: a
+       * decoder's own rejection cannot tell "this is not a PNG" from "this PNG is one I cannot
+       * read", and a reader needs the first said plainly. These bytes came from another process.
+      */
+      refuse(`${source}: ${got.length} bytes are not a ${fmtName(format)}`);
+      row.refused = "malformed";
+      row[fmtName(format)] = { bytes: got.length, malformed: true };
+    } else {
+      /* THE BITMAP'S OWN HEADER IS STILL READ, and it is the one format whose size is known
+       * before a decode. `row.bitmap` is what `www/m10.html`'s paste and drop proofs assert the
+       * arriving payload by, so it reports what ARRIVED rather than what was drawn. */
+      if (format === DOBJ_BITMAP) {
+        const raw = decodeBitmap(got);
+        if (!raw) {
+          refuse(`${source}: ${got.length} bytes are not a whole bitmap`);
+          row.refused = "malformed";
+          account.shown.push(row);
+          return row;
+        }
+        row.bitmap = { w: raw.w, h: raw.h, bytes: got.length };
+      }
+      view = { kind: "picture", format, bytes: got };
+      const drew = await drawPicture();
+      if (drew.blits) {
+        row.drawn = true;
+        row.blits = drew.blits;
+        row.strips = drew.strips;
+        // THE EXTENT AT THE MOMENT IT WAS DRAWN, in SURFACE px. A resize re-renders and moves it,
+        // which `account.extents` records; this is the first entry's origin and the figure a
+        // one-shot `-f`/`-p` run reports without ever receiving a client event.
+        row.box = drew.at;
+        row.image = {
+          format: fmtName(format),
+          w: drew.source.w,
+          h: drew.source.h,
+          bytes: got.length,
+        };
+      } else if (drew.errno !== undefined) {
+        /* THE DRAW WAS REFUSED BY THE KERNEL. Not a decode failure and not a bad payload, so it
+         * is the pink band and not the type icon: nothing is known to be wrong with the image. */
+        view = { kind: "refused" };
+        refuse(`${source}: win_draw: ${env.std.errnoName(drew.errno)}`);
+        row.refused = env.std.errnoName(drew.errno);
+      } else {
+        /* THE BYTES ARE THAT FORMAT AND THIS PLATFORM WILL NOT DECODE THEM — the third state, and
+         * the one the type icon exists for. A reader who met the pink band here would learn
+         * something false: the image arrived whole and only the decode failed.
+         * `bench/img-formats/`
+         * is what makes this reachable rather than theoretical, SVG being the case it found.
+         *
+         * PRINTABLE ASCII AND NO EM DASH, which is the one typographic rule a display-list string
+         * has here: `advanceWidth` prices ADV_CP_MIN..ADV_CP_MAX and answers null for anything
+         * outside it, so a run carrying one cannot be measured by the layer that will eventually
+         * implement `DLT_ELLIPSIS`. */
+        const tag = fmtName(format).toUpperCase();
+        const reason = `${got.length} bytes - ${drew.why}`;
+        row.icon = { tag, reason };
+        row.refused = "no-decoder";
+        view = { kind: "icon", tag, reason };
+        account.refusals.push(`${source}: ${tag} ${reason}`);
+        paintTypeIcon(tag, reason);
+        env.std.warn(env, `${NAME}: ${source}: ${tag} ${got.length} bytes arrived intact and `
+          + `this platform refused to decode them: ${drew.why}\n`);
+      }
+    }
+    account.shown.push(row);
+    return row;
+  };
+
+  /**
+   * SHOW WHAT A DATA OBJECT CARRIES: a paste, or a drop from another process.
+   *
+   * The object's own half of the work — which format it carries and reading those bytes out of it —
+   * and then `showBytes` for the picture. Everything here needs the fd; nothing below it does.
+   */
   const show = async (objFd, offer, source) => {
     const offered = fmtsOf(offer);
     const row = { source, offered: offered.map(fmtName) };
@@ -695,83 +801,62 @@ export async function run(env) {
      * every format an object offers would pull a second copy of the same picture through the byte
      * region for nothing: the formats are alternatives, not layers. */
     const format = TAKES.find((f) => (offer & fmtBit(f)) !== 0) || 0;
-    if (format !== 0) {
-      const got = env.data.get(objFd, format);
-      /* EVERY PATH BELOW FALLS THROUGH TO THE ONE `account.shown.push(row)`, and the two that
-       * returned early did not — a critic found it. A payload offered but never written (-ENOENT),
-       * or one whose header lies about its size, refused correctly and then left NO ROW: the page
-       * and the check both read `shown[0]`, so that failure arrived as a missing row or as the
-       * PREVIOUS paste's row, with the evidence pointing at the wrong object. A refusal is a
-       * result and has to be reported as one. */
-      if (typeof got === "number") {
-        refuse(`${source}: the ${fmtName(format)} could not be read: ${env.std.errnoName(got)}`);
-        row.refused = env.std.errnoName(got);
-      } else if (!beginsAs(format, got)) {
-        /* BYTES THAT DO NOT EVEN BEGIN AS WHAT THEY CLAIM. Refused and not handed to a decoder: a
-         * decoder's own rejection cannot tell "this is not a PNG" from "this PNG is one I cannot
-         * read", and a reader needs the first said plainly. These bytes came from another process.
-        */
-        refuse(`${source}: ${got.length} bytes are not a ${fmtName(format)}`);
-        row.refused = "malformed";
-        row[fmtName(format)] = { bytes: got.length, malformed: true };
-      } else {
-        /* THE BITMAP'S OWN HEADER IS STILL READ, and it is the one format whose size is known
-         * before a decode. `row.bitmap` is what `www/m10.html`'s paste and drop proofs assert the
-         * arriving payload by, so it reports what ARRIVED rather than what was drawn. */
-        if (format === DOBJ_BITMAP) {
-          const raw = decodeBitmap(got);
-          if (!raw) {
-            refuse(`${source}: ${got.length} bytes are not a whole bitmap`);
-            row.refused = "malformed";
-            account.shown.push(row);
-            return row;
-          }
-          row.bitmap = { w: raw.w, h: raw.h, bytes: got.length };
-        }
-        view = { kind: "picture", format, bytes: got };
-        const drew = await drawPicture();
-        if (drew.blits) {
-          row.drawn = true;
-          row.blits = drew.blits;
-          row.strips = drew.strips;
-          // THE EXTENT AT THE MOMENT IT WAS DRAWN, in SURFACE px. A resize re-renders and moves it,
-          // which `account.extents` records; this is the first entry's origin and the figure a
-          // one-shot `-f`/`-p` run reports without ever receiving a client event.
-          row.box = drew.at;
-          row.image = {
-            format: fmtName(format),
-            w: drew.source.w,
-            h: drew.source.h,
-            bytes: got.length,
-          };
-        } else if (drew.errno !== undefined) {
-          /* THE DRAW WAS REFUSED BY THE KERNEL. Not a decode failure and not a bad payload, so it
-           * is the pink band and not the type icon: nothing is known to be wrong with the image. */
-          view = { kind: "refused" };
-          refuse(`${source}: win_draw: ${env.std.errnoName(drew.errno)}`);
-          row.refused = env.std.errnoName(drew.errno);
-        } else {
-          /* THE BYTES ARE THAT FORMAT AND THIS PLATFORM WILL NOT DECODE THEM — the third state, and
-           * the one the type icon exists for. A reader who met the pink band here would learn
-           * something false: the image arrived whole and only the decode failed.
-           * `bench/img-formats/`
-           * is what makes this reachable rather than theoretical, SVG being the case it found.
-           *
-           * PRINTABLE ASCII AND NO EM DASH, which is the one typographic rule a display-list string
-           * has here: `advanceWidth` prices ADV_CP_MIN..ADV_CP_MAX and answers null for anything
-           * outside it, so a run carrying one cannot be measured by the layer that will eventually
-           * implement `DLT_ELLIPSIS`. */
-          const tag = fmtName(format).toUpperCase();
-          const reason = `${got.length} bytes - ${drew.why}`;
-          row.icon = { tag, reason };
-          row.refused = "no-decoder";
-          view = { kind: "icon", tag, reason };
-          account.refusals.push(`${source}: ${tag} ${reason}`);
-          paintTypeIcon(tag, reason);
-          env.std.warn(env, `${NAME}: ${source}: ${tag} ${got.length} bytes arrived intact and `
-            + `this platform refused to decode them: ${drew.why}\n`);
-        }
+    if (format === 0 && (offer & fmtBit(DOBJ_PATHS)) !== 0) {
+      /*
+       * A PATH LIST IS NOT AN IMAGE, AND IT MAY NAME ONE. Dragging a file in from the reader's own
+       * computer arrives as `DOBJ_PATHS` and nothing else — `HostFiles.deliver` stages the bytes on
+       * `/tmp` and `DataMgr.hostDrop` offers the staged PATHS (`src/kernel/hostfiles.mjs`) — so a
+       * viewer that only took image formats refused every screenshot a reader ever dragged at it,
+       * at any size, with `no image here — it offers paths (ENOTSUP)`. Measured in
+       * `bench/img-formats/bigfile.py`, which is where the reader's report was reproduced.
+       *
+       * THIS IS NOT CONSTRAINT 247 BEING GIVEN BACK. That constraint forbids a window RENDERING a
+       * filename as a picture, which is still what a `DOBJ_TEXT`-only drop gets: refused by name,
+       * with the formats it offered. Opening the file a path names is resolution, not rendering —
+       * it is what `files` does with the same object and what every image viewer does with a drag.
+       *
+       * EXACTLY ONE PATH, because a window shows one picture. A multi-file drop is refused by name
+       * rather than silently showing the first: a reader who dragged four files and was shown one
+       * has been told nothing about the other three.
+       *
+       * AND THE PATH MUST NAME A FORMAT THIS PROGRAM DRAWS, or this branch is not taken at all and
+       * the headline refusal below answers instead. Without that test the branch resolved ANY path
+       * the association had a rule for: `xclip` copies `/usr/share/readme.txt` offering text AND
+       * paths, so a paste opened the text file, handed 1,168 bytes of prose to `createImageBitmap`
+       * and drew a TEXT icon reading "The source image could not be decoded". Nothing threw, and
+       * the refusal a reader got named the FILE rather than the object's own offer. `m10`'s
+       * `the image view refused it as ENOTSUP` is the clause that caught it.
+       */
+      const list = env.data.get(objFd, DOBJ_PATHS);
+      if (typeof list === "number") {
+        refuse(`${source}: the path list could not be read: ${env.std.errnoName(list)}`);
+        row.refused = env.std.errnoName(list);
+        account.shown.push(row);
+        return row;
       }
+      // `DOBJ_PATHS` IS NUL-SEPARATED WITH NO TRAILING NUL (`src/abi.mjs`), which is the one place
+      // that grammar is stated; `files.mjs` splits the same way.
+      const paths = new TextDecoder().decode(list).split("\0").filter((s) => s !== "");
+      if (paths.length !== 1) {
+        refuse(`${source}: ${paths.length} paths — a window shows one picture`);
+        row.refused = "not-one-path";
+        row.paths = paths.length;
+        account.shown.push(row);
+        return row;
+      }
+      row.path = paths[0];
+      const named = env.std.formatForPath(paths[0]) || 0;
+      row.pathFormat = named === 0 ? "none" : fmtName(named);
+      if (TAKES.includes(named)) {
+        account.shown.push(row);
+        /* THE FILE'S OWN ROW IS THE ONE THAT CARRIES THE PICTURE, and this row stays as the record
+         * of what the DROP offered. Two rows for one gesture, because they are two facts and a
+         * reader of the account needs both: a drop of a `.svg` offered a path and then could not
+         * be decoded. */
+        return openFile(paths[0]);
+      }
+      /* FALLS THROUGH, carrying the path and the format its name claims, so the refusal below is
+       * about the OBJECT and this row still says which file was declined and why. */
     }
     if (format === 0) {
       /* THE HEADLINE REFUSAL. The object may well carry a path or a line of text — it is just not
@@ -782,9 +867,17 @@ export async function run(env) {
       row.refused = typeof asked === "number" ? env.std.errnoName(asked) : "none";
       refuse(`${source}: no image here — it offers ${row.offered.join(", ") || "nothing"} `
         + `(${row.refused})`);
+      account.shown.push(row);
+      return row;
     }
-    account.shown.push(row);
-    return row;
+    const got = env.data.get(objFd, format);
+    if (typeof got === "number") {
+      refuse(`${source}: the ${fmtName(format)} could not be read: ${env.std.errnoName(got)}`);
+      row.refused = env.std.errnoName(got);
+      account.shown.push(row);
+      return row;
+    }
+    return showBytes(format, got, source, row);
   };
 
   /** Paste: open the clipboard and show it. -ENOENT for an empty clipboard, reported rather than
@@ -804,44 +897,57 @@ export async function run(env) {
   };
 
   /**
-   * `-f path`: SHOW A FILE, which is what a double-click on a desktop icon has to mean.
+   * OPEN A FILE, WHICH IS WHAT A DOUBLE-CLICK ON AN ICON MEANS.
    *
-   * IT GOES THROUGH `show`, the same renderer a drop and a paste go through, by making a data
-   * object out of the file's bytes under the format its extension names (`std.formatForPath`). So
-   * one path renders every image this program ever sees, and a format nothing here can draw is
-   * refused BY NAME whether it arrived from a drag, the clipboard or the filesystem — which is the
-   * whole of what a typed clipboard bought (constraint 247).
+   * NO DATA OBJECT. The bytes are read into this process and handed to `showBytes`, so the only
+   * ceiling a file meets is the one the decoder and the surface impose. The first form of this
+   * created an object, wrote the bytes into it and read them straight back out so that `show` had
+   * an fd — which made `DOBJ_MAX_BYTES` a ceiling on FILE SIZE that nothing stated and no reader
+   * could guess: a 1,435,534 byte screenshot answered `dataobj_set: EFBIG` with the file read
+   * whole and `createImageBitmap` never called. `bench/img-formats/bigfile.py` is that measurement
+   * and its `--prove-failure` is the gate on it.
+   *
+   * IT RETURNS A ROW AND NEVER AN ERRNO, which is `show`'s contract and now has to be this
+   * function's too: a drop that names a path is answered by calling this, and `WEV_DROP`'s handler
+   * writes the drop point onto what came back. An errno there is a number, so `row.at = …` threw
+   * `Cannot create property 'at' on number '-22'`, faulting the process and taking the window with
+   * it — a refusal arriving as a HANG. Found by `--control object-round-trip`, which is a world
+   * where a file refuses and so the only world that reached the line.
    */
   const openFile = async (path) => {
+    /* `offered` IS THE ONE FORMAT THE ASSOCIATION NAMES, filled in once `formatForPath` has an
+     * answer. A file offers nothing in the data-object sense, so a reader of the account has only
+     * this to tell `img -f a.png` from `img -f a.webp`, and a refused extension offers nothing at
+     * all — which is a true row and not a missing one. */
+    const row = { source: `file ${path}`, path, offered: [] };
     const format = env.std.formatForPath(path);
     if (!format) {
       refuse(`${path}: no format rule covers this extension`);
-      return -EINVAL;
+      row.refused = "no-format-rule";
+      account.shown.push(row);
+      return row;
+    }
+    /* A FORMAT RULE IS NOT AN IMAGE FORMAT. `formatForPath` answers for `.txt` too, so the test is
+     * against `TAKES` and never against "is there a rule": otherwise prose is handed to
+     * `createImageBitmap`, which declines it, and the reader is shown a decode failure where the
+     * true answer is that this program does not draw text. */
+    if (!TAKES.includes(format)) {
+      refuse(`${path}: ${fmtName(format)} is not an image this program draws`);
+      row.offered = [fmtName(format)];
+      row.refused = "not-an-image-format";
+      account.shown.push(row);
+      return row;
     }
     const body = env.std.readFileBytes(env, path);
     if (typeof body === "number") {
       refuse(`${path}: ${env.std.errnoName(body)}`);
-      return body;
+      row.refused = env.std.errnoName(body);
+      account.shown.push(row);
+      return row;
     }
-    const obj = env.data.create([format]);
-    if (typeof obj === "number") {
-      refuse(`${path}: dataobj_create: ${env.std.errnoName(obj)}`);
-      return obj;
-    }
-    try {
-      const set = env.data.set(obj.fd, format, body);
-      if (set < 0) {
-        refuse(`${path}: dataobj_set: ${env.std.errnoName(set)}`);
-        return set;
-      }
-      account.opened = path;
-      return await show(obj.fd, obj.offer, `file ${path}`);
-    } finally {
-      // THE FD GOES EITHER WAY. The object is refcounted and this process is its only holder, so
-      // closing is what frees the payload — a viewer that leaked one per file opened would spend
-      // the kernel's whole data budget on pictures it had finished with.
-      env.fs.close(obj.fd);
-    }
+    account.opened = path;
+    row.offered = [fmtName(format)];
+    return showBytes(format, body, `file ${path}`, row);
   };
 
   env.std.say(env, `${NAME}: win ${made.win} on fd ${made.fd}, surface ${store.w}x${store.h} `

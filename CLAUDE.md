@@ -373,6 +373,7 @@ row below rather than restate it.
 | Which programs open a window of their own, and so which ones the start menu lists | `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs` — one set answering both, because an application is what a menu lists. An allowlist: everything else in `/usr/bin` writes to stdout and gets **no row**, reached from a prompt instead, which is what a Linux menu does with a program that ships no desktop entry (290) |
 | Which row a published row is an ACTION on | `WIT_OWNER` in `src/abi.mjs`, carried `index + 1` so `0` means none. An owned row is not drawn inline; `openRowActions` in `src/wm/taskbar.mjs` draws it on the owning row's right-click. **It keeps `WITEM_MENU` and MUST NOT take `WITEM_CONTEXT`** — that `where` indexes an open `win_menu`'s rows and not `items`, two lists in the kernel. The pin toggles are the one publisher (460) |
 | A whole file's bytes by path | `readFileBytes` in `src/libos/std.mjs` |
+| What draws a picture, and what an fd adds to it | `showBytes` against `show` in `src/bin/img.mjs`. `showBytes` is the picture and takes BYTES; `show` is the data object's half — it resolves a format from an fd, reads it out, and calls `showBytes`. **`openFile` calls `showBytes` and never `show`**: the first form made an object out of the file's bytes and read them straight back so that one renderer served three gestures, which silently put `DOBJ_MAX_BYTES` in front of every file a reader could open and answered a 1,435,534 B screenshot with `dataobj_set: EFBIG` (468). One renderer for three gestures was the right instinct and the object was the wrong way to reach it. **A drop that names ONE file whose extension `TAKES` holds is resolved by `openFile`** — a dragged-in picture arrives as `DOBJ_PATHS` and nothing else (469) — and the `TAKES` test is load-bearing: `formatForPath` answers for `.txt` too, so without it a pasted text file was decoded as an image and drew a TEXT icon saying it could not be decoded. **Every branch of both returns a ROW and never an errno**, because `WEV_DROP` writes the drop point onto what came back and a number there faults the process. `TAKES_MASK` is NOT the gate: it is the hover frame's colour, and a host drop raises no `WEV_DRAG_ENTER` at all. `bench/img-formats/bigfile.py` is the gate, with one control per defect |
 | One retry on -EINTR | `unInterrupted` in `src/libos/std.mjs`. `-EINTR` is a normal return and not a verdict: a first-syscall -EINTR read as "there is no home directory" sent every shell to the read-only base, measured |
 | Where a program lands — the session's own tree | `SEED_DEST` in `src/kernel/seed.mjs` is where the copy lands; `HOME_DIR` in `src/libos/std.mjs` is what userland opens, with `BASE_DIR` the fallback and `sessionDir(env)` the one function that chooses and says `why`. **Two constants that must be equal**, and not an evadable copy: a process may not import kernel code, so the kernel publishes `dest` in the boot report and `www/shell.mjs`'s `seedState` compares them every boot and publishes `drifted`. A drift means every program opens a directory the seed did not create, with an empty window as the only symptom. The kernel also ensures the home on every writable boot (`ensureHome`), with `homeDrift` for it: the seed runs once per volume and the ensure every boot, so a rename can go half-done (306, D40) |
 | A rate, and the interval it is per | `makeRates` in `src/bin/top.mjs`. The kernel keeps monotonic counters and the viewer subtracts two readings and divides — `top`'s own arithmetic, and the only one available (332). **The divisor is the measured interval and never `REFRESH_MS`**: the loop refreshes when at least that has passed, so the nominal figure over-reports by exactly the slip, every cell plausible. **The first sample and a backwards counter both answer `UNKNOWN_CELL`, and a measured zero answers `0`** (333) — "idle" and "not yet measured" are two claims, and a reader who cannot tell them apart kills the wrong process |
@@ -1493,6 +1494,29 @@ python3 bench/m19a-seed/probe.py     # what does copying the base cost? phase by
 python3 bench/m21-bin/probe.mjs --control      # three control families over the Bin measurement
 python3 bench/m22-switch/probe.py    # which Alt+Tab substitute is FREE? two runs per chord (312)
 python3 bench/m23-blit/probe.py      # can a process decode an image, and in which state? (318)
+python3 bench/img-formats/probe.py   # WHICH IMAGE FORMATS CAN A PROCESS ACTUALLY DECODE? Taken
+                                     # before the drawing path: png, jpeg, gif, webp and svg read
+                                     # out of /usr/share inside a real process in M6's stripped
+                                     # realm, each compared to `logo.rgba`. png, gif and webp come
+                                     # back pixel-exact, jpeg at a worst channel delta of 15, and
+                                     # SVG IS REJECTED -- which is why there is no `DOBJ_SVG`.
+                                     # Stating a MIME type changes no answer for any of the five
+python3 bench/img-formats/bigfile.py # ...AND CAN A READER OPEN THE FILE THEY ACTUALLY HAVE? Three
+                                     # noise PNGs sized either side of `DOBJ_MAX_BYTES` -- noise,
+                                     # since flat colour compresses away -- dropped on a real `img`
+                                     # window through `host-files` and then opened by the path that
+                                     # staged them. TWO ROUTES AND TWO CLAUSES, because the reader's
+                                     # report was two defects: a file-size ceiling nothing stated
+                                     # (468) and a dragged-in file refused for its format (469)
+python3 bench/img-formats/bigfile.py --controls   # ...one control per defect, each declaring the
+                                     # case ids it moves ON EACH ROUTE. `object-round-trip` moves
+                                     # the two over-ceiling fixtures on BOTH routes, a dropped path
+                                     # being resolved by opening the file; `no-path-drop` moves all
+                                     # three on the drop route and NONE on `-f`. A declaration keyed
+                                     # by route and not pooled is the precision: pooled, either
+                                     # control reads as having moved everything, and with one route
+                                     # per control the first reads as an over-reach. Both were
+                                     # written and both misreported a correct control
 python3 bench/m26-desktop/probe.py   # the bare URL, looked at (docs/PRACTICES.md P12)
 python3 bench/theme/legibility.py    # CAN A READER READ THE TWO THINGS A LIGHT DEFAULT PUT ON A
                                      # BACKDROP THAT DID NOT CHANGE WITH IT? A desktop name over the
@@ -1611,6 +1635,13 @@ python3 bench/m20-verbs/firefox-verbs.py         # can a reader right-click and 
 python3 bench/m21-bin/firefox-bin.py             # can a file deleted by mistake be restored?
 python3 bench/m22-switch/firefox-shell.py        # the whole shell in a second engine
 python3 bench/m23-blit/firefox-views.py          # the file manager's views, search and trail
+python3 bench/img-formats/firefox-formats.py     # ...and the same five formats in Firefox, through
+                                                 # `verdict_of` IMPORTED from the Chrome probe, so
+                                                 # the two engines are scored by one function. The
+                                                 # SVG refusal is the row that matters: "The image
+                                                 # could not be decoded" against Chrome's "The
+                                                 # source image could not be decoded", which is one
+                                                 # answer in two wordings and not two answers
 python3 bench/m25-grid/firefox-desk.py           # can a reader drop a file and tidy an icon?
 python3 bench/pdf/firefox-pdf.py                 # Does a PDF read inside a REAL process? The four
                                                  # things `bench/pdf/probe.mjs` cannot reach: the
