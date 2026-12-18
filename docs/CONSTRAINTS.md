@@ -7721,3 +7721,28 @@ and
     popup it opened is `row-actions` and that the pin row's index is NOT the program row's — a
     clause that would pass over a shell drawing the owner instead of the action.
 
+463. **A published bundle that could write to the origin that served it would let any visitor edit
+    the live site, and `/usr` is writable on exactly that build.** Edit mode's write-through is
+    refused by `cfg.ephemeral`, in `src/kernel/kernel.mjs`, and never by the absence of the
+    endpoint.
+    **The two polarities are opposite and they meet here.** A published bundle mounts `/usr`
+    WRITABLE — that is 397's RAM tree, where a reader may break the system and get a pristine one
+    back by reloading — while a developer tree mounts it read-only. Edit mode inverts that: it is
+    the developer tree whose writes must land, in the working copy, through the origin that served
+    the bytes. So the one combination that must never exist is `ephemeral + writeThrough`, and it is
+    refused at the probe: `editCap` is `null` when `cfg.ephemeral` is true, so the capability is
+    never even asked for.
+    **The belt that does not depend on a check staying correct.** The endpoint lives in
+    `scripts/serve.py`, a local development server, and `scripts/publish.py` ships no `scripts/` at
+    all; `wrangler.toml` is an assets-only Worker with no `main`, so the deployed site runs no code
+    that could accept a `PUT`, and `not_found_handling` stays `"none"` so no fallback answers 200
+    where a capability document is expected. Any one of those suffices. The `cfg.ephemeral` refusal
+    is the one that holds even if a future deploy breaks all three.
+    **`probeEdit` refuses a body it cannot parse**, which is what stops a host answering 200 with a
+    fallback page from reading as a capability — the case `src/kernel/providers.mjs`'s `local` row
+    records as no longer detectable by the range probe.
+    **Measured** by `bench/edit-mode/drive.py --control published-bundle`: the bundle is served with
+    `--edit`, so the origin is offering, and the shell write is still accepted into RAM and read
+    back by `cat` while the file on disk does not move. Against the deployed origin 2026-12-17,
+    `GET /edit/` answered 404 with an empty body and `PUT` of a provider row answered 404.
+    `noEditEndpointIsPublished` in `bench/m30-endpoint/probe.py` is the standing clause.

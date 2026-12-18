@@ -1,0 +1,132 @@
+pdfview -- read a PDF in a window.
+
+A PDF carries its letterforms as embedded font programs. The display list has no
+path op, so this program fills those outlines into its own pixels and blits
+them, the way the Doom port draws a 1993 software renderer. The letters on
+screen are the document's own.
+
+Three font formats are read: Type 1, TrueType and CFF, which is every format a
+PDF embeds. Measured over 50 real documents, 296,953 glyphs: 87 had no outline
+this program could find.
+
+
+WHAT IS DRAWN
+
+The document's own glyphs, filled from their outlines with anti-aliased
+coverage. Filled rectangles and straight lines. A rectangle thinner than two and
+a half points is drawn as a rule, so a table border survives a scale that would
+round its height to nothing.
+
+
+WHEN THE LETTERS ARE NOT THE DOCUMENT'S
+
+A standard-14 font -- Helvetica, Times, Courier -- may be used with no program
+embedded at all, because a conforming reader is expected to own those faces.
+This system owns none of them, so there is no outline in the file and none here:
+those runs are drawn in the shell's own typeface and the status band counts
+them. It is the one case where the shapes are not the document's, and it is the
+document's choice rather than this program's limit.
+
+
+WHAT IS COUNTED INSTEAD
+
+Everything else, and the count is on the status band rather than in this file.
+A curve, a diagonal, a shading, an image and a non-rectangular clip each have
+their own counter, and the band names each one that is not zero. A page with
+nothing missing says so too: it reports how many runs it drew.
+
+The rule is that a reader is never left believing they have read a page they
+have only half seen. An image is drawn as its own outline with its pixel size
+in the middle, so the space it occupies is visible even though its content is
+not.
+
+
+A BAR IS A FONT WITH NO MAP
+
+Some documents set their text in a subset font and omit the ToUnicode map. The
+codes in such a file are glyph indices into a font program -- positions in a
+table of outlines -- and nothing in the file says which letter each one is.
+There is no character to draw.
+
+The widths are known, so the run is drawn as a bar of exactly the width the
+text would have occupied, and the band counts the characters it stands for.
+Inventing letters from the glyph indices would read as a page of plausible
+nonsense, which is worse than a page that says what it does not know.
+
+
+WHAT IS APPROXIMATED, NAMED
+
+A proportional standard-14 font that declares no widths is measured at half an
+em per character, which is an estimate; Courier is exact at six tenths. A curve
+is flattened to within a seventh of a pixel of its true path. A composite
+TrueType glyph is placed by its offset and any scale or rotation on the
+component is ignored.
+
+The ASCII fold applies to what `--text` writes and to a run with no outline. It
+does not apply to a drawn glyph: a letter filled from its own outline is that
+letter, whatever character it stands for.
+
+
+WHAT IT REFUSES, AND SAYS SO
+
+An encrypted document. Nothing here decrypts, and the refusal is made before
+any filter runs: encrypted bytes are noise that a deflate decoder accepts, and
+decoding them produces megabytes of nothing rather than an error.
+
+A file past thirty-two megabytes. A PDF is random-access by construction -- the
+cross-reference table is at the end and every object is found by byte offset --
+so there is no prefix of a PDF that is a PDF, and half a file is refused rather
+than half read.
+
+A drop. A PDF has no data-object format in this ABI, so a drag can never carry
+one. Open a document from the file manager or at a prompt.
+
+
+WHEN THE CROSS-REFERENCE TABLE IS WRONG
+
+The table is read when it parses and the file is scanned for objects when it
+does not. The status line printed at startup says which route was taken, so a
+file that only opened because of the scan can be told from one that did not
+need it.
+
+
+SYNOPSIS
+
+  pdfview [FILE]
+  pdfview -f FILE
+  pdfview --text FILE
+
+
+OPTIONS
+
+  -f FILE         show a file, which is what a double-click on an icon means
+  -p N            open at page N rather than page 1
+  --text          write the text to stdout and exit, opening no window
+  --no-rotate     ignore the page's own /Rotate, as a control over that path
+
+With no FILE the one document this system ships is opened, because a start-menu
+row launches a program with no arguments and this ABI gives a viewer no way to
+be handed a file afterwards.
+
+
+KEYS
+
+  n               the next page
+  space           the next page
+  p               the previous page
+  b               the previous page
+  Home            the first page
+  End             the last page
+  Page Down       the next page
+  Page Up         the previous page
+  arrows          scroll, by a fraction of the view
+  +               zoom in one step
+  -               zoom out one step
+  0               back to fitting the window
+  r               turn the page a quarter, which the glyphs do not follow
+  t               write this page's text to stdout
+  q               quit
+
+Rotation moves the positions and never the letterforms, there being no rotation
+in the display list, so a rotated page reads across its own rotation until r
+puts it back.

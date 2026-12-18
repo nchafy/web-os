@@ -676,7 +676,7 @@ export const READ_CEILING = 8 * 1024 * 1024;
 export { EDIT_PREFIX };
 
 /**
- * THE ONE PROVIDER EDIT MODE MAY WRITE TO, and it is not a preference.
+ * The one provider edit mode MAY write to, and it is not a preference.
  *
  * `local` is the page's own origin and its template is RELATIVE, so a PUT cannot name another host
  * (`urlFor`'s `checkPath` refuses a scheme and an authority, and the template has no `{host}`). A
@@ -704,11 +704,11 @@ export function editUrlFor(id, path) {
  * answer: a published bundle has no such handler and 404s, which is the deployed origin's free and
  * correct refusal (`bench/m30-endpoint/probe.py` asserts it stays one).
  *
- * THE ORIGIN'S ANSWER AND NEVER THE READER'S CHOICE. `check_landing` asserts the landing page
+ * The origin's answer and never the reader's choice. `check_landing` asserts the landing page
  * carries no query parameter, so a mode cannot be selected by URL; discovering the capability from
  * the server is what lets edit mode exist at all without adding the one thing that check forbids.
  *
- * REFUSES ANYTHING IT CANNOT READ, rather than defaulting to "on": a 200 whose body is not the
+ * Refuses anything it cannot read, rather than defaulting to "on": a 200 whose body is not the
  * document this names is a host answering a fallback page for an unmatched path, which `local`'s
  * own row records as the case its capability probe can no longer detect.
  */
@@ -741,7 +741,7 @@ export async function probeEdit({ id = EDIT_PROVIDER, fetchImpl = fetch } = {}) 
  * Write one object's whole bytes back to the origin. Resolves `{ ok: true }`, or `{ ok: false,
  * why }` naming what refused — NEVER a bare throw and never a silent success.
  *
- * WHOLE-OBJECT AND NOT A RANGE. A ranged write would need the server to hold a partial file and
+ * Whole-object and not a range. A ranged write would need the server to hold a partial file and
  * the mount to know which bytes are dirty; the tree already holds every object whole in memory
  * (`/usr` costs its whole size, per this module's header), so the whole object IS the smallest
  * honest unit and `READ_CEILING` already bounds it.

@@ -5281,6 +5281,140 @@ and not a measure of it: a program that freezes the desktop for seven seconds pa
 review covers only whether the windowed programs gave the prompt back — their own surfaces are not
 reviewed by it.
 
+## PDF — a document read without a font rasterizer · done · 1 day
+
+The ask was pdf reading. A PDF carries its letterforms as embedded font programs and the display
+list has no path op, so there is no route from an outline to a pixel here — which makes the shape
+of the answer the whole decision. The parse is `src/views/pdf.mjs` and the window is
+`src/bin/pdfview.mjs`; **the glyphs on screen are the shell's two typefaces and never the
+document's**, and what the program owes a reader in exchange is a COUNT of everything it could not
+draw, on the status band. `src/doc/pdfview.txt` states it to a reader and names the three
+approximations by name.
+
+A view and not a block inside the program, which is `src/kernel/exec.mjs`'s allowlist earning its
+keep: the parse holds no capability, so all of it runs under plain node and a probe can reach it.
+A parse this size inside `src/bin/` would have been gated by nothing.
+
+**Proof.** `node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/probe.mjs` — 47
+clauses over the real view, in plain node. Two corpora: the shipped `src/share/sample.pdf`, whose
+every asserted figure is `scripts/mkpdf.py`'s, and in-memory fixtures for the three structures that
+cannot be written legibly by hand — a cross-reference stream with a PNG predictor, an object
+stream, and a subset font with a `ToUnicode` CMap. **The inflate is scored against `node:zlib`'s
+output**, an independent encoder being the strongest check available on a decoder.
+`python3 bench/pdf/firefox-pdf.py` is the second-engine gate and reaches the four things node
+cannot: the stripped realm, the import allowlist, the provider mount, and Firefox. 13 cases, and
+its ink phase reads **14,342 ink px above the status band against 0** for a file with no pages.
+`scripts/check.py --only landing` covers the wiring — the menu row, a real click opening a window,
+and the `doc/` pairing — and `--only m10`, `--only m23` and `--only m14` confirm the
+`share/sample.pdf` row shifted no listing index.
+
+**Negative controls.** Ten, each declaring the clause subset it moves, both ways: a declared clause
+that still passes and an undeclared clause that fails are each a refusal.
+`cmap-stops-at-a-name`, `blind-font-invents-letters`, `no-inflate-ceiling`,
+`refusal-forgets-its-fields`, `no-png-predictor`, `no-object-streams`, `mirrored-rotation`,
+`stray-ends-the-page`, `guess-an-unnamed-glyph`, `decrypts-anyway`. **Every one is a world this
+work really shipped** — seven found by reading documents, three by a critic.
+
+**And the critic found the one the author's own gates were built to miss.** `DL_CLIP` intersects and
+never replaces, and `DLC_RESET` is the only way out of a clip; `repaint` pushed the status band's
+region after the page's, the two do not overlap by construction, so the intersection was empty and
+**the whole status band was clipped away on every page that rendered**. No errno: `win_draw`
+validates a clip against the surface and not against the live region. The band is the honesty
+mechanism the page is drawn with, so the program kept its picture and lost the only thing telling a
+reader what was missing from it. It survived on exactly one page — the no-pages case, where
+`view.model` is null and the page clip is never pushed — which is the case `bench/pdf/firefox-pdf.py`
+used as its control, so the gate compared page-area ink between a window whose band was gone and a
+window that was nothing BUT band, and passed. The first repair of the gate was wrong too: a band
+cut at 0.85 of the canvas height put 78 rows of page into the band's count, so with the band gone it
+still read 636 ink px and still passed. The reading is the last 18 device rows now, which is inside
+a 22 CSS px band at any ratio, and with the reset removed it reads **0 against 692** and goes red
+naming the cause. Three other findings were fixed with it: a quarter-turned page was drawn
+**mirrored** (both the 90 and 270 branches composed with the y flip to determinant +1, measured
+before and after); a stray `)` in a content stream was read as end-of-stream and **dropped the rest
+of the page** in silence; and a `/Differences` glyph name this tree cannot resolve fell through to
+the base encoding and **drew a letter the document had said it was not**. Four harness defects came
+with them — a case asserting nothing, a clause that could not fail for the defect it named, a
+ternary whose branches were the same string, and a timeout scored as a pass.
+
+**The corpus found what inspection did not, and that is the finding.** 51 real documents were read:
+49 parse, 2 refuse by name, none throws, 1–158 ms. Four defects came out of that and none out of
+reading the code. (1) `parseToUnicode` exited on its first token, a CMap opening with `/CIDInit`,
+so **every conforming CMap parsed to zero entries** — and an empty map and an absent map behaved
+identically everywhere downstream, so the symptom was 484 invented characters on one page and no
+error anywhere. (2) A composite font with no map had its glyph indices read as code points, which
+draws plausible nonsense; a glyph index names no character, so those runs are bars of exactly the
+width the font's own `/W` gives. (3) An encrypted stream handed to the inflate decoded without end
+— bytes that are not deflate still decode — measured at a 4,831,838,208 byte allocation. (4) A
+refused oversize parse left `pageRefs` unset, so a correct refusal reached the caller as a
+TypeError.
+
+**And the fifth came from the real artifact, with every node clause green.** `env.std.getopt`
+answers `operands` and the program destructured `args`, so `args[0]` threw before `win_create`: the
+start-menu row ran a process that opened no window. `--only landing` named it by program. A probe
+that drives a pure module cannot see a defect in `run`.
+
+**What is owed.** No check registered in `scripts/check.py` asserts the PARSE — `landing` covers
+the wiring and the two bench probes cover the reading, which is `bench/m31-bin/probe.py`'s position
+and is stated rather than hidden. The ink phase reads that the page reached the canvas and not
+that it is the RIGHT page; the text clauses carry that, and they read words rather than pixels.
+Encrypted documents, image codecs (`DCTDecode`, `JPX`), shadings, curves and non-rectangular clips
+are each counted and none is drawn. A rotated page's glyphs are not rotated, there being no
+transform in the display list, and `r` is what lets a reader put them upright.
+
+## PDF — the document's own letterforms · done · 1 day
+
+The first PDF milestone drew a page in the shell's two typefaces and said so. The reader looked at
+it beside the original and the answer was no: *"the formatting and font is not correct"*, and
+separately that *"resizing the window changes the actual pdf output, which should not be
+happening"*. Both complaints had one cause. The letterforms were substituted, so every width was
+the shell's rather than the document's, and `DL_TEXT` carries an INTEGER size, so a 9.96 pt run was
+drawn at 8 device px in a small window and 17 in a large one -- a different page at every size.
+
+**So the outlines are rasterized and blitted.** `src/views/raster.mjs` fills a path and
+`src/views/typeface.mjs` reads the font programs; `src/bin/pdfview.mjs` composes a page bitmap and
+sends it through `DL_BLIT`, which is `src/bin/doom.mjs`'s route for a software renderer applied to
+type. The display list gained nothing — no path op, no font, no new flag — and that is the test
+this had to pass.
+
+**Three formats, because the corpus has three.** Measured over 50 documents, 338 font resources on
+their first three pages: 120 `/FontFile` (Type 1), 115 `/FontFile2` (TrueType), 35 `/FontFile3
+/Type1C` (CFF), 2 `/OpenType`, and 66 with no program at all. None is a rarity, so all three are
+read; an `/OpenType` wrapper is unwrapped to the CFF inside it.
+
+**Proof.** `bench/pdf/probe.mjs` — 56 clauses. The rasterizer is scored on shapes whose area is
+known exactly: a square, an offset square, a 45-degree triangle and a shallow 30-by-3 triangle all
+measure to the last decimal, and a circle converges on `pi r^2` as the flattening tightens
+(110.239 at 0.2, 112.947 at 0.002), which is what says the FILL is exact and the residual is the
+polygon. Over the 50 documents, **220,946 of 296,953 glyphs draw with the document's own type and
+87 have no outline this reader can find** — the other 75,920 are standard-14 faces the document
+embeds nothing for, which is the document's choice and not a limit here. The reader's own resume is
+3,354 glyphs with no fallback and no miss.
+
+**And the resize complaint is answered as a number.** The same page at a 548 px and an 1100 px
+window, every figure divided by the fit so both are in points: **the em disagrees by 0.000000 pt on
+0 of 102 runs and the last pen offset by 0.000000 pt**, where the rounded-size world disagreed by
+0.58 pt on every run. `--control scale-by-the-rounded-size` is that world.
+
+**Negative controls.** Twelve now. The two added here are `scale-by-the-rounded-size` and
+`tj-offset-moves-only-the-end`.
+
+**What the corpus found that inspection did not, again.** The right-hand column of every pdfTeX
+document was drawn hard against the left text: a writer right-aligns by emitting the whole gap as a
+LEADING `TJ` adjustment — measured at -27135 thousandths, 296 points — and the adjustment was
+applied only to the run's end position and not to the glyphs after it. A `TJ` array is one run per
+segment now, breaking at 1.5 em, which is measured: that page's kerns are 31 to 375 thousandths and
+its positioning jumps 21,312 to 30,734. Computer Modern carries its weight in a two-letter code, so
+`CMBX10` read as neither bold nor anything else and every heading came out regular. And a glyph
+that exists and is BLANK had to be made distinct from one the font does not have, or every space on
+a page of prose counts as a glyph that failed to draw — 185 of 1,220, measured.
+
+**What is owed.** A composite TrueType glyph is placed by its offset and any scale or rotation on
+the component is ignored. A standard-14 face still falls back to the shell's typeface, and will
+until this tree ships metric-compatible outlines. The glyph cache is dropped whole at its cap
+rather than evicted, so a reader who zooms through every step pays one refill. No check registered
+in `scripts/check.py` asserts the rasterizer; `bench/pdf/probe.mjs` and `bench/pdf/firefox-pdf.py`
+are the gates, which is `bench/m31-bin/probe.py`'s position and is stated rather than hidden.
+
 ## Open experiments
 
 Cheap measurements that should happen before the milestone that depends on them. `PLAN.md` §10 has
