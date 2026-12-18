@@ -5361,6 +5361,60 @@ Encrypted documents, image codecs (`DCTDecode`, `JPX`), shadings, curves and non
 are each counted and none is drawn. A rotated page's glyphs are not rotated, there being no
 transform in the display list, and `r` is what lets a reader put them upright.
 
+## PDF — the document's own letterforms · done · 1 day
+
+The first PDF milestone drew a page in the shell's two typefaces and said so. The reader looked at
+it beside the original and the answer was no: *"the formatting and font is not correct"*, and
+separately that *"resizing the window changes the actual pdf output, which should not be
+happening"*. Both complaints had one cause. The letterforms were substituted, so every width was
+the shell's rather than the document's, and `DL_TEXT` carries an INTEGER size, so a 9.96 pt run was
+drawn at 8 device px in a small window and 17 in a large one -- a different page at every size.
+
+**So the outlines are rasterized and blitted.** `src/views/raster.mjs` fills a path and
+`src/views/typeface.mjs` reads the font programs; `src/bin/pdfview.mjs` composes a page bitmap and
+sends it through `DL_BLIT`, which is `src/bin/doom.mjs`'s route for a software renderer applied to
+type. The display list gained nothing — no path op, no font, no new flag — and that is the test
+this had to pass.
+
+**Three formats, because the corpus has three.** Measured over 50 documents, 338 font resources on
+their first three pages: 120 `/FontFile` (Type 1), 115 `/FontFile2` (TrueType), 35 `/FontFile3
+/Type1C` (CFF), 2 `/OpenType`, and 66 with no program at all. None is a rarity, so all three are
+read; an `/OpenType` wrapper is unwrapped to the CFF inside it.
+
+**Proof.** `bench/pdf/probe.mjs` — 56 clauses. The rasterizer is scored on shapes whose area is
+known exactly: a square, an offset square, a 45-degree triangle and a shallow 30-by-3 triangle all
+measure to the last decimal, and a circle converges on `pi r^2` as the flattening tightens
+(110.239 at 0.2, 112.947 at 0.002), which is what says the FILL is exact and the residual is the
+polygon. Over the 50 documents, **220,946 of 296,953 glyphs draw with the document's own type and
+87 have no outline this reader can find** — the other 75,920 are standard-14 faces the document
+embeds nothing for, which is the document's choice and not a limit here. The reader's own resume is
+3,354 glyphs with no fallback and no miss.
+
+**And the resize complaint is answered as a number.** The same page at a 548 px and an 1100 px
+window, every figure divided by the fit so both are in points: **the em disagrees by 0.000000 pt on
+0 of 102 runs and the last pen offset by 0.000000 pt**, where the rounded-size world disagreed by
+0.58 pt on every run. `--control scale-by-the-rounded-size` is that world.
+
+**Negative controls.** Twelve now. The two added here are `scale-by-the-rounded-size` and
+`tj-offset-moves-only-the-end`.
+
+**What the corpus found that inspection did not, again.** The right-hand column of every pdfTeX
+document was drawn hard against the left text: a writer right-aligns by emitting the whole gap as a
+LEADING `TJ` adjustment — measured at -27135 thousandths, 296 points — and the adjustment was
+applied only to the run's end position and not to the glyphs after it. A `TJ` array is one run per
+segment now, breaking at 1.5 em, which is measured: that page's kerns are 31 to 375 thousandths and
+its positioning jumps 21,312 to 30,734. Computer Modern carries its weight in a two-letter code, so
+`CMBX10` read as neither bold nor anything else and every heading came out regular. And a glyph
+that exists and is BLANK had to be made distinct from one the font does not have, or every space on
+a page of prose counts as a glyph that failed to draw — 185 of 1,220, measured.
+
+**What is owed.** A composite TrueType glyph is placed by its offset and any scale or rotation on
+the component is ignored. A standard-14 face still falls back to the shell's typeface, and will
+until this tree ships metric-compatible outlines. The glyph cache is dropped whole at its cap
+rather than evicted, so a reader who zooms through every step pays one refill. No check registered
+in `scripts/check.py` asserts the rasterizer; `bench/pdf/probe.mjs` and `bench/pdf/firefox-pdf.py`
+are the gates, which is `bench/m31-bin/probe.py`'s position and is stated rather than hidden.
+
 ## Open experiments
 
 Cheap measurements that should happen before the milestone that depends on them. `PLAN.md` §10 has

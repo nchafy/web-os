@@ -183,6 +183,14 @@ const CONTROLS = {
     moves: ["a small TJ adjustment kerns and a large one positions"],
     why: "a positioning jump inside a TJ array does not move the glyphs after it",
   },
+  /* The world the reader reported: a glyph scaled by the ROUNDED `DL_TEXT` size, so the same
+   * document renders differently at different window sizes. One line. */
+  "scale-by-the-rounded-size": {
+    needle: "      emScale: t.size * fit.scale,",
+    replacement: "      emScale: Math.max(1, Math.round(t.size * fit.scale)),",
+    moves: ["a page lays out identically at two window sizes"],
+    why: "a glyph is scaled by the integer size the display list takes, so a resize re-lays the page",
+  },
   "decrypts-anyway": {
     needle: "  if (doc && doc.encrypted) {",
     replacement: "  if (false) {",
@@ -724,6 +732,38 @@ is("there is no page 4", [pdf.readPage(sample, 3).ok, pdf.readPage(sample, 3).wh
     corner(270, page1.box.x + 1, topY).x < corner(270, page1.box.x + 1, botY).x,
     `top at x=${corner(270, page1.box.x + 1, topY).x}, `
       + `bottom at x=${corner(270, page1.box.x + 1, botY).x}`);
+
+  /*
+   * The same page lays out the same way at any window size.
+   *
+   * This is the reader's complaint that started it: resizing the window changed the rendering,
+   * which a page must never do -- only its scale may change. The reading divides every figure by
+   * the fit, which puts both layouts back into POINTS, where two renderings of one page must
+   * agree exactly.
+   *
+   * The two fields are the two halves of a glyph's placement. `emScale` is what the outline is
+   * scaled by, and it must come back to the document's own size in points; the last pen offset is
+   * where the run's final glyph sits, and it must come back to the same point. Both are measured,
+   * not rounded: `size` is the integer `DL_TEXT` takes and quantised a 9.96 pt run to 9.54 at one
+   * window and 10.12 at another -- 0.58 pt on every run of a real page, which is what the reader
+   * was seeing.
+   */
+  const twice = [{ w: 548, h: 664 }, { w: 1100, h: 1330 }].map((v) => {
+    const f = pdf.fitPage(page1.box, v, { zoom: 0, rotate: 0 });
+    return pdf.layoutPage(page1.model, page1.box, f, { view: v }).texts.map((t) => ({
+      em: t.emScale / f.scale,
+      pen: (t.baseX + (t.offsets[t.offsets.length - 1] || 0) * t.unitScale - f.x) / f.scale,
+    }));
+  });
+  let worstEm = 0;
+  let worstPen = 0;
+  for (let i = 0; i < Math.min(twice[0].length, twice[1].length); i += 1) {
+    worstEm = Math.max(worstEm, Math.abs(twice[0][i].em - twice[1][i].em));
+    worstPen = Math.max(worstPen, Math.abs(twice[0][i].pen - twice[1][i].pen));
+  }
+  clause("a page lays out identically at two window sizes",
+    twice[0].length === twice[1].length && worstEm < 1e-9 && worstPen < 1e-9,
+    `${twice[0].length} and ${twice[1].length} runs, worst em ${worstEm}, worst pen ${worstPen}`);
 
   // Scrolling past the content culls it, which is the reading that tells a blank page from a page
   // scrolled off the end.
