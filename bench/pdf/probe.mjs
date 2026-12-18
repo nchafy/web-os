@@ -192,7 +192,7 @@ const CONTROLS = {
     needle: "      emScale: t.size * fit.scale,",
     replacement: "      emScale: Math.max(1, Math.round(t.size * fit.scale)),",
     moves: ["a page lays out identically at two window sizes"],
-    why: "a glyph is scaled by the integer size the display list takes, so a resize re-lays the page",
+    why: "a glyph is scaled by the integer size the display list takes, so a resize re-lays it",
   },
   /* The world the reader reported second: the whole page bounded against the data BUDGET rather
    * than one strip against one object, so any window past a postcard drew no bitmap at all and

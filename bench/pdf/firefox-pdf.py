@@ -192,10 +192,21 @@ def max_phase(ff, at, bad: list[str]) -> int:
     driver's default window the surface is small enough that the defect does not appear, which is
     exactly why the ink phase above could not see it -- the window has to be made BIG.
 
-    The reading is the page area's ink before and after, and the clause is that maximizing does not
-    LOSE it. A substitute face still draws something, so "there is ink" is not the test; the test
-    is that a far larger canvas has proportionally more of it, since a page scaled up covers more
-    pixels.
+    What this can and cannot prove, stated because the first form of it claimed the second.
+
+    It proves the viewer survives a geometry change and still draws a page: the canvas really
+    changes size and the page area still has ink.
+
+    It does NOT prove the page bitmap was accepted. A refused bitmap falls back to `DL_TEXT`, which
+    draws onto the same canvas, so ink is present either way -- and `src/share/sample.pdf` embeds no
+    font program at all, being set in a standard-14 face, so every one of its runs falls back
+    whatever the geometry does. The clause that discriminates is `bench/pdf/probe.mjs`'s
+    `every window a reader can make still gets a page bitmap`, which reads `stripPlan` for the
+    geometries a reader produces and has `--control budget-bounds-the-page` behind it.
+
+    The first form asserted that a bigger canvas carries MORE ink, which is also false: maximizing
+    here gives 1330 by 633 against 548 by 664 -- wider and SHORTER -- and a page fitted to a shorter
+    box is drawn smaller. It failed over correct behaviour.
     """
     ff.click(at["x"], at["y"])
     time.sleep(0.2)
@@ -231,10 +242,10 @@ def max_phase(ff, at, bad: list[str]) -> int:
     if big["w"] <= small["w"]:
         bad.append("maximizing did not make the canvas wider (%d then %d)"
                    % (small["w"], big["w"]))
-    elif big["above"] <= small["above"]:
-        bad.append("a maximized window drew %d page ink px against %d when small; the page "
-                   "bitmap was refused and every run fell back"
-                   % (big["above"], small["above"]))
+    elif big["above"] <= 0:
+        bad.append("a maximized window drew no ink in its page area at all")
+    elif big["below"] <= 0:
+        bad.append("a maximized window drew no status band")
     ff.type_keys("q")
     time.sleep(0.4)
     return 2
@@ -350,17 +361,26 @@ def main(argv: list[str] | None = None) -> int:
             for cmd, musts, musnts in CASES:
                 if args.only and args.only not in cmd:
                     continue
-                before = len(ff.evaluate(SCREEN, raw=True))
                 ff.type_keys(cmd + "\n")
                 # Wait for the PROMPT and not for a timer, which is `coreutils.py`'s rule: a command
                 # slower than a guess has its output read as the next command's.
+                # The output is taken from the LAST echo of the command, and not from a length
+                # recorded before it was typed.
+                #
+                # A stored length assumes the terminal's text only ever grows. It does not: the
+                # widget trims its scrollback, and once it does, the index points into the middle
+                # of some earlier line and the slice is empty. Measured -- the first few cases of
+                # a run passed and every case after them reported no output at all, while each one
+                # passed in isolation under `--only`. Anchoring on the echo is robust to a trim
+                # because the echo moves with it.
                 out = ""
                 returned = False
                 for _ in range(60):
                     time.sleep(0.15)
                     screen = ff.evaluate(SCREEN, raw=True)
-                    out = screen[before:]
-                    if re.search(r"\$ $|\$\s*$", out) and len(out.strip()) > len(cmd):
+                    cut = screen.rfind(cmd)
+                    out = screen[cut + len(cmd):] if cut >= 0 else ""
+                    if re.search(r"\$ $|\$\s*$", out) and len(out.strip()) > 0:
                         returned = True
                         break
                 ran += 1
@@ -370,10 +390,9 @@ def main(argv: list[str] | None = None) -> int:
                 if not returned:
                     bad.append("%r never returned a prompt within 9 s" % cmd)
                 flat = " ".join(out.split())
-                # The echoed command is not output. Without this cut every `musnt` naming a string
-                # that appears in the command itself fires on the echo -- `?` in a grep pattern, or
-                # `pdfview:` in the command word.
-                body = out.split("\n", 1)[1] if "\n" in out else ""
+                # The slice starts just past the echoed command, so the echo is already gone and
+                # a `musnt` naming a string that appears in the command cannot fire on it.
+                body = out
                 missing = [m for m in musts if m not in body]
                 present = [m for m in musnts if m in body]
                 ok = not missing and not present

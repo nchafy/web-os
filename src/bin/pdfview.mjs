@@ -194,9 +194,9 @@ const DROPPED_WORDS = Object.freeze({
  * whatever height a reader dragged it to, so a ragged last strip is the difference and is why this
  * is not that function.
  *
- * `fits` is false only when a SINGLE ROW is past one object, which needs a page over 262,000 px
- * wide. The caller then draws no bitmap and says so, rather than issuing a `dataobj_set` the
- * kernel will refuse.
+ * `fits` is false only when a single row is past one object, which needs a page over 262,000
+ * px wide. The caller then draws no bitmap and says so, rather than issuing a `dataobj_set`
+ * the kernel will refuse.
  */
 export function stripPlan(w, h) {
   const rowBytes = Math.max(1, w * 4);
@@ -628,7 +628,7 @@ export function run(env) {
       }
     }
 
-    /* Hand the rows over one strip at a time, DRAWING BETWEEN THEM.
+    /* Hand the rows over one strip at a time, drawing between them.
      *
      * The object is reused, so the blit for strip N must reach the canvas before strip N+1
      * overwrites the payload -- which is what `draw` per strip buys and what makes the page
