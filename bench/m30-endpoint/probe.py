@@ -25,7 +25,7 @@ the prompt route and the read-backs have one definition. Its `serve_repo` could 
 `serve_dir` below is the same three lines over the same `serve_mod.Handler`, so COOP/COEP and the
 realm's CSP still have one definition (`scripts/serve.py`).
 
-THE MOUNT-TABLE PARSE IS `scripts/check.py`'s OWN. `_landing_mount_paths` is imported rather than
+THE MOUNT-TABLE PARSE IS THE `landing` CHECK'S OWN. `_landing_mount_paths` is imported rather than
 rewritten: it locates a row's path RELATIVE TO ITS `dev=` field, because this shell prints its next
 prompt before `cat` flushes and a fixed-column parse drops `/proc` — the one mount whose absence
 would read as a kernel defect.
@@ -73,7 +73,11 @@ import serve as serve_mod  # noqa: E402
 # `PROCESS_REALM_SCRIPT` is IMPORTED and not respelled: `scripts/check.py:441` names it so that
 # its own wire gate and `check_m6` cannot disagree about which response M6's policy has to be on,
 # and a third spelling here would be a third thing to go wrong on its own.
-from check import _landing_mount_paths, PROCESS_REALM_SCRIPT  # noqa: E402
+from check import PROCESS_REALM_SCRIPT  # noqa: E402
+# `_landing_mount_paths` moved with the check bodies when they were split into
+# `scripts/checks/`, one module per check, and this import was left naming the old home --
+# so the whole probe died at import with an ImportError and measured nothing.
+from checks.landing import _landing_mount_paths  # noqa: E402
 
 
 def _m26():
