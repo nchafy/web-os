@@ -3,7 +3,8 @@
 > **Scope.** This is a design, not a change. Nothing here is implemented.
 >
 > **Paths that do not exist yet** are `src/bin/maps.mjs`, `src/kernel/tilefs.mjs`,
-> `src/mapstyle.mjs`, `scripts/mkmapstyle.py`, `bench/m39-tiles/` and `bench/m40-maps/`.
+> `src/mapstyle.mjs`, `scripts/mkmapstyle.py`, `src/doc/maps.txt`, `src/icons/maps.png`,
+> `src/skel/Desktop/maps.desktop`, `bench/m39-tiles/` and `bench/m40-maps/`.
 > They are what §10 proposes. Every
 > other repo path resolves on `origin/main` at `371445f`, and the line numbers were checked against
 > that tree.
@@ -100,8 +101,9 @@ names the three things a lazy volume would want — "the lazy ranged read `provi
 implements, a cache, and a description kind that can block on it" — as not built.
 5. **A synthetic filesystem cannot wait.** `SynthFS` is synchronous throughout: `openDecision`
 snapshots the bytes at open (`src/kernel/synth.mjs:241`) and `F_SYNTH` has "no handle, so `read`
-returns a count and `settle()` is never entered" (`src/kernel/files.mjs:127`). Nothing under
-`src/kernel/` that is synthetic contains an `await`.
+returns a count and `settle()` is never entered" (`src/kernel/files.mjs:127`). `synth.mjs`,
+`procfs.mjs` and `devfs.mjs` contain no `await` between them. (`providerfs.mjs` has thirteen, and
+is also a generated filesystem — but they are all on the boot-time mount path, not on a read.)
 
 **And one thing that is already permitted, which the whole renderer rests on.** Constraint 318: a
 process can decode an image, and only in an awaited turn. `createImageBitmap` is not among the
@@ -120,7 +122,7 @@ makes it a committed probe rather than a figure in a document.
 | host | answer to a ranged GET | `Access-Control-Allow-Origin` |
 | --- | --- | --- |
 | `tiles.openfreemap.org` (style JSON and `.pbf`) | **200, `Range` ignored**, no `Content-Range` | `*` |
-| `a.tile.opentopomap.org` | **200, `Range` ignored**, `content-length: 33791` | `*` |
+| `tile.opentopomap.org` | **200, `Range` ignored**, `content-length: 33791` | `*` |
 | `server.arcgisonline.com/.../World_Imagery` | 206, `Content-Range: bytes 0-63/14239` | `*` |
 | `tile.openstreetmap.org` | 206, `Content-Range`, `Accept-Ranges: bytes` | `*` |
 
@@ -164,9 +166,12 @@ ocean.
 | `14/4818/6160` | 22,616 |
 | `14/4824/6156` (dense Manhattan) | 333,097 |
 
-A 760×520 window at zoom 10 covers four to six tiles, so **the opening view is roughly 0.7–1.3 MB
-of protobuf to fetch and decode**. That is the number the budget in §4.4 is set from, and it is an
-order of magnitude more than `/usr`'s entire 1.2 MB mount.
+A 760×520 window at zoom 10 covers four to six tiles, so **the opening view is roughly 0.7–1.3 MB of
+protobuf to fetch and decode**. That is the number the budget in §4.4 is set from. For scale,
+`/usr` mounts 9,012,843 B (`MILESTONES.md:71`, measured when the Doom WAD landed) — so one
+screenful of map is about an eighth of the whole read-only volume, fetched again every time the
+reader moves. The 1,203,930 B figure at `src/kernel/providers.mjs:70` is a pre-WAD stat sum and is
+not the mount's size today.
 
 ---
 
@@ -196,21 +201,40 @@ This is strictly stronger than `checkPath` (`src/kernel/providers.mjs:119`), whi
 closed list of ways a path stops being a path — scheme, authority, backslash, any `%`, `?`, `#`,
 `.`, `..`, an over-long component. `checkPath` answers "is this a filesystem path"; the grammar
 above answers "is this a tile coordinate", and a process that can only contribute three bounded
-integers holds no SSRF primitive at all. The header of `src/kernel/providers.mjs` states the
-property this must preserve: *a process cannot supply a URL, and there is no path by which a
-process-supplied string becomes a request origin.* Under this design no process-supplied
-**string** reaches `urlFor` (`src/kernel/providers.mjs:139`) either — only three numbers reach a
-`%d` slot.
+integers holds no SSRF primitive at all.
+
+**And `urlFor` stays the only place a request URL is constructed.** It has exactly one slot —
+`provider.template.replace("{path}", clean)`, `src/kernel/providers.mjs:150`, under a header
+declaring that line the sole composer. So a row MUST NOT grow `{z}`, `{x}` or `{y}` slots: nothing
+would fill them, and the template would be requested verbatim. `tilefs` renders the path string
+itself, from the three integers it has already validated, and hands it to `urlFor` like any other
+caller:
+
+```
+urlFor("ofmvector", `${z}/${x}/${y}.pbf`)
+```
+
+The string reaching `urlFor` is built by the kernel out of bounded numbers and is never supplied
+by the process, which is exactly the property the header states: *a process cannot supply a URL,
+and there is no path by which a process-supplied string becomes a request origin.*
 
 ### 4.2 The provider rows, and a declared read strategy
 
-Three rows, origins literal, in the frozen `PROVIDERS` table:
+Two rows, origins literal, one `{path}` slot each, in the frozen `PROVIDERS` table:
 
 | id | template | strategy | maxObject |
 | --- | --- | --- | --- |
-| `ofmvector` | `https://tiles.openfreemap.org/planet/{build}/{z}/{x}/{y}.pbf` | `whole` | 1 MiB |
-| `ofmfonts` | `https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf` | `whole` | 1 MiB |
-| `opentopo` | `https://tile.opentopomap.org/{z}/{x}/{y}.png` | `whole` | 512 KiB |
+| `ofmvector` | `https://tiles.openfreemap.org/planet/20261214_190122_pt/{path}` | `whole` | 1 MiB |
+| `opentopo` | `https://tile.opentopomap.org/{path}` | `whole` | 512 KiB |
+
+**The build segment is committed as a literal, not templated.** §3 measured that the origin ignores
+it, so a rotation cannot break a reader — but a design resting on a quirk an origin does not
+document is a design resting on a quirk, so the real id is committed and §9.4's probe is what
+notices a rotation. `opentopo` names the bare host, which is the one §3 measured at 33,791 B.
+
+**A glyph row is deliberately absent.** `fonts/{fontstack}/{range}.pbf` has two string slots and no
+integer grammar, and §5.4 does not call it, so a row for it would be an outbound origin with no
+bounded caller. It is owed by whatever milestone builds the SDF path, and refused here.
 
 **`range: "whole"` is a new declared value, and it is the honest form of what §3 measured.** Today a
 row declares `range: "bytes"` and `local` additionally declares `rangeOptional: true`, which
@@ -222,46 +246,85 @@ is a host serving small whole objects, which is a different kind of thing. So:
 - A `whole` row is **never mountable**. `mountProvider` refuses one by strategy, because a mount is
 defined by ranged block reads and a 32 MiB object arriving where 64 B was asked for is the cost
 `REJECTED_PROVIDERS.unpkg` records.
-- A `whole` row is read by a new `readWhole(id, …)`, not by `readRange`. The three checks that
-survive the loss of `Content-Range` are the ones `sliceWhole` already applies: not redirected,
-inside `maxObject`, non-empty where emptiness is not meaningful.
-- `rangeOptional` stays `local`-only and `bench/m3-provider/probe.mjs:248`-`:250` stays exactly as
-written. The clause that must change is `:256`, `REMOTE_PROVIDERS` — and **it should change to be
-derived rather than enumerated**: partition the table by strategy and assert that every `bytes`
-remote row refuses a 200, which is the property that clause was protecting.
+- A `whole` row is read by a new `readWhole(id, …)`, not by `readRange`, and **it MUST NOT reuse
+`sliceWhole`**: that function refuses an empty body outright — `if (offset >= body.length) throw
+new FsError("EIO", …)` at `src/kernel/providers.mjs:292` — and §3 measured an absent tile as a
+zero-length 200. Reusing it would turn every tile over the ocean into an `EIO`. The checks that do
+carry over are: not redirected, and inside `maxObject`. Emptiness is a legal answer here and is
+§4.4's business, not an error.
+- `rangeOptional` stays `local`-only and `bench/m3-provider/probe.mjs:247`-`:250` stays exactly as
+written. **Three committed clauses do move, and all three are in §10's work:**
+  - `bench/m3-provider/probe.mjs:239`, `check("three providers are committed", …, ["ghraw",
+    "jsdelivr", "local"])` — an enumeration that two new rows turn red.
+  - `bench/m3-provider/probe.mjs:256`, `REMOTE_PROVIDERS` sorted equals `["ghraw", "jsdelivr"]`.
+    Both SHOULD become derived rather than enumerated: partition by strategy and assert that every
+    `bytes` remote row refuses a 200, which is the property these clauses were protecting. That is
+    a change to a committed assertion, and §11 keeps it an open question, because an enumeration is
+    what makes a new outbound origin a visible diff.
+  - `www/m3.html:259`-`:261` probes **every** `REMOTE_PROVIDERS` id at the hard-coded path
+    `npm/jquery@3.7.1/package.json`. If a tile row joins that list the page requests
+    `https://tiles.openfreemap.org/npm/jquery@3.7.1/package.json`; if it does not,
+    `src/kernel/providers.mjs:108`-`:109` leaves two public-internet rows whose probe is not
+    excused when the network is unreachable. Neither branch is free, and the design owes a choice:
+    a third category, `tile`, probed at a committed tile coordinate.
 
 **One mechanical consequence.** `src/kernel/providers.mjs:678` throws at module load if any row's
 `maxObject <= READ_CEILING` (8 MiB), because "`READ_CEILING` is the bytes a mount keeps from one
 object and `maxObject` the request a provider will be asked for, so the first must be reachable
-through every one of the second". A 512 KiB tile row would refuse to load the module. That loop is
-about the **mount** path, so it must be scoped to mountable rows, and `whole` rows get the
+through every one of the second". **Both proposed rows are under that ceiling, so importing
+`src/kernel/providers.mjs` at all would throw on the first of them** — this is not a caveat about
+one row, it is the module refusing to load. That loop is about the **mount** path, so it must be
+scoped to mountable rows, and `whole` rows get the
 opposite assertion: a tile cap must be *small*, and a row that permits megabytes is a row that
 cannot bound a pan. Both assertions stay at module load, where a table and a constant cannot drift
 silently.
 
 ### 4.3 The open parks; the read stays synchronous
 
-**This is not a new syscall.** `src/kernel/calls.mjs:43` already states the mechanism: *"An ops
-method MAY return a promise; the call then becomes PENDING and later() answers it."* `later(p,
-job)` runs a job off the dispatch path and answers when it settles, dropping it if the call is
-gone (`src/kernel/kernel.mjs:385`, constraint 57), and five call bodies already use it for the
-durable path.
+**This is not a new syscall**, and the mechanism exists: `src/kernel/calls.mjs:43` states that an
+ops method MAY return a promise, the call then becoming PENDING with `later()` answering it, and
+`later(p, job)` runs a job off the dispatch path and drops it if the call is gone
+(`src/kernel/kernel.mjs:385`, constraint 57). Twelve sites call it, six with `async` bodies.
 
-So the change is one sentence long: **`openDecision` MAY return a promise.** The open handler,
-which calls it at `src/kernel/calls.mjs:336`, awaits it under `k.later` exactly as the durable
-path does at `:418`. Everything downstream is untouched, because the decision already carries
-`bytes` (`src/kernel/synth.mjs:241`) and `F_SYNTH` reads are a `subarray` over that snapshot
-(`src/kernel/files.mjs:127`).
+**It is not one sentence long, and three things make it bigger than it looks.**
 
-The fetch therefore happens at `open`, not at `read`, and that is not a compromise — it is where
-the snapshot already happens, and it is what makes a tile atomic: a process reading a tile in two
-`read()` calls cannot see two different tiles, for the same reason `/proc/<pid>/status` cannot
-show two different moments.
+1. **The open handler destructures synchronously.** `src/kernel/calls.mjs:348` is
+   `const { decision } = got;` and `:350` tests `decision.tmpfs`. A promise there makes both
+   `decision.tmpfs` and `decision.synth` `undefined`, so control falls through to `:418` and the
+   tile decision is handed to `k.store.openFd` — the OPFS durable path. So the change is a new
+   branch **ahead of** `:350` that recognises a pending decision, parks it under `k.later`, and
+   then runs the same `F_SYNTH` construction with the settled value. Not a return type, a branch.
+2. **A rejection escapes the errno mapping.** `atPath` catches synchronously
+   (`src/kernel/calls.mjs:208`-`:216`); a rejected promise is not in that `try`, and a rejection
+   inside a `later` body becomes a kernel-log line plus a bare `EIO`
+   (`src/kernel/kernel.mjs:396`-`:405`). So the parked body MUST map `FsError` to an errno itself.
+   Without it, M39's control "the open fails naming the host's answer" cannot pass: the reader gets
+   `EIO` and the reason goes to a log they are not reading.
+3. **`openDecision` is `SynthFS`'s own method, not a hook, and it is shared.** A generated
+   filesystem supplies `lookup` and `list`; `openDecision` belongs to the one adapter `/proc`,
+   `/dev` and `/usr` all use (D18 is titled for it), and its `bytes` field is the synchronous
+   `this.bytesAt(rel)` (`src/kernel/synth.mjs:241`, method at `:116`-`:122`). So this cannot be
+   two functions in a new file. Either `SynthFS` gains a declared per-mount async open — a cost
+   paid by every generated mount's open path, and asserted as off for the three that have it today
+   — or `tilefs` carries its own adapter and duplicates what `SynthFS` does. **That choice is not
+   made here**, and it is the first thing M39 owes.
 
-A program's loop is then the shape `src/bin/files.mjs` already uses for decoding: poll, open a
-tile (parked, interruptible — a signal waits one chunk, 10 µs p99, constraints 86–89), read,
-decode in an awaited turn, draw. `O_NONBLOCK` on a tile open answers `-EAGAIN` when the tile is
-not cached, so a program that must not park has a way not to.
+What survives intact: the fetch happens at `open` rather than `read`, which is where the snapshot
+already happens, and which is what makes a tile atomic — a process reading a tile in two `read()`
+calls cannot see two different tiles, for the same reason `/proc/<pid>/status` cannot show two
+different moments. `F_SYNTH` reads stay a `subarray` over that snapshot
+(`src/kernel/files.mjs:127`) and are not touched.
+
+**There is no non-blocking escape hatch, and one cannot be assumed.** `src/abi.mjs:285`-`:287` is
+the complete `O_*` set and has no `O_NONBLOCK`; `src/kernel/calls.mjs:1698` refuses unknown flags
+precisely so "a caller from assuming O_NONBLOCK semantics" cannot. A program that must not park
+must therefore pre-warm the tile it is about to need while it is not parked, and an `O_NONBLOCK`
+would be an ABI addition — a flag, a `selfTest` row and a `docs/ABI.md` edit — which this design
+does not propose.
+
+A program's loop is otherwise the shape `src/bin/files.mjs` already uses for decoding: poll, open a
+tile (parked, interruptible — a signal waits one chunk, 10 µs p99, constraints 86–89), read, decode
+in an awaited turn, draw.
 
 ### 4.4 The cache, and the budget that makes a pan not be a sweep
 
@@ -349,18 +412,40 @@ renderer code.
 From `fbShape(w, h, strips)`, which derives rows, chunks, append recopy and syscalls per frame
 from `MAX_INLINE` of 65,404:
 
-| client area | best legal shape | syscalls/frame | bytes/frame | append recopy |
+| surface, in DEVICE px | best legal shape | syscalls/frame | bytes/frame | append recopy |
 | --- | --- | --- | --- | --- |
-| 320×200 (doom ships this) | 4 strips × 50 rows | 5 | 256,032 | 0 |
+| 320×200 (doom's surface) | 4 strips × 50 rows | 5 | 256,032 | 0 |
 | 760×520 | **26 strips × 20 rows** | 27 | 1,581,008 | 0 |
 | 1024×768 | 32 strips × 24 rows | 65 | 3,145,984 | **~2.09 MB** |
+| 1520×1040 (760×520 CSS at dpr 2) | 26 strips × 40 rows | **105** | 6,323,408 | **~10.2 MB** |
 
-A chunk-free strip at 760 px wide needs `rows <= 21`, and 26 strips consumes 26 of the 32 objects
-a process may hold (`DOBJ_CAP`). **At 1024×768 no legal shape avoids the recopy**: 15 rows or
-fewer would be needed, which wants 52 strips, and the cap is 32. So the window's size is a budget
-question, not a cosmetic one, and the program must derive its shape from `WEV_CLIENT` rather than
-hard-coding one — for which there is no precedent in the tree, since both `fbShape` callers use a
-fixed `W` and `H`.
+**The column is device pixels, and that is the whole trap.** `WEV_CLIENT` reports the client
+content box in DEVICE px with the ratio riding the record, "the unit `win_surface` takes"
+(`src/abi.mjs:440`-`:445`) — while a program's layout constants are CSS px. So a 760×520 CSS window
+on a dpr-2 display has a 1520×1040 client box, and a surface that simply tracked it would cost the
+last row of the table: 105 syscalls and 10.2 MB of kernel-side recopy a frame, against the 27 and 0
+that the 760×520 row promises. Re-derived from `fbShape` and `DOBJ_CAP` directly, not read off the
+earlier row.
+
+A chunk-free strip at 760 px wide needs `rows <= 21`; at 1520 px it needs `rows <= 10`, which wants
+104 strips. **Past about 760 device px wide no legal shape avoids the recopy at all**: at 1024×768
+a chunk-free strip needs 15 rows or fewer, so at least 52 strips and — since `fbShape` computes
+`rows = h / strips` (`src/abi.mjs:2442`) and `encodeBitmap` refuses a pixel count that is not
+`w × h × 4` (`src/abi.mjs:2415`) — the smallest *integral* chunk-free count is 64, against a
+`DOBJ_CAP` of 32.
+
+**So the surface is chosen, not inherited, and doom is the precedent.** `src/bin/doom.mjs` asks for
+320×200 inside a 960×600 CSS window and says why: "Larger than the surface on purpose … so a surface
+pixel is visibly not a device pixel" (`src/bin/doom.mjs:44`-`:45`). A map must make the same call
+explicitly — cap the surface at a committed device-pixel budget and let the compositor scale the
+rest — because the alternative is a window that silently costs four times as much on the machine
+the owner actually uses. What `WEV_CLIENT` is for here is the *aspect and the ratio*, not a
+promise to match the box pixel for pixel.
+
+Two programs already size a surface from the client box — `src/bin/files.mjs:1978` and
+`src/bin/editor.mjs:1332`, both `env.win.surface(made.fd, Math.round(clientW), Math.round(clientH))`
+— so re-surfacing on `WEV_CLIENT` is well-trodden; what has no precedent is re-deriving a *strip
+shape* on resize, since both `fbShape` callers use a fixed `W` and `H`.
 
 Two consequences for the design:
 
@@ -401,7 +486,7 @@ equality, and a miss is `-ENOEXEC` at spawn, so `src/mapstyle.mjs` must be added
 | | |
 | --- | --- |
 | **Window** | 760×520, the size webxp's Base map used, and the one §5.3 shows is affordable |
-| **Pan** | pointer down records an anchor; every move with a button held is a sample. The kernel preserves intermediate samples deliberately (`src/kernel/wins.mjs:482`), capture keeps a drag alive off-canvas, and `mods === WPTR_LEAVE` must clear the anchor because a leave carries no position |
+| **Pan** | pointer down records an anchor; every move with a button held is a sample. The kernel preserves intermediate samples deliberately (`src/kernel/wins.mjs:482`), capture keeps a drag alive off-canvas, and a leave must clear the anchor, tested as `ev.mods & WPTR_LEAVE`, because a leave carries no position |
 | **Zoom** | `WEV_WHEEL` carries its own aim point, which is the anchor a zoom-about-the-cursor needs and the only one available. `Ctrl`+wheel as a second axis is already shipped precedent at `src/bin/files.mjs:4465` |
 | **Keyboard** | arrows pan, `+`/`-` zoom. A key is bytes or a keysym and never both |
 | **Switcher** | a menu a process raises (M20), one row per basemap |
@@ -468,7 +553,10 @@ pan is interactive or a slideshow.
 4. **Do the hosts still answer as §3 says?** The table in §3 becomes a committed probe, per
 `docs/LEARNING-MODE.md`: *"A provider that silently stops supporting `Range` or CORS would make a
 page show a clean picture of a broken device. The probe … belongs in the suite so the build fails
-instead."* Its negative control is the HTML-fallback stub of §4.5.
+instead."* Its negative control is the HTML-fallback stub of §4.5. **It extends `bench/coep-tiles/`
+rather than starting beside it**: that probe already drives all four of these hosts under full
+isolation with a blocked-by-COEP control, and D14 rests on it — what it does not measure is `Range`,
+the `{build}` segment, or an empty tile.
 5. **How many tiles does a pan pull?** Drive the real gesture and count. The budget in §4.4 is a
 guess until this exists, and OpenTopoMap's terms turn a wrong guess into a terms violation.
 
@@ -523,20 +611,48 @@ yellow, and a drag moves the camera by the pointer delta.
 
 ### What each owes the repo
 
-Derived from the three most recent real program additions (`doom` at `be253fc`, `inspect` at
-`7a52047`, `screensaver` at `78453ee`), not from a procedure — procedure 5 does not mention icons
-or desktop entries at all:
+Derived from real program additions rather than from a procedure, because procedure 5 mentions
+neither icons nor desktop entries. The recent ones are `screensaver` (`78453ee`), `whoami`
+(`3905fbb`), `control` (`69d7b5e`), `color-scheme` (`3277ca1`), `inspect` (`7a52047`) and `doom`
+(`be253fc`) — and **`control` is the one that carries the icon evidence**, since it is the addition
+that touched `scripts/mkicons.py`, `src/abi.mjs`, `src/wm/icons.mjs`, `src/libos/std.mjs` and a new
+`src/icons/*.png` together. `inspect` reused an existing leaf and `screensaver` ships no icon, so
+neither says anything about what an icon costs:
 
-`src/bin/maps.mjs` · a `bin/` row and a `doc/` row in `USR_ENTRIES`
-(`src/kernel/providerfs.mjs:44`) · `src/doc/maps.txt` with a `KEYS` block, 80 columns and a
+`src/bin/maps.mjs` · a `bin/` row in `USR_ENTRIES` (`src/kernel/providerfs.mjs:44`) and a `doc/`
+row **carrying `mode: DATA_MODE`**, because a `0o555` text file is spawnable
+(`docs/PROCEDURES.md:362`-`:365`) · `src/doc/maps.txt` with a `KEYS` block, 80 columns and a
 distinctive last line as the harness sentinel · `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs` or it
-is absent from the menu · an icon, which is five edits (`WICON_*`, `ICON_ART`, a `draw_*` in
-`scripts/mkicons.py`, a PNG manifest row, a drawing in `src/wm/icons.mjs`) ·
-`src/skel/Desktop/maps.desktop` and its row · `scripts/checks/m39.py` and `m40.py`, imported in
-`scripts/check.py` · a blessed row each in `scripts/check_floors.json` · `www/m39.html` and
-`www/m40.html` as the checks' documents · `bench/m39-tiles/` and `bench/m40-maps/` with a Firefox
-driver each · a `MILESTONES.md` status-table row each, since `audit()` refuses to run anything
-when a milestone row has no check.
+is absent from the menu · `src/skel/Desktop/maps.desktop` and its row · `scripts/checks/m39.py` and
+`m40.py`, imported in `scripts/check.py` · a blessed row each in `scripts/check_floors.json` ·
+`www/m39.html` and `www/m40.html` as the checks' documents · `bench/m39-tiles/` and
+`bench/m40-maps/` with a Firefox driver each · a `MILESTONES.md` status-table row each, since
+`audit()` refuses to run anything when a milestone row has no check.
+
+**The icon is more than five edits, and the sixth is the one that fails silently.** A new id needs
+`WICON_*` **and `WICON_LIMIT` raised** — `src/abi.mjs:929` is `WICON_LIMIT: 14`, equal to the
+highest id, and `src/wm/icons.mjs` iterates `0..WICON_LIMIT`, so an id left above the limit is
+invisible to `selfTest` and `scripts/mkicons.py` reports it as outside the range. Then `ICON_ART`
+in `src/libos/std.mjs` (not in `abi.mjs`), a `draw_*` in `scripts/mkicons.py`, the **generated
+`src/icons/maps.png` itself**, its manifest row **with `mode: DATA_MODE`** like every other
+`icons/` row, and a drawing in `src/wm/icons.mjs`.
+
+**Two more obligations the procedures carry and a program list does not.**
+`src/kernel/exec.mjs:34`-`:36`: every `PROGRAM_IMPORTS` entry **must also be imported by
+`src/libos/process.mjs`**, because a module no process has already imported is fetched once per
+spawn — the herd that cost 6 of 480 connections. So adding `/src/mapstyle.mjs` to
+`PROGRAM_IMPORTS` alone makes the style table a per-spawn fetch. And `docs/PROCEDURES.md:333`
+requires a run of `bench/m31-bin/probe.py`, whose program set is a glob over `src/bin/*.mjs`, so
+`maps` enrols itself there with no edit and must satisfy whatever that probe asserts of every
+program.
+
+**And `stat` is unanswered.** `SynthFS.stat` and `#info` are synchronous and read a size off the
+node already in hand (`src/kernel/synth.mjs:155`-`:167`, `:124`-`:141`), with `volatile` nodes
+publishing 0. A tile has no size before its fetch, so `ls -l /net/tiles/liberty/10/301` would
+report every tile as 0 bytes while `cat … | wc -c` answers 179,750 — the `/proc` divergence that
+file documents, applied to something a reader will treat as an ordinary file. §4.3 changes
+`openDecision` only. Whether a tile directory lists at all, and what a tile's `stat` says before it
+is fetched, is M39's to decide and is not decided here.
 
 ---
 
@@ -567,8 +683,39 @@ divergence worth stating rather than discovering.
 | --- | --- | --- |
 | The renderer cannot fill a path in a stripped realm | §5 has no fallback; the milestone is dead | §9.1, before any code |
 | MVT decode is too slow to pan | A map that stutters is worse than no map | §9.2; whole-tile panning; a lower default zoom |
-| Three new outbound origins in the privileged realm | This is the one file that reaches the network, and it is written to deny exactly this shape of thing | §4.1's integer composition; the ARCC and `builder-security` pass in §9; the rows stay unmountable |
+| Two new outbound origins in the privileged realm | This is the one file that reaches the network, and it is written to deny exactly this shape of thing | §4.1's integer composition; the ARCC and `builder-security` pass in §9; the rows stay unmountable |
 | A host changes its answer | A clean picture of a broken device | §9.4 as a committed probe with the fallback stub as its control |
 | OpenTopoMap's non-commercial, no-bulk terms | A pan is not a sweep, but an unbounded cache is | §4.4's byte-bounded cache and budget, asserted as data |
 | Liberty changes under the committed paint table | The map silently repaints itself | `scripts/mkmapstyle.py --check` as a drift gate, the WAD's shape |
 | The satnav palette is approximated rather than transcribed | A colour this project invented, presented as the reference's | P21; `../30daymapchallenge/scripts/inspect_style.py` as the measuring tool; the pixel-sample clauses in M40's proof |
+
+---
+
+## 13. What a critic found
+
+The first draft was put to a reviewer that was given this document, the tree and the acceptance
+criteria, and was not told what the author believed. Everything below was verified against the code
+before it was acted on. Eight findings changed the design rather than its wording:
+
+1. **`urlFor` has one slot.** The draft's rows carried `{z}`, `{x}` and `{y}` templates that nothing
+   fills, so every tile request would have gone to the literal path `/{z}/{x}/{y}.pbf`. §4.1 now has
+   `tilefs` render the path from its validated integers and hand it to the one composer.
+2. **A promise returned from `openDecision` falls into the OPFS store.** `src/kernel/calls.mjs:348`
+   destructures synchronously, so the draft's "one sentence long" change would have handed a tile to
+   `k.store.openFd`. §4.3 is rewritten around a branch, an errno mapping and the fact that
+   `openDecision` belongs to a shared adapter.
+3. **`sliceWhole` refuses an empty body**, which is exactly what an absent tile is. §4.2 no longer
+   reuses it.
+4. **There is no `O_NONBLOCK`.** The draft offered an escape hatch the ABI does not have.
+5. **The frame-budget table is in device pixels**, so a 760×520 CSS window at dpr 2 costs 105
+   syscalls and 10.2 MB of recopy, not 27 and none. §5.3 now says the surface is chosen rather than
+   inherited, as doom's is.
+6. **`/usr` mounts 9,012,843 B, not 1.2 MB.** The draft's scale comparison was inverted.
+7. **Two more committed clauses move** — `bench/m3-provider/probe.mjs:239` and `www/m3.html:259` —
+   neither of which the draft accounted for.
+8. **The icon is not five edits**, and the missing one, `WICON_LIMIT`, is the one that fails
+   silently.
+
+Two findings were style and are not recorded. One claim the reviewer could not check — §3's network
+measurements — is re-measurable from the commands §3 names, and §9.4 makes it a committed probe for
+that reason.
