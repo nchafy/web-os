@@ -773,9 +773,15 @@ function placeThings(level) {
  * The first version of this was guessed from the shape rather than derived, and it was far too
  * dark: a light-192 wall at 160 units came out at row 12 where Doom puts it at row 4, which drew
  * the lit half of a room as a black rectangle with hard edges. It looked like a missing texture.
+ *
+ * `bump` is Doom's fake contrast, and it is a whole light LEVEL and not a row: `R_StoreWallRange`
+ * does `lightnum--` for a seg whose two vertices share a `y` and `lightnum++` for one that shares
+ * an `x`, before indexing `scalelight` (`r_segs.c:566-578`). The clamp is on the level for the same
+ * reason -- a sector at light 0 cannot be darkened and one at 255 cannot be raised. Added here
+ * rather than to `light` so the caller cannot pass a level this function would then re-derive.
  */
-function wallLightRow(light, z) {
-  const i = Math.max(0, Math.min(15, light >> 4));
+function wallLightRow(light, z, bump = 0) {
+  const i = Math.max(0, Math.min(15, (light >> 4) + bump));
   const startmap = (15 - i) * 4;
   const j = Math.min(47, Math.max(0, Math.floor((FOCAL / Math.max(z, 1)) * 16)));
   let row = startmap - (j >> 1);
@@ -835,6 +841,11 @@ export function renderFrame(r, view) {
      * so the texel at that row is the texture's height. `upperFootRows` is what stops a zero
      * meaning "no upper was drawn" (464). */
     upperFootRows: 0, upperFootOffBottom: 0,
+    /* Wall columns drawn one light level down and one level up -- Doom's fake contrast, counted
+     * by direction. Both arms and `columns` are three readings and not one: a frame where only one
+     * arm fires is a sign test written the wrong way round, and a frame where their sum is every
+     * column has lost the diagonal case (465). */
+    contrastDarker: 0, contrastBrighter: 0,
     sprites: 0, spritePixels: 0,
     /* The masked middle textures, counted by WHEN each was drawn: `maskedEarly` is a grate a
      * sprite in front of it rendered first, `maskedLate` is `R_DrawMasked`'s tail. Their sum is
@@ -1065,6 +1076,21 @@ export function renderFrame(r, view) {
       && (backSec.ceil <= frontSec.floor || backSec.floor >= frontSec.ceil);
     const solidWall = !twoSided || closed;
 
+    /**
+     * Doom's fake contrast, per seg: a wall running east-west is drawn one light level darker and
+     * one running north-south one level brighter (`r_segs.c:566-578`).
+     *
+     * It is not lighting and there is no light source -- it is the one cue that separates two
+     * perpendicular walls of the same texture at the same sector light, which would otherwise meet
+     * as one flat sheet with the corner invisible. Absent from this port for the whole milestone,
+     * and a reader reported the grey concrete of E1M1's store room reading as a single surface
+     * (465).
+     *
+     * The SEG's own vertices and not the linedef's, which is what vanilla reads, and the exact
+     * comparison is the whole test: a diagonal gets neither adjustment.
+     */
+    const contrast = y1w === y2w ? -1 : (x1w === x2w ? 1 : 0);
+
     const segLen = Math.hypot(x2w - x1w, y2w - y1w);
     const wallU0 = seg.offset + side.xOff + uA * segLen;
     const wallU1 = seg.offset + side.xOff + uB * segLen;
@@ -1170,7 +1196,9 @@ export function renderFrame(r, view) {
         const cBot = Math.floor(HALF_H - (frontSec.floor - view.z) * scale);
         let yTop = Math.max(cTop, r.ceilClip[x] + 1);
         let yBot = Math.min(cBot, r.floorClip[x] - 1);
-        const row = wallLightRow(frontSec.light, z);
+        const row = wallLightRow(frontSec.light, z, contrast);
+        if (contrast < 0) stats.contrastDarker += 1;
+        else if (contrast > 0) stats.contrastBrighter += 1;
 
         // Ceiling and floor spans this column reveals, handed to their planes.
         if (markCeil) {

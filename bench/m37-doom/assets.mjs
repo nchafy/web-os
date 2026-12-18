@@ -350,6 +350,9 @@ function readingsOf(mod) {
     planeOverwrites: st.planeOverwrites,
     upperFootRows: st.upperFootRows,
     upperFootOffBottom: st.upperFootOffBottom,
+    contrastDarker: st.contrastDarker,
+    contrastBrighter: st.contrastBrighter,
+    wallColumns: st.columns,
     /* How many visplanes one frame needs. A cost reading, and the one that can see `markceiling`
      * and `markfloor`: a seg that marks a plane it does not reveal paints the same flat over the
      * same rows, so no pixel of the frame differs -- `checkPlane` simply splits the plane again
@@ -496,6 +499,20 @@ ok("no visplane painted over a pixel a wall had already drawn",
  * The floor is a tenth of the frame's columns and not a round number: a zero here would otherwise
  * read as "no unpegged upper was drawn", which is the shape of a clause that cannot fail. E1M1's
  * first frame draws 96 of 320. */
+/* Doom's fake contrast. `R_StoreWallRange` darkens a seg whose vertices share a `y` by one light
+ * level and brightens one whose vertices share an `x` by one, which is the only cue separating two
+ * perpendicular walls of one texture at one sector light -- without it a corner is invisible and
+ * the two faces read as a single sheet.
+ *
+ * Three readings because one would not say it was transcribed: BOTH arms must fire, or the sign
+ * test is written the wrong way round and half the walls are adjusted backwards, and their sum
+ * must be less than the frame's wall columns, or the diagonal case has been lost. The amount is
+ * `wallLightRow`'s to carry and is a LEVEL rather than a colormap row -- a sector at light 0
+ * cannot be darkened further, which is why the clamp is on the level. */
+ok("a wall running east-west is drawn darker and one running north-south brighter",
+  BASE.contrastDarker > 0 && BASE.contrastBrighter > 0
+    && BASE.contrastDarker + BASE.contrastBrighter < BASE.wallColumns,
+  { darker: BASE.contrastDarker, brighter: BASE.contrastBrighter, of: BASE.wallColumns });
 ok("an unpegged upper texture rests its own bottom on the back ceiling",
   BASE.upperFootRows * 10 > 320 && BASE.upperFootOffBottom === 0,
   { columns: BASE.upperFootRows, wrong: BASE.upperFootOffBottom });
@@ -716,6 +733,22 @@ const BREAKS = {
      * a reading about the product, which is what the whole-sweep clause above is for. */
     mustMove: ["planeOverwrites"],
     mustHold: ["unwrittenPixels", "tileHoles", "tileOverwrites", "descentHits", "stripsWritten"],
+  },
+  /* Doom without its fake contrast: every wall at its sector's own light, so two perpendicular
+   * faces of one texture meet with nothing between them. The counters go to zero and the picture
+   * moves with them, which is what says the adjustment reached pixels and not just a counter --
+   * though the reading that carries it is `distinctIndices` and NOT `midBandLit`: the two arms
+   * move the band's mean in opposite directions and it comes out at the same rounded 36 in both
+   * worlds, measured. A luminance average over a frame is the wrong instrument for a change that
+   * is symmetric by construction. */
+  "no-fake-contrast": {
+    why: "every wall drawn at its sector's own light level, with no adjustment for the direction "
+      + "it runs, so a corner between two faces of one texture is invisible (465)",
+    find: "    const contrast = y1w === y2w ? -1 : (x1w === x2w ? 1 : 0);",
+    with: "    const contrast = 0;",
+    mustMove: ["contrastDarker", "contrastBrighter", "distinctIndices"],
+    mustHold: ["wallColumns", "wallPixels", "planePixels", "unwrittenPixels", "tileHoles",
+      "planeOverwrites", "midBandLit", "descentHits", "stripsWritten"],
   },
   /* The anchor this port shipped: an unpegged upper texture hung by its TOP, where vanilla hangs
    * it by its bottom. Every pixel count holds -- the band is drawn, filled and counted either way

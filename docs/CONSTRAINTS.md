@@ -7771,3 +7771,28 @@ and
     frame draw an unpegged upper, 0 of them anchored wrongly after and 96 of 96 before.
     `--control upper-anchored-at-the-back-ceiling` is that world, and it moves the anchor reading
     alone.
+465. **Two perpendicular walls of one texture at one sector light meet as a single sheet with the
+    corner invisible, and the cue that separates them is not lighting.** `R_StoreWallRange` does
+    `lightnum--` for a seg whose two vertices share a `y` and `lightnum++` for one whose vertices
+    share an `x`, before indexing `scalelight` (`r_segs.c:566-578`). There is no light source and
+    nothing is computed: it is a flat offset by the direction a wall runs, and a diagonal gets
+    neither. `src/bin/doom.mjs` had none of it for the whole of M37, and a reader looking at E1M1's
+    store room reported its grey concrete as one surface.
+    **It is a light LEVEL and not a colormap row**, which is why `wallLightRow` takes the offset
+    rather than the caller adjusting `light`: the clamp belongs on the level, so a sector at 0
+    cannot be darkened further and one at 255 cannot be raised, and a caller passing an adjusted
+    `light` would have this function re-derive the level from it.
+    **The SEG's vertices and not the linedef's**, and an exact comparison, which is what makes a
+    diagonal fall through both arms.
+    **Three readings, because one would not say it was transcribed.** Both arms must fire -- a sign
+    test written the wrong way round adjusts half the walls backwards and still moves a single
+    counter -- and their sum must be under the frame's wall columns, or the diagonal case has been
+    lost. `--control no-fake-contrast` moves both and `distinctIndices` with them.
+    **`midBandLit` is the wrong instrument for it and that is worth recording.** The two arms move
+    a band's mean in opposite directions, so the luminance average over rows 100-140 comes out at
+    the same rounded 36 with the adjustment and without it. A symmetric change is invisible to a
+    mean, however large it is per pixel.
+    **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
+    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 420 columns darker and 1,312 brighter
+    of E1M1's first frame, against 0 and 0 before, with the frame's palette entries moving 117 to
+    114.
