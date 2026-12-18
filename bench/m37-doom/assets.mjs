@@ -348,6 +348,8 @@ function readingsOf(mod) {
     distinctIndices: new Set(r.frame).size,
     planeSpanClobbers: st.planeSpanClobbers,
     planeOverwrites: st.planeOverwrites,
+    upperFootRows: st.upperFootRows,
+    upperFootOffBottom: st.upperFootOffBottom,
     /* How many visplanes one frame needs. A cost reading, and the one that can see `markceiling`
      * and `markfloor`: a seg that marks a plane it does not reveal paints the same flat over the
      * same rows, so no pixel of the frame differs -- `checkPlane` simply splits the plane again
@@ -484,6 +486,19 @@ ok("no visplane span was written over another -- R_CheckPlane split where it had
  * (463). `--control stale-ceiling-clip` is that world. */
 ok("no visplane painted over a pixel a wall had already drawn",
   BASE.planeOverwrites === 0, { overwrites: BASE.planeOverwrites, of: BASE.planePixels });
+/* An unpegged upper texture hangs by its FOOT. `R_StoreWallRange` puts `rw_toptexturemid` at
+ * `backsector->ceilingheight + textureheight[toptexture]` when `ML_DONTPEGTOP` is absent, so the
+ * texture's bottom edge rests on the back ceiling and a band shorter than the texture shows its
+ * LAST rows. Anchored at row 0 instead, a door's lintel is cut from the top of its own art -- the
+ * band is full, the pixel counts are identical, and the picture is of the wrong part of the
+ * texture. `--control upper-anchored-at-the-back-ceiling` is that world.
+ *
+ * The floor is a tenth of the frame's columns and not a round number: a zero here would otherwise
+ * read as "no unpegged upper was drawn", which is the shape of a clause that cannot fail. E1M1's
+ * first frame draws 96 of 320. */
+ok("an unpegged upper texture rests its own bottom on the back ceiling",
+  BASE.upperFootRows * 10 > 320 && BASE.upperFootOffBottom === 0,
+  { columns: BASE.upperFootRows, wrong: BASE.upperFootOffBottom });
 ok("the frame uses a wide spread of the palette, not one shade",
   BASE.distinctIndices >= 60, { distinct: BASE.distinctIndices });
 ok("no plane named a flat the WAD could not supply -- counted, not swallowed",
@@ -701,6 +716,20 @@ const BREAKS = {
      * a reading about the product, which is what the whole-sweep clause above is for. */
     mustMove: ["planeOverwrites"],
     mustHold: ["unwrittenPixels", "tileHoles", "tileOverwrites", "descentHits", "stripsWritten"],
+  },
+  /* The anchor this port shipped: an unpegged upper texture hung by its TOP, where vanilla hangs
+   * it by its bottom. Every pixel count holds -- the band is drawn, filled and counted either way
+   * -- so the readings that move are the anchor's own and `distinctIndices`, the palette entries
+   * the wrong rows of the texture happen to carry. */
+  "upper-anchored-at-the-back-ceiling": {
+    why: "an unpegged upper texture anchored with row 0 at the back ceiling instead of its "
+      + "bottom edge, so a 128-row texture in a 32-row band shows its top rows where vanilla "
+      + "shows its bottom ones (464)",
+    find: "              ? frontSec.ceil : backSec.ceil + (upTex ? upTex.h : 0);",
+    with: "              ? frontSec.ceil : backSec.ceil;",
+    mustMove: ["upperFootOffBottom"],
+    mustHold: ["upperFootRows", "unwrittenPixels", "tileHoles", "planeOverwrites",
+      "planePixels", "wallPixels", "descentHits", "stripsWritten"],
   },
   /* Having the plane mistaken for revealing it. No pixel of the frame differs in this world, and
    * that is why the reading is the visplane COUNT: the seg marks a plane whose height, flat and

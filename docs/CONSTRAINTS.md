@@ -7745,3 +7745,29 @@ and
     overwrites, holes HOLD at 0), `floor-span-on-the-wall-row` (1,131), `round-both-ends` (3 holes,
     overwrites hold) and `mark-without-revealing` (130 visplanes to 136, and not one pixel of the
     frame).
+464. **An unpegged upper texture hangs by its FOOT, and anchoring it by its head draws a door's
+    lintel from the wrong end of its own art.** `R_StoreWallRange` sets `rw_toptexturemid` to
+    `worldtop` when `ML_DONTPEGTOP` is present and to `backsector->ceilingheight +
+    textureheight[toptexture] - viewz` when it is not (`r_segs.c:598-607`), whose own comments read
+    "top of texture at top" and "bottom of texture". `src/bin/doom.mjs` used the back ceiling in
+    both cases, with no texture height added, so every unpegged upper in the game was drawn from
+    row 0 down: a 128-row texture in a 32-row band showed its top 32 rows where vanilla shows its
+    bottom 32. The lower texture was already right -- `ML_DONTPEGBOTTOM` picks between the front
+    ceiling and the back floor and neither takes a height -- which is why only one of the two was
+    wrong.
+    **Nothing about the frame changes except which rows of the texture are in it.** The band is
+    drawn, filled and counted either way, so `wallPixels`, `planePixels` and `unwrittenPixels` all
+    hold; the one reading that moves besides the anchor's own is `distinctIndices`, and only because
+    the wrong rows of the art happen to carry different palette entries.
+    **The reading is taken off the DRAWN column.** `upperFootOffBottom` asks what texel the column
+    `drawColumn` walked reaches at the row the back ceiling sits on, using that column's own
+    `vStart` and `vStep`, and the answer must be the texture's height -- one past its last row,
+    which is what "the bottom edge rests here" means. The broken world answers 0, by a whole
+    texture height. `upperFootRows` is beside it because a zero would otherwise read as "no
+    unpegged upper was drawn", and its floor is a tenth of the frame's columns rather than a round
+    number.
+    **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
+    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 96 of 320 columns of E1M1's first
+    frame draw an unpegged upper, 0 of them anchored wrongly after and 96 of 96 before.
+    `--control upper-anchored-at-the-back-ceiling` is that world, and it moves the anchor reading
+    alone.

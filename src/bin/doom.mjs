@@ -830,6 +830,11 @@ export function renderFrame(r, view) {
      * landing on painted ones over eight headings at E1M1's start -- the farthest sector's ceiling
      * over the nearest walls -- with every existing reading here green (463). */
     planeOverwrites: 0,
+    /* The columns an UNPEGGED upper texture was drawn in, and how many of them anchor it at the
+     * wrong end of itself. Zero by construction: the texture's bottom rests on the back ceiling,
+     * so the texel at that row is the texture's height. `upperFootRows` is what stops a zero
+     * meaning "no upper was drawn" (464). */
+    upperFootRows: 0, upperFootOffBottom: 0,
     sprites: 0, spritePixels: 0,
     /* The masked middle textures, counted by WHEN each was drawn: `maskedEarly` is a grate a
      * sprite in front of it rendered first, `maskedLate` is `R_DrawMasked`'s tail. Their sum is
@@ -1194,9 +1199,7 @@ export function renderFrame(r, view) {
           // slides every door frame vertically.
           const pegTop = (line.flags & ML_DONTPEGBOTTOM)
             ? (frontSec.floor + (tex ? tex.h : 0)) : frontSec.ceil;
-          const vStart = (pegTop - view.z) * scale > 0
-            ? (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff
-            : (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff;
+          const vStart = (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff;
           drawColumn(x, yTop, yBot, tex, Math.floor(u), vStart, vStep, row);
           r.ceilClip[x] = H;
           r.floorClip[x] = -1;
@@ -1235,9 +1238,37 @@ export function renderFrame(r, view) {
           if (backSec.ceil < effCeil) {
             const y0 = yTop, y1 = Math.min(bTopY, yBot);
             const vStep = 1 / scale;
-            const pegTop = (line.flags & ML_DONTPEGTOP) ? frontSec.ceil : backSec.ceil;
-            drawColumn(x, y0, y1, upTex, Math.floor(u),
-              (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
+            /* `ML_DONTPEGTOP` hangs the texture from the FRONT ceiling. Without it the texture's
+             * BOTTOM sits on the back ceiling: `vtop = backsector->ceilingheight +
+             * textureheight[toptexture]; rw_toptexturemid = vtop - viewz` (`r_segs.c:598-607`),
+             * whose own comment reads "bottom of texture".
+             *
+             * Anchoring row 0 at the back ceiling in both cases, which is what this did, draws
+             * every unpegged upper from the wrong end of its own texture -- a 128-row texture in a
+             * 32-row band showed its top 32 rows where vanilla shows its bottom 32, so a door's
+             * lintel and a window's head were cut from the wrong part of the art (464). */
+            const pegTop = (line.flags & ML_DONTPEGTOP)
+              ? frontSec.ceil : backSec.ceil + (upTex ? upTex.h : 0);
+            const vStart = (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff;
+            drawColumn(x, y0, y1, upTex, Math.floor(u), vStart, vStep, row);
+            /* Where an unpegged upper's own foot lands, read off the column that was DRAWN.
+             *
+             * `vStart` and `vStep` are what `drawColumn` walked, so this asks the picture's own
+             * question: at the row the back ceiling sits on, which texel does this column reach?
+             * The texture's bottom edge rests there, so the answer is the texture's height -- one
+             * past its last row -- and `+ side.yOff` is a shift of the whole run and is removed
+             * before the comparison. The broken world answers 0, by a whole texture height.
+             *
+             * Counted and not asserted, for `planeSpanClobbers`' reason: a texture anchored at the
+             * wrong end still draws, still fills its band, and still counts its pixels. */
+            if (upTex && !(line.flags & ML_DONTPEGTOP) && y1 >= y0) {
+              stats.upperFootRows += 1;
+              const backRow = HALF_H - (backSec.ceil - view.z) * scale;
+              const vAtBack = vStart + (backRow - y0) * vStep - side.yOff;
+              // A sixty-fourth of a texel: the arithmetic is all doubles, so the only slack this
+              // needs is float noise, and the error it is about is a whole texture height.
+              if (Math.abs(vAtBack - upTex.h) > 1 / 64) stats.upperFootOffBottom += 1;
+            }
             r.ceilClip[x] = Math.max(r.ceilClip[x], y1 >= y0 ? y1 : yTop - 1);
           } else if (markCeil) {
             r.ceilClip[x] = Math.max(r.ceilClip[x], yTop - 1);
