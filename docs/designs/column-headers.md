@@ -57,6 +57,11 @@ measured:
    The match is word-bounded (`(?<![A-Za-z0-9_/])HEAD(?![A-Za-z0-9_/])`); a bare substring test
    reports `T` as present, because `T` occurs inside other words, and that false negative is why
    §7.1's clause must be word-bounded.
+   **It is not that the page explains nothing.** `FOUND` and `LINKS` get a section of their own —
+   `src/doc/debugfs.txt:183`, under a heading naming the two and their asymmetry, and it is the
+   best writing about any column in this system. The problem is that it is not where a reader
+   looks a head up, which is also why those two are absent from the list above. Part of the fix
+   for this page is a re-heading and not new prose.
 2. **`src/doc/inspect.txt` has no columns section either.** It documents the tabs and says which
    program each one is, so a reader is one hop from the right page — but the unified window is the
    front door the owner asked for, and its own man page answers nothing about its own columns.
@@ -539,10 +544,14 @@ the way `bench/columns/probe.mjs` already measures the tables. Owed per rename, 
 refused: `src/doc/top.txt` records a tenth column costing 46.4 px out of `PROG` and taking the
 program name from 28 characters to 20, so this grid has the least to give.
 
-### 6.4 Why `PROCESS` reads empty in the trace — unmeasured, two candidates
+### 6.4 Why `PROCESS` reads empty in the trace — measured, and neither candidate was it
 
-Reported by the owner and **not yet reproduced**, so no fix is proposed. Two mechanisms, both real
-and either sufficient; the measurement must say which:
+**Superseded by §10.7.** The measurement was taken: the column is not clipped (it gets its full 16
+characters at the real table width) and candidate 1 is only half of it. The cause is the history
+outliving the `/proc` snapshot it resolves names against, and the fix is to resolve the name at
+capture. The two candidates below are kept because ruling them out is part of the reading.
+
+Two mechanisms, both plausible and either sufficient; the measurement said which:
 
 1. **The cell says `?`, not nothing.** `progOf` answers `"?"` for a pid absent from the snapshot's
    process list (`src/bin/strace.mjs:536`), and `procListAt` fabricates a row with `prog: "?"` and
@@ -555,10 +564,9 @@ and either sufficient; the measurement must say which:
    characters than its width holds — `SEQ` draws 8 of its declared 10 at every width. A `PROCESS`
    squeezed under `OPERATION`'s 44 would show the clip mark and little else.
 
-The two are told apart by reading the cell text rather than looking at it: `Surface.runs` carries
-what was drawn, so a driver can say whether the column holds `?(4)`, a clip mark, or nothing.
-**Candidate 1 is a documentation and gloss problem; candidate 2 is a width defect.** They have
-different fixes, which is why this is a measurement and not a repair.
+Candidate 2 was ruled out by running the real `colFrame` over the real column table at the real
+width — `PROCESS` fits 16 of 16 — which is cheaper than a driver and needed no browser. Candidate 1
+is the symptom and not the cause; §10.7 carries the cause.
 
 ## 7. The gates
 
@@ -665,10 +673,396 @@ The owner's own list of questions is what this design is now built from, and it 
 3. **§4.7 exists because four items are not missing glosses.** The futex line should go, two
    wordings should change, and `OPERATION` should read as a call rather than a narration.
 
-**What still needs the owner.** `PROCESS` reading empty (§6.4) is unreproduced here and has two
-candidate mechanisms with different fixes — whether the cell shows `?`, a clip mark or nothing is
-the one thing a screenshot of the actual window would settle in a second, and it is worth asking
-for before any of §6.4 is built.
+A second round moved three more things, and two of them are deletions rather than glosses:
 
-And `PROG`→`COMMAND` is the rename most likely to be refused on width (§6.3). If `top` must keep a
-short head there, `CMD` is `ps`'s own alias and costs nothing.
+4. **§10.2 and §10.3: five columns measure something this kernel does not record.** The exit record
+   carries its call's entry time by a stated decision, so `LAT/ms`, `us/CALL`, `MAX/us` and `TIMED`
+   never draw, and the trace's `us` draws `0.0` on every row.
+5. **§10.7: `PROCESS` was measured, and it is a fix and not a gloss.** The history outlives the
+   `/proc` snapshot; resolve the name at capture.
+6. **§11 is the cross-view table the ask is for.** Five facts are drawn in two grids each and three
+   are spelled differently in each; two heads cover two facts each.
+
+**What still needs the owner.** Three decisions, in the order they should be taken:
+
+1. **Deleting the five latency columns (§10.2, §10.3).** This is the largest change here and the
+   only one that removes a feature. The alternative is to make the kernel stamp its exits, which
+   `src/kernel/kernel.mjs:224` priced and refused — a clock read in `reply` costs more than the
+   record. Changing that is a constraint decision and not a header decision, so it goes to the
+   owner rather than being assumed either way.
+2. **Deleting `GEN` and `JOURNAL` (§10.4).** Both are derived facts worth keeping on the wire and
+   not worth a column; both deletions are reversible and neither blocks the rest.
+3. **`PROG`→`COMMAND`** is the rename most likely to be refused on width (§6.3). If `top` must keep
+   a short head there, `CMD` is `ps`'s own alias and costs nothing.
+
+**And two premises in the second round do not hold, which is worth stating plainly rather than
+building:** `TYPE` is the filesystem kind and `TARGET` is the mount point, so `TYPE` is not a mount
+point under another name; and `FOUND` is this walk's count of names reaching one inode, not every
+path in the filesystem, so renaming it `paths` would make a per-row count read as a total. Both are
+§10.4, with the lines they were read off.
+
+## 10. The second round of questions, answered against the code
+
+Each answer names the line it was read off. Three of them are not glosses: they are defects the
+question found, and §10.2, §10.3 and §10.7 carry their measurements.
+
+### 10.1 The four meters
+
+| Meter | What it divides | Why it behaves as it does |
+| --- | --- | --- |
+| `ring` | `available / capacity` of the kernel's trace ring | Saturates at 100% on the first lap and stays there. `src/views/syscount.mjs:250` |
+| `sampled` | `records / ringWritten` | Records this window folded, over records the ring has ever written. `:284` |
+| `in a call` | processes parked in a syscall, over all processes | A live quantity, taken from the open-enter map at report time. `:302` |
+| `answered` | `/proc` replies, over `/proc` calls | Live processes only. `:327` |
+
+**Renamed to "trace ring buffer", as asked.** It is the ring in `src/kernel/trace.mjs`, 16 MiB by
+`TRACE_FLOOR_BYTES`, and the word "ring" alone names nothing a reader has met.
+
+**`sampled` cannot be made to cover the whole run, and the reason is the ring and not the window.**
+The ring has no reader cursor — `src/kernel/trace.mjs:75` states why: a cursor would make `stat` on
+`/dev/trace` consume records, and two readers would see disjoint halves of one trace. So a record is
+readable until it is overwritten, and overwritten is forever. A window opened an hour into a session
+can read every record the ring still holds, which is the newest `capacity` of them; everything
+before that is gone from the system, not merely from this reader.
+
+So `sampled` answers one question and it is a real one: **has this window seen enough of the run to
+be worth reading?** It is low for two unrelated reasons, which is the vagueness worth fixing rather
+than the figure:
+
+- the window opened late, and the records before it have been overwritten;
+- the window is reading too slowly, and the ring laps between two samples.
+
+The second is actionable and the first is not. They are already counted apart — `missed` against
+`dropped`, `src/views/syscount.mjs:1434-1440` — so the meter can say which it is instead of
+publishing one fraction that means either. **Recommended:** keep the figure, label it
+`trace coverage`, and draw the cause beside it.
+
+**`in a call` is not a wait time and "syscall wait time" would be wrong.** It is a count over a
+count: how many processes are inside a syscall right now, of all of them. No duration is involved,
+and none is available — §10.2. The real counterpart is the `D`/`S` share of `ps`' `STAT` column, and
+Linux's own name for the quantity is the run-queue line in `/proc/stat`. **Recommended:**
+`processes in a syscall`, drawn as `n of m`, which is what the cell already holds.
+
+**`answered` can move in both directions, and no row disappears.** Numerator and denominator are
+both over live processes, so when a process exits both drop. A process that had answered every call
+leaves a ratio that was 100% and takes its own calls out of the denominator, so the figure moves by
+whatever the remaining processes are doing. It is a **live ratio and not a tally**, which is the
+thing the word `answered` does not say. **Recommended:** `/proc reads answered`, with the pair of
+counts drawn, so a reader sees a ratio move because its denominator moved.
+
+### 10.2 `TIMED`, and why no call has a duration
+
+**Measured.** The four latency columns never draw on a real kernel. `src/kernel/kernel.mjs:223-226`
+is explicit, at the one place a call concludes:
+
+> THE EXIT RECORD, written here because `reply` is the one place a call concludes. IT CARRIES ITS
+> CALL'S ENTRY TIME, not the exit's: the dispatcher already holds `tIn`, and a clock read here
+> would cost more than the record. CONSEQUENCE: SYSCALL DURATION IS NOT IN THE TRACE; order is,
+> from the monotonic `seq`.
+
+It is an identity over two call sites, not an inference: the enter record is written with `tIn`
+(`:446`, and again at `:480` and `:510` — three dispatch paths), `p.inflight.t` is set from that
+same `tIn` (`:445`), and the exit passes `p.inflight.t` (`:228`). So `exit.t === enter.t` exactly,
+on every call, through every path.
+
+`src/views/syscount.mjs:1546` tests for it — `if (r.t > had.t)` — and withholds the figure when the
+stamp did not advance. The run, over the real `TraceRing` and the real `makeCounter`, with the
+records stamped the way `reply` stamps them:
+
+> world        : exit carries the ENTER's time -- the kernel
+> calls        : 50 of 50
+> timed        : 0
+> untimed      : 50
+> drawn        : CALL CALLS FAIL FAIL%
+> dropped      : LAT/ms us/CALL MAX/us TIMED
+
+and with the exit stamped 0.4 ms later, which is what a fixture does:
+
+> world        : exit stamped LATER -- a fixture
+> timed        : 50
+> drawn        : CALL CALLS FAIL FAIL% LAT/ms us/CALL MAX/us TIMED
+
+So the question of why `TIMED` needs a caveat has an answer: **it does not**. `TIMED` is
+not a caveat on a figure some calls lack. It is a count that is always zero, in a column that is
+always dropped, beside three latency columns that are always dropped with it. The only ways to see
+any of the four are `--zero-untimed`, where they read `0.0`, and a fixture.
+
+**Recommended.** Delete `LAT/ms`, `us/CALL`, `MAX/us` and `TIMED` from `COLUMNS`, and with them
+`columnsFor`'s `timedOnly` branch and the `--zero-untimed` flag that exists to keep them. Four
+columns, a column-dropping mechanism, a flag and its negative control all serve a measurement the
+kernel does not take. What should replace them is a line saying so: the trace carries **order and
+not duration**, which is a fact about this system a reader should be told once rather than left to
+infer from four empty columns.
+
+This is the one item here that is cheaper to delete than to document, and it is also the one that
+makes the op budget easy: four columns back is most of a row.
+
+### 10.3 `us` in the trace reads `0.0`, which `syscount` declares impossible
+
+**Measured, and sharper than §10.2.** `src/views/strace.mjs:892` is the same subtraction without
+the guard:
+
+```javascript
+tookAt[i] = (r.t - had.t) * 1000;
+```
+
+Over the same 20 calls, stamped as `reply` stamps them, against `syscount`'s counter on the same
+records:
+
+> world            : exit carries the ENTER's time -- the kernel
+> strace  us cells : 20 paired, values 0.0
+> syscount timed   : 0  untimed 20
+
+`syscount` withholds the figure. `strace` prints `0.0`. And `src/views/syscount.mjs:1550-1553` says
+what that figure means:
+
+> Without this test the expression differences a value against itself and every latency cell reads
+> `0.0`, which `fmtUs`'s docstring four hundred lines up declares impossible and therefore evidence
+> of exactly this defect.
+
+`pairCalls`' own `naive` arm is the negative control for an invented duration, and its docstring
+says the probe measured it as producing `0.0 us` — *a call that reads as instantaneous*. **The
+honest branch produces the same output as its own negative control**, which is why neither the probe
+nor the suite can see it: a control that cannot be told from the subject verifies nothing
+(`CLAUDE.md`, §Verification, the four species of dead lever).
+
+**Recommended.** Drop the `us` column from the trace and put the same "order, not duration" line in
+its place. A reader who sees `0.0 us` on every row of a syscall trace draws a conclusion about the
+kernel that is false, and it is the only column here that is actively misleading rather than merely
+unexplained.
+
+### 10.4 The filesystem columns
+
+Two of the four premises in the question do not hold, and saying so is worth more than implementing
+them.
+
+**`TYPE` is not the mount point.** `src/views/debugfs.mjs:1247` reads `/proc/mounts` as
+`type: parts[0], path: parts[1]` — so `TYPE` is the filesystem kind (`opfs`, `tmpfs`, `proc`, `dev`,
+`provider`) and **`TARGET` is the mount point**. Both heads are already `findmnt`'s own: `FSTYPE`
+and `TARGET`. The fix is to spell `TYPE` as `FSTYPE`, which removes the collision with `T` in the
+entries grid at the same time — §11.
+
+**`FOUND` is not all the paths in the filesystem.** `src/views/debugfs.mjs:1225` and
+`src/doc/debugfs.txt:186`: it is how many names **this walk** saw reaching **this inode**, per row.
+`LINKS` is the inode's own `nlink` beside it. The pair is the reading — `:1199`:
+
+> `LINKS` is the inode's and `FOUND` is this walk's, and the pair is the honest answer.
+
+**The mismatch is already flagged, and the flag is already load-bearing.** A `FOUND` below what
+should reach the inode is drawn `<n`, and `:1223` says the mark is the claim and not decoration.
+There is also an account of it — `underLinkedIn`, `:1192`. So flagging a row whose `LINKS` and
+`FOUND` disagree is already done, and the harder half is done too: the comparison is
+against `pathNamesExpected` and not against `nlink`, because a directory's link count is not a count
+of paths. `:1173-1176` records what getting that wrong cost — `<1` down the whole column, on a
+healthy tree, with `underLinked` equal to the directory count.
+
+**`LINKS` is hard links, not symlinks.** A symlink is `T` reading `l`, with its target drawn in
+`NAMES` as `path -> target` (`:1216`).
+
+**The type letters are `ls -l`'s**, from `typeLetter` at `:193`: `d` a directory, `-` a regular
+file, `l` a symlink, `?` a type this ABI has no constant for. Not `f` — `-`, which is what `ls -l`
+prints.
+
+**There are two `TYPE`s because there are two facts**, and the collision is the naming and not the
+data: a filesystem's kind in the mount grid, a file's kind in the entries grid. §11 separates them.
+
+**`BSIZE` is the block size in bytes**, from `statfs` (`:266`, `st.bsize`). **`SIZE` is in bytes and
+not in blocks** — `st.size` at `:1108`, and `src/fs/vfs.mjs:484` states it: *a file's size is the
+BYTE count of the blob generation the metadata points at*. So `SIZE` is not counted in `BSIZE`s, and
+the two grids' `SIZE` columns are the same unit.
+
+**`DEV` has one meaning, not two.** The mount grid's is `/proc/mounts`' `dev=` field (`:1247`) and
+the entries grid's is `st.dev` (`:1104`); they are the same device number in the same space, which
+is what lets `inoKey` key an inode by `dev:ino` across both (`:189`). So the answer to the
+conditional is the second branch: **do not split it, call it the device number**.
+
+**`JOURNAL` is yes on exactly one row, by construction.** `:1274` derives it by joining the mount's
+path against `/proc/fsstat`'s `volume`, which `MountTable` guarantees is the one durable filesystem.
+So the column is one `yes` and `n-1` `no`s, always, and the question is right that a dedicated
+column for it is poor value. It is not redundant with `FSTYPE`, though: `:1256-1259` says a
+`type === "opfs"` test here would be a second copy of `MountTable`'s `durable` rule living in a
+program, which is the reason it is derived from the kernel's answer. **Recommended:** keep the
+derivation, drop the column, and mark the volume's row instead — the fact is "which of these is the
+one that survives a reload", which is a property of a row and not a field of it.
+
+**`GEN` is the blob generation, and it is already inside `BLOB`.** `src/fs/vfs.mjs:1164`:
+`blobName(ino, gen)` returns `` `${ino}.${gen}` ``. A generation is which **copy** of a file's bytes
+the metadata currently points at: an overwrite below the committed size stages a new blob rather
+than editing the old one (`src/kernel/store.mjs:6`), so the generation counts copy-ups, and exactly
+one of them at a time is the one the metadata names (`vfs.mjs:1161`).
+
+So the blobs grid draws `7`, `2`, `7.2` in three columns — the same two integers twice.
+`src/kernel/procfs.mjs:490-494` justifies the redundancy, and the justification is about the
+**wire** and not the drawing:
+
+> `ino`, `gen` and `blob` together, and the redundancy is deliberate. `blob` is `src/fs/vfs.mjs`'s
+> own `blobName` output — the name the flat directory really uses — and the two integers are
+> published beside it so a program draws the parts without taking the composite apart.
+
+That reason is sound and should stand: a program re-deriving `${ino}.${gen}` would be a second copy
+of the format. It does not follow that a grid should draw all three. **Recommended:** keep all three
+on the wire, draw `INO` and `BLOB`, drop `GEN` — a reader who wants the generation reads it off the
+blob name, which is the point of publishing the name.
+
+**`BLOB` is the level under the filesystem abstraction, yes.** It is the OPFS file the bytes are
+actually in. Constraint 26 keeps that directory flat and named by inode, and `vfs.mjs:1159` says why
+it is not a workaround: a flat inode-named directory is what makes rename O(1) and hard links
+expressible. So the blobs grid is the one view in this system that shows storage rather than
+structure, and `BLOB` is the right head for it.
+
+**`INO` becomes `inode`, as asked.** No tool spells it `INO` — `stat(1)` prints `Inode`, `ls -i`
+prints the number under no head, `find -inum` names it in full.
+
+### 10.5 `WAITED/ms` is not a rate, and the suffix is the whole problem
+
+`src/views/wchan.mjs:353` reads `r.waited`, a duration in milliseconds. The `/ms` is the unit.
+
+But this app spells two different things with one suffix. `CALLS/s`, `READ/s` and `WRITE/s` in
+`top` are rates — per second. `LAT/ms`, `MAX/us`, `us/CALL` and `WAITED/ms` are quantities in a
+unit. A reader meeting `WAITED/ms` beside `CALLS/s` in the same application reads it as a rate,
+which is what the question did.
+
+**Recommended:** reserve `/` for rates. A quantity carries its unit in parentheses, which is
+`top(1)`'s own convention (`TIME+`) and bcc `syscount`'s (`TIME (us)`). So `WAITED (ms)`, and
+`LAT/ms` and `MAX/us` go with it — except that §10.2 deletes those two.
+
+### 10.6 `STEP` and `SEQ` are both needed, and one of them is misnamed
+
+They are not the same number. `SEQ` is the kernel's record number, `TR_SEQ`, monotonic and wrapping
+at 2^32 (`src/kernel/trace.mjs:8`) — it survives the ring wrapping and is how a reader tells which
+window they were given. `STEP` is this window's own index, `recordIndex + 1`
+(`src/views/strace.mjs:1707`), and it is what the cursor, the keys and `stateAt` are expressed in.
+
+Dropping `STEP` would cost the thing the view is for: a reader scrubs to step N, and `stateAt` says
+what each process is inside at step N. A `SEQ` cannot do that job — it is not dense, it does not
+start at 1, and after a wrap it is not ordered. Dropping `SEQ` instead would cost the reader the
+ability to see that records went missing between two samples, which is the gap `missed` counts.
+
+So: keep both, and name them for what they are. **Recommended:** `STEP` stays — it is this view's
+unit and the word is right. `SEQ` becomes `RECORD`, because "sequence" names the ordering and the
+cell holds the record's number in it.
+
+### 10.7 `PROCESS` in the trace degrades to `?`, and the cause is the history outliving `/proc`
+
+**Not a clip.** Measured at the real table width, `PROCESS` gets its full declared 16 characters in
+the trace grid and 22 in the wait-channel grid, so nothing is being squeezed:
+
+> === strace   table width 760 css px, mono 12 px
+>     PROCESS    declared  16  fits  16
+
+The cell is `` `${s.prog}(${s.pid})` `` (`src/views/strace.mjs:374`), so it is never literally
+empty. What it reads when the program is unknown is `?`, from `progOf`
+(`src/bin/strace.mjs:534-537`):
+
+```javascript
+const progOf = (pid) => {
+  const row = procs.get(pid);
+  return row ? row.prog : "?";
+};
+```
+
+**The mechanism.** `procs` is a snapshot of `/proc`, refreshed per sample. `records` is a history —
+the program keeps what it has already seen and appends what is new (`src/views/strace.mjs:1261`),
+bounded by `HISTORY_MAX`. So the history outlives the snapshot: every record belonging to a process
+that has since exited resolves through a `procs` that no longer has a row for it, and reads `?`.
+The longer the window stays open, the larger that share, which is what *empty most of the time*
+describes. `src/views/strace.mjs:1360` is the same gap on the processes pane, where a pid with no
+row is fabricated as `{ prog: "?", state: "gone" }` — so the pane already names the condition and
+the table does not.
+
+This supersedes §6.4, whose two candidates were a clip mark and a missing status read. Neither is
+it.
+
+**Recommended, and it is a fix rather than a gloss.** Resolve the name at **capture** and not at
+draw: when a record is first folded the process is usually still alive, so a `pid -> prog` map
+populated in the fold keeps the name after the process is reaped. It costs one Map entry per pid
+ever seen, against a history already bounded by `HISTORY_MAX`, and it needs no new syscall — the
+snapshot is already being read. A row whose process was already gone when its first record arrived
+still reads `?`, and should: that is an honest unknown, and it will be rare.
+
+Until then the cell should say which `?` it is. `?` meaning "exited" and `?` meaning "never seen"
+are two claims, and `state: "gone"` is the word the pane already uses for the first.
+
+## 11. One name per fact, across the four views
+
+The ask: *if there are columns that are referring to the same thing across views, they should use
+the same column header*, and *for the metrics that have real world counterparts adopt the
+counterpart, for the other one, use what i've talked about*.
+
+Five facts are drawn in more than one grid today, and three of them are spelled differently in each.
+
+| The fact | Drawn in | Today | One name | Where it comes from |
+| --- | --- | --- | --- | --- |
+| A process id | `top`, wait channels | `PID`, `PID` | `PID` | `ps(1)`, transcribed |
+| The program behind a pid | `top`, wait channels, trace | `PROG`, `PROCESS`, `PROCESS` | `COMMAND` | `ps(1)`, `top(1)` |
+| A device number | mounts, entries | `DEV`, `DEV` | `DEVICE` | one fact, §10.4 |
+| An inode number | entries, blobs | `INO`, `INO` | `INODE` | `stat(1)` prints `Inode` |
+| A size in bytes | entries, blobs | `SIZE`, `SIZE` | `SIZE` | `findmnt(8)`, transcribed |
+| The names reaching a row | entries, blobs | `NAMES`, `NAMES` | `NAMES` | no counterpart; already consistent |
+
+**`PROG` against `PROCESS` is the one that costs a reader something.** The same fact — which program
+a pid is running — is `PROG` in `top` and `PROCESS` in two views, and in the trace it is drawn
+`sh(412)` while `top` draws the pid in its own column. One name and one shape: `COMMAND`, with the
+pid in `PID`. The trace has no `PID` column today and should gain one, which §10.2's four deleted
+columns pay for several times over.
+
+**Two collisions are the reverse problem** — one head over two facts — and §10.4 resolves both:
+
+| Head | Fact A | Fact B | Resolution |
+| --- | --- | --- | --- |
+| `TYPE` / `T` | a filesystem's kind | a file's kind | `FSTYPE` and `TYPE`, both `findmnt`/`ls` |
+| `SIZE` | a file's bytes | a blob's bytes | one fact, kept as `SIZE` |
+
+### 11.1 The consolidated renames
+
+Everything §3A admitted, plus this round. **Counterpart column cites the tool that prints the
+name**; a blank means no tool prints the fact and the name is the owner's own wording.
+
+| View | From | To | Counterpart |
+| --- | --- | --- | --- |
+| `top` | `PROG` | `COMMAND` | `ps(1)`, `top(1)` |
+| `top` | `STAT` | `STAT` | `ps(1)` — kept, transcribed |
+| `top` | `KRNL%` | `SYS%` | `top(1)`'s `%sy` |
+| `top` | `WIN` | `WINDOWS` | — |
+| `top` | `FD` | `FDS` | `lsof`, `ps -o nfds` |
+| kernel activity | `CALLS` | `COUNT` | bcc `syscount` — free, same width |
+| kernel activity | `CALL` | `SYSCALL` | bcc `syscount` |
+| kernel activity | `LAT/ms` `us/CALL` `MAX/us` `TIMED` | deleted | §10.2 |
+| kernel activity | `ring` | `trace ring buffer` | — |
+| kernel activity | `sampled` | `trace coverage` | — |
+| kernel activity | `in a call` | `processes in a syscall` | — |
+| kernel activity | `answered` | `/proc reads answered` | — |
+| mounts | `TYPE` | `FSTYPE` | `findmnt(8)` |
+| mounts | `DEV` | `DEVICE` | — |
+| mounts | `JOURNAL` | deleted, row marked | §10.4 |
+| mounts | `BSIZE` | `BLOCKSIZE` | `statfs(2)`'s `f_bsize` |
+| entries | `DEV` | `DEVICE` | — |
+| entries | `INO` | `INODE` | `stat(1)` |
+| entries | `T` | `TYPE` | `ls -l`'s first column |
+| entries | `LINKS` | `LINKS` | `ls -l`, `stat` — kept |
+| entries | `FOUND` | `FOUND` | — kept; it is this walk's count, §10.4 |
+| blobs | `INO` | `INODE` | `stat(1)` |
+| blobs | `GEN` | deleted | §10.4 — it is inside `BLOB` |
+| wait channels | `PROCESS` | `COMMAND` | `ps(1)` |
+| wait channels | `WCHAN` | `WCHAN` | `ps(1)` — kept, transcribed |
+| wait channels | `WAITED/ms` | `WAITED (ms)` | — §10.5 |
+| trace | `SEQ` | `RECORD` | — |
+| trace | `PROCESS` | `COMMAND` + a new `PID` | `ps(1)` |
+| trace | `RESULT` | `RETURN` | — the owner's "return value", at 6 |
+| trace | `us` | deleted | §10.3 |
+
+`RESULT` to `RETURN` and not to `RETURN VALUE`: the column is 14 characters wide and its cells hold
+things like `-2 ENOENT`, so a 12-character head would take most of the room the values need.
+`RETURN` is the word and it fits. If the full phrase is wanted it belongs in the gloss, which is
+what §4 builds.
+
+### 11.2 What these renames cost in width
+
+`COMMAND` is 7 against `PROG`'s 4, and §6.3 measured that `top`'s grid has the room. The three that
+need re-measuring before they are built are `BLOCKSIZE` (9 against `BSIZE`'s 5, in a nine-column
+grid), `SYSCALL` (7 against `CALL`'s 4) and the new `PID` column in the trace. All three are
+cheaper than they look because §10.2 and §10.3 delete five columns between them.
+
+**§10.2's deletion is what makes the rest affordable** and should land first: four columns out of
+the kernel-activity grid is most of a row of op budget, and the longer heads are what the budget was
+tight for.
