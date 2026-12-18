@@ -45,7 +45,10 @@ import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { deflateSync } from "node:zlib";
-import { DL_MAX_OPS, TEXT_SIZES, encodeTextRun, textOpCount } from "/src/abi.mjs";
+import {
+  DL_MAX_OPS, DOBJ_MAX_BYTES, TEXT_SIZES, encodeTextRun, textOpCount,
+} from "/src/abi.mjs";
+
 
 /** One encoder for the whole run. `textOpCount` takes a BYTE length and not a string: handed a
  *  string it computes `string | 0`, which is 0, and answers 1 for every run however long. */
@@ -191,6 +194,16 @@ const CONTROLS = {
     moves: ["a page lays out identically at two window sizes"],
     why: "a glyph is scaled by the integer size the display list takes, so a resize re-lays the page",
   },
+  /* The world the reader reported second: the whole page bounded against the data BUDGET rather
+   * than one strip against one object, so any window past a postcard drew no bitmap at all and
+   * every run reverted to the shell's typeface. One line. */
+  "budget-bounds-the-page": {
+    file: "src/bin/pdfview.mjs",
+    needle: "    fits: w > 0 && h > 0 && stripBytes <= DOBJ_MAX_BYTES,",
+    replacement: "    fits: w > 0 && h > 0 && w * h * 4 <= 8388608,",
+    moves: ["every window a reader can make still gets a page bitmap"],
+    why: "the whole page is bounded by the data budget, so a normal window gets no bitmap",
+  },
   "decrypts-anyway": {
     needle: "  if (doc && doc.encrypted) {",
     replacement: "  if (false) {",
@@ -210,31 +223,49 @@ if (argv.includes("--controls")) {
   process.exit(0);
 }
 
-/** The view for this run: the real one, or a patched copy imported from a temp file. */
-async function loadView() {
-  if (!control) return import("/src/views/pdf.mjs");
+/**
+ * The subjects for this run: the real files, or one patched copy imported from a temp file.
+ *
+ * `file` on a control names which subject it patches, defaulting to the parse. The program is a
+ * subject too because `stripPlan` is in it -- a total function over two numbers, exported for
+ * exactly that reason -- and a control that could only reach the view could not reach the defect
+ * that put every normal window back on the shell's typeface.
+ *
+ * A patched copy keeps its server-absolute imports, so the loader resolves them exactly as it does
+ * for the real file. A rewritten import would be testing a rewritten copy.
+ */
+async function loadSubjects() {
+  const real = {
+    pdf: await import("/src/views/pdf.mjs"),
+    pdfview: await import("/src/bin/pdfview.mjs"),
+  };
+  if (!control) return real;
   const c = CONTROLS[control];
   if (!c) {
     console.error(`no such control ${control}; have ${Object.keys(CONTROLS).join(", ")}`);
     process.exit(2);
   }
-  const src = new URL("../../src/views/pdf.mjs", import.meta.url);
+  const rel = c.file || "src/views/pdf.mjs";
+  const src = new URL(`../../${rel}`, import.meta.url);
   const text = readFileSync(src, "utf8");
   const hits = text.split(c.needle).length - 1;
   if (hits !== 1) {
     console.error(`STALE AS A RIG: control ${control} needs its needle exactly once in `
-      + `src/views/pdf.mjs and found ${hits}.\n  needle: ${JSON.stringify(c.needle)}`);
+      + `${rel} and found ${hits}.\n  needle: ${JSON.stringify(c.needle)}`);
     process.exit(2);
   }
   const dir = mkdtempSync(join(tmpdir(), "webos-pdf-control-"));
-  const out = join(dir, "pdf.mjs");
-  // The copy keeps the server-absolute import, so the loader resolves it exactly as it does for
-  // the real file. A rewritten import would be testing a rewritten copy.
+  const out = join(dir, rel.split("/").pop());
   writeFileSync(out, text.replace(c.needle, c.replacement));
-  return import(`file://${out}`);
+  const patched = await import(`file://${out}`);
+  return rel.endsWith("pdfview.mjs")
+    ? { pdf: real.pdf, pdfview: patched }
+    : { pdf: patched, pdfview: real.pdfview };
 }
 
-const pdf = await loadView();
+const subjects = await loadSubjects();
+const pdf = subjects.pdf;
+const pdfview = subjects.pdfview;
 
 /* ── scoring ──────────────────────────────────────────────────────────────────────────────────
  *
@@ -1015,6 +1046,45 @@ is("there is no page 4", [pdf.readPage(sample, 3).ok, pdf.readPage(sample, 3).wh
   is("a small TJ adjustment kerns and a large one positions",
     runs.map((t) => [t.text, Math.round(t.x)]),
     [["Left side", 20], ["Right", 263]]);
+}
+
+/* ── every window a reader can make still gets a bitmap ───────────────────────────────────────*/
+
+{
+  /*
+   * The geometries a reader actually produces, in SURFACE pixels: a CSS size times the device
+   * ratio. A page that does not fit draws no bitmap at all and every run reverts to the shell's
+   * substitute typeface -- the whole rasterizer off, which from the outside is the page changing
+   * back to how it looked before.
+   *
+   * This is the reader's second report and it is here because no clause could see it: the first
+   * `stripPlan` bounded the WHOLE page against the 8 MiB data budget, and at a 2x ratio a window
+   * of 800 by 1000 CSS px is 12.21 MiB. Every size below passed the single-strip test and failed
+   * the page test, so the rasterizer was off for every window bigger than a postcard.
+   *
+   * 1920 by 1080 at 2x is the largest a laptop display produces and is the point of the list: the
+   * bound that matters is one STRIP against one object, and a strip is rows, so a wider page has
+   * FEWER rows per strip rather than a bigger strip.
+   */
+  const sizes = [
+    [560, 700, 1], [560, 700, 2], [800, 1000, 1], [800, 1000, 2],
+    [1000, 1200, 2], [1440, 900, 2], [1600, 1000, 2], [1920, 1080, 2],
+  ];
+  const refused = sizes
+    .map(([w, h, dpr]) => [w * dpr, h * dpr, pdfview.stripPlan(w * dpr, h * dpr)])
+    .filter(([, , plan]) => !plan.fits)
+    .map(([w, h, plan]) => `${w}x${h}: ${plan.why}`);
+  is("every window a reader can make still gets a page bitmap", refused, []);
+
+  // ...and a strip really is one object's worth, which is what the bound is ABOUT. A 2000 px wide
+  // page at 131 rows is 1,048,008 bytes of a 1,048,576 byte object.
+  const wide = pdfview.stripPlan(2000, 2400);
+  clause("and a strip is sized to fill one data object and not to exceed it",
+    wide.stripBytes <= DOBJ_MAX_BYTES
+      && wide.stripBytes + 2000 * 4 > DOBJ_MAX_BYTES
+      && wide.strips * wide.rows >= 2400,
+    `rows ${wide.rows}, strip ${wide.stripBytes} of ${DOBJ_MAX_BYTES}, `
+      + `${wide.strips} strips cover ${wide.strips * wide.rows} of 2400 rows`);
 }
 
 /* ── a stray delimiter does not end the page ──────────────────────────────────────────────────*/

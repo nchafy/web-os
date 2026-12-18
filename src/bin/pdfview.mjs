@@ -31,7 +31,7 @@ import {
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_CLIP, DLC_RESET, DL_MAX_OPS,
   DLT_BOLD, DLT_CENTER,
-  BITMAP_HEADER, DOBJ_BITMAP, DOBJ_MAX_BYTES, DOBJ_CAP, DOBJ_BUDGET_BYTES,
+  BITMAP_HEADER, DOBJ_BITMAP, DOBJ_MAX_BYTES,
   encodeBitmap, encodeBlit,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
   WKEY_PAGE_UP, WKEY_PAGE_DOWN,
@@ -187,32 +187,44 @@ const DROPPED_WORDS = Object.freeze({
 /**
  * How a page bitmap is cut into data objects, derived from the kernel's own three limits.
  *
- * A data object holds at most `DOBJ_MAX_BYTES`, a process may hold `DOBJ_CAP` of them, and every
- * live payload together is bounded by `DOBJ_BUDGET_BYTES` -- so a page is not one blit however
- * much simpler that would be. Each strip is as many whole rows as fit one object, and the last
- * strip is short: `fbShape` in `src/abi.mjs` is the shared version of this arithmetic and divides
- * the height EXACTLY, which `src/bin/doom.mjs` can do because it chose its own 200-row frame. A
- * window is whatever height a reader dragged it to, so a ragged last strip is the difference and
- * is why this is not that function.
+ * A data object holds at most `DOBJ_MAX_BYTES`, so a page is not one blit however much simpler
+ * that would be. Each strip is as many whole rows as fit one object, and the last strip is short:
+ * `fbShape` in `src/abi.mjs` is the shared version of this arithmetic and divides the height
+ * EXACTLY, which `src/bin/doom.mjs` can do because it chose its own 200-row frame. A window is
+ * whatever height a reader dragged it to, so a ragged last strip is the difference and is why this
+ * is not that function.
  *
- * `fits` is false when the whole page would pass the budget. The caller then draws no bitmap and
- * says so, rather than issuing a `dataobj_set` the kernel will refuse.
+ * `fits` is false only when a SINGLE ROW is past one object, which needs a page over 262,000 px
+ * wide. The caller then draws no bitmap and says so, rather than issuing a `dataobj_set` the
+ * kernel will refuse.
  */
 export function stripPlan(w, h) {
   const rowBytes = Math.max(1, w * 4);
   const rows = Math.max(1, Math.floor((DOBJ_MAX_BYTES - BITMAP_HEADER) / rowBytes));
   const strips = Math.ceil(h / rows);
-  const total = w * h * 4 + strips * BITMAP_HEADER;
+  const stripBytes = BITMAP_HEADER + rows * rowBytes;
   return {
     rows,
     strips,
-    total,
-    fits: strips <= DOBJ_CAP && total <= DOBJ_BUDGET_BYTES && w > 0 && h > 0,
-    why: strips > DOBJ_CAP
-      ? `a ${w}x${h} page needs ${strips} data objects and a process may hold ${DOBJ_CAP}`
-      : (total > DOBJ_BUDGET_BYTES
-        ? `a ${w}x${h} page is ${total} bytes against a ${DOBJ_BUDGET_BYTES} byte budget`
-        : ""),
+    stripBytes,
+    /* ONE strip is live at a time, so the ceiling is one object and never the page.
+     *
+     * The first form of this bounded the WHOLE page against `DOBJ_BUDGET_BYTES`, which is 8 MiB,
+     * and a window of any size on a 2x display passes it: 800x1000 CSS is 1600x2000 device px and
+     * 12.21 MiB, so a reader who made the window a sensible size got EVERY run drawn in the
+     * shell's substitute typeface -- the whole rasterizer silently off, which is exactly what it
+     * looks like from the outside: the page reverts to how it looked before. Measured, and
+     * reported by the reader rather than by a check.
+     *
+     * The budget is about payloads that are live TOGETHER, and strips need not be: a `win_draw`
+     * batch accumulates on the canvas, so one object can be filled, blitted, and filled again. The
+     * page is therefore bounded by `DOBJ_MAX_BYTES` per strip and by nothing at all in total,
+     * which is why there is no `DOBJ_CAP` or budget test left here.
+     */
+    fits: w > 0 && h > 0 && stripBytes <= DOBJ_MAX_BYTES,
+    why: stripBytes > DOBJ_MAX_BYTES
+      ? `one row of a ${w}px page is ${rowBytes} bytes, past a ${DOBJ_MAX_BYTES} byte object`
+      : "",
   };
 }
 
@@ -246,6 +258,18 @@ export function statusLine(state) {
   const m = state.model;
   if (!m) return `${parts.join("  ")}  ${state.why || "nothing drawn"}`;
   const notes = [];
+  /* Whether the letters on screen are the DOCUMENT'S, which is the first thing this band owes a
+   * reader and the one it did not say.
+   *
+   * The renderer reverted to the shell's typeface for a whole page whenever `stripPlan` refused
+   * the geometry, and nothing anywhere reported it: the reader saw the page change back and had
+   * to say so. A count that exists and is not drawn is the same as no count at all, which is this
+   * band's own rule applied to the band itself. */
+  if (state.fallbacks > 0) {
+    notes.push(`${state.fallbacks} run(s) in a substitute face`);
+  }
+  if (state.inkWhy) notes.push(state.inkWhy);
+  if (state.missing > 0) notes.push(`${state.missing} glyph(s) the font does not have`);
   if (m.unmapped) notes.push(`${m.unmapped} char(s) in a font with no map, drawn as bars`);
   if (m.substituted) notes.push(`${m.substituted} substituted`);
   if (m.invisible) notes.push(`${m.invisible} invisible run(s)`);
@@ -431,18 +455,29 @@ export function run(env) {
    * garbage per keystroke. A resize changes the geometry, so the pool is rebuilt then and only
    * then.
    */
-  const pool = { w: 0, h: 0, plan: null, fds: [], bufs: [], why: "" };
+  const pool = { w: 0, h: 0, plan: null, fd: -1, buf: null, tail: null, why: "" };
 
   const freePool = () => {
-    for (const fd of pool.fds) env.fs.close(fd);
-    pool.fds = [];
-    pool.bufs = [];
+    if (pool.fd >= 0) env.fs.close(pool.fd);
+    pool.fd = -1;
+    pool.buf = null;
+    pool.tail = null;
     pool.plan = null;
     pool.w = 0;
     pool.h = 0;
   };
 
-  /** Build the pool for a `w` by `h` page, or report why it cannot be built. */
+  /**
+   * Build the pool for a `w` by `h` page, or report why it cannot be built.
+   *
+   * ONE data object and one buffer, reused strip by strip. A pool of one per strip was what
+   * shipped, and it is what put the whole page against `DOBJ_BUDGET_BYTES` -- see `stripPlan`.
+   *
+   * `tail` is a second buffer for the LAST strip, which is shorter than the rest whenever the
+   * height is not a multiple of the strip height. It exists because a bitmap payload declares its
+   * own extent: handing the kernel a full-height buffer for a short tail would draw rows the page
+   * does not have, over the status band.
+   */
   const ensurePool = (w, h) => {
     if (pool.w === w && pool.h === h && pool.plan) return pool.plan.fits;
     freePool();
@@ -452,17 +487,18 @@ export function run(env) {
     pool.h = h;
     pool.why = plan.why;
     if (!plan.fits) return false;
-    for (let i = 0; i < plan.strips; i += 1) {
-      const rows = Math.min(plan.rows, h - i * plan.rows);
-      const obj = env.data.create([DOBJ_BITMAP]);
-      if (typeof obj === "number") {
-        pool.why = `dataobj_create: ${env.std.errnoName(obj)}`;
-        freePool();
-        return false;
-      }
-      pool.fds.push(obj.fd);
-      pool.bufs.push(encodeBitmap(w, rows, new Uint8Array(w * rows * 4)));
+    const obj = env.data.create([DOBJ_BITMAP]);
+    if (typeof obj === "number") {
+      pool.why = `dataobj_create: ${env.std.errnoName(obj)}`;
+      freePool();
+      return false;
     }
+    pool.fd = obj.fd;
+    pool.buf = encodeBitmap(w, plan.rows, new Uint8Array(w * plan.rows * 4));
+    const tailRows = h - (plan.strips - 1) * plan.rows;
+    pool.tail = tailRows !== plan.rows
+      ? encodeBitmap(w, tailRows, new Uint8Array(w * tailRows * 4))
+      : null;
     return true;
   };
 
@@ -525,8 +561,8 @@ export function run(env) {
    * outline in the document, so the caller draws those with the shell's typeface and the band says
    * how many. That count is the honest measure of how much of the page is the document's own type.
    */
-  const renderInk = (placed, paper) => {
-    const out = { blits: [], glyphs: 0, missing: 0, fallbacks: 0, fallbackRuns: [], why: "" };
+  const renderInk = (placed, paper, draw) => {
+    const out = { strips: 0, glyphs: 0, missing: 0, fallbacks: 0, fallbackRuns: [], why: "" };
     if (!ensurePool(paper.w, paper.h)) {
       out.why = pool.why;
       // Every run falls back when there is no bitmap to draw into.
@@ -592,21 +628,37 @@ export function run(env) {
       }
     }
 
-    // Hand the rows over, strip by strip, into the buffers the pool already holds.
+    /* Hand the rows over one strip at a time, DRAWING BETWEEN THEM.
+     *
+     * The object is reused, so the blit for strip N must reach the canvas before strip N+1
+     * overwrites the payload -- which is what `draw` per strip buys and what makes the page
+     * unbounded by the data budget. The clip is re-emitted with each one because `Surface.replay`
+     * resets it at the top of every batch.
+     */
     for (let i = 0; i < plan.strips; i += 1) {
       const top = i * plan.rows;
       const rows = Math.min(plan.rows, h - top);
-      const buf = pool.bufs[i];
+      const buf = rows === plan.rows ? pool.buf : pool.tail;
+      if (!buf) continue;
       buf.set(page.subarray(top * w * 4, (top + rows) * w * 4), BITMAP_HEADER);
-      const set = env.data.set(pool.fds[i], DOBJ_BITMAP, buf);
+      const set = env.data.set(pool.fd, DOBJ_BITMAP, buf);
       if (set < 0) {
         out.why = `dataobj_set: ${env.std.errnoName(set)}`;
-        out.blits.length = 0;
         out.fallbackRuns = placed.texts;
         out.fallbacks = placed.texts.length;
         return out;
       }
-      out.blits.push(encodeBlit(pool.fds[i], paper.x, paper.y + top));
+      const dr = draw([
+        { op: DL_CLIP, a0: paper.x, a1: paper.y, a2: paper.w, a3: paper.h },
+        encodeBlit(pool.fd, paper.x, paper.y + top),
+      ]);
+      if (dr < 0) {
+        out.why = `win_draw: ${env.std.errnoName(dr)}`;
+        out.fallbackRuns = placed.texts;
+        out.fallbacks = placed.texts.length;
+        return out;
+      }
+      out.strips += 1;
     }
     return out;
   };
@@ -660,10 +712,18 @@ export function run(env) {
        * page with glyphs: a fill drawn as an op lands on the canvas AFTER the blit whatever order
        * it is pushed in, so a highlight the document drew behind its words would cover them. One
        * surface, one order. */
-      const ink = renderInk(placed, paper);
-      if (ink.blits.length) b.push(ink.blits);
+      /* The ink is drawn by `renderInk` ITSELF, through a callback, because its strips have to
+       * reach the canvas between payload writes. So the batcher is flushed first: everything
+       * pushed above -- the clear, the page's paper, its border -- must land before the blits. */
+      b.flush();
+      const ink = renderInk(placed, paper, (ops) => {
+        account.draws += 1;
+        return env.win.draw(made.fd, ops);
+      });
+      account.strips = ink.strips;
       account.glyphs = ink.glyphs;
       account.glyphFallbacks = ink.fallbacks;
+      account.glyphMissing = ink.missing;
       account.inkWhy = ink.why;
 
       /* What the renderer could not draw stays a text run, which is the honest fallback and not a
@@ -724,6 +784,7 @@ export function run(env) {
     const words = statusLine({
       page: view.page, pages: doc.pageRefs.length, zoom: view.zoom, rotate: view.rotate,
       model: view.model, why: view.why,
+      fallbacks: account.glyphFallbacks, missing: account.glyphMissing, inkWhy: account.inkWhy,
     });
     b.push(encodeTextRun(words, {
       x: px(6), y: store.h - band + Math.round((band - px(BAND_PX_CSS)) / 2),

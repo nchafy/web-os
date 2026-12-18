@@ -167,6 +167,79 @@ INK_AT = """JSON.stringify((() => {
 })())"""
 
 
+#: Click the maximize button of the window whose title holds `__TITLE__`, and report the canvas
+#: size afterwards. `.window-max` is the class `src/wm/window.mjs` gives it.
+MAXIMIZE = """JSON.stringify((() => {
+  const frames = Array.from(document.querySelectorAll('.window'))
+  const hit = frames.find((f) => {
+    const h = f.querySelector('.window-title')
+    return h && h.textContent.indexOf(__TITLE__) >= 0
+  })
+  if (!hit) return { found: false }
+  const b = hit.querySelector('.window-max')
+  if (!b) return { found: true, button: false }
+  b.click()
+  return { found: true, button: true }
+})())"""
+
+
+def max_phase(ff, at, bad: list[str]) -> int:
+    """Does a MAXIMIZED window still draw the document's own glyphs?
+
+    This is the reader's second report, as a browser clause. A page bitmap used to be bounded
+    against the whole data budget rather than one strip against one object, so every window past a
+    postcard drew no bitmap at all and the page reverted to the shell's substitute typeface. At the
+    driver's default window the surface is small enough that the defect does not appear, which is
+    exactly why the ink phase above could not see it -- the window has to be made BIG.
+
+    The reading is the page area's ink before and after, and the clause is that maximizing does not
+    LOSE it. A substitute face still draws something, so "there is ink" is not the test; the test
+    is that a far larger canvas has proportionally more of it, since a page scaled up covers more
+    pixels.
+    """
+    ff.click(at["x"], at["y"])
+    time.sleep(0.2)
+    ff.type_keys("pdfview %s &\n" % SAMPLE)
+    small = None
+    for _ in range(60):
+        time.sleep(0.25)
+        small = ff.evaluate(INK_AT.replace("__TITLE__", json.dumps(SAMPLE)))
+        if small and small.get("found") and small.get("canvas"):
+            break
+    if not small or not small.get("canvas"):
+        bad.append("the viewer did not open for the maximize phase")
+        print("%-20s BAD  no window" % "maximized")
+        return 1
+    got = ff.evaluate(MAXIMIZE.replace("__TITLE__", json.dumps(SAMPLE)))
+    if not got or not got.get("button"):
+        bad.append("the viewer window has no maximize button")
+        print("%-20s BAD  no maximize button" % "maximized")
+        return 1
+    big = None
+    for _ in range(60):
+        time.sleep(0.25)
+        big = ff.evaluate(INK_AT.replace("__TITLE__", json.dumps(SAMPLE)))
+        if big and big.get("canvas") and big["w"] > small["w"]:
+            break
+    if not big or not big.get("canvas"):
+        bad.append("the viewer's canvas was unreadable after maximizing")
+        print("%-20s BAD  no canvas" % "maximized")
+        return 1
+    print("%-20s %dx%d -> %dx%d  page ink %d -> %d"
+          % ("maximized", small["w"], small["h"], big["w"], big["h"],
+             small["above"], big["above"]))
+    if big["w"] <= small["w"]:
+        bad.append("maximizing did not make the canvas wider (%d then %d)"
+                   % (small["w"], big["w"]))
+    elif big["above"] <= small["above"]:
+        bad.append("a maximized window drew %d page ink px against %d when small; the page "
+                   "bitmap was refused and every run fell back"
+                   % (big["above"], small["above"]))
+    ff.type_keys("q")
+    time.sleep(0.4)
+    return 2
+
+
 def ink_phase(ff, at, bad: list[str]) -> int:
     """Open the viewer on a document and on bytes that are not one, and read both canvases.
 
@@ -314,6 +387,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.only:
                 print("")
                 ran += ink_phase(ff, at, bad)
+                ran += max_phase(ff, at, bad)
             ff.screenshot(HERE / "firefox-pdf.png")
     finally:
         if httpd is not None:
