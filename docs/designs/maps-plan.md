@@ -15,20 +15,22 @@
 > moved this plan: step 1 grew a rig it thought it was inheriting, and step 2b's first task stopped
 > being code.
 
-## 1. Why this is four changes and not two milestones
+## 1. Why this is five units and not two milestones
 
-The design's §10 names M39 and M40. Sequencing them turned up two more units that cannot sit inside
-either.
+The design's §10 names M39 and M40. Sequencing them turned up three more units that cannot sit
+inside either — and the third, 0b, was found by the critic round rather than by sequencing.
 
 | # | unit | why it is separate |
 | --- | --- | --- |
 | 0 | **The kill switch** | One capability decides whether the renderer exists at all, and it is unmeasured. Everything downstream is wasted if it fails |
 | 1 | **The measurements** | Three constants a reader meets — the window cap, the settle interval, the surface size — are derived from a browser frame figure that does not exist. Writing them first is committing to a cost nobody priced |
-| 2a | **The window cap** | D-p is shared window-manager code every other program's windows pass through. A map milestone could go green while every other window mis-clamps |
+| 0b | **The object budget** | D-t. `DOBJ_BUDGET_BYTES` is 32× too small against `SURFACE_MAX_PX`, so no program can paint one eighth of its own legal surface. It is a defect in the ABI that predates the map, it blocks three of four screen sizes outright, and it is one derived constant plus a control |
+| 2a | **The window cap** | D-p and D-r. Shared window-manager code every other program's windows pass through. A map milestone could go green while every other window mis-clamps |
 | 2b | **M39, a tile reaches a process** | The delivery path. Independent of 2a |
 | 3 | **M40, the map draws** | Depends on 0, 1, 2a and 2b |
 
-2a and 2b are parallel. Everything else is a chain.
+0b is parallel with 0 and 1 and must land before 2a, since the cap's shape depends on which frames
+are expressible. 2a and 2b are parallel. Everything else is a chain.
 
 **The order is risk order, which is this repo's rule and not a preference** (`CLAUDE.md` §Scope:
 "the riskiest assumption is tested first, which is why M0 is one day and comes before anything
@@ -58,7 +60,26 @@ is the arm D-a rejected: a tile archive shipped in the repo, which §12 delibera
 "the cheaper milestone and the better fallback". Stop and re-decide with the owner rather than
 inventing a third path.
 
-## 3. Step 1 — the measurements that produce the constants
+## 3. Step 0b — the object budget, as its own change
+
+**Lands:** `DOBJ_BUDGET_BYTES` in `src/abi.mjs` becomes `SURFACE_MAX_PX * 4`, derived rather than
+written; its docstring stops borrowing the surface budget's argument and states the relation; a
+`selfTest` row asserting the budget covers one maximum surface; a `docs/CONSTRAINTS.md` entry; and
+whatever `THUMB_CAP` moving does to `src/bin/files.mjs`' committed expectations.
+
+**The control is the floor itself.** Set the budget below one `SURFACE_MAX_PX` surface and a
+program cannot paint its own legal surface — demonstrable with a frame, not an assertion over a
+constant. `src/abi.mjs:4126` already asserts one object may not exceed the whole budget, so the
+collision shape exists to copy.
+
+**What it does not do.** It does not make a maximized 4K frame legal. That refusal is `-EFBIG` from
+the per-object ceiling crossed with `DOBJ_CAP` and strips-divide-height, measured at 1.55× the
+ceiling at the most favourable legal strip count, and no budget figure reaches it. Anyone reading
+this plan as "raise the budget and the cap is unnecessary" has the arithmetic backwards.
+
+**It must land before 2a**, because which frames are expressible decides what the cap is for.
+
+## 4. Step 1 — the measurements that produce the constants
 
 Four probes. None writes product code. Each exists because a number a reader meets is currently a
 guess.
@@ -91,7 +112,7 @@ repo's rule that a stale probe is deleted and its measurement cited by sha.
 species (`CLAUDE.md` §Verification). A probe that reports a number over a world the rig never built
 reads exactly like a probe that passed. Each of these four owes a control that is shown to fire.
 
-## 4. Step 2 — two gates before a line of product code
+## 5. Step 2 — two gates before a line of product code
 
 ### 4.1 The security reading
 
@@ -106,20 +127,28 @@ Two origins, three rows (§4.2), and the distinction is load-bearing: `ofmrelief
 
 ### 4.2 Three answers owed by a person, and step 2a cannot start without the second
 
-| open question | what it blocks | why it cannot be assumed |
+**Two of the three were answered on 2026-12-18**, and both answers changed what gets built rather
+than only unblocking it.
+
+| open question | answer | what it changed |
 | --- | --- | --- |
-| §11.2 — what a capped `WST_MAX` means on a small screen | **All of 2a** | The three answers build three different mechanisms, and (a) removes the cap's reason for existing |
-| §11.3 — the map's share of the 8 MiB object budget | The cap's *number*, so the end of 2a | One sharp frame at the cap is 8,374,364 B, which is 99.8% of a budget six other programs also draw from |
-| §11.1 — what a settle is | Step 3's detector, not 2a | Both candidate answers have a known failure in this tree |
+| §11.2 — what a capped `WST_MAX` means on a small screen | **D-r and D-s** | The cap is an AREA with the aspect ratio preserved, so both phone orientations sit under it and the small-screen case stops existing. Where it binds, Maximize is drawn disabled |
+| §11.3 — the map's share of the 8 MiB | **D-t** | The 8 MiB is itself the defect. Raised, derived from `SURFACE_MAX_PX`, as unit 0b. The map's 6 MiB is 9.4% of the derived figure against 75% of the shipped one |
+| §11.1 — what a settle is | **still open** | Blocks step 3's detector, not 2a. Both candidate answers have a known failure in this tree |
 
-**§11.2 is the blocking one.** Under answer (a) a cap bounds only a floating box, so `FB_AREA_MAX`
-is doing all the work and D-p shrinks to almost nothing; under (c) Maximize is refused outright and
-five call sites get a disabled state and a stylesheet rule that does not exist yet. Those are not
-the same change, and building either on a guess means building the wrong one half the time.
+**D-p was re-put at the same time and reaffirmed.** The alternative is the one `src/bin/doom.mjs`
+demonstrates — a bounded surface inside a freely-growing window, stretched by the browser, needing
+no window-manager code and deleting 2a entirely. The owner chose the cap with that cost stated, so
+2a stays and its 64 committed expectations are accepted risk. **The recomputation then showed the
+two are complementary**: raising the budget is what makes a phone, a tablet and a retina laptop
+expressible at all, and the cap is what keeps a reader off the shapes that have none.
 
-## 5. Step 2a — the window cap, as its own change
+## 6. Step 2a — the window cap, as its own change
 
-**Blocked on §11.2.** See 4.2.
+**Unblocked by D-r and D-s.** The cap is an **area** with the work area's aspect ratio preserved,
+not a maximum width and height — which is the shape the underlying `w * h * 4` constraint actually
+has, and which removes the phone carve-out rather than adding one. Where the cap binds, **Maximize
+is drawn disabled** and the grips stay live.
 
 **Lands:** a seventh `WIN_SET_*` in `src/abi.mjs` with its `selfTest` row; the field and its
 enforcement in `src/kernel/wins.mjs`; the clamp, `boxForState`, the caption button and the grips in
@@ -172,7 +201,7 @@ because window geometry is where this project has been bitten five times.
 
 **It MUST land and be gated before M40 depends on it.** §10 carries the reason.
 
-## 6. Step 2b — M39, a tile reaches a process
+## 7. Step 2b — M39, a tile reaches a process
 
 Parallel with 2a. Contents are §10's; the order inside it is:
 
@@ -207,7 +236,7 @@ document must be refused by name. It is the control constraint 347 says the moun
 and it is available only because a tile has a known shape. **A second control is owed by task 0**: a
 world where `bytes` is the promise, which must panic the kernel rather than merely failing a clause.
 
-## 7. Step 3 — M40, the map draws
+## 8. Step 3 — M40, the map draws
 
 Everything else in §10, plus the two-tier render and its settle detector.
 
@@ -235,20 +264,20 @@ two window sizes on one load, since a ceiling never reached is a constant nothin
 **The control this step will want to skip** is the one that deletes the settle detector. A sharp
 tier that never fires and a bounded-only renderer are the same screenshot.
 
-## 8. Where a person stands
+## 9. Where a person stands
 
 | step | what only a person can do |
 | --- | --- |
 | 0, if it fails | Choose between the shrunken milestone and D-a's archive fallback |
-| before 2a | **Answer §11.2.** Three mechanisms, and the plan cannot pick one |
-| 1 → 2a | Approve the cap's number once §9.3 produces it, against §11.3's share |
+| 1 → 2a | Approve the cap's number once §9.3 produces it. **It is now a frame-cost figure, not a budget share** — 241 syscalls a frame against the default window's 27 is what has to be defensible |
+| step 3 | **Answer §11.1**, the last open one: what counts as a settle, and what a reader sees before it |
 | 2 | Read the security guidance. No script substitutes |
 | any | Pass the review. Procedure 9 step 7, and an agent does not pass its own |
 
 Still owed to a person beyond the table: the M39/M40 numbering, whether `REMOTE_PROVIDERS` keeps its
 enumerated form as rows accumulate, and §11.1's settle semantics once measured.
 
-## 9. What this plan still owes before it is trusted
+## 10. What this plan still owes before it is trusted
 
 **§11.4's unverified findings.** The second critic round reported more than the eleven that were
 verified, and the rest are recorded as open rather than folded in — among them that re-surfacing
@@ -258,13 +287,14 @@ blank map above z14. **Each owes an address and a reading before any step rests 
 the eleven that *were* verified turned out to be this document's own numbers, which is the reason
 the rest are not being taken on trust.
 
-## 10. What would stop this
+## 11. What would stop this
 
 In the order they would bite, not in the order they are comfortable:
 
 1. **`ctx.fill` unreachable in a stripped realm.** Step 0. The renderer has no fallback.
-2. **§11.2 answered (a).** The cap bounds only a floating box, D-p shrinks to almost nothing, and
-   `FB_AREA_MAX` carries the whole bound alone — which is a smaller change and a weaker guarantee.
+2. **`THUMB_CAP` moving breaks `files`' committed expectations.** Unit 0b derives the thumbnail cap
+   from the budget it raises, so a figure `src/bin/files.mjs` has blessed changes with it. It is a
+   one-constant change with a blast radius in another program's checks.
 3. **MVT decode too slow to pan.** §9.2. Mitigated by whole-tile panning and a lower default zoom,
    not removed.
 4. **The window cap breaks other windows.** Step 2a, and M16's 46 plus M14's six are the instrument.

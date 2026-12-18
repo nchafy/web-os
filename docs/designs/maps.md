@@ -534,11 +534,13 @@ cost where the real answer is refusal.
 | 760×520 | **26 strips × 20 rows** | 27 | 1,581,008 | 0 |
 | 1024×768 | 32 strips × 24 rows | 65 | 3,145,984 | ~2.09 MB |
 | 1520×1040 (760×520 CSS at dpr 2) | 26 strips × 40 rows | 105 | 6,323,408 | ~10.2 MB — **75% of the whole system's object budget** |
-| 1170×2490 (a 390×844 phone at dpr 3) | **no legal shape** | — | 11,653,440 | every shape `-ENOMEM` |
-| 1640×2320 (an 820×1180 tablet at dpr 2) | **no legal shape** | — | 15,219,432 | every shape `-ENOMEM` |
-| 3840×2120 (4K maximized, dpr 1) | **no legal shape** | — | — | every shape `-ENOMEM` |
+| 1170×2490 (a 390×844 phone at dpr 3) | none at 8 MiB; **15 strips under D-t** | — / 181 | 11,653,440 | `-ENOMEM` / 11.1 MiB |
+| 1640×2320 (an 820×1180 tablet at dpr 2) | none at 8 MiB; **16 strips under D-t** | — / 241 | 15,219,432 | `-ENOMEM` / 14.5 MiB |
+| 2560×1520 (a 1280×760 laptop at dpr 2) | none at 8 MiB; **16 strips under D-t** | — / 241 | 15,564,808 | `-ENOMEM` / 14.8 MiB |
+| 3840×2120 (4K maximized, dpr 1) | **no legal shape, under either budget** | — | — | `-EFBIG` at every strip count |
 
-**The last three rows were published as costs and are refusals.** An earlier draft of this table
+**The last four rows were published as costs and are refusals at the budget that ships today.**
+An earlier draft of this table
 gave them as 181, 262 and 513 syscalls with 29.4 MB, 68.3 MB and 251 MB of recopy, and §5.3's prose
 then negotiated them — "a map is not a game, which is the reframing that makes the chunked rows
 negotiable". They are not negotiable; they are unreachable. A program that drew them would write
@@ -549,6 +551,23 @@ legal shape at all** (3840 × 2080 through 2160, every divisor of each, all refu
 means the earlier row labelled "4K, maximized" named a box no 4K screen produces: 2160 minus
 `TASKBAR_H` of 40 is 2120, and the heights that *were* printed had been chosen because the strip
 count divided them.
+
+**D-t changes three of those four rows and cannot change the fourth, and the asymmetry is the
+finding.** Recomputed against the real `fbShape`, `DOBJ_MAX_BYTES` and `DOBJ_CAP` with the budget
+raised to 64 MiB: the phone becomes legal at 15 strips and 181 syscalls, the tablet and a dpr-2
+laptop at 16 strips and 241, and **a maximized 4K frame stays refused** — not by the total at all.
+One row 3840 px wide costs 15,360 B, so a 1 MiB object holds 68 rows; 2120's divisors at or below
+`DOBJ_CAP`'s 32 are 1, 2, 4, 5, 8, 10 and 20, the most strips allowed is therefore 20, and 106 rows
+is 1,628,168 B — **1.55× the per-object ceiling, at the most favourable legal strip count there
+is**. The next divisor is 40, over the per-process object cap. So the refusal is `-EFBIG` from
+`DOBJ_MAX_BYTES` crossed with `DOBJ_CAP` and the requirement that strips divide the height, and no
+figure in `DOBJ_BUDGET_BYTES` reaches it.
+
+**So D-p and D-t are complementary and neither makes the other redundant.** Raising the budget is
+what lets a phone, a tablet and a retina laptop draw a full-window frame at all; the window cap is
+what keeps any reader off the shapes that have no expression. And **the cap's number stops being a
+budget question and becomes a frame-cost one**: 241 syscalls a frame against the default window's
+27 is the figure that has to be defensible, which is §9.3's measurement and not arithmetic.
 
 **The column is device pixels, and that is the whole trap.** `WEV_CLIENT` reports the client
 content box in DEVICE px with the ratio riding the record, "the unit `win_surface` takes"
@@ -879,6 +898,9 @@ and the absence is a stated licence position rather than an unfinished feature.
 | **D-o** | Two renders: bounded while a gesture runs, full when it settles | One render path at either resolution. Always-bounded leaves a 4K reader's labels soft at 3.9× upscale; always-full costs 513 syscalls and 251 MB of recopy a frame on a maximized 4K window. A map is static between gestures, so the sharp frame is paid once per gesture |
 | **D-p** | The window stops growing at a cap | Letterboxing the map inside a window that grows freely, which costs nothing outside `src/bin/maps.mjs`. The owner chose the window cap with that cost stated. It needs a seventh `WIN_SET_*`, enforced kernel-side per constraint 226; `WST_MAX` stops meaning the work area and its docstring changes with it; Maximize is drawn disabled at the cap; Snap must not arm past it; the grips must stop at it. §5.5 carries the constraint-372 trap beside it |
 | **D-q** | Tiles are fetched for the bounded surface, never for the window | Fetching to cover the window, which is 54 tiles and 9.7 MB on a maximized 4K screen — more than `/usr`'s whole mount for one screenful. Following the surface holds the opening view at 9 tiles and ~1.6 MB on every screen from 760×520 to 4K |
+| **D-r** | The cap is an AREA, with the work area's aspect ratio preserved | A maximum width and a maximum height. The constraint behind the cap is `w * h * 4` bytes, so it is an area, and a per-axis clamp answers a question the budget never asked. **It also dissolves the phone case rather than carving it out**: a portrait phone's work area is 313,560 px and a landscape one's 295,400, both UNDER a 484,992 px cap, so maximize fills a phone exactly as it does today and constraints 369 and 372 are untouched. A per-axis cap would have clamped a 390x804 phone to 390x576 and left 228 px of dead screen under a window whose whole purpose is to fill it. Settled with the owner 2026-12-18 |
+| **D-s** | Where the cap binds, Maximize is drawn disabled | Growing to the capped box and wearing the maximized chrome, which on a 4K screen is a window covering 24% of the display with square corners, hidden grips and a Restore button. This repo already answers it: a live-looking button that silently does nothing is the defect, and Windows 7 draws an inapplicable caption command disabled. **The grips stay live** — a capped window can still be made smaller, so it is Maximize alone that is inapplicable. It binds on a laptop and up and NOT on a phone, which follows from D-r rather than being a second rule. Settled with the owner 2026-12-18 |
+| **D-t** | `DOBJ_BUDGET_BYTES` is raised to one maximum surface's pixels, DERIVED, as its own change before the map | Giving the map a share of the 8 MiB that ships. **The two budgets are inconsistent by 32× and nothing had noticed**: `SURFACE_MAX_PX` lets ONE window own a 16 M px surface while `DOBJ_BUDGET_BYTES` lets EVERY live blit payload total 2 M px, so a program cannot paint one eighth of its own maximum legal surface. Only doom blits a whole frame, at 320×200 and 3% of the budget, which is why the gap was invisible. The two were also justified differently: `SURFACE_BUDGET_PX` is "just above the 58–63 M device-px wall gap-04 measured", while `src/abi.mjs:1020` calls the object budget "the surface budget's argument applied to the other kernel-owned allocation" — the principle without a number. **Derived from `SURFACE_MAX_PX * 4` rather than written as 64 MiB**, so it cannot drift, and the control writes itself: under the floor a program cannot paint its own surface. `THUMB_CAP` derives from it and moves with it. **Measuring the real heap wall was rejected** as a machine-specific figure where a derived one needs no re-measuring. Settled with the owner 2026-12-18 |
 
 ---
 
@@ -1095,9 +1117,9 @@ is fetched, is M39's to decide and is not decided here.
 Eight were settled with the owner on 2026-12-18 and have moved to §8 as D-d and D-h through D-n:
 where the park belongs, whether `SynthFS` gains the source, the budget's scope, the
 `REMOTE_PROVIDERS` form, whether `satellite` ships, the program's name, whether the relief layer is
-in scope, and how the window and the surface are sized. Four remain. **Three are the owner's and one
-is this document's own debt**: 1, 2 and 3 are numbers and policies a person picks, and 4 is
-verification work owed before §13's own list can be trusted.
+in scope, and how the window and the surface are sized. Two more were settled on the same day as
+D-r, D-s and D-t. **Two remain: one is a measurement nobody has taken, and one is this document's
+own debt.**
 
 1. **What a settle is, and what a reader sees before it.** D-o replaced the smooth-versus-whole-tile
 question rather than answering it. A pan frame is now the cheap tier by construction, so the
@@ -1107,23 +1129,23 @@ in this tree — a timer is a threshold on a continuous input and owes hysteresi
 an idle count fed by the program's own drawing is constraint 456, where a saver survived 0 of 1,000
 frames because its repaint reset the clock it was waiting on. §9.3 still owes the browser-measured
 frame figure that prices the sharp tier at all.
-2. **What a capped window's `WST_MAX` means on a small screen.** Opened by a critic and verified at
-`src/wm/winhost.mjs:671`-`:674`; §5.5 carries the failure. Three answers, and they are not
-refinements of each other. **(a) The cap bounds a floating box only**, so a docked state is still
-the work area — 369 and 372 are untouched, `is-maximized` stays honest, and a 4K reader can still
-maximize to the whole screen, which means D-p no longer bounds the sharp render and `FB_AREA_MAX`
-is doing that work alone. **(b) The cap bounds every state**, and the phone case is answered by
-never setting a cap below the work area — which is the merge constraint 372 forbids, wearing a
-different hat. **(c) `WST_MAX` is refused outright for a capped window**, with Maximize drawn
-disabled at all five routes in §5.5 item 4. This one needs the owner, because (a) materially shrinks
-what D-p was asked for.
-3. **What share of the manager-wide object budget the map may declare.** `DOBJ_BUDGET_BYTES` is
-8 MiB across every process (`src/kernel/dataobj.mjs:220`-`:225`), and §5.3's corrected arithmetic
-puts one sharp frame at the window cap at 8,374,364 B — 99.8% of it. So the cap cannot be derived
-from the frame budget alone: it has to be derived from a *share* a person allocates, with the rest
-left for `files`' thumbnails, `imgview` and the clipboard. **D-i settled that there are two limits;
-it did not settle either number.** A per-process limit is new mechanism and owes its own refusal
-errno and its own control.
+2. **Settled 2026-12-18 as D-r and D-s, and the settling changed the question.** It was opened by a
+critic and verified at `src/wm/winhost.mjs:671`-`:674`, as three answers for what a capped
+`WST_MAX` means on a small screen. **Expressing the cap as an area rather than a per-axis box
+removed the small-screen case entirely**, so what needed deciding was never the phone: both phone
+orientations sit under the cap and behave exactly as they do today. What remained was one question
+about a laptop and up, answered by a rule this document already cites. **D-p was put to the owner
+again at the same time**, against the alternative `src/bin/doom.mjs` demonstrates — a bounded
+surface inside a freely-growing window, stretched by the browser, which needs no window-manager
+code at all and would delete step 2a of the plan. The owner reaffirmed the window cap with that
+cost stated, so §5.5 stands and the 64 committed expectations it puts at risk are accepted.
+3. **Settled 2026-12-18 as D-t, and the question turned out not to be about the map.** It was asked
+as what share of the 8 MiB the map may declare. The answer is that the 8 MiB is itself the defect:
+one window may own a 16 M px surface and every live blit payload together may total 2 M px, so no
+program can paint one eighth of its own maximum legal surface. Raising the ceiling, derived from
+`SURFACE_MAX_PX`, dissolves the share question — the map's 6 MiB is 9.4% of the derived figure
+where it was 75% of the shipped one. **D-i's per-process limit still owes its own refusal errno and
+its own control**, and that part is unchanged.
 4. **Findings from the second critic round that are reported and not yet verified.** Listed so they
 are not lost, and marked so none is cited as fact. From the renderer critic: that re-surfacing
 destroys the canvas and its contents (`src/wm/winhost.mjs:1195`-`:1198`), that every blit
