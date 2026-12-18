@@ -175,6 +175,14 @@ const CONTROLS = {
     moves: ["a glyph name with no mapping becomes a counted mark and never a guessed letter"],
     why: "a glyph name this tree cannot resolve falls through to the base encoding",
   },
+  /* The world that shipped: a TJ adjustment moved only the END position, so the glyphs after a
+   * positioning jump were drawn back at the run's origin. One line. */
+  "tj-offset-moves-only-the-end": {
+    needle: "        if (gap >= state.size * TJ_BREAK_EM) flush();",
+    replacement: "        if (false) flush();",
+    moves: ["a small TJ adjustment kerns and a large one positions"],
+    why: "a positioning jump inside a TJ array does not move the glyphs after it",
+  },
   "decrypts-anyway": {
     needle: "  if (doc && doc.encrypted) {",
     replacement: "  if (false) {",
@@ -924,6 +932,49 @@ is("there is no page 4", [pdf.readPage(sample, 3).ok, pdf.readPage(sample, 3).wh
   const runs = page.ok ? page.model.texts.map((t) => t.text) : [];
   is("an inline image is skipped whole and the operators after it still run",
     [runs, page.ok ? page.model.dropped.inlineImages : -1], [["Before", "After"], 1]);
+}
+
+/* ── a large TJ adjustment positions, and a small one kerns ───────────────────────────────────*/
+
+{
+  /* How pdfTeX right-aligns: the whole gap is a LEADING adjustment inside the next `TJ`. The
+   * glyphs after it must start where it puts them, and applying it only to the END position is
+   * what shipped -- every right-hand column on a real resume drew hard against the left text, and
+   * an inline bold word mid-sentence was overdrawn by the sentence around it.
+   *
+   * The fixture carries both populations in one line, which is the whole assertion: `-250` is a
+   * kern and must NOT break the run, `-20000` is a position and must. Twenty ems at size 10 is
+   * 200 points, so the third segment's own x is the arithmetic and not a reading.
+   */
+  const content = "BT /F1 10 Tf 1 0 0 1 20 50 Tm "
+    + "[(Left)-250(side)-20000(Right)] TJ ET";
+  const doc = pdf.parseDocument(buildClassic([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 100] >>",
+    "<< /Type /Page /Parent 2 0 R /Contents 4 0 R "
+      + "/Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 32 /LastChar 122 "
+      + `/Widths [${new Array(91).fill(500).join(" ")}] >>`,
+  ]));
+  const page = pdf.readPage(doc, 0);
+  const runs = page.ok ? [...page.model.texts].sort((a, b) => a.x - b.x) : [];
+  /* The figures, derived from the fixture's own numbers rather than read back off the parse:
+   *
+   *   x        20                       the Tm
+   *   "Left"   4 glyphs x 500/1000 x 10 = 20 pt      advance 20
+   *   -250     0.25 em = 2.5 pt                      advance 22.5, and a SPACE in the text
+   *   "side"   another 20 pt                         advance 42.5
+   *   -20000   20 em = 200 pt                        advance 242.5, and a BREAK
+   *   "Right"  starts at 20 + 242.5 = 262.5          drawn at 263
+   *
+   * The space is the 0.18 em rule and not an accident: a gap that wide is a word space, which is
+   * how `-333` separates every word in a pdfTeX stream. The first form of this clause expected
+   * `Leftside` at 260 -- it forgot both the space and the kern's own 2.5 pt, and failed over
+   * correct arithmetic. */
+  is("a small TJ adjustment kerns and a large one positions",
+    runs.map((t) => [t.text, Math.round(t.x)]),
+    [["Left side", 20], ["Right", 263]]);
 }
 
 /* ── a stray delimiter does not end the page ──────────────────────────────────────────────────*/

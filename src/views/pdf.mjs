@@ -1475,6 +1475,22 @@ const ASCII_FOLD = Object.freeze({
   0x2018: "'", 0x2019: "'", 0x201a: ",", 0x201c: '"', 0x201d: '"', 0x201e: '"',
   0x2013: "-", 0x2014: "--", 0x2015: "--", 0x2212: "-", 0x00ad: "-",
   0x2022: "*", 0x00b7: "*", 0x2026: "...", 0x2039: "<", 0x203a: ">",
+  /* The bullets a list is actually made of, and the second level is the one that was missing.
+   * A nested list sets its outer mark in `•` and its inner one in `◦`, and without this row every
+   * inner bullet on the page drew as `?` -- measured on a real document, 31 of them. `o` is the
+   * conventional ASCII sub-bullet and keeps the two levels distinguishable, which is the whole
+   * reason the document used two marks. */
+  0x25e6: "o", 0x25cb: "o", 0x2218: "o", 0x25cf: "*", 0x25aa: "*", 0x25ab: "-", 0x2219: "*",
+  0x2043: "-", 0x2023: ">", 0x25b8: ">", 0x25a0: "*", 0x25a1: "-",
+  /* Characters that occupy no width. Folding these to `?` put a mark on the page where the
+   * document had deliberately put nothing. */
+  0x200c: "", 0x200d: "", 0xfeff: "", 0x2060: "",
+  /* The rest of what a technical document reaches for. Each one drew as `?` before. */
+  0x2010: "-", 0x2011: "-", 0x2012: "-",
+  0x2020: "+", 0x2021: "++", 0x2030: "o/oo", 0x2248: "~", 0x2261: "==", 0x221e: "inf",
+  0x21d2: "=>", 0x21d4: "<=>", 0x2194: "<->", 0x2191: "^", 0x2193: "v",
+  0x00bd: "1/2", 0x00bc: "1/4", 0x00be: "3/4", 0x00b2: "2", 0x00b3: "3", 0x00b9: "1",
+  0x00a7: "S", 0x00b6: "P", 0x2217: "*", 0x22c5: ".", 0x00b5: "u",
   0x00ab: "<<", 0x00bb: ">>", 0x00a0: " ", 0x2007: " ", 0x2009: " ", 0x200a: " ",
   0x2002: " ", 0x2003: " ", 0x202f: " ", 0x200b: "",
   0xfb01: "fi", 0xfb02: "fl", 0xfb00: "ff", 0xfb03: "ffi", 0xfb04: "ffl",
@@ -1657,10 +1673,34 @@ export function readFont(doc, dict) {
   // one that says what the face is.
   const plain = font.base.replace(/^[A-Z]{6}\+/, "");
   const lower = plain.toLowerCase();
-  font.bold = /bold|black|heavy|semibold|demi/.test(lower);
-  font.italic = /italic|oblique/.test(lower);
+  font.bold = /bold|black|heavy|semibold|demi|[-_](?:bd|md|medi|semib)\b/.test(lower);
+  font.italic = /italic|oblique|[-_](?:it|obl)\b/.test(lower);
   font.mono = /mono|courier|consol/.test(lower);
   font.serif = /times|serif|roman|georgia|book|garamond|minion/.test(lower) && !font.mono;
+
+  /*
+   * Computer Modern and its siblings, whose weight and slope live in a two-letter code rather than
+   * in a word. Every TeX document in the world is set in these, and the generic test above reads
+   * `CMBX10` as neither bold nor anything else -- measured on a real resume where every heading
+   * came out regular: the file's eight fonts are CMR10, CMBX10, CMBX12, CMTI10, CMCSC10, CMSY10
+   * and two SFRM faces, and not one of them carries the word "bold" or "italic".
+   *
+   * The codes are Knuth's: `R` roman, `BX` bold extended, `B` bold, `TI` text italic, `SL`
+   * slanted, `TT` typewriter, `SS` sans serif, `CSC` caps and small caps, `SY` symbols, `MI` math
+   * italic. `SFRM` is the Computer Modern clone shipped as a Type 1 by the `cm-super` package and
+   * is the same naming. Small caps are not a weight and are deliberately not mapped to one: this
+   * tree has no small-caps face, so a `CSC` run is drawn in the body face and the capitals the
+   * document itself encoded are what a reader sees.
+   */
+  const tex = /^(?:cm|sf)([a-z]+)\d/.exec(lower);
+  if (tex) {
+    const code = tex[1];
+    if (/^(?:bx|b)/.test(code)) font.bold = true;
+    if (/^(?:ti|mi)/.test(code) || /^sl/.test(code)) font.italic = true;
+    if (/^tt/.test(code)) font.mono = true;
+    // Computer Modern is a serif face unless its code says sans.
+    font.serif = !/^ss/.test(code) && !/^tt/.test(code);
+  }
 
   let descendant = null;
   if (font.subtype === "Type0") {
@@ -1896,6 +1936,20 @@ function cmyk(c, m, y, k) {
 const RULE_MAX_PT = 2.5;
 
 /**
+ * The gap, in ems, at which a `TJ` adjustment stops being a kern and becomes a position.
+ *
+ * Below it the adjustment is micro-kerning or a word space and the glyphs either side belong to one
+ * run; at or above it the writer is placing text somewhere else on the line and the glyphs after it
+ * are their own run, at their own origin.
+ *
+ * Measured rather than chosen, on a pdfTeX document whose right-hand column is positioned this way:
+ * its kerns are 31, 333 and 375 thousandths of an em and its positioning jumps are 21,312 to 30,734
+ * -- two populations two orders of magnitude apart with nothing between them. 1.5 sits in that gap
+ * with room on both sides, so no plausible kern reaches it and no plausible column misses it.
+ */
+const TJ_BREAK_EM = 1.5;
+
+/**
  * Interpret one content stream into a `PageModel`.
  *
  * The model's coordinates are PDF user space: y increases upward from the media box's origin,
@@ -2058,21 +2112,77 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
     if (!tm) tm = [1, 0, 0, 1, 0, 0];
     const font = state.font || fontFor(state.fontName || "F0");
     const items = Array.isArray(bytesOrArray) ? bytesOrArray : [bytesOrArray];
+    const visible = !(state.render === 3 || state.render === 7);
+    /** Where the glyphs of the current segment began, in text-space units from the run's origin. */
+    let segmentAt = 0;
     let text = "";
-    let substituted = 0;
     let glyphs = 0;
-    const start = mul([1, 0, 0, 1, 0, state.rise], mul(tm, state.ctm));
     let advance = 0;
+
+    /** A point `d` text-space units along from the run's origin, in user space. */
+    const pointAt = (d) => {
+      const m = mul([1, 0, 0, 1, d, state.rise], mul(tm, state.ctm));
+      return { x: m[4], y: m[5], scale: vScale(m) };
+    };
+
+    /** Emit what has accumulated as one run, at its OWN offset, and start a new segment. */
+    const flush = () => {
+      const had = glyphs;
+      const from = segmentAt;
+      const to = advance;
+      const body = text;
+      text = "";
+      glyphs = 0;
+      segmentAt = advance;
+      if (had === 0 || !visible) {
+        if (had > 0 && !visible) out.invisible += 1;
+        return;
+      }
+      const at = pointAt(from);
+      const size = state.size * at.scale;
+      if (!(size > 0.01) || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return;
+      if (font.blind) {
+        // The extent is known and the characters are not. The bar spans the segment's own advance,
+        // so the page keeps its shape and no reader is shown a letter the file does not name.
+        const end = pointAt(to);
+        out.unmapped += had;
+        out.bars.push({
+          x: at.x, y: at.y, w: Math.abs(end.x - at.x) || size * 0.5 * had, h: size,
+          rgba: state.fill, font: font.base, clip: state.clip,
+        });
+        return;
+      }
+      const trimmed = body.replace(/\s+$/, "");
+      if (trimmed === "") return;
+      out.texts.push({
+        x: at.x, y: at.y, size, text: trimmed,
+        rgba: state.render === 1 || state.render === 5 ? state.stroke : state.fill,
+        bold: font.bold, italic: font.italic, mono: font.mono, serif: font.serif,
+        font: font.base, clip: state.clip,
+      });
+    };
+
     for (const item of items) {
       const v = doc.resolve(item);
       if (typeof v === "number") {
-        // A TJ offset is thousandths of text space, SUBTRACTED, and it is how every justified or
-        // kerned line is built. Dropping it closes up every word gap on the page.
+        /* A TJ adjustment is thousandths of text space, SUBTRACTED, and it is the one mechanism a
+         * writer has for BOTH kerning and positioning. Which it is, is a question of size.
+         *
+         * Applying it only to the end position is what shipped, and it is wrong for the large case:
+         * the glyphs AFTER the adjustment must start where it puts them. pdfTeX right-aligns by
+         * emitting the whole gap as a leading adjustment -- measured on a real resume,
+         * `[(Nic)31(holas)-375(Chafy)]TJ /F41 10.9 Tf [-27135(Email:)...]TJ`, where -27135 is 296
+         * points -- so every right-hand column on that page was drawn hard against the left text
+         * instead of at the margin, and an inline bold word mid-sentence was overdrawn by the
+         * sentence it sat in.
+         *
+         * `TJ_BREAK_EM` is the line between the two readings and it is measured, not chosen: on
+         * that page the kerns are 31, 333 and 375 thousandths and the positioning jumps are 21,312
+         * to 30,734 -- two populations two orders of magnitude apart, with nothing between them. */
         advance -= (v / 1000) * state.size * state.hScale;
         const gap = (-v / 1000) * state.size;
-        // A gap wide enough to be a space reads as one: the renderer draws this run as a single
-        // string, so a kern that the document expressed as positioning has nowhere else to go.
-        if (gap > state.size * 0.18 && text && !text.endsWith(" ")) text += " ";
+        if (gap >= state.size * TJ_BREAK_EM) flush();
+        else if (gap > state.size * 0.18 && text && !text.endsWith(" ")) text += " ";
         continue;
       }
       if (!(v instanceof Uint8Array)) continue;
@@ -2080,7 +2190,7 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
         const chars = charsOf(font, code);
         const folded = foldToAscii(chars);
         text += folded.text;
-        substituted += folded.substituted;
+        out.substituted += folded.substituted;
         glyphs += 1;
         out.chars += 1;
         let w = widthOf(font, code) * state.size + state.charSpace;
@@ -2088,38 +2198,8 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
         advance += w * state.hScale;
       }
     }
-    const endTm = mul([1, 0, 0, 1, advance, 0], tm);
-    tm = endTm;
-    out.substituted += substituted;
-    // Render mode 3 is invisible text, which is what a scanned page's OCR layer is made of. It is
-    // not drawn and it is not dropped either: `invisible` carries it so a reader of a scan can be
-    // told the page has text behind an image this program cannot show.
-    if (state.render === 3 || state.render === 7) {
-      out.invisible += 1;
-      return;
-    }
-    const size = state.size * vScale(start);
-    if (!(size > 0.01)) return;
-    const [x, y] = [start[4], start[5]];
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (font.blind) {
-      // The extent is known and the characters are not. One bar per show operator, as wide as the
-      // advance the font's own widths produced, so the page keeps its shape and no reader is shown
-      // a letter the file does not name.
-      const end = mul([1, 0, 0, 1, 0, state.rise], mul(endTm, state.ctm));
-      const w = Math.abs(end[4] - x) || size * 0.5 * glyphs;
-      out.unmapped += glyphs;
-      out.bars.push({ x, y, w, h: size, rgba: state.fill, font: font.base, clip: state.clip });
-      return;
-    }
-    const trimmed = text.replace(/\s+$/, "");
-    if (trimmed === "") return;
-    out.texts.push({
-      x, y, size, text: trimmed,
-      rgba: state.render === 1 || state.render === 5 ? state.stroke : state.fill,
-      bold: font.bold, italic: font.italic, mono: font.mono, serif: font.serif,
-      font: font.base, clip: state.clip,
-    });
+    flush();
+    tm = mul([1, 0, 0, 1, advance, 0], tm);
   };
 
   for (;;) {
