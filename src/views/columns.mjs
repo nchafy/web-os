@@ -37,10 +37,10 @@
  * offset, and the renderer does not clip a text run (constraint 355), so a glyph pushed past the
  * table's edge would be drawn over whatever is beyond it. With the total fixed by the window,
  * translating leaves two outcomes and both are refused: the rightmost column slides off the edge --
- * and in all six of these tables that column is the figure (`TIMED`, `WAITED (ms)`, `us`, `FILES`),
- * so a reading would be destroyed silently -- or the drag stops where the tail reaches the edge,
- * which makes a boundary immovable on account of a distant column, which is reading 2 again at a
- * new address. The trade is what `NSTableView` and GTK's `GtkTreeView` do at a fixed total width.
+ * and in all six of these tables that column is the figure (`us/CALL`, `WAITED (ms)`, `us`,
+ * `FILES`), so a reading would be destroyed silently -- or the drag stops where the tail reaches
+ * the edge, which makes a boundary immovable on account of a distant column -- reading 2 at a new
+ * address. The trade is what `NSTableView` and GTK's `GtkTreeView` do at a fixed total width.
  * **The reason is the absence of a scroll, not a preference.**
  *
  * ── A resting box is its own content, and nothing else ─────────────────────────────────────────
@@ -223,7 +223,7 @@ const needOf = (col, size) =>
  *
  * A column may declare fewer characters than `COL_MIN_CHARS`, and then it can never reach the
  * floor whatever room it is given -- a width search asking it to would not terminate. No table
- * declares one today, the narrowest being `debugfs`' `TYPE` and `GEN` at exactly four; the `min`
+ * declares one today, the narrowest being `debugfs`' `TYPE` at exactly four; the `min`
  * is what keeps a two-character column from being a non-terminating search rather than a narrow
  * one. The drag floor is not relaxed the
  * same way and MUST NOT be: a box narrower than `COL_MIN_CHARS` characters is a box whose cut
@@ -264,6 +264,11 @@ const legibleCharsOf = (col) =>
  * All three are one defect: a position declared independently of the content it holds. A box sized
  * from its content cannot be too wide for it, and a gutter that is one quantity cannot be wide in
  * one place and absent in another.
+ *
+ * The three reports name the heads as they were spelled then, which is why `INO`, `T`, `SIZE`,
+ * `GEN` and `JOURNAL` appear above and in no table: the first two were renamed to the facts they
+ * name, and the last three were removed as columns. The words are the owner's and are left as
+ * spoken; a grep for one of them belongs here and not in a view.
  *
  * `left` is the table's own inset and `right` its own edge -- the views disagree about both, so
  * neither is derived here. `div[n]` is `right` and not the content's end, because it is the bound a
@@ -387,9 +392,14 @@ export function colLayout(columns, right, size, offsets, left = 0) {
 
 /* Every column after the first gets a boundary, the last one included. A column's boundary is its
    own LEFT division, which under a content-sized table is nowhere near the table's right edge:
-   measured at 900 px, `col:TIMED` rests 73 px clear of the nearest section seam and `col:us` 58 px,
-   against the 17 px two grab zones need. Excluding the last column instead leaves one per table --
-   `TIMED`, `WAITED (ms)`, `us`, `FILES`, the figure column in each -- with no grip at all. */
+   measured 2026-12-18 at 900x560 from each row's `pos` -- the field `seamAt` tests, and not `at`,
+   which for a section seam is its undragged anchor and sits elsewhere -- `col:us/CALL` rests 307.0
+   px clear of the nearest SPAN-SHARING section seam and `strace`'s `col:us` 46.8 px, against the
+   17 px two grab zones need. A seam whose span does not meet the boundary's cannot contend for a
+   point at all, so it is not a neighbour however close its line looks. The figures this replaces
+   (73 px and 58 px) were taken off `at` and were already wrong before the column set changed: the
+   same reading at HEAD gives 94.8 px and 47.1 px. Excluding the last column instead leaves one per
+   table -- `us/CALL`, `WAITED (ms)`, `us`, `FILES`, the figure column in each -- with no grip. */
 
 /**
  * `columns` as seam rows, in the order their divisions resolve, left to right.

@@ -631,7 +631,10 @@ async function clauses(C, views = {}) {
        the frame to `col:` rows. Section seams are declared first, so `seamAt` answers one of them
        for every press in its zone: a boundary inside a section seam's reach is drawn and grabbable
        nowhere. Measured before `colSeams` dropped the right-edge boundary -- `syscount`'s
-       `col:TIMED` rested 5 px from its `pane` seam, and `strace`'s `col:us` likewise. */
+       then-rightmost `col:TIMED` rested 5 px from its `pane` seam, and `strace`'s `col:us`
+       likewise. Both of those columns' tables have since changed shape; at 900x560 the nearest
+       span-sharing section seam is now 307.0 px away in `syscount` and 46.8 px in `strace`, so the
+       clause passes with room rather than narrowly. */
     const sections = M.seamFrameFor(W, H, {}).filter((r) => !r.id.startsWith("col:"));
     const swallowed = fr.filter((c) => sections.some((s) => s.axis === c.axis
       && Math.abs(s.pos - c.pos) <= (Number.isFinite(s.grab) ? s.grab : SEAMS.SEAM_GRAB)));
@@ -1032,12 +1035,13 @@ async function clauses(C, views = {}) {
     if (fr.length) {
       /* The boundary with the most room between its own bounds, and not the first one.
          A boundary whose bounds collapse onto its resting anchor cannot be dragged at all, which is
-         a true statement about a table whose anchors are tighter than the floors -- `strace`'s
-         `col:RECORD` is exactly that: `STEP` is right-aligned 56 px to its left and `RECORD`
-         declares 10 characters, which is 78 px of ink, so its own declared width does not fit the
-         gap it was given. (A pre-existing defect `CLAUDE.md` already records as `RECORD` drawing
-         8 of 10 at every width, and reported rather than absorbed here.) Scoring the first
-         boundary therefore read `neither direction moved it` over a working mechanism.
+         a true statement about a table whose anchors are tighter than the floors. `strace`'s
+         `col:RECORD` was exactly that while `STEP` sat 56 px to its left; with `STEP` gone `RECORD`
+         is the first column and carries no boundary, and all four of strace's remaining boundaries
+         measure 483.8 px of room at 900x560. So no table ships a collapsed boundary today --
+         `colFrame`'s clamp can still produce one, which is why the clause scores the boundary with
+         the MOST room: scoring the first one read `neither direction moved it` over a working
+         mechanism.
          A table where no boundary has room still fails, which is the clause this keeps: `widest` is
          chosen by room and the room of every boundary is printed beside it. */
       const widest = fr.reduce((a2, b2) => ((b2.hi - b2.lo) > (a2.hi - a2.lo) ? b2 : a2));
@@ -1084,23 +1088,24 @@ async function clauses(C, views = {}) {
    *
    * Scored on the HEADS and not on the cells, because the head band is where the grip is drawn and
    * the head is what a reader is comparing it to. A pair whose heads leave no gutter is exempt and
-   * counted apart: `FOUND`/`SIZE` and `STEP`/`RECORD` declare more characters than their table has
-   * ever had room for, so there is no position a line could take that is clear of both -- and an
-   * exemption that swallowed the whole table would be a clause about nothing, which is why the
-   * count is printed and the table total beside it.
+   * counted apart: a pair declaring more characters than its table has room for leaves no position
+   * a line could take that is clear of both -- and an exemption that swallowed the whole table
+   * would be a clause about nothing, which is why the count is printed and the table total beside
+   * it. **No pair is exempt today**, 0 of 120 at 900x560, and 0 of 144 before this round's columns
+   * were removed, so the exemption is a guard against the next tight pair and not a description of
+   * a current one.
    *
-   * It runs over `debugfs` too, which the loop above cannot reach. Three of the eight pairs are in
-   * those five tables.
+   * It runs over `debugfs` too, which the loop above cannot reach.
    */
-  /* Each boundary, with the two heads it divides and the two declared cell runs that bound it.
-  * The
+  /* Each boundary, with the two heads it divides and the two declared cell runs that bound it. The
      exemption keys on the cells and not on the heads, and that distinction is the measurement: a
      division may not cross a flush edge, so a pair whose declared cells OVERLAP has no position
-     clear of both and the derivation pins it to whichever edge it must. strace's `STEP` ends at 52
-     where `RECORD`'s ten declared characters begin at 41.7, and `OPERATION`'s forty-four reach
-     527.9 where `RETURN` begins at 468 -- two pairs whose HEADS leave a comfortable gutter and
-     whose cells leave none. Exempting on the head gutter would have called those a defect and
-     demanded a line drawn through a figure. */
+     clear of both and the derivation pins it to whichever edge it must. Exempting on the head
+     gutter instead would call such a pair a defect and demand a line drawn through a figure.
+     Measured 2026-12-18 at 900x560, strace no longer has such a pair: `OPERATION`'s forty-four
+     declared characters reach 505.5 where `RETURN` begins at 518.7. Before this round's column
+     removals they overlapped -- 527.9 against 468 -- which is the reading this comment was written
+     from, and `STEP`/`RECORD` was the second such pair before `STEP` was removed. */
   const pairs = [];
   const rows = await tablesOf(views);
   for (const t of rows) {

@@ -368,11 +368,14 @@ const ARG0_IS = Object.freeze({
  * cell longer than its room overruns its neighbour in silence. Measured on a real desktop before
  * these budgets existed: `2340 (enter lost)` ran out of a `RETURN` column priced for 16.5. It is
  * also the box's width, so a `max` wider than the widest cell is paper a reader scans across. */
+/* One number per row, and not two. A `STEP` column drew `recordIndex + 1` -- this window's own
+   position in its own history -- beside `RECORD`, the kernel's `seq`. The owner read the pair and
+   asked what the difference was, which is the reading: the two differ by a constant offset until
+   something is lost, so the second column is a figure a reader has to diff to learn anything from,
+   and the contiguous one is the half that carries no fact about the system. The cursor's position
+   is still drawn, once, in the title (`step N of M`), and a gap is still named in the census loss
+   line -- `N went past between captures` -- so neither reading leaves with the column. */
 const COLUMNS = [
-  {
-    head: "STEP", max: 7, of: (s) => String(s.step),
-    says: "which record this is, counting from 1 in this window",
-  },
   {
     head: "RECORD", max: 10, of: (s) => String(s.seq),
     says: "the kernel's own record number, which survives a wrap",
@@ -1807,7 +1810,7 @@ export function render(state) {
     prevPid = r.pid;
     const say = sentenceFor(r, tookAt[recordIndex], arg0At[recordIndex]);
     const cell = {
-      step: recordIndex + 1, seq: r.seq, pid: r.pid, prog: progOf(r.pid),
+      seq: r.seq, pid: r.pid, prog: progOf(r.pid),
       what: say.what, result: say.result, took: say.took,
     };
     if (recordIndex === step) {

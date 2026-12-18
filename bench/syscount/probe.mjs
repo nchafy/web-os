@@ -123,12 +123,12 @@ const nrOf = (i) => NAMED_NRS[i % NAMED_NRS.length];
  *
  * This fixture stamped the exit at `t + us / 1000` — a later reading no `reply` can produce — and
  * that is constraint 98's defect exactly: a double gentler than the thing it stands for. It made
- * every latency clause here assert a duration the program can never see, so `LAT/ms`, `us/CALL` and
- * `MAX/us` shipped structurally zero behind 40 of 40 green clauses, with `fmtUs`'s own docstring
- * declaring such a zero impossible.
+ * every latency clause here assert a duration the program can never see, so the table's three time
+ * columns of the day shipped structurally zero behind 40 of 40 green clauses, with `fmtUs`'s own
+ * docstring declaring such a zero impossible.
  *
  * `us` is kept as a parameter and `stampedExit` is how a caller asks for the world where the kernel
- * does stamp one. That world is `--control stamped-exits`, and it is what stops "the columns are
+ * does stamp one. That world is `--control stamped-exits`, and it is what stops "the column is
  * always empty" from being a constant this file asserts against itself: the clauses that withhold
  * a duration must come back when a duration exists.
  */
@@ -311,11 +311,17 @@ function runClauses({
       `calls ${calls}, timed ${timed}, untimed ${untimed}, unstamped ${c.unstamped}, `
       + `lost enters ${c.lostEnters}`);
 
-    /* Every row's three latency cells, read through the program's own column functions. A clause
+    /* Every row's latency cell, read through the program's own column functions. A clause
      * that formatted the mark itself would assert its own belief about it, and `fmtUs`'s docstring
      * says a `0.0` here is evidence of the defect — so the assertion is that no cell draws a
-     * figure, over every row, and not that some aggregate is zero. */
-    const latCols = M.COLUMNS.filter((col) => ["LAT/ms", "us/CALL", "MAX/us"].includes(col.head));
+     * figure, over every row, and not that some aggregate is zero.
+     *
+     * The SET is derived from `timedOnly` and never written out as heads, which is 380's rule and
+     * the reason the table went from four time columns to one without this clause going stale. The
+     * non-empty test is the other half: a derived set that resolves to nothing passes over every
+     * row there is, which is the vacuous green a listed set reaches by the same route once a head
+     * is renamed. */
+    const latCols = M.COLUMNS.filter((col) => col.timedOnly);
     const drawn = [];
     for (const r of rows) {
       for (const col of latCols) {
@@ -324,42 +330,48 @@ function runClauses({
       }
     }
     ok("so every latency cell in the table draws the unknown mark, and none draws 0.0",
-      drawn.length === 0 && rows.length > 0,
+      drawn.length === 0 && rows.length > 0 && latCols.length > 0,
       drawn.length ? `${drawn.length} cell(s) with a figure: ${drawn.slice(0, 4).join(" ")}`
-        : `${rows.length} row(s) x ${latCols.length} cells, all "${UNKNOWN}"`);
+        : `${rows.length} row(s) x ${latCols.length} timed cell(s) `
+          + `(${latCols.map((c) => c.head).join(", ")}), all "${UNKNOWN}"`);
 
     /* 3: A row with nothing timed. Built from one record so there is no pairing at all, and the
-     * Three latency cells are read through the program's own column functions — a clause that
+     * Latency cell is read through the program's own column functions — a clause that
      * formatted the figure itself would be asserting its own belief about the mark. */
     const lone = new TraceRing();
     lone.put(TR_ENTER, 11, nrOf(2), 0, 0, 0, 5000);
     const lc = mk();
     lc.feed(readWindow(lone));
     const lrow = rowOf(lc, SYS_NAME[nrOf(2)]);
-    const cells = M.COLUMNS.filter((col) => ["LAT/ms", "us/CALL", "MAX/us"].includes(col.head))
-      .map((col) => ({ head: col.head, text: col.of(lrow, fmt) }));
+    const cells = latCols.map((col) => ({ head: col.head, text: col.of(lrow, fmt) }));
     const notMarked = cells.filter((cell) => cell.text !== UNKNOWN);
     ok("a latency cell with nothing timed draws the unknown mark and never a zero",
-      lrow && lrow.timed === 0 && notMarked.length === 0,
+      lrow && lrow.timed === 0 && notMarked.length === 0 && cells.length > 0,
       `timed ${lrow ? lrow.timed : "?"}; `
       + cells.map((cell) => `${cell.head}=${JSON.stringify(cell.text)}`).join(" "));
 
     /* A lone orphan EXIT, which is the narrowest form of the defect. Everything above it in this
      * Block mixes the orphan into a row with 300-odd honest calls, so the invented figure is
-     * invisible in a max and nearly invisible in a mean. Here the orphan is the only call of its
-     * name, so the row's slowest-call cell is the invented figure — and the honest reading of it is
-     * the unknown mark. `MEASURED` below reports what the naive one puts there. */
+     * nearly invisible in a mean. Here the orphan is the only call of its name, so the row's one
+     * time cell IS the invented figure — and the honest reading of it is the unknown mark.
+     * `MEASURED` below reports what the naive one puts there.
+     *
+     * It read `MAX/us`, which was the sharpest cell while the table had four time columns: a max
+     * over one invented duration is that duration. The table keeps one time column and the mean
+     * over one call is the same figure, so the fixture is unchanged and the cell it is read
+     * through is the one the window draws. */
     const solo = new TraceRing();
     solo.put(TR_EXIT, 13, nrOf(8), 0, 0, 11, 6000);
     const sc = mk();
     sc.feed(readWindow(solo));
     const srow = rowOf(sc, SYS_NAME[nrOf(8)]);
-    const maxCell = M.COLUMNS.find((col) => col.head === "MAX/us");
-    ok("a lone orphan exit's slowest-call cell is the unknown mark and not a figure",
-      srow && srow.calls === 1 && srow.timed === 0 && maxCell.of(srow, fmt) === UNKNOWN,
-      srow ? `calls ${srow.calls}, timed ${srow.timed}, `
-        + `MAX/us reads ${JSON.stringify(maxCell.of(srow, fmt))}`
-        : "no row for the orphan at all");
+    const timeCell = latCols[0];
+    ok("a lone orphan exit's time cell is the unknown mark and not a figure",
+      srow && srow.calls === 1 && srow.timed === 0 && timeCell
+      && timeCell.of(srow, fmt) === UNKNOWN,
+      srow && timeCell ? `calls ${srow.calls}, timed ${srow.timed}, `
+        + `${timeCell.head} reads ${JSON.stringify(timeCell.of(srow, fmt))}`
+        : "no row for the orphan at all, or no timed column to read it through");
 
     /* And A measured zero is NOT the mark, which is the other direction and is what stops the test
      * Being `if (!v)`. A count of 0 is a legitimate reading and the commonest one in a quiet
@@ -520,10 +532,11 @@ function runClauses({
     ok("the observer's own share of the records is a published figure",
       c.mine === 20 && Math.abs(c.minePct - (20 / 30) * 100) < 1e-9,
       `${c.mine} of ${c.records} records are pid ${SELF}'s = ${c.minePct.toFixed(1)}%`);
-    /* `MAX/us` is the cell that proves the tallies are kept separately rather than subtracted. A
-     * View that subtracted the observer's figures from the totals would be right about four columns
-     * and silently wrong about this one: 100 us is the observer's own worst call, and the other
-     * process's worst is 10. */
+    /* `maxUs` is the figure that proves the tallies are kept separately rather than subtracted. A
+     * View that subtracted the observer's figures from the totals would be right about every other
+     * field and silently wrong about this one: 100 us is the observer's own worst call, and the
+     * other process's worst is 10. It has no column of its own since the table kept one time
+     * column, which is why it is read off the row here and not through a `col.of`. */
     ok("excluding the observer gives the OTHER processes' max, which no subtraction could",
       all && other && all.calls === 15 && other.calls === 5
       && (stampedExit
@@ -1057,7 +1070,7 @@ const CONTROLS = [
     moves: [
       "no call carries a duration, and the kernel's reason is counted apart from the reader's",
       "an exit that does not match its open enter is a mismatch with no duration",
-      "a lone orphan exit's slowest-call cell is the unknown mark and not a figure",
+      "a lone orphan exit's time cell is the unknown mark and not a figure",
       /* Widened by the run, again (`docs/PRACTICES.md` P3). The table-wide cell clause moves here
        * because the orphan is GIVEN a figure, so one cell in the table draws one — and a clause
        * reading every cell of every row sees that where the max clause it replaced could not. */
@@ -1086,7 +1099,7 @@ const CONTROLS = [
       + "'not measured' and 'instantaneous' become one claim in the column a reader ranks by.",
     moves: [
       "a latency cell with nothing timed draws the unknown mark and never a zero",
-      "a lone orphan exit's slowest-call cell is the unknown mark and not a figure",
+      "a lone orphan exit's time cell is the unknown mark and not a figure",
       /* Widened by the run. `--zero-untimed` replaces the mark in EVERY cell of every row, which
        * is precisely what the table-wide clause reads. */
       "so every latency cell in the table draws the unknown mark, and none draws 0.0",
@@ -1122,12 +1135,12 @@ console.log("NOT scored here: `syscount --no-census`, which omits a figure from 
  * What the naive reading actually puts in the cell the honest one leaves blank. It is printed as a
  * figure and not asserted as a clause, because the clause's subject is the withholding; this is the
  * number that says why withholding matters. A lone orphan exit is the narrowest fixture that
- * isolates it: One record, one row, so the row's slowest-call cell is the invented duration. */
+ * isolates it: One record, one row, so the row's one time cell is the invented duration. */
 {
   const solo = new TraceRing();
   solo.put(TR_EXIT, 13, nrOf(8), 0, 0, 11, 6000);
   const name = SYS_NAME[nrOf(8)];
-  const maxCell = M.COLUMNS.find((col) => col.head === "MAX/us");
+  const timeCell = M.COLUMNS.find((col) => col.timedOnly);
   const read = (opts) => {
     const counter = M.makeCounter(opts);
     counter.feed(readWindow(solo));
@@ -1135,9 +1148,9 @@ console.log("NOT scored here: `syscount --no-census`, which omits a figure from 
   };
   const honest = read({});
   const naive = read({ naiveLatency: true });
-  console.log(`\nMEASURED: one orphan exit, alone in its row. Honest: MAX/us reads `
-    + `${JSON.stringify(maxCell.of(honest, {}))}, timed ${honest.timed} of ${honest.calls}. `
-    + `Naive: ${JSON.stringify(maxCell.of(naive, {}))}, timed ${naive.timed} of ${naive.calls} `
+  console.log(`\nMEASURED: one orphan exit, alone in its row. Honest: ${timeCell.head} reads `
+    + `${JSON.stringify(timeCell.of(honest, {}))}, timed ${honest.timed} of ${honest.calls}. `
+    + `Naive: ${JSON.stringify(timeCell.of(naive, {}))}, timed ${naive.timed} of ${naive.calls} `
     + "— an instantaneous call, which is the reading constraint 353 names.");
 }
 

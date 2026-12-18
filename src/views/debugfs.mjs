@@ -228,7 +228,13 @@ export const keyCell = (facts, key) => {
  * the block above `COL_BAND` carries why they get no boundaries and no budget.
  *
  * `mark` is a predicate and not a colour. A view declares which of its rows carries the finding it
- * is about, and `paint` is the only place that becomes ink.
+ * is about, and `render` is the only place that becomes ink.
+ *
+ * A COLUMN may declare one too, over the same row, and then the mark is that cell's alone. The two
+ * levels are kept apart because they are two findings: `names`' row mark is a hard link, which is
+ * what the view exists to show, and `FOUND`'s cell mark is the walk disagreeing with the inode,
+ * which is a fault. Folded into one predicate, amber would mean "hard link OR inconsistent" and a
+ * reader would be back to comparing two figures to tell which -- the subtraction the mark removes.
  *
  * `max` is the characters a cell may draw AND the width of its box, and every column of a grid view
  * declares one. It was absent on all three tables while nothing clipped them, and absent is not a
@@ -274,10 +280,20 @@ const MOUNT_COLUMNS = [
     head: "MODE", max: 8, of: (r) => r.mode,
     says: "whether this mount accepts writes",
   },
-  {
-    head: "JOURNAL", max: 8, of: (r) => r.journal,
-    says: "whether a write here is logged before it is applied",
-  },
+  /* There is NO `JOURNAL` column, and the row still carries the field. The owner: *"so this is
+   * just a binary where for the vast majority will be no and only one or two will be yes? seems
+   * kind of crazy to provide it in a dedicated row."* At most one mount can answer `yes` --
+   * `MountTable.add` asserts the root is the one durable filesystem -- so the column was one
+   * dedicated word per row to carry a fact about one of them.
+   *
+   * Where a reader reads it now: the title line names the durable volume as a path on every view,
+   * including this one (`debugfs  volume /  mode rw`), and `TARGET` is the same path. The row whose
+   * `TARGET` equals the title's volume is the journalled one and every other row is not, which is
+   * the identical join `mountRows` performs on `facts.volume`. `/usr/doc/debugfs.txt` states it so
+   * it is read rather than derived.
+   *
+   * `r.journal` stays on the row because the view's own `mark` predicate is the read-only durable
+   * volume -- constraint 28's finding -- and that needs the field, not a column. */
   {
     head: "BLOCKSIZE", max: 9, of: (r) => r.bsize,
     says: "the block size in bytes, which BLOCKS is counted in",
@@ -320,12 +336,15 @@ const NAME_COLUMNS = [
     head: "LINKS", max: 6, of: (r) => r.links,
     says: "hard links the filesystem counts, never symlinks",
   },
+  /* The ONE column that declares a `mark` of its own, and the predicate is over the ROW exactly as
+   * a view's is. `found` disagreeing with the names that should reach the inode is an inconsistent
+   * filesystem, and the two figures sat side by side with no verdict on them. */
   {
-    head: "FOUND", max: 6, of: (r) => r.found,
-    says: "names this walk reached. < means it is a lower bound",
+    head: "FOUND", max: 6, of: (r) => r.found, mark: (r) => r.mismatch,
+    says: "names this walk reached. < is a lower bound, > is more than LINKS",
   },
   {
-    head: "SIZE", max: 12, of: (r) => r.size,
+    head: "BYTES", max: 12, of: (r) => r.size,
     says: "the file's length in bytes, not in blocks",
   },
   {
@@ -334,21 +353,27 @@ const NAME_COLUMNS = [
   },
 ];
 
+/* There is NO `GEN` column. The owner: *"GEN i don't understand what a generation is."* -- and the
+ * answer is that it was already on the row twice: `src/fs/vfs.mjs`' `blobName(ino, gen)` is
+ * `` `${ino}.${gen}` `` and `parseBlobName` is its declared inverse, so `BLOB` IS `INODE` and the
+ * generation joined by a dot. `src/kernel/procfs.mjs` builds all three from one `blobNames()` row,
+ * whose `name` and `gen` come from the same `inode.gen`, so the composite and the part cannot
+ * disagree. A reader who wants the generation reads the digits after the dot in `BLOB`.
+ *
+ * `INODE` stays: it is the join key into the other two tables, and a reader scanning for one should
+ * not have to take a filename apart. `genCount` stays on the row, because the view's `mark` is a
+ * generation past the first and that needs the number, not a column. */
 const BLOB_COLUMNS = [
   {
     head: "INODE", max: 8, of: (r) => r.ino,
     says: "the inode whose bytes this blob holds",
   },
   {
-    head: "GEN", max: 4, of: (r) => r.gen,
-    says: "the generation, which is already inside BLOB's name",
-  },
-  {
     head: "BLOB", max: 20, of: (r) => r.blob,
-    says: "the OPFS file the bytes are really stored in",
+    says: "the OPFS file the bytes are really stored in -- inode.generation",
   },
   {
-    head: "SIZE", max: 12, of: (r) => r.size,
+    head: "BYTES", max: 12, of: (r) => r.size,
     says: "the file's length in bytes, not in blocks",
   },
   {
@@ -767,12 +792,23 @@ function seamFrameOf(box, off, viewId, cols) {
      functions of it -- a `fromRight` column's room moves with the window and an `x`-anchored one's
      does not. It is no correction to `src/views/columns.mjs`' clamp, which is right: that module
      relaxes a bound to admit the resting position, so a table whose anchors are closer together
-     than `COL_MIN_GAP` plus the neighbour's ink gets `lo === hi`. This view is the first with such
-     a pair. Three are structural rather than marginal: `names` and `blobs` both END in a
-     left-anchored `NAMES` and not a `fromRight: 0` column, so `colSeams`' far-edge fallback bounds
-     that boundary by its OWN anchor, and `GEN`@104 sits 12 px from `BLOB`@116. Those would be a
-     hairline with a grip on it that moves nowhere -- the live-looking control this project treats
-     as the defect, and a state no sibling is in (the tightest is wchan's `col:SID`, 18 px). */
+     than `COL_MIN_GAP` plus the neighbour's ink gets `lo === hi`. Those would be a hairline with a
+     grip on it that moves nowhere -- the live-looking control this project treats as the defect.
+
+     No boundary of this view is in that position today, and the figure is corrected rather than
+     replaced. This comment read "three are structural rather than marginal", naming `names`' and
+     `blobs`' left-anchored `NAMES` and a `GEN`@104 twelve px from `BLOB`@116. Measured 2026-12-18
+     over the real `colSeamFrameFor` at 820, 960, 1280 and 1920 px: 16 boundaries declared and 15 in
+     the frame at every one of them, the single absence being `col:NAMEMAX`, whose COLUMN is
+     withheld and whose boundary therefore never reaches this test. Zero fail `hi > lo`. The three
+     were a reading of the tree before the heads were renamed to the facts they name: `DEV` to
+     `DEVICE`, `INO` to `INODE`, `T` to `TYPE`, `BSIZE` to `BLOCKSIZE`. Each `max` grew with its
+     head and every anchor moved apart, and `GEN` -- one of the pair that was 12 px -- is gone.
+
+     The filter stays, and it is not dead code waiting for a defect: `colFrame`'s own clamp can
+     still produce `lo === hi` on any table whose anchors come close enough, and the cost of
+     dropping it is a drawn grip that moves nothing. What is gone is the claim that this view is
+     currently in that state. */
   return Object.freeze(rows.filter((s) => s.hi > s.lo));
 }
 
@@ -1258,6 +1294,40 @@ export function underLinkedIn(index) {
 }
 
 /**
+ * How many inodes this walk reached by a number of names the inode itself does not account for.
+ *
+ * `underLinkedIn`'s superset, and the two are separate readings rather than one with a sign: a
+ * missing name is a fact about the WALK -- a bounded walk of a subtree cannot see a name outside it
+ * -- while a surplus name is a fact about the FILESYSTEM, since no bound can invent a directory
+ * entry. Only the second is a fault on its own.
+ *
+ * The comparison is `pathNamesExpected` and never raw `nlink`, which is the whole trap: a
+ * directory's link count is ext2's count of the entries pointing AT it, so against `nlink` every
+ * directory on a healthy tree reads as a mismatch and the figure becomes the directory count. See
+ * `pathNamesExpected` for what that cost.
+ */
+export function mismatchedIn(index) {
+  return [...index.values()].filter((i) => i.names.length !== pathNamesExpected(i)).length;
+}
+
+/**
+ * The `FOUND` cell: the count, and which way it disagrees with what should reach the inode.
+ *
+ * `<` was already here and is documented as the claim rather than decoration -- it says the figure
+ * is a lower bound, which is the only thing a bounded walk can honestly report. `>` is its missing
+ * half: more paths reached the inode than its own link count accounts for, which no bound can
+ * produce and which is therefore an inconsistent filesystem rather than a short walk.
+ *
+ * The mark is ABSENT when the two agree, which is every row of a healthy tree. A glyph on every row
+ * carries no reading -- `pathNamesExpected` is the measurement that says so.
+ */
+export function foundCell(found, expected) {
+  if (found < expected) return `<${found}`;
+  if (found > expected) return `>${found}`;
+  return String(found);
+}
+
+/**
  * The NAMES view's rows, out of the index.
  *
  * `LINKS` is the inode's and `FOUND` is this walk's, and the pair is the honest answer. `nlink` is
@@ -1268,6 +1338,11 @@ export function underLinkedIn(index) {
  * The comparison is against `pathNamesExpected` and not against `nlink`: a directory's link count
  * is not a count of paths. See that function for what it costs to get this wrong.
  *
+ * `mismatch` is that comparison as a flag, which is what the `FOUND` column's own mark reads. The
+ * cell carries the DIRECTION (`foundCell`) and the ink carries the fact that there is one, so a
+ * reader sees the disagreement without subtracting one column from the other -- the owner's ask:
+ * *"should we flag files that are present in LINKs and not in FOUND and vice versa?"*
+ *
  * `assumeNames` is the negative control and nothing else: it reports `nlink` in the `FOUND`
  * column, which is the figure a reader writes by reflex. Over a subtree holding one of two links
  * it reads as a complete answer, and no clause about the NAMES column being drawn can see it.
@@ -1276,6 +1351,7 @@ export function nameRows(index, { assumeNames = false } = {}) {
   const rows = [];
   for (const inode of index.values()) {
     const found = inode.names.length;
+    const expected = pathNamesExpected(inode);
     const names = inode.names.map((n) => (n.t === "l" && n.target
       ? `${n.path} -> ${n.target}` : n.path)).join("  ");
     rows.push({
@@ -1284,11 +1360,14 @@ export function nameRows(index, { assumeNames = false } = {}) {
       ino: inode.ino,
       t: inode.t,
       links: String(inode.nlink),
-      // The `<` is the claim and not decoration: it says this figure is a lower bound on the names
-      // that reach the inode, which is the only thing a bounded walk can honestly report.
-      found: assumeNames ? String(inode.nlink)
-        : (found < pathNamesExpected(inode) ? `<${found}` : String(found)),
+      found: assumeNames ? String(inode.nlink) : foundCell(found, expected),
       foundCount: found,
+      /* What the `FOUND` column's own mark is drawn from, and it is a reading of the WALK rather
+         than of the cell: `--assume-names` changes what the cell prints and changes nothing about
+         whether the walk agreed with the inode, so the flag is computed from `found` either way.
+         A flag derived from the printed string would go quiet in exactly the world the control
+         exists to make visible. */
+      mismatch: found !== expected,
       size: inode.size,
       names,
     });
@@ -1317,10 +1396,14 @@ export function parseMounts(text) {
 /**
  * The MOUNTS view's rows: the mount table, joined with one `statfs` per mount.
  *
- * `JOURNAL` is derived from the kernel's own answer and not from the TYPE string. `/proc/fsstat`
+ * `journal` is derived from the kernel's own answer and not from the TYPE string. `/proc/fsstat`
  * publishes `volume` — the path of the mount it is about, which `MountTable` guarantees is the one
  * durable filesystem — so the join is on that field. A `type === "opfs"` test here would be a
  * second copy of `MountTable`'s own `durable` rule living in a program.
+ *
+ * It is a FIELD and no longer a column: at most one mount can answer `yes`, so a dedicated word per
+ * row carried a fact about one of them. The view's `mark` is its only reader; `MOUNT_COLUMNS`
+ * carries where a reader reads the same join off the screen.
  *
  * A refused `statfs` leaves its four figures as the unknown mark and records the errno. A generated
  * filesystem answering `blocks: 0` is a different claim — it has no blocks and says so, which is
@@ -1482,7 +1565,8 @@ export const DEBUGFS_READERS = Object.freeze({
    * composition and not only its pieces: every piece was already reachable here and a run with the
    * composition's write-back deleted still passed 115 of 115. */
   reread,
-  walk, indexByInode, nameRows, underLinkedIn, blobRows, mountRows, factRows, wrapProse,
+  walk, indexByInode, nameRows, underLinkedIn, mismatchedIn, foundCell,
+  blobRows, mountRows, factRows, wrapProse,
   parseKeyed, parseMounts, parseBlobTable, keyCell,
   SUPER_ROWS, JOURNAL_ROWS, VIEWS,
   inoKey, typeLetter, joinPath,
@@ -1560,6 +1644,9 @@ export function reread(ctx) {
     const names = nameRows(index, { assumeNames });
     account.multiNamed = names.filter((r) => r.foundCount > 1).length;
     account.underLinked = underLinkedIn(index);
+    /* The `FOUND` mark's own figure, counted from the index and not from the rows: both are the
+       same comparison and a count taken off a printed cell would read 0 under `--assume-names`. */
+    account.mismatched = mismatchedIn(index);
 
     const table = parseBlobTable(typeof fsstat === "number" ? "" : fsstat);
     const blobs = blobRows(table, index, volumeDev);
@@ -1697,6 +1784,11 @@ export function render(state) {
     const marked = v.mark(row);
     for (const col of tableCols) {
       const cell = col.of(row);
+      /* ...and a COLUMN may mark one cell of a row the view did not mark. Resolved per cell for the
+         same reason the row's is resolved per row: `mark` is a predicate and this is the one place
+         either becomes ink. The row's mark wins where both fire -- they are one colour, so there is
+         nothing to lose, and an `||` keeps the two tests from needing an order. */
+      const cellMarked = marked || (col.mark ? col.mark(row) : false);
       if (cell === UNKNOWN_CELL) unknown += 1;
       /* An empty cell is not drawn. The two prose views answer `""` from three of four columns on
          every description line, so skipping them is what keeps a 106-row man page costing what a
@@ -1708,7 +1800,7 @@ export function render(state) {
            mark is about the VALUE -- an absent key, a discarded tail -- and a sentence that turned
            amber beside it would read as the prose being the finding. */
         rgba: cell === UNKNOWN_CELL ? UNKNOWN_INK
-          : col.prose ? PROSE_INK : (marked ? MARK_INK : INK_DIM),
+          : col.prose ? PROSE_INK : (cellMarked ? MARK_INK : INK_DIM),
         flags: DLT_MONO | (col.bold ? DLT_BOLD : 0),
       }));
     }

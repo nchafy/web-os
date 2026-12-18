@@ -46,8 +46,11 @@ KEYS
 
 THE COLUMNS
 
-  STEP       which record this is, counting from 1. The cursor's own step is in the title.
-  RECORD     the kernel's own record number. Monotonic, and it survives the ring wrapping.
+  RECORD     the kernel's own record number. Monotonic, and it survives the ring wrapping. It is
+             the one number on a row: where the cursor is in this window's own history is in the
+             title, as `step N of M`, and a column counting 1, 2, 3 down the rows beside this one
+             says nothing about the system. A JUMP between two of these is a gap, and the loss
+             line below says how many records went past.
   COMMAND    the program and its pid, as /proc had them when the snapshot was taken. `?` means the
              process had already exited — the trace outlives the process, which is what a trace is
              for.

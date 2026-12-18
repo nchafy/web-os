@@ -148,7 +148,10 @@ export function run(env) {
     walked: 0, walkDirs: 0, truncated: false, walkRefusals: 0,
     // The structure the walk found. `multiNamed` is the count of inodes this walk reached by more
     // than one name, which is the hard-link reading; `devices` is how many filesystems it crossed.
-    inodes: 0, multiNamed: 0, symlinks: 0, devices: 0, underLinked: 0,
+    // `mismatched` is `underLinked`'s superset and what the FOUND column's mark is counted from:
+    // the walk reached a number of names the inode's own link count does not account for, either
+    // way round. Under is a fact about the walk; over is a fact about the filesystem.
+    inodes: 0, multiNamed: 0, symlinks: 0, devices: 0, underLinked: 0, mismatched: 0,
     // The volume. `groups` is `/proc/fsstat`'s own census of which halves it published, so
     // "the kernel had no reading" is distinguishable from "this program failed to parse".
     groups: [], volume: "", volumeDev: "", fsstatKeys: 0,

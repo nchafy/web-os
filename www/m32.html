@@ -363,7 +363,7 @@ function proofSteps(account, runs) {
      * instead of a coincidence that only held for one reading. */
     theCursorOpenedOnTheNewestRecordOfTheFirstReading: account.openedAtStep >= 0,
     laterCapturesDoNotMoveTheCursor: account.step === account.openedAtStep,
-    theStepCarriesTheKernelsOwnRecordNumber: account.seqAtStep > 0,
+    theCursorsRecordCarriesTheKernelsOwnNumber: account.seqAtStep > 0,
     /* THE ROWS READ AS CODE. This is "human readable" as an assertion rather than a taste: the
      * version this replaced drew `SEQ PID NR NAME KIND R0 EXTRA T` and would fail here, and the
      * version after that narrated — `calls read(fd 7)` — which the owner corrected to the call
@@ -379,8 +379,17 @@ function proofSteps(account, runs) {
       && runs.some((s) => /^\w+\(fd \d+\)$/.test(s.trim())),
     theListNamesAnArgumentItKnowsTheMeaningOf: /(^|\s)\w+\(fd \d+\)/.test(joined),
     /* THE STEP LIST'S OWN HEADER, so a reader knows what the columns are. The column is
-     * `OPERATION` and not `WHAT HAPPENED`, which is the owner's wording. */
-    theStepListIsHeaded: joined.includes('OPERATION') && joined.includes('STEP'),
+     * `OPERATION` and not `WHAT HAPPENED`, which is the owner's wording.
+     *
+     * **Asked of the runs, and whole** rather than of the joined blob, for the reason the code
+     * clause above it is: a head is one run, and every substring test available here is satisfied
+     * by something that is not a head. `STEP` was the second half of this clause until the column
+     * of that name went, and it would have gone on passing over a headless table — the process
+     * pane draws `PROCESSES AT STEP`. `RECORD` is the same trap one word over: the loss line reads
+     * `RECORDS LOST`, and this page passes `--window` in every world so that line is always
+     * drawn. */
+    theStepListIsHeaded:
+      runs.some((s) => s.trim() === 'OPERATION') && runs.some((s) => s.trim() === 'RECORD'),
     /* **THE HISTORY GROWS PAST ONE READING**, which is the owner's "including the ones since
      * opening strace". */
     theHistoryIsAtLeastOneReading:

@@ -26,7 +26,6 @@ REAL = {
     'SID': 'ps(1), code `sid`',
     'WCHAN': 'ps(1), code `wchan`',
     'TARGET': 'findmnt(8), the mount point column',
-    'SIZE': 'findmnt(8) --df',
     'COMMAND': 'ps(1) codes `comm`/`args`, top(1) §3a',
     'FDS': 'ps(1), code `fds`',
     'FSTYPE': 'findmnt(8), the filesystem-kind column',
@@ -46,7 +45,11 @@ NEAR = {
     'BLOCKSIZE': 'statfs(2) names it f_bsize; stat -f prints `Block size:`',
     'TYPE': "ls -l prints the kind as its first letter, with no header",
     'SYS%': 'top(1) prints %sy, and only in its summary line',
-    'LAT/ms': 'bcc syscount -L prints the column `TIME (us)`',
+    # `SIZE` was in REAL against `findmnt(8) --df` until 2026-12-18. That matched the STRING and not
+    # the fact: findmnt's SIZE is a filesystem's capacity, where both of these columns are one
+    # file's length. The head is now `BYTES` and its counterpart is the one that prints a length.
+    'BYTES': "stat(1) prints `Size:`; ls -l prints it unheaded",
+    'us/CALL': 'strace(1) -c prints the column `usecs/call`',
 }
 
 CITATIONS = (
@@ -55,6 +58,8 @@ CITATIONS = (
     'findmnt(8)   https://man7.org/linux/man-pages/man8/findmnt.8.html',
     'bcc syscount https://raw.githubusercontent.com/iovisor/bcc/v0.30.0/'
     'tools/syscount_example.txt',
+    'stat(1)      https://man7.org/linux/man-pages/man1/stat.1.html',
+    'strace(1)    https://man7.org/linux/man-pages/man1/strace.1.html',
 )
 
 

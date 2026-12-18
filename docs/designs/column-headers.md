@@ -1363,3 +1363,99 @@ the probe refuses when that diff names no head at all.
 `scripts/check.py --only m16` already drives it with the heads read off `M.COLUMNS` — passed, as
 did `--only m32` at 60 expectations and `bench/inspect/probe.py` at 21 of 21, which includes
 `aDragOnAColumnBoundaryNarrowsThatColumn` driving `col:COUNT` by its renamed id.
+
+## 15. The sixth round: the contents, the columns that were two facts, and no hover
+
+The ask, verbatim:
+
+> yes, but the other things are STILL not implemented. like the journal change, the no info boxes,
+> removing the latency columns except for 1, go through our conversation history and pick up all
+> the missed todo items
+
+Every earlier round renamed heads or reworded prose. This one **removes columns**, which is the
+part of §10 and §13 that was argued and then not done. Six columns go, and the hover box §4
+designed goes with them.
+
+### 15.1 What was removed, and where each fact went
+
+| Column | View | Why it went | Where the fact is now |
+| --- | --- | --- | --- |
+| the hover box | `syscount` | the owner decided against it | the `says:` fields stay in the code, read by `scripts/head_inventory.py` |
+| `LAT/ms` | `syscount` | "mostly i care about time per call" | `us/CALL`, which is the per-call figure |
+| `MAX/us` | `syscount` | same | withheld; `maxUs` stays a row field with no column |
+| `TIMED` | `syscount` | "i don't understand why we need the caveat" | the unknown mark in `us/CALL` itself, and `unstamped` on the footer |
+| `JOURNAL` | `debugfs` | "crazy to provide it in a dedicated row" | the title's `volume` joined to `TARGET` |
+| `GEN` | `debugfs` | "explain it to me" — it needed removing, not explaining | the digits after the dot in `BLOB` |
+| `STEP` | `strace` | "do we really need STEP if we have SEQ?" | the title's `step N of M`, and the census loss line for a gap |
+
+`SIZE` became `BYTES` in both `debugfs` tables, which answers "is SIZE in pieces of BSIZEs?" in the
+head rather than in a gloss.
+
+### 15.2 Three answers that are not renames
+
+**`FOUND` was not renamed to `paths`.** The owner's instruction was conditional — "so FOUND is just
+all the paths in the fs? if so, just call it paths" — and the premise is false. It is a per-inode
+count of the names *this walk* reached, so `paths` would promise a complete list where the figure is
+deliberately a lower bound. What was built instead is the other half of the same question,
+"should we flag files that are present in LINKs and not in FOUND": a disagreeing cell is marked.
+
+**The mark compares against `pathNamesExpected` and never raw `nlink`.** ext2 counts the entries
+pointing *at* a directory — its own `.`, each child's `..`, and its parent's name — so a healthy
+directory reads `LINKS 4` beside `FOUND 1`. Marking raw disagreement fires on every directory row,
+which is the "a mark that fires on every row carries no reading" defect; `--control dirs-by-nlink`
+is that world and reports `3 of 6 marked` with two cells inked where one is correct.
+
+**`DEVICE` is one fact and was not split.** The owner asked "so there are two meanings of DEV? we
+should split if so. if not, just call it device number." Both columns are the device number that
+names a filesystem — one read through `stat`, one out of `/proc/mounts` — so the second branch
+applies and both are spelled `DEVICE`.
+
+### 15.3 What the removals cost, stated rather than hidden
+
+- A reader can no longer read the step number of a row that is **not** the cursor's. §10.6 argued
+  for keeping both columns on exactly that ground and was overruled; the cursor's own step survives
+  in the title.
+- `MAX/us` leaving means **every drawn figure is now additive and therefore subtractable**, so the
+  two-tally counter's justification rests on `maxUs`, a field no column draws. Worth revisiting as
+  its own question.
+- `syscount`'s "no per-errno breakdown" note rested on "the grid is width-bound at eight columns".
+  That argument is now false and **no replacement was invented** — the man page says the old reason
+  no longer holds and that no measured one has replaced it.
+
+### 15.4 Figures that were already wrong, corrected with their measurement
+
+Two comments cited clearances taken from each seam row's `at` — the undragged anchor — where
+`seamAt` tests `pos`. For a section seam those differ, so the figures described a geometry the
+resolver never sees. Re-measured 2026-12-18 at 900x560 from `pos`, counting only seams whose span
+can actually contend for a point:
+
+| | cited | at HEAD | now |
+| --- | --- | --- | --- |
+| `syscount` last boundary to nearest section seam | 73 px | 94.8 px | 307.0 px |
+| `strace` last boundary to nearest section seam | 58 px | 47.1 px | 46.8 px |
+
+Both clear the 17 px two grab zones need in every column. A first reading of this compared `at`
+against `at` and reported `strace` at **0.8 px**, which looked like a column boundary swallowed by
+a section seam; asking the real `seamAt` over the shared x returned `col:us` for 18 px of y and
+`pane` for none of it, so the collision did not exist.
+
+`bench/columns/probe.mjs`' abutting-cells exemption also had no live instance: `0 of 120` pairs
+exempt now, and `0 of 144` before these removals, so it guards against the next tight pair rather
+than describing a current one. `strace`'s `OPERATION` reaches 505.5 where `RETURN` begins at 518.7;
+before the removals they overlapped, 527.9 against 468.
+
+### 15.5 The gates after the round
+
+`bench/columns/probe.mjs` 93, `bench/seams/probe.mjs` 132, `bench/syscount/probe.mjs` 56 with all
+seven controls, `bench/fs-observe/probe.mjs` 166 with all ten, `bench/m32-strace/probe.mjs` 52,
+`bench/wchan/probe.mjs` 75 — every clause as wanted. `scripts/head_inventory.py` reads 45 cells over
+38 distinct strings across all seven grids, 0 undocumented and 0 unglossed.
+`scripts/head_provenance.py --strict` exits 0 with no stale row: `SIZE`'s `findmnt(8) --df` entry
+was removed because it matched the *string* and not the fact — findmnt's SIZE is a filesystem's
+capacity where this is one file's length — and `BYTES` and `us/CALL` are classified against
+`stat(1)` and `strace(1) -c`'s own `usecs/call`.
+
+One gate was found dead rather than failing: `bench/fs-observe/probe.mjs`' `--control
+headings-on-a-fact-view` carried a needle with a `right: false` field that had already left
+`FACT_COLUMNS`, so it exited 2 and had been reaching nothing. Repaired in this round, and it now
+moves its two declared clauses.

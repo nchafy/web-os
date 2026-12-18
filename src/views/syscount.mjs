@@ -34,12 +34,9 @@ import {
   seamPressVerb,
 } from "/src/views/seams.mjs";
 import {
-  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colAtX, colCell, colFrame, colInk, colMinWidth,
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colInk, colMinWidth,
   colOfX, colSeams,
 } from "/src/views/columns.mjs";
-import {
-  GLOSS_OPS, glossAt, glossBox, glossLines, glossOps,
-} from "/src/views/glosses.mjs";
 
 export const NAME = "syscount";
 
@@ -615,9 +612,9 @@ const SEAMS = Object.freeze([SEAM_PANE, SEAM_CENSUS]);
  * The two seams resolved against one box, pane first. See `SEAMS` for why the order matters.
  *
  * `cols` is the columns actually DRAWN, and defaulting it to `COLUMNS` is not the same as omitting
- * it. `columnsFor` drops the four `timedOnly` columns whenever no call in the table carries a
+ * it. `columnsFor` drops the `timedOnly` column whenever no call in the table carries a
  * duration -- the state its own docstring calls permanent on this kernel -- and `SEAM_COLS` is
- * built from `COLUMNS` at module scope, so their four boundaries stayed in the frame: drawn by
+ * built from `COLUMNS` at module scope, so its boundary stayed in the frame: drawn by
  * `seamOps`, answered by `seamAt`, and ignored by `colFrame`, which is given the dropped list. A
  * reader could grab a hairline across the bar column and drag a line attached to nothing. The
  * render comment claimed the opposite -- that a dropped column's boundary goes with it -- which is
@@ -735,9 +732,12 @@ const METER_OPS = METERS.length * (1 + SPARK_COLS + textOpCount(METER_LABEL_MAX)
  * (`src/bin/strace.mjs`' `clipTo` carries the measurement behind that). It is also the box's width,
  * so a `max` wider than the widest cell is paper a reader scans across.
  *
- * `TIMED` is NOT A spare column. It is how many of `COUNT` had a measurable duration, so it is the
- * denominator of `LAT/ms`, `us/CALL` and `MAX/us` — and without it a reader cannot tell a quiet
- * call from a call whose enters were all lost. It is constraint 353's third loss made into a cell.
+ * ONE time column, by instruction: the cost of a call is the mean, and a total, a maximum and a
+ * measurable-call count beside it were four columns answering one question. What the dropped
+ * `TIMED` column carried is not dropped with it -- `us/CALL` is `fmtUs(r.timed ? ... : null, o)`,
+ * so a row with nothing timed still reads the unknown mark and never a zero, and the count the
+ * absence is made of rides the footer as `unstamped`. "Not measured" and "instantaneous" stay two
+ * claims (constraint 353), with one cell saying so instead of four.
  */
 const COLUMNS = [
   {
@@ -757,48 +757,28 @@ const COLUMNS = [
     says: "FAIL over COUNT, as a percentage",
   },
   {
-    head: "LAT/ms",
-    max: 9,
-    timedOnly: true,
-    of: (r, o) => (r.timed ? r.latMs.toFixed(1) : fmtUs(null, o)),
-    says: "total wall time inside this call, in milliseconds",
-  },
-  {
     head: "us/CALL",
     max: 8,
     timedOnly: true,
     of: (r, o) => fmtUs(r.timed ? (r.latMs * 1000) / r.timed : null, o),
-    says: "mean microseconds per call: LAT over TIMED",
-  },
-  {
-    head: "MAX/us",
-    max: 9,
-    timedOnly: true,
-    of: (r, o) => fmtUs(r.maxUs, o),
-    says: "the slowest single call, in microseconds",
-  },
-  {
-    head: "TIMED", max: 6, timedOnly: true,
-    of: (r) => fmtCount(r.timed),
-    says: "how many of COUNT had a measurable duration",
+    says: "mean microseconds per timed call",
   },
 ];
 
-/** The columns that have a datum, given the table. `timedOnly` marks the four whose every cell is
- *  `TIMED`'s own denominator or derived from it, so when no call in the table carries a duration
- *  all four hold the unknown mark in every row and the four heads name four empty columns.
+/** The columns that have a datum, given the table. `timedOnly` marks the one whose every cell is a
+ *  reading of `timed`, so when no call in the table carries a duration it holds the unknown mark in
+ *  every row and its head names an empty column.
  *
  *  A column of the unknown mark is not a reading, and it costs the width a reading would need: on
- *  this kernel these four are empty always, which is 286 of the table's 434 CSS px of figures
- *  spent on nothing. The caveat line above the headers already states the count the absence is
- *  made of, so dropping the columns removes a repetition rather than a fact — and `barBoxFor`
- *  puts a reading in the room they held. The moment a kernel stamps a real exit the predicate
- *  flips and all four come back, with nothing here to edit.
+ *  this kernel it is empty always. The footer already states the count the absence is made of, so
+ *  dropping the column removes a repetition rather than a fact — and `barBoxFor` puts a reading in
+ *  the room it held. The moment a kernel stamps a real exit the predicate flips and it comes back,
+ *  with nothing here to edit.
  *
- *  `--zero-untimed` keeps all eight, and that clause is not a courtesy. The flag's whole subject is
- *  the three latency columns printing `0.0` where they have no reading, which is the dishonest
- *  rendering `src/bin/syscount.mjs` registers as its own negative control, and `fmtUs(null, o)`
- *  is reached from no other cell in the table. Dropping those columns under the flag makes
+ *  `--zero-untimed` keeps it, and that clause is not a courtesy. The flag's whole subject is a
+ *  latency cell printing `0.0` where it has no reading, which is the dishonest rendering
+ *  `src/bin/syscount.mjs` registers as its own negative control, and `fmtUs(null, o)` is reached
+ *  from no other cell in the table. Dropping the column under the flag makes
  *  `syscount --zero-untimed` draw the same window as `syscount`, so the control moves nothing and
  *  reports the green of a control that cannot fire. `bench/syscount/probe.mjs` could not catch it:
  *  it calls `col.of(row, fmt)` directly and never `render`, so it scores cells this window would
@@ -887,10 +867,10 @@ const BAR_HEAD = "% of COUNT";
 const BAR_MAX_W = 240;
 /**
  * Where the magnitude bar goes, in CSS px from the table's left edge, when `columnsFor` has dropped
- * the four timed columns.
+ * the timed column.
  *
  * Derived from the columns' own anchors and never written as a pair of numbers: it is the room the
- * dropped columns held, less one gap after the last column that is still drawn, capped at
+ * dropped column held, less one gap after the last column that is still drawn, capped at
  * `BAR_MAX_W`. A moved column moves the bar, and `selfTest` asserts the two do not overlap — a bar
  * drawn over a figure is two marks a reader can read neither of, which is the overlap clause's own
  * subject.
@@ -928,9 +908,12 @@ const HEADS = new Set(COLUMNS.map((c) => c.head));
  * `COUNT` — two columns lit for one order. A string a program draws must be derived from what it
  * names or asserted against it, and a prefix match is neither.
  *
- * `LAT` ranks by total and NOT by mean, which is `syscount -L`'s own choice: The question "what is
- * the kernel spending its time on" is answered by a total, and a mean ranks a single slow call
- * above ten thousand fast ones.
+ * The time order ranks by the MEAN and lights `us/CALL`, which is the column it is a property of.
+ * It ranked by the total and lit `LAT/ms`, which is `syscount -L`'s own choice -- a total answers
+ * "what is the kernel spending its time on" and a mean ranks a single slow call above ten thousand
+ * fast ones. `LAT/ms` is no longer a column, and an order a reader cannot check against any drawn
+ * cell is the live-looking control this table's own `availableOver` exists to refuse. So the order
+ * follows the surviving column rather than outliving the one it named.
  *
  * Sorting by NAME lights `SYSCALL`, because that is the column the order is a property of.
  */
@@ -938,14 +921,18 @@ export const SORTS = Object.freeze([
   Object.freeze({ id: "calls", label: "calls", head: "COUNT", cmp: (a, b) => b.calls - a.calls }),
   Object.freeze({
     id: "lat",
-    label: "total latency",
-    head: "LAT/ms",
-    cmp: (a, b) => b.latMs - a.latMs,
+    label: "time per call",
+    head: "us/CALL",
+    /* The cell's own arithmetic, so the order and the figure cannot disagree. A row with nothing
+       timed sorts last rather than first: its cell is the unknown mark, and a reader who cannot
+       read a figure must not be shown it at the top of a table ordered by that figure. */
+    cmp: (a, b) => (b.timed ? (b.latMs * 1000) / b.timed : -1)
+      - (a.timed ? (a.latMs * 1000) / a.timed : -1),
     /**
      * An order is offered only where its column has a reading, and this is the one that can lack
      * one. On a kernel that stamps an exit with its call's entry time no call has a duration, so
-     * every `latMs` is the same value and `cmp` returns 0 for every pair: the table does not move,
-     * the title row says "by total latency", and a reader reads the top row as the kernel's
+     * every row's mean is withheld and `cmp` returns 0 for every pair: the table does not move,
+     * the title row says "by time per call", and a reader reads the top row as the kernel's
      * costliest call. That is the live-looking control that silently does nothing — `CLAUDE.md`
      * names it, and Windows 7 draws an inapplicable caption command disabled rather than drawing it
      * live. Here the equivalent is to pass over it in the cycle.
@@ -966,7 +953,7 @@ export const SORTS = Object.freeze([
    header is parted from its data records (constraint 293), so a list over the limit does not
    scroll, the window goes BLANK.
 
-   `CHROME_OPS` covers the clear, the census band, the eight column headers, the rule, the
+   `CHROME_OPS` covers the clear, the census band, the column headers, the rule, the
    clip and its reset, the pane's own rows at `PANE_ROWS_CAP`, the position line and the mode line,
    with slack. The final `- 1` is the PARTIAL row a mid-row scroll offset exposes: a viewport that
    fits N rows draws N+1 whenever the offset is not a multiple of `ROW_H`. */
@@ -1002,7 +989,7 @@ const PANE_RIGHT_MAX = 8;
  */
 const PANE_OPS_PER_ROW = textOpCount(PANE_LEFT_MAX) + textOpCount(PANE_RIGHT_MAX);
 /** The chrome that is neither the pane nor the census band: the clear, the title and its mode line,
- *  the eight column headers, the rule, the clip and its reset, the pane's own two headers and its
+ *  the column headers, the rule, the clip and its reset, the pane's own two headers and its
  *  rule, the position line and the caveat, with slack. A measured figure sits beside it in
  *  `selfTest`, which refuses to load the module if the worst batch this file can build does not fit
  *  `DL_MAX_OPS`.
@@ -1016,37 +1003,12 @@ const PANE_OPS_PER_ROW = textOpCount(PANE_LEFT_MAX) + textOpCount(PANE_RIGHT_MAX
  * an uncounted hairline is a window that goes blank at the widest row count rather than losing a
  * line. `SEAM_OPS_EACH` is `src/views/seams.mjs`' own figure, derived from what it draws. */
 const SEAM_OPS = ALL_SEAMS.length * SEAM_OPS_EACH;
-/* The header gloss, charged unconditionally though it is drawn only under a pointer. An op budget
- * is a bound and not a belief: a box paid for out of slack is a window that draws NOTHING at the
- * moment a reader points at a head (constraint 293), on a full table at a mid-row scroll offset --
- * which is the `PANE_OPS_PER_ROW` incident's exact shape and the worst time available to meet it.
- * `GLOSS_OPS` is `src/views/glosses.mjs`' own derivation from what it draws. */
-const FIXED_CHROME_OPS = 35 + METER_OPS + SEAM_OPS + GLOSS_OPS;
+const FIXED_CHROME_OPS = 35 + METER_OPS + SEAM_OPS;
 const CHROME_OPS = FIXED_CHROME_OPS + PANE_ROWS_CAP * PANE_OPS_PER_ROW;
 /** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
  *  window passes its tab strip's cost; a standalone command passes nothing. */
 export const rowsCapWith = (reserve = 0) => rowsCapFor(CHROME_OPS, OPS_PER_ROW, reserve);
 const ROWS_CAP = rowsCapWith(0);
-
-/**
- * **Which column head a pointer is on, or -1.**
- *
- * The one reading behind the header gloss, and it is HERE rather than in the program for constraint
- * 320's reason: a second reading of this view's band geometry is how a hover explains the column
- * next to the one being pointed at. `src/bin/syscount.mjs` asks and never measures.
- *
- * The band is the head row's own, `[COLHEAD_Y - TEXT_PX, RULE_Y]` -- the ink a reader is aiming at
- * and not the whole chrome above the rule, which would put a box under a pointer that was on the
- * title. The index is into the DRAWN columns and not into `COLUMNS`, because `columnsFor` may have
- * dropped four of them and an index into the declared table would explain the wrong head (284's
- * lesson, in the small).
- */
-export function glossColAt(xCss, yCss, table, wCss, fmt = {}) {
-  const cols = columnsFor(table, fmt);
-  if (!cols.length) return -1;
-  const i = colAtX(cols, [], wCss - PAD, TEXT_PX - 1, xCss, PAD);
-  return glossAt(yCss, COLHEAD_Y - (TEXT_PX - 1), RULE_Y, i);
-}
 
 /**
  * The invariants that hold this file's data tables together, asserted at module load — the shape
@@ -1093,7 +1055,7 @@ export function selfTest() {
     }
   }
   /* The reduced mode MUST be a strict subset and MUST cost no more per row than the budget. The
-   * bar is one `DL_FILL_RECT` a row where four text columns were, so the reduced row is cheaper
+   * bar is one `DL_FILL_RECT` a row where a text column was, so the reduced row is cheaper
    * than the one `OPS_PER_ROW` prices — but that is an arithmetic claim about `textOpCount` and
    * this asserts it rather than assuming it. A reduced row costing MORE would overrun `ROWS_CAP`
    * and the symptom is a blank window (constraint 293). */
@@ -1105,8 +1067,8 @@ export function selfTest() {
     fail("columnsFor drops a column over a table where one row IS timed");
   }
   /* `--zero-untimed` keeps every column, or its own negative control cannot fire. The flag only
-   * reaches `fmtUs(null, o)`, and the three cells that call it are three of the four this would
-   * otherwise drop. */
+   * reaches `fmtUs(null, o)`, and the one cell that calls it is the one this would otherwise
+   * drop. */
   if (columnsFor([{ timed: 0 }], { zeroUntimed: true }).length !== COLUMNS.length) {
     fail("columnsFor drops a column under --zero-untimed, which is the flag's whole subject");
   }
@@ -1444,8 +1406,12 @@ export function parseStatus(text) {
 }
 
 /** A fresh tally. Two per row — see `makeCounter`: One over every process and one over every
- *  Process but the observer, because `MAX/us` cannot be recovered by subtraction and a view that
- *  subtracted the rest would be right about four columns and wrong about one. */
+ *  Process but the observer, because `maxUs` cannot be recovered by subtraction and a view that
+ *  subtracted the rest would be right about every other field and wrong about that one.
+ *
+ *  `maxUs` is a published figure with no column of its own since the table kept one time column:
+ *  it is kept because it is the field the two-tally design rests on -- every other field here is
+ *  additive and so subtractable -- and `bench/syscount/probe.mjs` scores it. */
 const newTally = () => ({ calls: 0, fails: 0, timed: 0, untimed: 0, latMs: 0, maxUs: null });
 
 /**
@@ -1516,11 +1482,11 @@ export function makeCounter({
    * time — under a comment that names the consequence -- syscall duration is not in the trace --
    * a clock read per syscall having been judged more expensive than the record.
    *
-   * So on this kernel it equals the number of paired calls, and `LAT/ms`, `us/CALL` and `MAX/us`
-   * are the unknown mark down the whole table. It is counted rather than asserted so the window
-   * can SAY that, and so the three columns light up by themselves if a kernel ever stamps a real
-   * exit — the alternative was a program that hardcoded its own blankness and would go on drawing
-   * it over a kernel that had started answering.
+   * So on this kernel it equals the number of paired calls, and `us/CALL` is the unknown mark down
+   * the whole table. It is counted rather than asserted so the window can SAY that, and so the
+   * column lights up by itself if a kernel ever stamps a real exit — the alternative was a program
+   * that hardcoded its own blankness and would go on drawing it over a kernel that had started
+   * answering.
    */
   let unstamped = 0;
   /** The kernel-clock stamps of the oldest and newest records ever folded in. Kernel agent ms and
@@ -1637,8 +1603,8 @@ export function makeCounter({
      * cumulative "in flight" would only ever grow.
      *
      * `excludeSelf` picks the `other` tally, which was maintained alongside. It does NOT subtract:
-     * `MAX/us` is not recoverable from two maxima, so a subtracting view would be right about four
-     * columns and silently wrong about one.
+     * `maxUs` is not recoverable from two maxima, so a subtracting view would be right about every
+     * other field and silently wrong about that one.
      */
     rows({ excludeSelf = false } = {}) {
       const inflight = new Map();
@@ -2000,11 +1966,6 @@ export function render(state) {
     gridW, made, maxRows, mib, noCensus,
     procRows, px, scroll, seamHeld, seamOffset, selfPid, sortAt,
     table, viewH,
-    /* Which head the pointer is on, or -1. Supplied by the program and never computed here: a
-       renderer that hit-tested a pointer would hold the pointer's position, and `render` is a total
-       function of its state by construction -- which is what lets a probe draw this window with no
-       process and no pointer around it. -1 by DEFAULT, so every existing caller draws no box. */
-    glossCol = -1,
   } = state;
   const first_ = SYSCOUNT_METRICS.firstRowAt(scroll);
   const shown = table.slice(first_, first_ + maxRows + 1);
@@ -2352,22 +2313,5 @@ export function render(state) {
      rule and the census panels both fill, and a hairline under a fill is a hairline that is not
      there. The clip is already reset by the census block above. */
   ops.push(...seamOps(frame, box, px, seamHeld));
-  /* The header gloss, last of all, because it is over everything by definition -- a box drawn
-     before the rows would be painted over by the first row under it and a reader would see a flash.
-     The clip is reset by the census block above, which is what lets it be drawn at all: the box's
-     top is `RULE_Y + GLOSS_GAP`, ABOVE the viewport the rows are clipped to, so inside that clip it
-     would be cut at its own first pixel.
-     Its ops are already in `FIXED_CHROME_OPS`, so this push cannot overrun the batch -- see there
-     for why that charge is unconditional. */
-  if (glossCol >= 0 && glossCol < cols.length) {
-    const says = cols[glossCol].says;
-    const lines = glossLines(says);
-    if (lines.length) {
-      const g = glossBox(budgetOf(cols[glossCol].head).at, RULE_Y, lines, TEXT_PX - 1, right);
-      ops.push(...glossOps(
-        g, lines, { paper: PAPER, edge: RULE, ink: INK }, TEXT_PX - 1, px,
-      ));
-    }
-  }
   return ops;
 }

@@ -69,15 +69,18 @@ reason: it is one table, and a grip on a one-section window is a control that
 does nothing.
 
 A boundary whose two neighbours leave it nowhere legal to go is not drawn at
-all. Two of the seventeen are in that position at the designed width, and both
-are the same shape: the `NAMES` column ends the directory listing and the blob
-map, is anchored from the LEFT, and so has nothing beyond it to borrow from. A
-hairline a reader can see and cannot move would be the worse answer.
+all, because a hairline you can see and cannot move is the worse answer. None
+of these tables is in that position: 16 boundaries are declared and 15 are
+drawn at every width from 820 px up, and the one absence is NAMEMAX's, whose
+column is itself withheld when every mount agrees about it. This paragraph read
+"two of the seventeen" until it was measured on 2026-12-18; that was the tree
+before the heads were renamed to the facts they name, which widened every
+column and moved every anchor apart.
 
 An offset is stored against the column's HEAD, so the two listings that both
-carry `INODE`, `SIZE` and `NAMES` share what a reader did to them: widening `SIZE`
-in the directory listing widens it in the blob map too, clamped to what that
-table's own neighbours allow.
+carry `INODE`, `BYTES` and `NAMES` share what a reader did to them: widening
+`BYTES` in the directory listing widens it in the blob map too, clamped to what
+that table's own neighbours allow.
 
 
 THREE VIEWS, AND TWO MORE IN LEARNING MODE
@@ -90,7 +93,8 @@ debugfs(8) command that shows the same structure is named beside it below.
 `Mount table` is `findmnt`'s subject and debugfs(8) has no command for it,
 because debugfs opens one device and this system has five filesystems. One row
 per mount: its device number, its type, where it is mounted, whether it is
-read-only, whether it has a journal, and its `statfs` figures.
+read-only, and its `statfs` figures. Which one of them is journalled is the
+volume the title row names, matched against TARGET -- there is at most one.
 
 `Directory entries` is `ncheck`, which turns inode numbers into the names that
 reach them. One row per inode and not per name -- which is the whole claim,
@@ -100,8 +104,9 @@ that happen to agree about a number.
 `Data blob map` is `blocks`, which prints where a file's bytes are. On this
 filesystem a file's bytes are an OPFS blob named `<inode>.<generation>` in one
 flat directory, and a write makes a new generation rather than editing the old
-one. So a row whose generation is above 1 is a file that has been rewritten,
-and the number is how many times.
+one. So a blob whose generation is above 1 is a file that has been rewritten,
+and the number is how many times. It is the digits after the dot in BLOB; the
+row is marked when it is above 1, so you are not asked to read every name.
 
 `FS header block` is `show_super_stats`. The block ext2 calls the superblock:
 its generation, which slot it is in, how many of the three slots are usable,
@@ -141,7 +146,6 @@ THE COLUMNS
   FSTYPE     what kind of filesystem it is, not where it is mounted
   TARGET     the directory it is mounted on -- its mount point
   MODE       whether this mount accepts writes
-  JOURNAL    whether a write here is logged before it is applied
   BLOCKSIZE  the block size in bytes, which BLOCKS is counted in
   NAMEMAX    the longest one path component it will accept. Drawn only when
              two mounts disagree about it, since one constant on every row is
@@ -155,23 +159,35 @@ THE COLUMNS
   INODE      the inode number: the file itself, apart from its names
   TYPE       d directory, - file, l symlink, ? unknown -- ls -l's letter
   LINKS      hard links the filesystem counts, never symlinks
-  FOUND      names this walk reached. `<` means it is a lower bound, and the
-             section below says when and why
-  SIZE       the file's length in bytes, not in blocks
+  FOUND      names this walk reached, and whether that agrees with LINKS.
+             `<` is fewer and `>` is more; either is drawn in the warning
+             colour, and the section below says what each one means
+  BYTES      the file's length in bytes, not in blocks
   NAMES      every path this walk found reaching the inode
 
   Data blob map, one row per blob:
 
   INODE      the inode whose bytes this blob holds
-  GEN        the generation, which is already inside BLOB's name
-  BLOB       the OPFS file the bytes are really stored in
-  SIZE       the file's length in bytes, not in blocks
+  BLOB       the OPFS file the bytes are really stored in, named
+             `<inode>.<generation>`
+  BYTES      the file's length in bytes, not in blocks
   NAMES      every path this walk found reaching the inode
 
   A head that names the same fact in two tables is the same word in both,
-  which is why DEVICE, INODE, SIZE and NAMES read alike wherever they appear.
-  A column offset is keyed by head, so two tabs sharing a head also share
-  what you did to it.
+  which is why DEVICE, INODE, BYTES and NAMES read alike wherever they
+  appear. A column offset is keyed by head, so two tabs sharing a head also
+  share what you did to it.
+
+  There is no JOURNAL column and no GEN column, and neither fact is gone.
+  Both were a word per row about something already on the screen. At most
+  one mount can be journalled, so read the volume named in the title row --
+  `debugfs  volume /` -- and find it in TARGET; that is the journalled one
+  and every other row is not. A blob's generation is the digits after the
+  dot in BLOB, which is where the filesystem itself keeps it.
+
+  BYTES was SIZE until it was asked, twice, whether SIZE was a count of
+  BLOCKSIZEs. It is not; it is bytes, so the head says bytes. BLOCKS is the
+  only column on any of these tables counted in blocks.
 
 
 FSTYPE AND TYPE ARE TWO FACTS AND NOT ONE
@@ -183,8 +199,8 @@ was reported: a two-character column cannot be widened to say anything,
 because its own `max` is the clip.
 
 A head here is not a tool's, either. findmnt(8) prints SOURCE where this says
-DEVICE, stat(1) writes `Inode:` where this says INODE, and nothing at all
-prints FOUND, GEN, BLOB, JOURNAL or NAMES as a column.
+DEVICE, stat(1) writes `Inode:` where this says INODE and `Size:` where this
+says BYTES, and nothing at all prints FOUND, BLOB or NAMES as a column.
 `scripts/head_provenance.py` is the list, with the man page each counterpart
 was read from.
 
@@ -247,6 +263,19 @@ an inode's two names shows `<1` against `LINKS 2`, which is the honest answer;
 `1` would be a claim the walk cannot support. Walk `/` to see them all.
 
 `ln` is how you make the second name in the first place.
+
+A cell carrying either mark is drawn in the warning colour, so you see the
+disagreement without subtracting one column from the other. The mark is on that
+cell and not on the row: a whole row in that colour means a hard link, which is
+a finding and not a fault, and one mark standing for both would put you back to
+comparing the two figures to tell which you had.
+
+`>` is the other direction and means the opposite thing. More paths reached the
+inode than its own link count accounts for, which no bound can cause -- a walk
+can miss a name and can never invent one. So `<` is a fact about the walk and
+`>` is a fact about the filesystem, and only the second is wrong on its own. A
+consistent volume cannot produce it: `link` and `unlink` maintain the count, so
+`>` means the count and the directory entries have come apart.
 
 A directory's LINKS is not a count of paths, and the comparison skips it. A
 directory's link count is ext2's: it counts the entries pointing AT the

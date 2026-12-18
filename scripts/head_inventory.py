@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Every grid column, and whether its program's man page names the head it draws.
 
-The reading `docs/designs/column-headers.md` is argued from, re-runnable by anyone: a table of 51
-header cells over 45 distinct strings, and which of them a reader cannot look up anywhere.
+The reading `docs/designs/column-headers.md` is argued from, re-runnable by anyone: a table of the
+grids' header cells and which of them a reader cannot look up anywhere. It counted 51 cells over 45
+distinct strings when it was written and prints its own total, which is the figure to read -- six
+columns have since been removed as duplicates of a fact drawn elsewhere.
 
-This is a report and NOT YET a gate. It exits 0 whatever it finds, because 10 `debugfs` heads are
+This is a report and NOT YET a gate. It exits 0 whatever it finds, because 10 `debugfs` heads were
 undocumented at the time it was written and a script that failed the tree on arrival would be
 pressure to weaken it rather than to write the missing section. `--strict` is the gate form, for
 `scripts/check.py` to register once `src/doc/debugfs.txt` carries a columns section of its own.

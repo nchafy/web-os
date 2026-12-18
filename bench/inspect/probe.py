@@ -806,7 +806,7 @@ CONTROLS = {
     #: arithmetic rather than a program: `src/views/columns.mjs` holds the mark off the ink it came
     #: to rest against, and this is that line without the hold. A BOUND is not a resting place --
     #: where a flush edge wins, the division lands exactly ON it -- so the served tree then draws
-    #: `names`' `col:SIZE` through `FOUND`'s last digit at every width, which is the owner's "these
+    #: `names`' `col:BYTES` through `FOUND`'s last digit at every width, which is the owner's "these
     #: two columns are together" at the one pair where the bound bites.
     #:
     #: It must move ONE clause, and `aDragOnAColumnBoundaryNarrowsThatColumn` is the informative
@@ -826,7 +826,7 @@ CONTROLS = {
                     "const padsOf = (columns, size) => columns.map(() => colGutter(size) / 2);",
                     "const padsOf = (columns, size) => columns.map(() => 0 * colGutter(size));", 1),
         #: TWO clauses, and the second is this probe's own measurement moving rather than a second
-        #: product defect. `theRowsReachTheBandBelowThem` counts rows by the runs sharing the STEP
+        #: product defect. `theRowsReachTheBandBelowThem` counts rows by the runs sharing the RECORD
         #: head's x, and with no pad the first column's ink begins at the table's left inset itself
         #: -- the same x the title and the footer are drawn at -- so those runs join the row set:
         #: measured, 31 "rows" at a 14 px pitch against 27 at 32, and a blank of 3.14 pitches
@@ -1724,9 +1724,13 @@ def run(headed: bool, control: str = "") -> dict:
             settle(page, 1500)
             tr = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})") or {}).get("runs") or []
             tr_texts = [r["text"] for r in tr]
-            tr_anchor = {h: r["x"] for h in ("STEP", "COMMAND")
+            #: `RECORD` is the trace table's leftmost column and the one every row carries, so it
+            #: is what the row count is keyed by. It was `STEP` -- the window's own contiguous
+            #: counter, removed because it said nothing beside the kernel's own number -- and a head
+            #: this rig cannot find leaves `tr_anchor` short, which the refusal below reports.
+            tr_anchor = {h: r["x"] for h in ("RECORD", "COMMAND")
                          for r in tr if r["text"] == h}
-            tr_head_y = {h: r["y"] for h in ("STEP", "COMMAND")
+            tr_head_y = {h: r["y"] for h in ("RECORD", "COMMAND")
                          for r in tr if r["text"] == h}
 
             def tr_cells(head):
@@ -1735,43 +1739,43 @@ def run(headed: bool, control: str = "") -> dict:
                 return [r["text"] for r in tr
                         if r["x"] == tr_anchor[head] and r["y"] > tr_head_y[head]]
 
-            steps = tr_cells("STEP")
+            recnos = tr_cells("RECORD")
             names = tr_cells("COMMAND")
             out["readings"]["traceColumn"] = {
-                "rows": len(steps), "namesDrawn": len(names),
+                "rows": len(recnos), "namesDrawn": len(names),
                 "sample": names[:4], "headsFound": sorted(tr_anchor),
             }
-            if len(tr_anchor) != 2 or len(steps) < 4:
+            if len(tr_anchor) != 2 or len(recnos) < 4:
                 out["clauses"]["theTraceNamesAProcessWhereItChanges"] = False
                 out["readings"]["traceClauseRefused"] = (
-                    f"the trace tab drew {len(steps)} row(s) under {sorted(tr_anchor)}, which is "
+                    f"the trace tab drew {len(recnos)} row(s) under {sorted(tr_anchor)}, which is "
                     "too few for a suppression to be visible either way")
             else:
                 out["clauses"]["theTraceNamesAProcessWhereItChanges"] = (
-                    0 < len(names) < len(steps))
+                    0 < len(names) < len(recnos))
 
             #: The rows reach the band, so there is no strip of blank paper under the last call.
             #:
             #: Measured in the PICTURE's own pitch and not in any constant: the gap from the last
             #: row to whatever is drawn below it, over the row pitch this probe differences out of
-            #: the STEP column itself. `strace` has two bottom bands and `maxRows` defaults to the
+            #: the RECORD column itself. `strace` has two bottom bands and `maxRows` defaults to the
             #: taller, so this window fitted 35 rows under a 176 px lesson band and then drew the
             #: 26 px plain one -- 10 rows of empty table, which looks like a trace that ran out of
             #: records. 0.25 pitches after the fix against 10.25 before, so the bound sits far from
             #: both readings rather than beside either.
-            step_ys = sorted({r["y"] for r in tr if r["x"] == tr_anchor.get("STEP")})
-            gaps = [b - a for a, b in zip(step_ys, step_ys[1:])]
+            row_ys = sorted({r["y"] for r in tr if r["x"] == tr_anchor.get("RECORD")})
+            gaps = [b - a for a, b in zip(row_ys, row_ys[1:])]
             pitch = min(gaps) if gaps else 0
-            below = [r["y"] for r in tr if step_ys and r["y"] > step_ys[-1]]
-            blank = (min(below) - step_ys[-1]) if below and pitch else None
+            below = [r["y"] for r in tr if row_ys and r["y"] > row_ys[-1]]
+            blank = (min(below) - row_ys[-1]) if below and pitch else None
             out["readings"]["rowsToBand"] = {
-                "rows": len(step_ys), "pitchPx": pitch, "blankPx": blank,
+                "rows": len(row_ys), "pitchPx": pitch, "blankPx": blank,
                 "pitches": round(blank / pitch, 2) if blank and pitch else None,
             }
             if blank is None:
                 out["clauses"]["theRowsReachTheBandBelowThem"] = False
                 out["readings"]["blankClauseRefused"] = (
-                    f"{len(step_ys)} STEP row(s), {len(below)} run(s) below them, pitch {pitch}")
+                    f"{len(row_ys)} RECORD row(s), {len(below)} run(s) below them, pitch {pitch}")
             else:
                 out["clauses"]["theRowsReachTheBandBelowThem"] = blank <= 2.5 * pitch
 
@@ -1822,7 +1826,7 @@ def run(headed: bool, control: str = "") -> dict:
             #: back and would pass over a host that moved the divider and refitted nothing. The
             #: rows are the section the seam divides, so they are the reading a reader has.
             focus_window(page, LABEL)
-            rows_before = len({r["y"] for r in tr if r["x"] == tr_anchor.get("STEP")})
+            rows_before = len({r["y"] for r in tr if r["x"] == tr_anchor.get("RECORD")})
             band_pt = seam_point(page, LABEL, "band", 0, "strace", "STRACE_METRICS",
                                  ", m.PLAIN_BAND_H")
             out["readings"]["traceBandSeam"] = {"point": band_pt, "rowsBefore": rows_before}
@@ -1847,7 +1851,7 @@ def run(headed: bool, control: str = "") -> dict:
                 settle(page, 600)
                 after = (page.evaluate(
                     f"({WINDOW_RUNS})({json.dumps(LABEL)})") or {}).get("runs") or []
-                head_x = next((r["x"] for r in after if r["text"] == "STEP"), None)
+                head_x = next((r["x"] for r in after if r["text"] == "RECORD"), None)
                 rows_after = len({r["y"] for r in after if r["x"] == head_x}) if head_x else 0
                 out["readings"]["traceBandSeam"]["rowsAfter"] = rows_after
                 out["readings"]["traceBandSeam"]["lostRows"] = rows_before - rows_after

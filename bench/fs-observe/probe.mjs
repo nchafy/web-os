@@ -50,6 +50,7 @@ import { TraceRing } from "../../src/kernel/trace.mjs";
 import { synthIno } from "../../src/kernel/synth.mjs";
 import {
   MAX_INLINE, NAME_MAX, ENOENT, EACCES, EPERM, errName, MONO_ADVANCE_PER_PX,
+  paletteFor, SCHEME_DEFAULT,
   DL_MAX_OPS, textOpCount, DL_TEXT, DL_FILL_RECT, textOfOps,
   S_IFMT, S_IFREG, S_IFDIR, S_IFLNK,
   FILESTAT_BYTES, encodeFilestat, decodeFilestat,
@@ -93,6 +94,13 @@ const CONTROLS = {
        * count — so the clause that a directory's found total is one goes with the other two. It
        * was measured by the run naming it, not foreseen. */
       "...and that total is one, because a second path to a directory cannot exist",
+      /* And both DIRECTION marks, because this world prints `nlink` where the cell belongs and so
+       * prints no glyph at all -- "3" for a walk that saw one name, "1" for a walk that saw two.
+       * The PREDICATE clauses beside them are deliberately absent: `mismatch` is computed from the
+       * names the walk really reached, so it is unmoved here, and that is what says the flag is a
+       * reading of the walk rather than of the string the cell prints. */
+      "...and the cell says which way, with a <",
+      "...and the cell says which way, with a >",
     ],
   },
   "no-learning-gate": {
@@ -146,8 +154,13 @@ const CONTROLS = {
        + "terms are 38 characters wide, and `WHEN` lands in the middle of the paragraph",
     patch: {
       at: DEBUGFS,
-      find: '  { id: "term", head: "", x: PAD, right: false, bold: true,',
-      with: '  { id: "term", head: "TERM", x: PAD, right: false, bold: true,',
+      /* The needle carried `right: false` and that field is gone from `FACT_COLUMNS`, so the
+       * substitution matched 0 times and `load` exited 2: the control reached nothing and had been
+       * doing so since the field was dropped. Found by running every control after an unrelated
+       * change, and the refusal is the guard working -- a needle that must appear a KNOWN number of
+       * times is what stops a control passing over a world it never built. */
+      find: '  { id: "term", head: "", x: PAD, bold: true,',
+      with: '  { id: "term", head: "TERM", x: PAD, bold: true,',
     },
     moves: [
       "the super view draws no column headings",
@@ -173,6 +186,14 @@ const CONTROLS = {
       "...and that total is one, because a second path to a directory cannot exist",
       "a whole-tree walk reports NO inode with names outside it",
       "...while a subtree that misses a name reports exactly that one",
+      /* ...and the FOUND column's own mark, which is the same defect seen on the screen rather
+       * than in a counter. Measured in this world: 3 of 6 rows marked on a healthy tree, and TWO
+       * amber cells in a window where one is wanted. The ink clause moving is what makes
+       * "a mark that fires on every row carries no reading" a reading and not a slogan. */
+      "a whole-tree walk marks NO row, because every name an inode has was reached",
+      "...and the account agrees with the column about that",
+      "exactly one cell of the drawn table is in the mark's ink",
+      "...and it is the FOUND cell that disagrees",
     ],
   },
   "zero-for-absent": {
@@ -854,6 +875,128 @@ const built = tree();
    * outside, so the figure must be non-zero. Without this, a function returning 0 always passes. */
   clause("...while a subtree that misses a name reports exactly that one",
     R.underLinkedIn(R.indexByInode(R.walk(env, "/b", R.WALK_MAX).entries)), 1);
+}
+
+// =================================================================================================
+// 8b. The disagreement is MARKED, and the mark is absent when the two agree. The owner, reading
+//     the view and asking what LINKS was against FOUND:
+//     *"should we flag files that are present in LINKs and not in FOUND and vice versa?"*
+//     Two raw figures side by side, with no verdict on them.
+//
+//     The comparison the mark is drawn from is `found` against `pathNamesExpected` and NEVER
+//     against raw `nlink`, which is the same trap section 8 measures: against `nlink` the mark
+//     fires on every directory of a healthy tree.
+//
+//     Three clauses carry the shape and each fails on its own. Absent on agreement fails if the
+//     mark were drawn on every row; present on each DIRECTION fails if it were drawn on none; and
+//     the ink clause is both at once, over one render holding a marked row and unmarked ones.
+// =================================================================================================
+{
+  const mounts = new MountTable();
+  mounts.add("/", { fs: built.vfs, type: FS_OPFS });
+  const env = envOver(mounts, built.vfs);
+  /* The mark is the COLUMN's own predicate, read off the view's table and not re-expressed here: a
+     clause that recomputed the comparison would score its own copy of it (constraint 98). */
+  const namesView = R.VIEWS.find((v) => v.id === "names");
+  const foundCol = namesView.columns.find((c) => c.head === "FOUND");
+  clauseThat("the FOUND column declares a mark of its own, over the row",
+    typeof foundCol.mark === "function", typeof foundCol.mark);
+  /* And the ROW mark is still the hard link, which is what keeps the two readable apart: folded
+     into one predicate, amber would mean "hard link OR inconsistent" and a reader would be back to
+     comparing the two figures to tell which. */
+  clauseThat("...and the view's own row mark is still the hard link and not this",
+    namesView.mark({ foundCount: 2, mismatch: false })
+      && !namesView.mark({ foundCount: 1, mismatch: true }),
+    `multi-named ${namesView.mark({ foundCount: 2, mismatch: false })}, `
+    + `mismatched-only ${namesView.mark({ foundCount: 1, mismatch: true })}`);
+
+  const whole = R.nameRows(R.indexByInode(R.walk(env, "/", R.WALK_MAX).entries), OPTS);
+  const markedWhole = whole.filter((r) => foundCol.mark(r));
+  clauseThat("a whole-tree walk marks NO row, because every name an inode has was reached",
+    markedWhole.length === 0,
+    `${markedWhole.length} of ${whole.length} marked: `
+    + markedWhole.map((r) => `${r.t}${r.ino} links ${r.links} found ${r.found}`).join("; "));
+  clauseThat("...over a row set that is not empty, and holds directories as well as files",
+    whole.length > 4 && whole.some((r) => r.t === "d") && whole.some((r) => r.t === "-"),
+    `${whole.length} row(s): ${whole.map((r) => r.t).join("")}`);
+  clause("...and the account agrees with the column about that", R.mismatchedIn(
+    R.indexByInode(R.walk(env, "/", R.WALK_MAX).entries)), 0);
+
+  /* UNDER: a bounded walk that reached fewer names than the inode counts. `/b` holds one of the
+     three names section 8 left on `/a/f`. This is a fact about the WALK, which is why the cell says
+     "at least" rather than claiming a total. */
+  const sub = R.nameRows(R.indexByInode(R.walk(env, "/b", R.WALK_MAX).entries), OPTS);
+  const under = sub.find((r) => Number(r.ino) === built.files.f);
+  clauseThat("a row whose walk found FEWER names than the inode counts is marked",
+    under && foundCol.mark(under), under && `links ${under.links} found ${under.found}`);
+  clause("...and the cell says which way, with a <", under && under.found, "<1");
+
+  /* OVER: more paths reached the inode than its own link count accounts for. No consistent
+     filesystem can produce it, which is the whole reason the mark is worth drawing and the whole
+     reason the fixture has to inject it: `src/fs/vfs.mjs` maintains `nlink` on every `link` and
+     `unlink`, so a real walk over a real volume can only ever come in UNDER. The rows are the real
+     walk's own, from a real `lstat` through the real `MountTable`; the two fields that encode the
+     fault -- the key they collide on and the link count that does not account for them -- are the
+     only things overridden, so what is scored is `indexByInode` and `nameRows` and not a hand-built
+     reproduction of either. */
+  const files = R.walk(env, "/", R.WALK_MAX).entries.filter((e) => e.t === "-");
+  const forged = files.slice(0, 2).map((e) => ({ ...e, dev: files[0].dev, ino: files[0].ino,
+    nlink: 1 }));
+  const overRows = R.nameRows(R.indexByInode(forged), OPTS);
+  clause("the forged fixture really is one inode reached by two names", overRows.length, 1);
+  const over = overRows[0];
+  clause("...whose own link count accounts for one of them", over && over.links, "1");
+  clauseThat("a row whose walk found MORE names than the inode counts is marked too",
+    over && foundCol.mark(over), over && `links ${over.links} found ${over.found}`);
+  clause("...and the cell says which way, with a >", over && over.found, ">2");
+  clause("...and the account counts it as the inconsistency it is",
+    R.mismatchedIn(R.indexByInode(forged)), 1);
+  /* `underLinkedIn` is the UNDER half alone and does not count this one, which is what keeps the
+     two figures separate readings: a missing name is a short walk and a surplus name is a broken
+     filesystem, and a single signed figure would report them as one thing. */
+  clause("...while the under-linked figure does not, the two being different findings",
+    R.underLinkedIn(R.indexByInode(forged)), 0);
+
+  /* ── THE INK, over one render holding a marked row and unmarked ones ───────────────────────────
+   * The clause above is about the predicate; this is about what is drawn, and the two come apart --
+   * a column could declare a mark that `render` never reads, which is exactly the live-looking
+   * control this project treats as the defect. `FAIL_INK` is read out of `paletteFor` and never
+   * spelled, the palette being the one definition of every colour a program draws with.
+   *
+   * The `/b` subtree is the fixture because its marked row is NOT also multi-named: `f` is reached
+   * there once, so the view's row mark is off and the only amber in the window is the one cell. A
+   * fixture whose marked row was a hard link would have its whole row inked by the OTHER predicate
+   * and the clause would pass over a `render` that ignored `col.mark` entirely.
+   */
+  {
+    const px = (n) => Math.round(n);
+    const account = {
+      walked: sub.length, truncated: false, inodes: sub.length, devices: 1,
+      groups: ["volume"], blobsShown: 0, blobs: 0, blobsLimit: 64, unknownCells: 0,
+    };
+    const ops = debugfsMod.render({
+      account, cursorByView: {}, env: null, facts: Object.create(null), made: 0,
+      maxRows: 10, px, root: "/b", rows: () => sub, scroll: 0,
+      std: { docPathFor: () => "/usr/doc/debugfs.txt" },
+      tableW: M.TABLE_W, view: () => namesView, viewAt: 1, viewH: M.DEFAULT_H, walkMax: 400,
+    });
+    const amber = paletteFor(SCHEME_DEFAULT).FAIL_INK | 0;
+    const inked = [];
+    for (let i = 0; i < ops.length; i += 1) {
+      if (ops[i].op !== DL_TEXT || (ops[i].a4 | 0) !== amber) continue;
+      const t = textOfOps(ops, i);
+      if (t) inked.push(t.text);
+    }
+    clauseThat("exactly one cell of the drawn table is in the mark's ink",
+      inked.length === 1, `${inked.length}: ${JSON.stringify(inked)}`);
+    clauseThat("...and it is the FOUND cell that disagrees",
+      inked.length === 1 && inked[0] === (under && under.found), JSON.stringify(inked));
+    /* The negative half, in the same render: the row the amber cell sits on is otherwise dim, so
+       the mark is the CELL's and not the row's. Without it a `render` that marked the whole row on
+       `col.mark` would satisfy both clauses above and draw four amber cells where one is wanted. */
+    const dim = ops.filter((o) => o.op === DL_TEXT && (o.a4 | 0) !== amber).length;
+    clauseThat("...and every other run in the window is not", dim > 8, `${dim} run(s) not amber`);
+  }
 }
 
 // =================================================================================================

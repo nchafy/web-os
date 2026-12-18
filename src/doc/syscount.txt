@@ -20,16 +20,18 @@ THE COLUMNS
   `COUNT`      completed calls -- counted at the exit record, never the enter
   `FAIL`       completed calls that returned a negative value, which is -errno
   `FAIL%`      `FAIL` over `COUNT`, or an em dash when no call has completed
-  `LAT/ms`     total wall time inside the call, over the timed calls only
-  `us/CALL`    `LAT/ms` over `TIMED` -- the mean, in microseconds
-  `MAX/us`     the slowest single call that was timed
-  `TIMED`      how many of `COUNT` had a measurable duration
+  `us/CALL`    mean microseconds per timed call
 
-The last four are drawn only where some call in the table carries a duration.
-Where none does they are not drawn at all, and `% of COUNT` stands in the room
-they held: the count as a length, scaled against the whole table's own top. A
-column holding an em dash in every row is not a reading, and it costs the width
-a reading would need. See LATENCY for when that is, and why.
+There is one time column and it is the mean, because what a call costs is what
+it costs each time. There were four -- a total, this mean, a maximum, and a
+count of how many calls were measurable at all -- and the other three were a
+reader doing arithmetic to get back to this one.
+
+`us/CALL` is drawn only where some call in the table carries a duration. Where
+none does it is not drawn at all, and `% of COUNT` stands in the room it held:
+the count as a length, scaled against the whole table's own top. A column
+holding an em dash in every row is not a reading, and it costs the width a
+reading would need. See LATENCY for when that is, and why.
 
 Any boundary between two columns can be dragged. The hairline under a head is
 the anchor of the column to its right, so dragging it moves that column and
@@ -47,11 +49,11 @@ pixels the eye has stopped reading it as a share.
 
 LATENCY
 
-`LAT/ms` is not kernel service time, and the difference is the whole reason this
-window is not a second copy of `top`. It is the wall time between the enter
-record and the exit record, so for a blocking call -- a `read` on an empty pipe,
-a `poll` with a timeout -- almost all of it is a parked process and none of it
-is the kernel working.
+`us/CALL` is not kernel service time, and the difference is the whole reason
+this window is not a second copy of `top`. The latency it averages is the wall
+time between the enter record and the exit record, so for a blocking call -- a
+`read` on an empty pipe, a `poll` with a timeout -- almost all of it is a parked
+process and none of it is the kernel working.
 
 The service figure is `kernelms` in /proc/<pid>/status, and `top`'s `SYS%`
 column is that figure as a rate. A row here with a large latency and a small
@@ -59,19 +61,25 @@ count is a call that waits; a process with a large `SYS%` is a process the
 kernel is spending time on. Reading one as the other is the one misreading that
 would make this table dangerous.
 
-`TIMED` is not a spare column. /dev/trace serves a window -- the newest records
-only -- so a call whose enter record scrolled past before this window read it
-arrives as an exit with nothing to subtract from. That call is counted and its
-duration is withheld, which is why `TIMED` can be smaller than `COUNT` and why
-the three time columns are a reading of `TIMED` and not of `COUNT`. A cell with
+Not every completed call is a measured one, and the mean is over the measured
+ones. /dev/trace serves a window -- the newest records only -- so a call whose
+enter record scrolled past before this window read it arrives as an exit with
+nothing to subtract from. That call is counted and its duration is withheld,
+which is why `us/CALL`'s denominator can be smaller than `COUNT`. A cell with
 nothing timed is an em dash. It is never a zero: "not measured" and
 "instantaneous" are different claims, and this kernel cannot produce the second.
 
-On this kernel `TIMED` reads 0, so none of the four is drawn. That is not a
+That count had a column of its own, headed `TIMED`, and it no longer does: a
+caveat a reader has to hold beside another column to read either of them is a
+caveat, not a reading. What it protected is kept where the protection has to be
+-- in the cell. A row with nothing timed still draws the em dash, so a figure a
+reader can read is a figure the window measured.
+
+On this kernel nothing is timed, so `us/CALL` is not drawn at all. That is not a
 fault in the window, and the count the absence is made of rides the footer,
 beside the sampling interval -- the window's own account of what it measured and
 what it could not. It sat on the column heads' row, which put a sentence about
-untimed calls directly over the bar that replaces the timed columns, where it
+untimed calls directly over the bar that replaces the timed column, where it
 read as that bar's heading. A syscall's length is
 not in the trace at all: the kernel writes the
 exit record in `reply`, and stamps it with its call's entry time -- a clock read
@@ -85,12 +93,12 @@ cannot tell the two apart goes looking for a bigger ring to fix something no
 ring can fix.
 
 It is a count and not an assertion: the window tests each pair rather than
-assuming the answer, so the columns fill by themselves if a kernel ever stamps a
-real exit. For the same reason `s` passes over the latency order while nothing
+assuming the answer, so the column fills by itself if a kernel ever stamps a
+real exit. For the same reason `s` passes over the time order while nothing
 is timed, rather than offering a sort that cannot reorder anything. An order
 whose column has no reading is a live-looking control that does nothing.
 
-This shipped drawing `0.0` in all three columns, behind forty passing clauses,
+This shipped drawing `0.0` in every time column, behind forty passing clauses,
 because the probe's fixture stamped its exits later than its enters -- a reading
 no `reply` can produce. A test double must not be gentler than the thing it
 stands for.
@@ -260,7 +268,7 @@ KEYS
   end          the last row
   click        put the cursor on a row
   wheel        scroll the table
-  s            cycle the sort: calls, total latency, failures, name
+  s            cycle the sort: calls, time per call, failures, name
   m            count this window's own calls, or leave them out
   r            re-read /dev/trace and /proc now
   z            zero this table and start counting again
@@ -270,10 +278,14 @@ KEYS
 NOTES
 
 The sort order is drawn, in the title row and as the one column lit brighter
-than the rest, because a table ordered by total latency whose top row is read as
+than the rest, because a table ordered by time per call whose top row is read as
 "the commonest call" is a reader drawing the wrong conclusion from a correct
-figure. Latency sorts by total and not by mean, which is what `syscount -L`
-does: a mean ranks one slow call above ten thousand fast ones.
+figure. The time order ranks by the mean, which `syscount -L` does not -- it
+ranks by the total, on the argument that a mean puts one slow call above ten
+thousand fast ones. The total is no longer a column here, and an order a reader
+cannot check against any drawn cell is the live-looking control LATENCY names.
+A row with nothing timed sorts last: its cell is an em dash, and a figure a
+reader cannot read must not head a table ordered by that figure.
 
 `z` zeroes this table and not the kernel's counters. `written` and `overwritten`
 belong to the ring and this program does not own them, so they keep counting. A
@@ -283,17 +295,18 @@ This window is in its own figures. It reads the trace once and every live
 process's status once per sample, so on a quiet desktop its own calls are most
 of the table -- which is what `m` is for, and what the observer's share on the
 census line reports whether or not you press it. The figures keep the two
-tallies separately rather than subtracting one from the other, because `MAX/us`
+tallies separately rather than subtracting one from the other, because a maximum
 cannot be recovered by subtraction.
 
 The sample's cost is a floor and is labelled one. Each file read is an open, at
 least one read and a close, so the figure in the bottom right counts three per
 file and is the smallest the sample can have been.
 
-There is no per-errno breakdown, which bcc's syscount offers as -e. The grid is
-width-bound at eight columns and a ninth would come out of `SYSCALL`, where the
-longest syscall name already sits. The errno of every individual refusal is in
-/dev/trace itself, where a negative r0 is -errno: `cat /dev/trace` prints it.
+There is no per-errno breakdown, which bcc's syscount offers as -e. The reason
+recorded here was that the grid was width-bound at eight columns and a ninth
+would come out of `SYSCALL`; the table is five columns now, so that argument no
+longer holds and no measured one has replaced it. The errno of every refusal is
+in /dev/trace itself, where a negative r0 is -errno: `cat /dev/trace` prints it.
 
 There is no calls-per-second column. This table is cumulative from the moment
 the window opened, as bcc's syscount with no -i is, so a slipped sample costs
