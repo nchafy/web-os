@@ -333,7 +333,7 @@ the lazy dog
   proof:'Click the owner\'s caption behind a modal — it must not raise. Close with unsaved state — the app must get to refuse.',
   neg:'Remove the owner chain — the dialog must fall behind, and the check must fail.' },
 
- { id:'M10', built:'/www/m10.html', builtWhat:'four proofs, then a desktop: `files` and `imgview` — drag a row from one into the other, or `xclip copy` and press v', grp:'Window half (A)', t:'Typed clipboard, drag-and-drop', d:'4 d', tag:'option A',
+ { id:'M10', built:'/www/m10.html', builtWhat:'four proofs, then a desktop: `files` and `img` — drag a row from one into the other, or `xclip copy` and press v', grp:'Window half (A)', t:'Typed clipboard, drag-and-drop', d:'4 d', tag:'option A',
   lede:'No candidate design had either. Four independent architectures, and all four forgot the two gestures that make a set of windows read as one system rather than several websites.',
   screen:{kind:'desk',windows:[
     {cls:'plain',x:22,y:20,w:250,h:250,title:'Explorer — ~/Pictures',
@@ -354,7 +354,7 @@ the lazy dog
    'Formats are <b>integer ids in a bitmask</b>, not MIME strings: a drop target must decide mid-gesture, from one register',
    'The payload is an <b>fd</b> — so teardown releases it, and the clipboard outlives the process that filled it',
    'No DRAG_OVER: an event per motion sample laps a 256-record queue and the DROP is what gets dropped'],
-  proof:'Drag a file row from <code>files</code> into <code>imgview</code> with a REAL mouse and assert the bytes arrived <i>under the image format</i>; copy an image, kill the copier, and paste it.',
+  proof:'Drag a file row from <code>files</code> into <code>img</code> with a REAL mouse and assert the bytes arrived <i>under the image format</i>; copy an image, kill the copier, and paste it.',
   neg:'Offer only the text format — the image paste must fail <b>cleanly</b>, not silently paste a file path.' },
 
  { id:'M11', built:'/www/m11.html', builtWhat:'six proofs over a HARD BLACK/WHITE SEAM, then a live Aero desktop — `?live=1` skips straight to it', grp:'Window half (A)', t:'Aero glass, frame-only', d:'5 d', tag:'the look',
@@ -709,7 +709,7 @@ function show(i){
     line above with the page that proves them, and the page is what to believe; everything from
     M11 on is still a drawing. Where a built milestone's drawing and its page disagree, the
     drawing is the older intent: M10 drew an Explorer and a viewer, and what exists is
-    <code>files</code> and <code>imgview</code>. Milestones, proofs and negative controls come from
+    <code>files</code> and <code>img</code>. Milestones, proofs and negative controls come from
     <code>MILESTONES.md</code>; measured figures from <code>docs/research/gap-04.md</code> and
     <code>bench/feasibility/results.json</code>.
     Five of the first six milestones have no user interface at all, which is the honest reason

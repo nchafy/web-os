@@ -489,8 +489,25 @@ on one are -EINVAL.**
 | --- | --- |
 | `DOBJ_TEXT` | UTF-8 |
 | `DOBJ_PATHS` | Windows' CF_HDROP as this filesystem spells it: absolute paths, NUL-separated, no trailing NUL |
-| `DOBJ_PNG` | opaque PNG bytes. Nothing here decodes PNG — it is the proof that bytes of a format the system does not understand cross two processes untouched |
+| `DOBJ_PNG` | opaque PNG bytes |
+| `DOBJ_JPEG` | opaque JPEG bytes |
+| `DOBJ_GIF` | opaque GIF bytes |
+| `DOBJ_WEBP` | opaque WebP bytes |
 | `DOBJ_BITMAP` | `[u32 w][u32 h]` then RGBA8 rows, top row first. The one image format a display list can draw — **by `DL_BLIT`, which names the object by fd**, since M23. Before that op existed the only route was one `DL_FILL_RECT` per pixel, which is 256 records for a 16×16 icon |
+
+**The four encoded formats are OPAQUE TO THE KERNEL and decoded by whichever process holds the fd.**
+`DL_BLIT` validates with `decodeBitmap` and nothing else, so the kernel learns no image format
+(constraint 293's rule for a text run, applied unchanged). A process turns one of them into pixels
+with `createImageBitmap`, which is present in a locked-down realm and settles **only in an awaited
+turn** — never while parked in a syscall and never while spinning (constraint 318, D42). It then
+writes a `DOBJ_BITMAP` payload and blits that.
+
+**There is no `DOBJ_SVG`, and the reason is a measurement rather than an omission.**
+`createImageBitmap` refuses an SVG document in both engines — "The source image could not be
+decoded" in Chrome 157, "The image could not be decoded" in Firefox — and naming the MIME type
+changes no answer. Drawing one would need a path op the display list does not have. The runs are
+`bench/img-formats/results-headless.json` and `results-firefox.json`; `src/share/logo.svg` ships as
+the case a program must refuse out loud.
 
 **The offer is a bitmask, declared at create and never widened**, travelling in a register and in
 an event record's `c` field, because a drop target must decide whether it can accept during the

@@ -33,7 +33,7 @@ once."
    (`src/wm/winhost.mjs:507-508`), then `entry.surface = new Surface({...})` at `:520`.
 3. **The programs are five files and one shared branch, not a design.**
    `grep -n "WEV_RESIZE || ev.type === WEV_FOCUS" src/bin/*.mjs` returns five hits —
-   `desktop.mjs:361`, `files.mjs:439`, `editor.mjs:210`, `imgview.mjs:314`, `top.mjs:349`.
+   `desktop.mjs:361`, `files.mjs:439`, `editor.mjs:210`, `img.mjs:314`, `top.mjs:349`.
    **Three of the five are a bare `continue` and two are not**, and the distinction does not change
    the conclusion: `top:349` repaints at the size it already had, and `paint` — which that grep
    does **not** reach — has its own branch at `src/bin/paint.mjs:215` that counts the event and
@@ -150,7 +150,7 @@ row shrinks to the `audit()` rule plus a declared reason, and the bench stays th
 **ABI.** `WEV_CLIENT: 13`, `WEV_MAX: 13`, `clientBoxAt(ev)`. Additive; no record widens. `a` and `b`
 are the client **content** box in **device pixels**, `c` is the dpr in 16.16 fixed point.
 
-**Programs.** All five surfaced programs: `files`, `editor`, `imgview`, `paint`, `top`, through
+**Programs.** All five surfaced programs: `files`, `editor`, `img`, `paint`, `top`, through
 one shared helper in `src/libos/std.mjs`. **`paint` and `top` each have their own existing
 branch** (`src/bin/paint.mjs:215`, `src/bin/top.mjs:349`) rather than the shared
 `WEV_RESIZE || WEV_FOCUS` discard, so each takes its own edit. Plus R10's **registration** — the
@@ -177,7 +177,7 @@ to a pixel on any fractional layout — and this clause also runs in Firefox at 
 fail for a reason that is not a defect;
 (b) `surface.w`/`surface.h` **changed** and equal that content box × dpr, read off `WinHost`;
 (c) the row count the program drew **grew**, read back through `textOfOps`;
-(d) `imgview`'s drawn pixel extent differs at two client sizes and reads back as flat colour blocks,
+(d) `img`'s drawn pixel extent differs at two client sizes and reads back as flat colour blocks,
 which is R34 — a CSS-scaled canvas reads back as the old extent with interpolated edges.
 Equal geometry over a frozen backing store is the bug, and only (c) separates them; equal geometry
 at the wrong dpr is the unit bug, and only (b) separates that.
@@ -754,7 +754,7 @@ device px, which is `win_surface`'s unit (PRD §2). Pixels MUST NOT travel inlin
 is six pixels, worse than one `DL_FILL_RECT` each. A10's dirent-plus-stat is a **cost** fix, not a
 capability fix — M19 already pays an `lstat` per row.
 
-**Programs.** `files`, `imgview`.
+**Programs.** `files`, `img`.
 
 **Proof.** A `DL_BLIT` of a known bitmap, read back with `surface.pixel` in the shape `pixelColor`
 renders an asked-for colour into (constraint 224), plus the refusal path: a short payload and a
@@ -765,7 +765,7 @@ wrong fd kind each assert **their own** errno, validated whole before anything i
 the drawn-pixel clause MUST hold, so the control is scoped to validation alone.
 
 **If the assumption is wrong.** The assumption is that a decode happens where a decoder exists.
-Nothing in this system decodes a PNG — `src/bin/imgview.mjs:76-82` reads the signature and the IHDR
+Nothing in this system decodes a PNG — `src/bin/img.mjs:76-82` reads the signature and the IHDR
 and says "THIS IS NOT A DECODER" — and a locked-down realm has no `createImageBitmap`
 (`src/libos/lockdown.mjs`). If no honest decode site is agreed, R26 ships for `.rgba` payloads only
 and a PNG falls back to its type icon, which is the stated fallback and not a silent one.
@@ -774,7 +774,7 @@ and a PNG falls back to its type icon, which is the stated fallback and not a si
 > `createImageBitmap`" — is false in both engines. `createImageBitmap` is not among the 11 entries
 > in `TARGETS` in `src/libos/lockdown.mjs`, so a process realm is not stripped of it; checked by
 > importing the exported data in the measuring page rather than by grepping the file. The
-> paragraph's first sentence is unaffected: `src/bin/imgview.mjs` is not a decoder.
+> paragraph's first sentence is unaffected: `src/bin/img.mjs` is not a decoder.
 > `bench/m23-blit/` is the measurement and **`docs/DECISIONS.md` D42** is the decision.
 >
 > 1. **The decode site is the process.** A decode promise settles
@@ -814,7 +814,7 @@ and a PNG falls back to its type icon, which is the stated fallback and not a si
 >    and a different row.
 > 6. **`DL_BLIT`'s destination has no extent, and that decides where the ratio lives.** The extent is
 >    the payload's own `BMP_W`/`BMP_H`, so a thumbnail is produced at `cell × dpr` DEVICE px and the
->    ratio enters the PAYLOAD and not the op. It also means `src/bin/imgview.mjs` CANNOT move to the
+>    ratio enters the PAYLOAD and not the op. It also means `src/bin/img.mjs` CANNOT move to the
 >    op: its picture is an integer upscale, 802,824 payload bytes per repaint against 8,224 bytes of
 >    fill-rects for the same 496×448 client. Constraint **319**.
 >
@@ -1193,7 +1193,7 @@ The drag `move` handler gets the same call, for the same reason.
 ```js
 /**
  * A surfaced program's answer to WEV_CLIENT: re-ask for a surface at the new size and report what
- * changed. FIVE PROGRAMS NEED EXACTLY THIS — files, editor, imgview, paint, top — so a second
+ * changed. FIVE PROGRAMS NEED EXACTLY THIS — files, editor, img, paint, top — so a second
  * copy is how two of them come to disagree about whether a repaint is owed. Three of them share
  * one discard branch (`grep -n "WEV_RESIZE || ev.type === WEV_FOCUS" src/bin/*.mjs`); `paint`
  * (src/bin/paint.mjs:215) and `top` (:349) each have their own, which is why the grep names
@@ -1454,7 +1454,7 @@ implementable detail.
    `files`; `src/bin/top.mjs`'s `COLUMNS` x-values were written against the surface it asks
    for. They need the same treatment and are not in M16's named program list.
 3. **R34 has no implementable detail.** Its assertion — drawn extent differs at two client sizes —
-   bites only for a pair that straddles an integer `scale` boundary (`src/bin/imgview.mjs:134`),
+   bites only for a pair that straddles an integer `scale` boundary (`src/bin/img.mjs:134`),
    and no size pair is named. Name one before M16 is started, or the clause passes on a window
    whose image did not change.
 4. **The hover and wheel coalescing numbers share one unproven assumption:** that the page

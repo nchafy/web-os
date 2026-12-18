@@ -18,7 +18,7 @@ THE RULE. A surface granted EQUAL to its client box intends 1:1 and has its CSS 
 backing store; a surface granted SMALLER intends scaling and keeps the fill. Nothing is declared:
 the host passes a width and a height and has no field for intent, so `src/wm/surface.mjs` measures
 the grant against the box after the append and decides. `src/bin/doom.mjs` asks for 320x200 inside
-a 960x600 window and `src/bin/imgview.mjs` for a fixed first surface — the stretch IS their
+a 960x600 window and `src/bin/img.mjs` for a fixed first surface — the stretch IS their
 picture, and a rule that pinned them would draw them small in a corner.
 
 WHY THE OBVIOUS READING IS TAUTOLOGICAL, and why this file is longer than one clause. "The store

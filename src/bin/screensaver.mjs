@@ -324,7 +324,7 @@ export function run(env) {
      * whatever was asked, so these numbers only have to be large enough not to be refused, and the
      * REAL box arrives as the first `WEV_CLIENT`. A program cannot ask how big the screen is --
      * there is no such call, by design -- so this is the two-phase start `src/bin/control.mjs` and
-     * `src/bin/imgview.mjs` both make for the ratio. */
+     * `src/bin/img.mjs` both make for the ratio. */
     const made = env.win.create({ title: NAME, w: 640, h: 480, x: 0, y: 0 });
     if (typeof made === "number") {
       account.why = `win_create: ${std.errnoName(made)}`;

@@ -8,7 +8,7 @@ import {
   E, MAX_INLINE, O_DIRECTORY, O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC,
   errName, S_IFMT, S_IFDIR,
   SCHEME_DEFAULT, SCHEME_LEAF, SCHEME_MODE, SCHEME_MAX, parseSchemeText, formatSchemeText,
-  DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
+  DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
   WICON_DOOM, WICON_THEME, WICON_CONTROL, WICON_SEARCH,
@@ -340,6 +340,18 @@ export const FORMAT_BY_EXT = Object.freeze({
   md: DOBJ_TEXT,
   png: DOBJ_PNG,
   rgba: DOBJ_BITMAP,
+  /* THE OTHER THREE ENCODINGS A PROCESS CAN DECODE, measured in both engines by
+   * `bench/img-formats/`. `.jpg` and `.jpeg` are ONE format because they are one encoding — two
+   * ids would make a receiver offer both to mean one thing.
+   *
+   * THERE IS NO `svg` ROW, which is why `/usr/share/logo.svg` opens in nothing: `createImageBitmap`
+   * rejects an SVG blob in Chrome and in Firefox, a worker having no document to rasterize one
+   * against, so a process cannot turn one into pixels at all. A row here would be an association
+   * that promises a picture no program can draw. `formatForPath` answers 0 and `img` says so. */
+  jpg: DOBJ_JPEG,
+  jpeg: DOBJ_JPEG,
+  gif: DOBJ_GIF,
+  webp: DOBJ_WEBP,
   // A SHORTCUT IS TEXT, and saying so is what gives its row a Type cell and a drag: without this
   // row `formatForPath` answers 0, so `kindOf` prints `UNKNOWN_CELL` and `startDrag` has no format
   // to offer. `DESKTOP_ENTRY_EXT` is the mark and this is what the bytes ARE — two separate facts,
@@ -377,7 +389,7 @@ export function formatForPath(path) {
  * `files`, which activates a row on a double-click or Enter — and a copy in either is how a `.rgba`
  * comes to open in one program from the desktop and another from the file list.
  *
- * THE ARGV IS PART OF THE ASSOCIATION, not a caller's business: `imgview` wants `-f PATH` and
+ * THE ARGV IS PART OF THE ASSOCIATION, not a caller's business: `img` wants `-f PATH` and
  * `editor` wants a bare path, and a caller that guessed would launch a program that reads its
  * operand as something else.
  *
@@ -385,11 +397,20 @@ export function formatForPath(path) {
  * row, so what this table says is which files need a program OTHER than the text editor.
  */
 export const OPENS_FILES = Object.freeze({
-  png: { prog: "imgview", argv: (path) => ["imgview", "-f", path] },
-  rgba: { prog: "imgview", argv: (path) => ["imgview", "-f", path] },
+  png: { prog: "img", argv: (path) => ["img", "-f", path] },
+  rgba: { prog: "img", argv: (path) => ["img", "-f", path] },
+  /* EVERY OTHER ENCODING `img` CAN DRAW, so a double-click on a photograph opens a picture rather
+   * than falling through to the editor, which would refuse it in a sentence (`notTextFault`). The
+   * rows are spelled out rather than derived from `FORMAT_BY_EXT`'s image half, because opening is
+   * not the same fact as decoding: `.rgba` needs no decoder and is here, and a format `img` could
+   * decode but nothing should open on a double-click would be here and not there. */
+  jpg: { prog: "img", argv: (path) => ["img", "-f", path] },
+  jpeg: { prog: "img", argv: (path) => ["img", "-f", path] },
+  gif: { prog: "img", argv: (path) => ["img", "-f", path] },
+  webp: { prog: "img", argv: (path) => ["img", "-f", path] },
   /* A PDF is not text and the editor would refuse it in a sentence (`notTextFault`), which is the
    * fallback working correctly and is still not a document a reader can read. `-f` rather than a
-   * bare path for `imgview`'s reason: the argv is part of the association. */
+   * bare path for `img`'s reason: the argv is part of the association. */
   pdf: { prog: "pdfview", argv: (path) => ["pdfview", "-f", path] },
   txt: { prog: "editor", argv: (path) => ["editor", path] },
   md: { prog: "editor", argv: (path) => ["editor", path] },
@@ -414,7 +435,7 @@ const DEFAULT_OPENER_EXT = "txt";
  * THE DEFAULT IS SAFE ONLY BECAUSE THE EDITOR TESTS THE BYTES. Launching an arbitrary program on
  * unknown bytes is how a reader is shown a binary as text; `notTextFault` in `src/bin/editor.mjs`
  * refuses non-text in a sentence, so a `.log`, a `.conf` or a `README` with no dot opens and is
- * editable. A TABLE ENTRY STILL WINS — `.png` and `.rgba` open in `imgview`, which can show them.
+ * editable. A TABLE ENTRY STILL WINS — `.png` and `.rgba` open in `img`, which can show them.
  */
 export function openerForPath(path) {
   const ext = extOf(path);
@@ -564,6 +585,16 @@ export const ICON_BY_EXT = Object.freeze({
   md: WICON_TEXT,
   png: WICON_IMAGE,
   rgba: WICON_IMAGE,
+  /* THE SAME PICTURE FOR EVERY ENCODING OF ONE, which is what `WICON_IMAGE` is: this ABI has one
+   * image icon and a per-format picture would mean four more rows of artwork in
+   * `scripts/mkicons.py` to say a thing the Type cell already says. `.svg` is here even though
+   * nothing opens one -- the icon says what the bytes ARE, and they are an image whether or not a
+   * process can rasterize it, which is the same split `.desktop` carries in `FORMAT_BY_EXT`. */
+  jpg: WICON_IMAGE,
+  jpeg: WICON_IMAGE,
+  gif: WICON_IMAGE,
+  webp: WICON_IMAGE,
+  svg: WICON_IMAGE,
   /* A program is not a page. `row.exec` is read off `st.mode & 0o111` and is false for a row that
    * has not been statted, so a `/usr/bin` listing fell through `isProgram` to `WICON_GENERIC` --
    * the blank page -- and a reader met the game filed as a document. The extension answers without
@@ -957,7 +988,7 @@ export function lastClientEvent(evs) {
 
 /**
  * Re-ask for a surface at the client box a `WEV_CLIENT` reported, and return what the caller needs
- * to lay out. FIVE PROGRAMS NEED EXACTLY THIS — `files`, `editor`, `imgview`, `paint`, `top` —
+ * to lay out. FIVE PROGRAMS NEED EXACTLY THIS — `files`, `editor`, `img`, `paint`, `top` —
  * so a second copy is how two of them come to disagree about whether a repaint is owed.
  *
  * RETURNS, on success (`ok: true`):

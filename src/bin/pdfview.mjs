@@ -31,8 +31,8 @@ import {
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_CLIP, DLC_RESET, DL_MAX_OPS,
   DLT_BOLD, DLT_CENTER,
-  BITMAP_HEADER, DOBJ_BITMAP, DOBJ_MAX_BYTES,
-  encodeBitmap, encodeBlit,
+  BITMAP_HEADER, DOBJ_BITMAP,
+  encodeBitmap, encodeBlit, stripPlan,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
   WKEY_PAGE_UP, WKEY_PAGE_DOWN,
   encodeTextRun, keyBytesOf, keysymOf, wheelAt,
@@ -50,7 +50,7 @@ const NAME = "pdfview";
 const POLL_MS = 200;
 const CEILING_MS = 300000;
 
-/** The first surface request, in device pixels, for `src/bin/imgview.mjs`'s stated reason: a
+/** The first surface request, in device pixels, for `src/bin/img.mjs`'s stated reason: a
  *  process has no device-pixel ratio until its first `WEV_CLIENT`, so the first frame is drawn
  *  into a guess and the client event corrects both the extent and the scale. */
 const FIRST_SURFACE_W_DEV = 640;
@@ -77,7 +77,7 @@ const WHEEL_STEP = 0.18;
  *  what a reader cycles with `+` and `-`. Fit is `0` and is the state a page opens in. */
 const ZOOM_STEPS = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]);
 
-/* The palette, bound and not owned, as `src/bin/imgview.mjs` and `src/bin/editor.mjs` do it: the
+/* The palette, bound and not owned, as `src/bin/img.mjs` and `src/bin/editor.mjs` do it: the
  * names are read through a function so a scheme change reaches a window already on screen. */
 let pal = paletteFor(SCHEME_DEFAULT);
 let PAPER, INK, RULE, BAND_INK, REFUSED, UNMAPPED, IMAGE_EDGE;
@@ -94,7 +94,7 @@ function bindPalette(scheme, prefersDark = false) {
   /** A run whose font names no characters. Not the refusal colour: the bytes are fine and the
    *  document is fine, and only the mapping is missing. */
   UNMAPPED = pal.BAND_UNKNOWN;
-  IMAGE_EDGE = pal.BAND_PNG;
+  IMAGE_EDGE = pal.BAND_IMAGE;
 }
 bindPalette(SCHEME_DEFAULT);
 
@@ -184,49 +184,10 @@ const DROPPED_WORDS = Object.freeze({
   strayBytes: "stray byte(s) stepped over",
 });
 
-/**
- * How a page bitmap is cut into data objects, derived from the kernel's own three limits.
- *
- * A data object holds at most `DOBJ_MAX_BYTES`, so a page is not one blit however much simpler
- * that would be. Each strip is as many whole rows as fit one object, and the last strip is short:
- * `fbShape` in `src/abi.mjs` is the shared version of this arithmetic and divides the height
- * EXACTLY, which `src/bin/doom.mjs` can do because it chose its own 200-row frame. A window is
- * whatever height a reader dragged it to, so a ragged last strip is the difference and is why this
- * is not that function.
- *
- * `fits` is false only when a single row is past one object, which needs a page over 262,000
- * px wide. The caller then draws no bitmap and says so, rather than issuing a `dataobj_set`
- * the kernel will refuse.
- */
-export function stripPlan(w, h) {
-  const rowBytes = Math.max(1, w * 4);
-  const rows = Math.max(1, Math.floor((DOBJ_MAX_BYTES - BITMAP_HEADER) / rowBytes));
-  const strips = Math.ceil(h / rows);
-  const stripBytes = BITMAP_HEADER + rows * rowBytes;
-  return {
-    rows,
-    strips,
-    stripBytes,
-    /* ONE strip is live at a time, so the ceiling is one object and never the page.
-     *
-     * The first form of this bounded the WHOLE page against `DOBJ_BUDGET_BYTES`, which is 8 MiB,
-     * and a window of any size on a 2x display passes it: 800x1000 CSS is 1600x2000 device px and
-     * 12.21 MiB, so a reader who made the window a sensible size got EVERY run drawn in the
-     * shell's substitute typeface -- the whole rasterizer silently off, which is exactly what it
-     * looks like from the outside: the page reverts to how it looked before. Measured, and
-     * reported by the reader rather than by a check.
-     *
-     * The budget is about payloads that are live TOGETHER, and strips need not be: a `win_draw`
-     * batch accumulates on the canvas, so one object can be filled, blitted, and filled again. The
-     * page is therefore bounded by `DOBJ_MAX_BYTES` per strip and by nothing at all in total,
-     * which is why there is no `DOBJ_CAP` or budget test left here.
-     */
-    fits: w > 0 && h > 0 && stripBytes <= DOBJ_MAX_BYTES,
-    why: stripBytes > DOBJ_MAX_BYTES
-      ? `one row of a ${w}px page is ${rowBytes} bytes, past a ${DOBJ_MAX_BYTES} byte object`
-      : "",
-  };
-}
+/* `stripPlan` MOVED TO `src/abi.mjs`, beside `fbShape` and the object ceiling it is
+ * derived from, when `src/bin/img.mjs` came to need the same cut for a decoded image. Two
+ * programs needing one function and a program being allowed to import nothing but the ABI
+ * (`PROGRAM_IMPORTS`) leaves exactly one home for it. */
 
 /**
  * The most glyph bitmaps held at once.
@@ -299,7 +260,7 @@ export function run(env) {
   const rest = [];
   let endOfOptions = false;
   /* The long options are stripped before `getopt`, which knows single letters only. The loop is
-   * `src/bin/imgview.mjs`'s, taken in turn from `src/bin/term.mjs`'s `--title`. */
+   * `src/bin/img.mjs`'s, taken in turn from `src/bin/term.mjs`'s `--title`. */
   for (const arg of argv.slice(1)) {
     if (!endOfOptions) {
       if (arg === "--") { endOfOptions = true; rest.push(arg); continue; }

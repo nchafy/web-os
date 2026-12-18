@@ -112,13 +112,22 @@ def _m16_record(env: Env, dpr: float, got: Dict[str, Any]) -> None:
 
     # ---- PROOF 4: THE PIXELS (R34) ----------------------------------------------------------
     readings = pixels.get("readings") or []
-    env.expect_that(label("imgview's drawn extent differs at two client sizes"),
+    # `oneBlitPerStrip` REPLACED `onePerSourcePixel`, and `edgesAreWhereTheModelSays` is what the
+    # rectangle count used to stand in for: `img` decodes and blits now, so there are no rectangles
+    # to count and the picture's extent is read off the CANVAS - ink one step inside each edge the
+    # program's own arithmetic names, paper one step outside it.
+    env.expect_that(label("img's drawn extent differs at two client sizes"),
                     pixels.get("extentDiffers") is True
-                    and pixels.get("onePerSourcePixel") is True
+                    and pixels.get("oneBlitPerStrip") is True
+                    and pixels.get("stripsLandInOrder") is True
+                    and pixels.get("edgesAreWhereTheModelSays") is True
                     and pixels.get("matchesTheProgramsOwnArithmetic") is True,
                     {"readings": [{"content": r.get("content"), "store": r.get("store"),
                                    "drew": r.get("drew"), "model": r.get("model"),
-                                   "rects": r.get("rects")} for r in readings]})
+                                   "edges": r.get("edges"),
+                                   "blits": r.get("blits"), "strips": r.get("strips"),
+                                   "blitAt": r.get("blitAt"), "blitWant": r.get("blitWant")}
+                                  for r in readings]})
     env.expect_that(label("and its blocks read back as the colours they asked for"),
                     pixels.get("flatBlocks") is True and pixels.get("blocksDiffer") is True,
                     {"samples": [r.get("samples") for r in readings]})
@@ -162,7 +171,7 @@ def _m16_record(env: Env, dpr: float, got: Dict[str, Any]) -> None:
          "negative controls: --negative no-surface-fill takes away the canvas's own CSS box — and "
          "it bites only because one window's backing store is DELIBERATELY a different shape from "
          "its client area, since a canvas is a replaced element and otherwise lands on the client "
-         "box anyway. --negative frozen-surface makes `files` and `imgview` ignore `WEV_CLIENT` "
+         "box anyway. --negative frozen-surface makes `files` and `img` ignore `WEV_CLIENT` "
          "through their own flag. --negative css-px-surface is the unit error. --negative "
          "forget-samples makes `top` drop the PREVIOUS sample after every `/proc` read, through "
          "its own declared flag, so no pair is comparable and every figure cell draws the unknown "

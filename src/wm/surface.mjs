@@ -183,7 +183,7 @@ export class Surface {
      * native resize looks like and moves nothing a reader is reading. (453)
      *
      * WHY IT CANNOT BE PINNED FOR EVERYONE. `src/bin/doom.mjs` asks for 320x200 inside a 960x600
-     * window and `src/bin/imgview.mjs` for a fixed first surface: the stretch IS their picture,
+     * window and `src/bin/img.mjs` for a fixed first surface: the stretch IS their picture,
      * and pinning would draw them small in a corner.
      *
      * THE ACCOUNTING CLAIM ABOVE IS STRENGTHENED AND NOT WEAKENED. A 1:1 surface's pinned box

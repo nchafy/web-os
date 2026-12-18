@@ -1,0 +1,466 @@
+{
+  "ok": true,
+  "verdict": {
+    "realmHasCreateImageBitmap": "function",
+    "realmFetchIsStripped": true,
+    "decoded": [
+      "png",
+      "jpg",
+      "gif",
+      "webp"
+    ],
+    "refused": [
+      "svg"
+    ],
+    "pixelExact": [
+      "png",
+      "gif",
+      "webp"
+    ],
+    "mimeMattersFor": [],
+    "losslessFormatsThatDrifted": [],
+    "every lossless format comes back pixel-exact": true,
+    "lossyFormats": {
+      "jpg": 15
+    },
+    "control": ""
+  },
+  "measured": {
+    "mode": "img-formats",
+    "controls": {
+      "noMime": false,
+      "truncate": false
+    },
+    "realmHas": {
+      "createImageBitmap": "function",
+      "OffscreenCanvas": "function",
+      "Blob": "function",
+      "ImageData": "function",
+      "fetch": "undefined"
+    },
+    "watchdogMs": 1500,
+    "formats": [
+      {
+        "ext": "png",
+        "path": "/usr/share/logo.png",
+        "lossless": true,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/png",
+            "settled": true,
+            "kind": "ImageBitmap",
+            "error": "",
+            "ms": 0.505,
+            "w": 16,
+            "h": 16,
+            "pixels": {
+              "w": 16,
+              "h": 16,
+              "error": "",
+              "bytes": 1024,
+              "nonZero": 1024,
+              "maxDelta": 0,
+              "opaquePx": 256,
+              "opaqueExact": 256
+            }
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": true,
+            "kind": "ImageBitmap",
+            "error": "",
+            "ms": 0.37,
+            "w": 16,
+            "h": 16,
+            "pixels": {
+              "w": 16,
+              "h": 16,
+              "error": "",
+              "bytes": 1024,
+              "nonZero": 1024,
+              "maxDelta": 0,
+              "opaquePx": 256,
+              "opaqueExact": 256
+            }
+          }
+        ],
+        "bytes": 146,
+        "sourceBytes": 146,
+        "decoded": true,
+        "pixelsBack": true,
+        "maxDelta": 0,
+        "exact": true
+      },
+      {
+        "ext": "jpg",
+        "path": "/usr/share/logo.jpg",
+        "lossless": false,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/jpeg",
+            "settled": true,
+            "kind": "ImageBitmap",
+            "error": "",
+            "ms": 0.505,
+            "w": 16,
+            "h": 16,
+            "pixels": {
+              "w": 16,
+              "h": 16,
+              "error": "",
+              "bytes": 1024,
+              "nonZero": 1024,
+              "maxDelta": 15,
+              "opaquePx": 256,
+              "opaqueExact": 0
+            }
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": true,
+            "kind": "ImageBitmap",
+            "error": "",
+            "ms": 0.18,
+            "w": 16,
+            "h": 16,
+            "pixels": {
+              "w": 16,
+              "h": 16,
+              "error": "",
+              "bytes": 1024,
+              "nonZero": 1024,
+              "maxDelta": 15,
+              "opaquePx": 256,
+              "opaqueExact": 0
+            }
+          }
+        ],
+        "bytes": 447,
+        "sourceBytes": 447,
+        "decoded": true,
+        "pixelsBack": true,
+        "maxDelta": 15,
+        "exact": false
+      },
+      {
+        "ext": "gif",
+        "path": "/usr/share/logo.gif",
+        "lossless": true,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/gif",
+            "settled": true,
+            "kind": "ImageBitmap",
+            "error": "",
+            "ms": 0.25,
+            "w": 16,
+            "h": 16,
+            "pixels": {
+              "w": 16,
+              "h": 16,
+              "error": "",
+              "bytes": 1024,
+              "nonZero": 1024,
+              "maxDelta": 0,
+              "opaquePx": 256,
+              "opaqueExact": 256
+            }
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": true,
+            "kind": "ImageBitmap",
+            "error": "",
+            "ms": 0.305,
+            "w": 16,
+            "h": 16,
+            "pixels": {
+              "w": 16,
+              "h": 16,
+              "error": "",
+              "bytes": 1024,
+              "nonZero": 1024,
+              "maxDelta": 0,
+              "opaquePx": 256,
+              "opaqueExact": 256
+            }
+          }
+        ],
+        "bytes": 97,
+        "sourceBytes": 97,
+        "decoded": true,
+        "pixelsBack": true,
+        "maxDelta": 0,
+        "exact": true
+      },
+      {
+        "ext": "webp",
+        "path": "/usr/share/logo.webp",
+        "lossless": true,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/webp",
+            "settled": true,
+            "kind": "ImageBitmap",
+            "error": "",
+            "ms": 0.265,
+            "w": 16,
+            "h": 16,
+            "pixels": {
+              "w": 16,
+              "h": 16,
+              "error": "",
+              "bytes": 1024,
+              "nonZero": 1024,
+              "maxDelta": 0,
+              "opaquePx": 256,
+              "opaqueExact": 256
+            }
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": true,
+            "kind": "ImageBitmap",
+            "error": "",
+            "ms": 0.265,
+            "w": 16,
+            "h": 16,
+            "pixels": {
+              "w": 16,
+              "h": 16,
+              "error": "",
+              "bytes": 1024,
+              "nonZero": 1024,
+              "maxDelta": 0,
+              "opaquePx": 256,
+              "opaqueExact": 256
+            }
+          }
+        ],
+        "bytes": 88,
+        "sourceBytes": 88,
+        "decoded": true,
+        "pixelsBack": true,
+        "maxDelta": 0,
+        "exact": true
+      },
+      {
+        "ext": "svg",
+        "path": "/usr/share/logo.svg",
+        "lossless": true,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/svg+xml",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.38
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.165
+          }
+        ],
+        "bytes": 4354,
+        "sourceBytes": 4354,
+        "decoded": false,
+        "pixelsBack": false,
+        "maxDelta": -1,
+        "exact": false
+      }
+    ],
+    "notes": [],
+    "reference": {
+      "path": "/usr/share/logo.rgba",
+      "w": 16,
+      "h": 16,
+      "bytes": 1032
+    },
+    "summary": {
+      "decoded": [
+        "png",
+        "jpg",
+        "gif",
+        "webp"
+      ],
+      "refused": [
+        "svg"
+      ],
+      "exact": [
+        "png",
+        "gif",
+        "webp"
+      ],
+      "mimeMattersFor": []
+    },
+    "exit": 0,
+    "clock": {
+      "n": 200000,
+      "quantumMs": 0.004999999888241291,
+      "zeroFraction": 0.97705,
+      "meanMs": 0.00011717499999329448,
+      "maxMs": 0.26000000070780516,
+      "distinct": [
+        [
+          0,
+          195410
+        ],
+        [
+          0.004999999888241291,
+          4024
+        ],
+        [
+          0.005000000819563866,
+          549
+        ],
+        [
+          0.009999999776482582,
+          7
+        ],
+        [
+          0.014999999664723873,
+          2
+        ],
+        [
+          0.015000000596046448,
+          1
+        ],
+        [
+          0.02000000048428774,
+          1
+        ],
+        [
+          0.024999999441206455,
+          2
+        ]
+      ]
+    },
+    "realm": {
+      "skipped": false,
+      "stripped": [
+        "global.fetch",
+        "global.XMLHttpRequest",
+        "global.importScripts",
+        "global.indexedDB",
+        "global.caches",
+        "global.WebSocket",
+        "global.Worker",
+        "navigator.storage",
+        "URL.createObjectURL",
+        "URL.revokeObjectURL"
+      ],
+      "absent": [
+        "global.SharedWorker"
+      ],
+      "remaining": [],
+      "where": {
+        "global.fetch": [
+          "WorkerGlobalScope"
+        ],
+        "global.XMLHttpRequest": [
+          "DedicatedWorkerGlobalScope"
+        ],
+        "global.importScripts": [
+          "WorkerGlobalScope"
+        ],
+        "global.indexedDB": [
+          "WorkerGlobalScope"
+        ],
+        "global.caches": [
+          "WorkerGlobalScope"
+        ],
+        "global.WebSocket": [
+          "DedicatedWorkerGlobalScope"
+        ],
+        "global.Worker": [
+          "DedicatedWorkerGlobalScope"
+        ],
+        "navigator.storage": [
+          "WorkerNavigator"
+        ],
+        "URL.createObjectURL": [
+          "Function"
+        ],
+        "URL.revokeObjectURL": [
+          "Function"
+        ]
+      }
+    },
+    "abiFingerprint": 620241837,
+    "isolated": true,
+    "exiting": false,
+    "envKeys": [
+      "syscall",
+      "write",
+      "r1of",
+      "rawWriteLength",
+      "probeNotEqual",
+      "samples",
+      "resetSamples",
+      "observeHeartbeat",
+      "barrierArrive",
+      "barrierDepart",
+      "barrierCounters",
+      "publishProgress",
+      "fs",
+      "proc",
+      "tty",
+      "win",
+      "data",
+      "std",
+      "shlex",
+      "deb",
+      "pid",
+      "index",
+      "argv",
+      "envp"
+    ],
+    "envKinds": [
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "number",
+      "number",
+      "plain",
+      "plain"
+    ],
+    "pid": 1,
+    "calls": 24,
+    "replies": 24,
+    "errors": 0,
+    "sinkBytes": 0,
+    "sinkSum": 2166136261,
+    "sinkWrites": 0
+  },
+  "engine": "chrome-headless"
+}

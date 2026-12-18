@@ -307,7 +307,7 @@ row below rather than restate it.
 | A data format, its offer bit and its name | `DOBJ_*` + `fmtBit`/`fmtsOf`/`fmtName` and `DOBJ_FORMATS`/`DOBJ_FMT_ALL` in `src/abi.mjs`. The offer is a bitmask with one definition and three readers |
 | What `0xRRGGBBAA` means | `unpackColor` in `src/abi.mjs`, with `cssColor` for a canvas and `pixelColor` for a pixel read back. The two APIs disagree about alpha (224) |
 | The surface budget | `SURFACE_BUDGET_PX` and `SURFACE_MAX_PX` in `src/abi.mjs`; the accounting is `WinMgr.surface`/`releaseSurface` in `src/kernel/wins.mjs` |
-| Whether a surface's CSS box is pinned to its backing store or stretched to its container | `this.pinned` in `Surface`'s constructor, `src/wm/surface.mjs`, and nowhere else. **MEASURED AND NOT DECLARED**: `win-surface` carries a width and a height and has no field for intent, so the grant is compared to the box AFTER the append — equal (within one device px per axis, a client box being fractional) means 1:1 and the box is pinned; smaller means the stretch IS the picture and `width: 100%` stays. `src/bin/doom.mjs` asks for 320x200 inside a 960x600 window and `src/bin/imgview.mjs` for a fixed first surface, so a rule that pinned everything draws both small in a corner. The fill is a LIVE BINDING, which is the defect: a resize moves the body's box a frame before the store, and the browser resamples a 1:1 surface in between — 40 of 136 frames of one drag at dpr 2, worst 2.10%, in alternating single frames, a ~30 Hz pulse through every glyph (453). The accounting claim D31 and constraint 49 rest on is strengthened: a pinned box equals its container's at the grant, so only the TRANSIENT changes. `bench/surface-pin/probe.py` is the gate and asserts the three NON-tautological readings — the settled canvas still fills the body, a scaling surface is still stretched, and the rule separates two surfaces in ONE document |
+| Whether a surface's CSS box is pinned to its backing store or stretched to its container | `this.pinned` in `Surface`'s constructor, `src/wm/surface.mjs`, and nowhere else. **MEASURED AND NOT DECLARED**: `win-surface` carries a width and a height and has no field for intent, so the grant is compared to the box AFTER the append — equal (within one device px per axis, a client box being fractional) means 1:1 and the box is pinned; smaller means the stretch IS the picture and `width: 100%` stays. `src/bin/doom.mjs` asks for 320x200 inside a 960x600 window and `src/bin/img.mjs` for a fixed first surface, so a rule that pinned everything draws both small in a corner. The fill is a LIVE BINDING, which is the defect: a resize moves the body's box a frame before the store, and the browser resamples a 1:1 surface in between — 40 of 136 frames of one drag at dpr 2, worst 2.10%, in alternating single frames, a ~30 Hz pulse through every glyph (453). The accounting claim D31 and constraint 49 rest on is strengthened: a pinned box equals its container's at the grant, so only the TRANSIENT changes. `bench/surface-pin/probe.py` is the gate and asserts the three NON-tautological readings — the settled canvas still fills the body, a scaling surface is still stretched, and the rule separates two surfaces in ONE document |
 | How a frame of a process's own pixels is cut into payloads | `fbShape(w, h, strips)` in `src/abi.mjs` — strips, rows, bytes, chunks, the append recopy and the syscalls a frame, all derived from `MAX_INLINE` and `BITMAP_HEADER`. In `src/abi.mjs` and not in a program because `src/bin/fbtest.mjs` and `src/bin/doom.mjs` both draw through it and a program may import nothing else. `shapeOf(strips)` in `fbtest.mjs` keeps its own signature over it: the frame is fixed there, and the probe and `www/m33.html` both call it |
 | A row's address inside a strip payload | `(y - top)` in `frameToStrips`, `src/bin/doom.mjs` — the row's position WITHIN its strip and never in the frame. A strip is a payload with its own origin, so indexing by the frame row drops every write for strips 1 to 3 past the end of a 50-row buffer: 1 of 4 strips written, measured in both engines. `--negative frame-row-offset` is that world, and `bench/m37-doom/assets.mjs --control strip-row-offset` is the node-side gate, reading each payload back by ALPHA and counting without computing a row address at all — a reader sharing the writer's arithmetic would agree about a frame neither addresses correctly. That control compared an object-valued reading with `!==` at first and so passed over a CORRECT renderer; the reading is a string for that reason |
 | The z-order, and who may be raised over whom | `WinMgr.stack` and `blockingFor` in `src/kernel/wins.mjs`. The page renders the order it is sent and decides nothing (226) |
@@ -712,11 +712,15 @@ Do not "fix" these. Each is load-bearing.
   D31). The window ABI is `win_*` calls rather than a `/dev/wm` device file because a window needs
   identity, an owner and an fd — not because of a transfer.
 - **`DL_BLIT` carries no destination width or height, and adding them is an ABI change rather than
-  a convenience.** The extent is the payload's own `BMP_W`/`BMP_H`. `src/bin/imgview.mjs` cannot
-  use the op at all: its picture is an integer upscale, and a payload for it is 802,824 bytes per
-  repaint against 8,224 bytes of fill-rects (319). **The same shape is why a decode is `await`ed
-  and never folded into a syscall reply**: measured, a decode promise does not settle in a process
-  that is parked or spinning (318, D42).
+  a convenience.** The extent is the payload's own `BMP_W`/`BMP_H`, so a caller scales into the
+  payload and the op names where it lands and nothing else. `src/bin/img.mjs` pays that cost
+  knowingly: 802,824 bytes and 13 `dataobj_set` calls per repaint at a 448×448 extent, against
+  8,224 bytes of fill-rects for the SAME 16×16 source. **Constraint 319 drew the wrong conclusion
+  from those two figures and now carries the correction**: the fill-rect route is one op per SOURCE
+  pixel, so a 640×480 photograph is 307,200 ops against `DL_MAX_OPS`' 2,043 and cannot be drawn at
+  any price. The blit's cost is flat in the source and linear in the window. **The same shape is
+  why a decode is `await`ed and never folded into a syscall reply**: measured, a decode promise does
+  not settle in a process that is parked or spinning (318, D42).
 - **Enter, Tab and Backspace are not in the keysym table, and adding them is a regression.**
   `bytesForKey` already spells them 10, 9 and 127, so every program that reads them reads bytes,
   and a keysym row for one takes the key away from all of them. `selfTest` asserts the spaces
@@ -1765,7 +1769,7 @@ python3 bench/m35-touch/probe.py --control no-touch-action  # ...the world where
 python3 bench/m7-win/drive.py --page m14 --live  # the Windows 7 desktop in a real headed Chrome
 bench/m11-glass/shell.py             # `ls /usr/bin` at a real prompt on the Aero desktop
 bench/m12-governor/shell.py          # type `winopen -n 4` and watch the glass go
-bench/m10-data/shell.py              # `files &` and `imgview &`, and a real drag
+bench/m10-data/shell.py              # `files &` and `img &`, and a real drag
 bench/m9-modal/shell.py              # type `editor` and press its X; --clean inverts it
 bench/m9-modal/shell.py --cmd "editor -p notes.txt" --save-as   # ...and the SAVE AS dialog, opened
                                      # with a real ctrl-shift-S. It asserts the renderer's own

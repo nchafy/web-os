@@ -1992,7 +1992,7 @@ through the page's supervisor path, and a person reaches them by typing.
     left a TRUNCATED bitmap readable under a format a receiver trusts. The loop replaces the format
     with zero bytes before returning the errno, because "present and empty" is a state
     `dataobj_get` already distinguishes from absent. Latent when it was found.
-253. **A refusal is a result and must be reported as one.** Two paths in `src/bin/imgview.mjs`
+253. **A refusal is a result and must be reported as one.** Two paths in `src/bin/img.mjs`
     refused correctly and returned before appending their row, so a bitmap offered but never
     written, or one whose header lied about its size, produced NO row at all — and the page and the
     check both read `shown[0]`, so the failure arrived either as a missing row or as the PREVIOUS
@@ -2467,7 +2467,7 @@ are quoted only as ratios at equal area — see 266.
     **The hazard was a reader that treats an empty byte array as printable**, because `keyBytesOf`
     answers `[]` for a length outside 1..4. `grep -rn keyBytesOf src/bin/` is the measurement
     `docs/PLAN-SHELL.md` §M18 scheduled, and it was run first: **eight call sites across seven
-    programs**, and every one guards — `imgview` and `paint` on `bytes.length !== 1`, `winopen` on
+    programs**, and every one guards — `img` and `paint` on `bytes.length !== 1`, `winopen` on
     `bytes.length === 1`, `term` and `editor` on `bytes.length === 0`, `files` on
     `bytes.length === 1`, and `top` decodes to a string and compares it against letters, where
     `[]` decodes to `""`. The eighth, `winopen`'s `describe`, renders `''`. No caller reads an empty
@@ -2932,10 +2932,22 @@ are quoted only as ratios at equal area — see 266.
     `FILES_METRICS.thumbFit`: a clause restating "where the payload is and what colour it should be"
     is right at dpr 1 and wrong by the ratio everywhere else, with every expectation green.
     **And the same rule is why `DL_BLIT` cannot replace an integer upscale.**
-    `src/bin/imgview.mjs`'s whole picture is `drawnBox`'s upscale of a small bitmap, and at the
+    `src/bin/img.mjs`'s whole picture is `drawnBox`'s upscale of a small bitmap, and at the
     496×448 client it works through (scale 28, extent 448×448) a payload is **802,824 bytes per
     repaint** against **8,224 bytes** of fill-rects for the same picture. The op that program wants
     is a blit WITH a destination extent, which is an ABI change and not a call site.
+    **CORRECTED. The cost figure stands and the conclusion drawn from it does not.**
+    `src/bin/img.mjs`
+    now draws every picture through `DL_BLIT` and pays exactly the 802,824 bytes above — one
+    `stripPlan` strip at that extent, 13 `dataobj_set` calls through `DOBJ_F_APPEND` and one
+    one-op `win_draw`, against 256 fill-rects in a single batch. What the paragraph above got
+    wrong is the comparison, not the arithmetic: 256 fill-rects is the cost of upscaling a **16×16**
+    source, and the fill-rect route is one op PER SOURCE PIXEL. A 640×480 photograph is 307,200
+    source pixels and `DL_MAX_OPS` is 2,043, so that route cannot draw it at any price — which is
+    why the program carried a `MAX_DRAW_PX` cap and showed a type icon for everything above it.
+    The blit's cost is flat in the SOURCE and linear in the window, which is the opposite curve.
+    A blit with a destination extent would still be the cheaper op for an upscale, and is still an
+    ABI change; it is no longer a prerequisite for this program.
     **The ceilings are derived, never written.** `MAX_INLINE` (65,404) less `BITMAP_HEADER` (8) is
     **16,349 pixels per `dataobj_set` call**, so **127×127** (64,524 B) is the largest SQUARE one
     call carries and above it `dataobj_set` is a short-count loop with `DOBJ_F_APPEND`;
@@ -3750,7 +3762,7 @@ and
     **Four programs pass the flag and believe it**, so the defect is live and visible:
     `src/bin/files.mjs` at nine sites, including a Details column whose own comment calls the flag
     "the ABI's answer to 'this run may be wider than the room it has'", plus
-    `src/bin/editor.mjs` and `src/bin/imgview.mjs`. A long filename overruns its column, its
+    `src/bin/editor.mjs` and `src/bin/img.mjs`. A long filename overruns its column, its
     neighbour and the surface edge in silence.
     **MEASURED on `www/m32.html` at dpr 2** before the program clipped its own strings: two runs
     the flag was supposed to keep apart sat on one baseline at x=[479,828] and x=[485,1280] for
@@ -7424,7 +7436,7 @@ and
     field for intent, so the constructor compares the grant to the box AFTER the append: equal means
     1:1 and the CSS box is pinned to the backing store; smaller means the stretch IS the picture and
     the fill stays. `src/bin/doom.mjs` asks for 320x200 inside a 960x600 window and
-    `src/bin/imgview.mjs` for a fixed first surface, so a rule that pinned everything would draw
+    `src/bin/img.mjs` for a fixed first surface, so a rule that pinned everything would draw
     both small in a corner. The tolerance is one device pixel per axis, because a client box is
     fractional and a program asks in whole device pixels.
     **The accounting claim is strengthened, not weakened**: a pinned box equals its container's at

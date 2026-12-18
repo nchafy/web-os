@@ -1,40 +1,58 @@
-// `imgview`: a window you can DROP an image into, or paste one into.
+// `img`: a window you can DROP an image into, or paste one into.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
 //
-//   imgview            a window that waits for a drop
-//   imgview -p         paste from the clipboard at once, then wait
-//   imgview -f path    show a file, which is what a double-click on a desktop icon means
+//   img            a window that waits for a drop
+//   img -p         paste from the clipboard at once, then wait
+//   img -f path    show a file, which is what a double-click on a desktop icon means
 //   press v            paste from the clipboard at any time
 //   drop a row on it   from `files`, or from anything else that offers one of the formats below
 //   --no-resurface     R34's NEGATIVE CONTROL. See `run`.
 //
-// WHAT IT ACCEPTS, in order of preference: a BITMAP, which it draws; a PNG, whose header it reads
-// and reports and whose TYPE ICON it draws; and nothing else. A PATH LIST IS NOT AN IMAGE and this
-// program says so out loud — which is the whole claim. `PLAN.md` §5's negative control for M10 is
-// "offer only the text format; the image paste must fail cleanly, not silently paste a path", and
-// the thing that must not happen is this window rendering a filename as a picture (constraint 247).
+// WHAT IT ACCEPTS, in order of preference: a BITMAP, which needs no decoder; then PNG, JPEG, GIF
+// and
+// WebP, which it DECODES and draws. A PATH LIST IS NOT AN IMAGE and this program says so out loud —
+// which is the whole claim. `PLAN.md` §5's negative control for M10 is "offer only the text format;
+// the image paste must fail cleanly, not silently paste a path", and the thing that must not happen
+// is this window rendering a filename as a picture (constraint 247).
 //
-// IT DOES NOT DECODE PNG, and that is stated rather than hidden. The picture a reader sees comes
-// from the BITMAP, which is the one image format this program turns into pixels.
+// IT DECODES, AND WHERE IT DOES IS THE MEASURED PART. `bench/m23-blit/` established that a process
+// CAN decode, in a stripped realm under M6's live CSS policy, with the pixels byte-exact against
+// `/usr/share/logo.rgba` in both engines — but ONLY in an awaited turn, never while parked in a
+// syscall and never while spinning (constraint 219's shape, for a promise). `bench/img-formats/`
+// then ran the same question for every format an association names, in both engines: PNG, JPEG, GIF
+// and WebP all decode and the three lossless ones come back pixel-exact. So the site is this
+// program
+// and not the kernel, and the shape is an `await` BETWEEN syscalls — `decodeFor` is called from the
+// event loop and never from `paint`.
 //
-// WHERE AN HONEST DECODE WOULD GO, measured rather than assumed: `bench/m23-blit/` establishes that
-// a process CAN decode, in a stripped realm under M6's live CSS policy, with the pixels byte-exact
-// against `/usr/share/logo.rgba` in both engines — but ONLY in an awaited turn, never while parked
-// in a syscall and never while spinning. So the site is this program and not the kernel, and the
-// shape is an `await` between syscalls. It is NOT built here: `www/m10.html`'s PROOF 4 and
-// `scripts/check.py`'s "and it refuses to draw what it cannot decode" both assert that this program
-// does not draw a PNG, and a decode landing without those two moving is a red suite.
+// THERE IS NO SVG HERE, and that is the measurement and not an oversight. `createImageBitmap`
+// REJECTS an SVG blob in Chrome and in Firefox — a worker has no document to resolve an intrinsic
+// size against — so no process can rasterize one. `FORMAT_BY_EXT` therefore has no `svg` row and a
+// `.svg` is refused by name, with `/usr/share/logo.svg` shipping as that measurement's subject.
+// Drawing one needs a page-side rasterizer and a route back, which is not built.
+//
+// HOW PIXELS REACH THE SURFACE: `DL_BLIT`, one op per strip. A decoded picture is scaled into a
+// `DOBJ_BITMAP` payload inside this process and handed to the kernel a strip at a time, because one
+// data object holds `DOBJ_MAX_BYTES` and a window is whatever size a reader dragged it to
+// (`stripPlan` in `src/abi.mjs`). It replaced one FILL_RECT PER SOURCE PIXEL, which is why there is
+// no longer a cap on how many pixels this program will draw: 1,024 fill-rects was 32x32, so every
+// photograph in the system was a type icon. `www/m16.html` reads the drawn extent off the CANVAS
+// now rather than counting rectangles, and `www/m10.html`'s PROOF 4 asserts that a PNG paste DRAWS.
 //
 // A BIGGER WINDOW IS A BIGGER PICTURE, NOT A STRETCHED ONE (R34). A surface asked for once, at
 // 200x200, is CSS-interpolated into a client area of any other size. So this program answers
 // `WEV_CLIENT` by re-asking for a surface at the measured
-// client box and re-rendering — `drawnBox` recomputes the integer scale from the new extent and
-// re-centres — and it keeps the DECODED bitmap to re-render FROM. The decoded copy is why a
-// resize still works after the source process was killed or the clipboard was replaced: the
-// payload is kernel-owned and released when the fd closes (constraint 241), so re-opening the
-// object is not a route a resize can rely on.
+// client box and re-rendering — `drawnBox` recomputes the scale from the new extent and re-centres.
+//
+// WHAT IT KEEPS IS THE SOURCE BYTES AND NEVER THE DECODED BITMAP, so a resize RE-DECODES. An
+// `ImageBitmap` is a handle, and this program parks in `Atomics.wait` between events: a handle held
+// across a park is the shape constraint 15 forbids a process to hold, and the decode that would
+// refresh it cannot settle while parked anyway. The bytes are why a resize still works after the
+// source process was killed or the clipboard was replaced — the payload is kernel-owned and
+// released when the fd closes (constraint 241), so re-opening the object is not a route a resize
+// can rely on.
 
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EINVAL, EHOSTGONE,
@@ -42,14 +60,15 @@ import {
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_CLIP,
   DLT_BOLD, DLT_CENTER,
-  DOBJ_BITMAP, DOBJ_PNG,
+  DOBJ_BITMAP, DOBJ_PNG, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP,
   DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
-  decodeBitmap, encodeTextRun, fmtBit, fmtsOf, fmtName, keyBytesOf,
+  BITMAP_HEADER, decodeBitmap, encodeBitmap, encodeBlit, stripPlan,
+  encodeTextRun, fmtBit, fmtsOf, fmtName, keyBytesOf,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
-const NAME = "imgview";
+const NAME = "img";
 
 const POLL_MS = 200;
 const CEILING_MS = 300000;
@@ -105,30 +124,71 @@ function bindPalette(scheme, prefersDark = false) {
 bindPalette(SCHEME_DEFAULT);
 
 /**
- * THE MOST PIXELS THIS PROGRAM WILL DRAW, because every one of them is a FILL_RECT.
+ * THE FORMATS THIS PROGRAM TAKES, IN ORDER OF PREFERENCE, and the one table that says so.
  *
- * A bitmap is drawn pixel by pixel and `DL_MAX_OPS` bounds a batch. 1,024 is 32x32, which the libos
- * sends in one call. A larger bitmap is REPORTED AND NOT DRAWN — refusing to draw is honest, and
- * silently drawing the first thousand pixels of it would be a picture that is wrong without saying
- * so.
+ * `DOBJ_BITMAP` IS FIRST because it needs no decoder: the payload already is the pixels, so it
+ * cannot fail in a way the others can. The rest are the encodings `bench/img-formats/` measured a
+ * process decoding, in both engines. The order is the order `show` asks an object for its bytes in,
+ * so an object offering both a bitmap and a PNG is drawn from the bitmap.
  *
- * IT BOUNDS THE SOURCE, AND R34 ADDS NO SECOND CEILING FOR THE BOX. `drawnBox` absorbs the client
- * extent into `scale`, so the op count is `bmp.w * bmp.h` whatever the window becomes — a
- * "box too large to draw" refusal here could never fire, and a refusal its own arithmetic makes
- * unreachable is the live-looking-button defect in clause form (PRD §5, R34). The ceiling a box
- * really meets is `SURFACE_MAX_PX`, on the `win_surface` call, and it arrives as the `-EINVAL`
- * that `std.resurface` reports.
+ * ONE LIST, READ THREE TIMES: `show` walks it, `WEV_DRAG_ENTER` builds its "can I take this?" mask
+ * from it, and the usage line prints it. The three spellings this replaced are how a window came to
+ * highlight for a format it would then refuse.
  */
-const MAX_DRAW_PX = 1024;
+const TAKES = Object.freeze([DOBJ_BITMAP, DOBJ_PNG, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP]);
+
+/** Every format in `TAKES`, as an offer mask. Derived, never written as a number. */
+const TAKES_MASK = TAKES.reduce((m, f) => m | fmtBit(f), 0);
 
 /**
- * WHERE A BITMAP LANDS IN A SURFACE: the integer scale, and the centred rectangle it fills. All
- * four numbers are SURFACE pixels; `scale` is surface pixels per SOURCE pixel.
+ * THE FIRST BYTES OF EACH ENCODING, so "these bytes are not a PNG" can be said BEFORE a decoder is
+ * asked and a decoder's refusal can mean something narrower afterwards.
  *
- * AN INTEGER FACTOR AND NOT A FIT. A half-pixel scale on a nearest-neighbour blit is a picture
- * with a seam in it, so the image is never stretched to the box — it grows in whole source pixels
- * and the remainder stays as margin. A box narrower than the source therefore centres NEGATIVELY
- * and the canvas clips, which `clampBox`'s `MIN_W`/`MIN_H` floors keep unreachable.
+ * TWO DIFFERENT FAILURES, AND A READER MUST BE ABLE TO TELL THEM APART. Bytes that do not even
+ * begin as the format they claim are a REFUSAL — the pink band, "I was given something and it was
+ * not an image". Bytes that begin correctly and that the platform then refuses to decode are the
+ * TYPE ICON — "this really is a GIF, it arrived whole, and I could not turn it into a picture". A
+ * single catch-all would collapse a truncated download and an exotic encoding into one message.
+ *
+ * SIGNATURES, NOT A PARSE. Each is the format's own magic number and nothing beyond it: the SIZE
+ * comes from the decode, which is the one thing here qualified to say what the picture is. Sources,
+ * each at the byte it names:
+ *   PNG   8-byte signature, <https://www.w3.org/TR/png-3/#5PNG-file-signature>
+ *   JPEG  SOI marker FF D8, ISO/IEC 10918-1 Table B.1
+ *   GIF   "GIF87a" or "GIF89a", <https://www.w3.org/Graphics/GIF/spec-gif89a.txt> §17
+ *   WebP  RIFF container: "RIFF" then four size bytes then "WEBP",
+ *         <https://developers.google.com/speed/webp/docs/riff_container>
+ */
+const MAGIC = Object.freeze({
+  [DOBJ_PNG]: Object.freeze([[0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]]]),
+  [DOBJ_JPEG]: Object.freeze([[0, [0xff, 0xd8]]]),
+  [DOBJ_GIF]: Object.freeze([[0, [0x47, 0x49, 0x46, 0x38]]]),
+  [DOBJ_WEBP]: Object.freeze([[0, [0x52, 0x49, 0x46, 0x46]], [8, [0x57, 0x45, 0x42, 0x50]]]),
+});
+
+/**
+ * Whether `bytes` begin as `format`. True for a format with no signature on file, because a claim
+ * this table cannot check must not read as a claim it checked and refuted.
+ */
+export function beginsAs(format, bytes) {
+  const runs = MAGIC[format];
+  if (!runs) return true;
+  if (!bytes) return false;
+  for (const [at, want] of runs) {
+    if (bytes.length < at + want.length) return false;
+    for (let i = 0; i < want.length; i += 1) if (bytes[at + i] !== want[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * WHERE A PICTURE LANDS IN A SURFACE: the scale, and the centred rectangle it fills. All four
+ * numbers are SURFACE pixels; `scale` is surface pixels per SOURCE pixel, and it is the one place
+ * the fit rule below is written.
+ *
+ * THE ASPECT RATIO IS NEVER TRADED FOR THE BOX. One factor serves both axes, so a square picture in
+ * a wide window is a square picture with margin either side, and the remainder stays as margin
+ * rather than becoming stretch.
  *
  * EXPORTED BECAUSE THREE READERS OUTSIDE THIS PROCESS ALREADY RESTATE IT. `www/m10.html:244`,
  * `:375` and `bench/m10-data/shell.py`'s `pixel_expr` each compute `Math.floor(c.width / 16)` to
@@ -160,9 +220,16 @@ const MAX_DRAW_PX = 1024;
  * calling this function with the box it read — and MUST NOT model a frame height from them.
  */
 export function drawnBox(src, extent) {
-  const scale = Math.max(1, Math.floor(Math.min(extent.w / src.w, extent.h / src.h)));
-  const w = src.w * scale;
-  const h = src.h * scale;
+  const fit = Math.min(extent.w / src.w, extent.h / src.h);
+  /* UP IN WHOLE PIXELS, DOWN BY WHATEVER IT TAKES, and the two halves are not symmetric because
+   * the defects they avoid are not. A fractional UPSCALE on a nearest-neighbour blit is a picture
+   * with a seam in it, so growing stays integral and the remainder stays as margin. A fractional
+   * DOWNSCALE is the only way a picture larger than the window is a picture at all: clamping the
+   * factor to 1 centred a 4000 px photograph negatively and the canvas clipped it to its middle
+   * quarter, with no message anywhere — a viewer that showed a crop and called it the image. */
+  const scale = fit >= 1 ? Math.floor(fit) : fit;
+  const w = Math.max(1, Math.round(src.w * scale));
+  const h = Math.max(1, Math.round(src.h * scale));
   return { scale, w, h, x: Math.floor((extent.w - w) / 2), y: Math.floor((extent.h - h) / 2) };
 }
 
@@ -213,24 +280,13 @@ export function iconBox(extent) {
   };
 }
 
-/**
- * A PNG's declared size, from its signature and IHDR, or null.
- *
- * THIS IS NOT A DECODER and must not grow into one. The 8-byte signature, then a length, then the
- * four bytes `IHDR`, then two big-endian u32s: enough to say "this really is a PNG and it is 16x16",
- * which is what a receiver needs to report that the bytes arrived intact. Format from the PNG
- * specification, https://www.w3.org/TR/png-3/#5PNG-file-signature.
- */
-function pngSize(bytes) {
-  const SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (!bytes || bytes.length < 24) return null;
-  for (let i = 0; i < SIG.length; i += 1) if (bytes[i] !== SIG[i]) return null;
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]) !== "IHDR") return null;
-  return { w: dv.getUint32(16, false), h: dv.getUint32(20, false) };
-}
+/* A PNG's IHDR SIZE PARSE USED TO BE HERE, and it went when the decode landed: the picture's extent
+ * now comes from the decoder, which is the one thing qualified to say what it is, and a second
+ * opinion parsed out of a header is a second opinion to disagree. `beginsAs` is what is left of it
+ * —
+ * the signature, which answers a question a decoder cannot. */
 
-export function run(env) {
+export async function run(env) {
   const argv = (env.argv || []).map(String);
   /* `--no-resurface` IS A NEGATIVE CONTROL AND NOTHING ELSE: it drains a `WEV_CLIENT` and ignores
    * it. R34's clause is that the drawn extent differs at two
@@ -266,6 +322,10 @@ export function run(env) {
     // collapse happened at all. `extents` is R34's assertion as data — see `logExtent`.
     clients: 0, resurfaced: 0, repaints: 0, surfaceRefused: [],
     extents: [], extentRows: 0,
+    /* THE BLITS THIS PROGRAM ISSUED. One per strip per repaint, so it is the evidence that pixels
+     * left this process at all — a repaint count alone cannot tell a drawn picture from a cleared
+     * surface, which is what the type-icon and refusal states also increment. */
+    blits: 0,
   };
 
   const made = env.win.create({
@@ -292,10 +352,16 @@ export function run(env) {
    * WHAT IS ON SCREEN, so a client-box change can re-render it (R34).
    *
    * Without this record a resize has nothing to draw and the old backing store is all a reader
-   * gets, CSS-stretched — which is the reported bug. It holds the DECODED bitmap and not the data
+   * gets, CSS-stretched — which is the reported bug. It holds the SOURCE BYTES and not the data
    * object's fd: the payload is kernel-owned and released when that fd closes (constraint 241), so
    * by the time a resize arrives the clipboard may hold something else and the drag's source
    * process may be dead. A copy in this process is the only thing a re-render can rest on.
+   *
+   * THE BYTES AND NOT THE `ImageBitmap`. A handle cannot be held across a park — it is renderer
+   * memory the process table cannot see, and `bench/m23-blit/` is why every decode here closes its
+   * own (`src/bin/files.mjs` carries the same rule for a thumbnail) — so a resize RE-DECODES from
+   * the compressed bytes. They are at most `DOBJ_MAX_BYTES`, and a decode is sub-millisecond for
+   * anything this window has been measured on.
    *
    * Every painter below assigns it, and `repaint` is its only other reader. The invariant is that
    * `view` equals the pixels — a painter that drew without assigning would re-render as whatever
@@ -435,41 +501,182 @@ export function run(env) {
     if (account.extents.length < MAX_EXTENT_LOG) account.extents.push(row);
   };
 
-  /** Draw a bitmap, ONE FILL_RECT PER PIXEL, at the integer scale `drawnBox` computes from the
-   *  CURRENT store. Re-reading `store` on every call is what makes a re-render a re-render: the
-   *  scale and the centring are recomputed, never carried over from the size that was granted
-   *  first (R34). */
-  const drawBitmap = (bmp) => {
-    const at = drawnBox(bmp, store);
-    const ops = [{ op: DL_CLEAR, a0: PAPER }];
-    for (let y = 0; y < bmp.h; y += 1) {
-      for (let x = 0; x < bmp.w; x += 1) {
-        const i = (y * bmp.w + x) * 4;
-        // 0xRRGGBBAA, which is the one colour encoding in this ABI. `>>> 0` because the alpha bit
-        // makes it negative as an i32 and `src/abi.mjs` reads the colour slot unsigned.
-        const rgba = ((bmp.pixels[i] << 24) | (bmp.pixels[i + 1] << 16)
-          | (bmp.pixels[i + 2] << 8) | bmp.pixels[i + 3]) >>> 0;
-        ops.push({
-          op: DL_FILL_RECT,
-          a0: at.x + x * at.scale, a1: at.y + y * at.scale, a2: at.scale, a3: at.scale, a4: rgba,
-        });
-      }
+  /**
+   * THE ONE DATA OBJECT THIS PROGRAM BLITS THROUGH, and the buffers it fills.
+   *
+   * ONE OBJECT REUSED STRIP BY STRIP, which is `src/bin/pdfview.mjs`'s pool and its reason: a
+   * `win_draw` batch accumulates on the canvas, so an object can be filled, blitted, and filled
+   * again, and the picture is then bounded by `DOBJ_MAX_BYTES` per strip rather than by the 8 MiB
+   * budget in total. One object per strip is what put a whole window-sized picture against the
+   * budget and got it refused.
+   *
+   * `tail` IS A SECOND BUFFER FOR THE LAST STRIP, which is shorter than the rest whenever the
+   * height is not a multiple of the strip height: a bitmap payload DECLARES its own height, so a
+   * short strip cannot be sent in a full-height buffer without claiming rows that are not there.
+   */
+  const pool = { w: 0, h: 0, plan: null, fd: -1, buf: null, tail: null, why: "" };
+
+  const dropPool = () => {
+    if (pool.fd >= 0) env.fs.close(pool.fd);
+    pool.fd = -1;
+    pool.buf = null;
+    pool.tail = null;
+    pool.plan = null;
+    pool.w = 0;
+    pool.h = 0;
+  };
+
+  /** Build the pool for a `w` by `h` picture, or report why it cannot be built. */
+  const buildPool = (w, h) => {
+    if (pool.w === w && pool.h === h && pool.plan) return pool.plan.fits;
+    dropPool();
+    const plan = stripPlan(w, h);
+    pool.plan = plan;
+    pool.w = w;
+    pool.h = h;
+    pool.why = plan.why;
+    if (!plan.fits) return false;
+    const obj = env.data.create([DOBJ_BITMAP]);
+    if (typeof obj === "number") {
+      pool.why = `dataobj_create: ${env.std.errnoName(obj)}`;
+      pool.plan = null;
+      return false;
     }
-    const r = env.win.draw(made.fd, ops);
-    if (r < 0) return r;
-    view = { kind: "bitmap", bmp };
+    pool.fd = obj.fd;
+    pool.buf = encodeBitmap(w, plan.rows, new Uint8Array(w * plan.rows * 4));
+    const tailRows = h - (plan.strips - 1) * plan.rows;
+    pool.tail = tailRows !== plan.rows
+      ? encodeBitmap(w, tailRows, new Uint8Array(w * tailRows * 4))
+      : null;
+    return true;
+  };
+
+  /**
+   * DECODE `bytes` INTO AN `ImageBitmap`, or answer why not. THE ONLY `await` IN THIS PROGRAM, and
+   * the whole design rests on where it is called from: the event loop, between syscalls. Never from
+   * `paint`, never while parked in a syscall and never while spinning — `bench/m23-blit/` measured
+   * that a decode promise settles in a process in exactly one of those three states.
+   *
+   * THE BYTES ARE SNIFFED AND NOT TYPED. `bench/img-formats/` tried every format both ways in both
+   * engines and the stated MIME type changed no answer, so there is no format-to-MIME table here to
+   * go stale — the one in the association tables is enough. `src/bin/files.mjs` decodes a thumbnail
+   * through the same call for the same reason.
+   */
+  const decodeFor = async (format, bytes) => {
+    try {
+      if (format === DOBJ_BITMAP) {
+        const raw = decodeBitmap(bytes);
+        if (!raw) return { why: `${bytes.length} bytes are not a whole bitmap` };
+        // A COPY AND NOT THE SUBARRAY: `ImageData` wants a `Uint8ClampedArray` of exactly w*h*4,
+        // and a view onto a longer buffer is not one.
+        const data = new ImageData(new Uint8ClampedArray(raw.pixels), raw.w, raw.h);
+        return { bmp: await createImageBitmap(data) };
+      }
+      return { bmp: await createImageBitmap(new Blob([bytes])) };
+    } catch (error) {
+      return { why: `${(error && error.message) || String(error)}` };
+    }
+  };
+
+  /**
+   * SCALE A DECODED PICTURE INTO THE PIXELS A BLIT CARRIES. Answers the RGBA rows at `at.w` by
+   * `at.h`, or `{ why }`.
+   *
+   * SMOOTHING IS OFF WHEN THE PICTURE IS GROWING AND ON WHEN IT IS SHRINKING, which is the one
+   * decision in this function. `drawnBox` only ever grows by a whole factor, so nearest-neighbour
+   * is exact there and a reader gets the source's own pixels rather than a blur of them — which is
+   * also what makes `www/m10.html` able to read a known colour out of a known pixel. Shrinking
+   * samples fewer pixels than the source has, so nearest-neighbour would DROP rows and columns and
+   * a photograph would acquire aliasing artefacts that are not in it.
+   */
+  const pixelsFor = (bmp, at) => {
+    try {
+      const canvas = new OffscreenCanvas(at.w, at.h);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return { why: "OffscreenCanvas.getContext('2d') returned null" };
+      ctx.imageSmoothingEnabled = at.scale < 1;
+      ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, 0, 0, at.w, at.h);
+      return { rows: ctx.getImageData(0, 0, at.w, at.h).data };
+    } catch (error) {
+      return { why: `readback: ${(error && error.message) || String(error)}` };
+    }
+  };
+
+  /**
+   * DRAW THE PICTURE `view` HOLDS at the size the store is NOW: decode, scale, and hand the rows
+   * over one strip at a time. Answers the blit count, or a negative errno, or 0 with `pool.why`
+   *set.
+   *
+   * RE-READING `store` ON EVERY CALL IS WHAT MAKES A RE-RENDER A RE-RENDER: the scale and the
+   * centring are recomputed, never carried over from the size that was granted first (R34).
+   *
+   * THE CLEAR AND THE FRAME GO IN THEIR OWN BATCH, BEFORE THE STRIPS. A batch accumulates, so a
+   * `DL_CLEAR` emitted with strip N would erase strips 1..N-1 and leave a reader the last band of
+   * the picture — which is what a per-strip clear looks like from the outside.
+   */
+  const drawPicture = async () => {
+    const bytes = view.bytes;
+    const got = await decodeFor(view.format, bytes);
+    if (!got.bmp) return { why: got.why };
+    const bmp = got.bmp;
+    /* THE SOURCE'S SIZE, READ BEFORE THE HANDLE IS CLOSED. A closed `ImageBitmap` reports `width`
+     * and `height` as 0 — measured, as `0x0` in the report for a picture that had just been drawn
+     * correctly — so a size read after the `finally` below is a size of nothing. */
+    const source = { w: bmp.width, h: bmp.height };
+    let rows = null;
+    let at = null;
+    try {
+      at = drawnBox(source, store);
+      const made2 = pixelsFor(bmp, at);
+      if (!made2.rows) return { why: made2.why };
+      rows = made2.rows;
+    } finally {
+      // THE HANDLE IS RELEASED AS SOON AS ITS PIXELS ARE OUT, for `view`'s own reason: a process
+      // may not hold renderer memory the process table cannot see.
+      if (typeof bmp.close === "function") bmp.close();
+    }
+    if (!buildPool(at.w, at.h)) return { why: pool.why };
+    const plan = pool.plan;
+    const first = env.win.draw(made.fd, [{ op: DL_CLEAR, a0: PAPER }, frameOp(FRAME)]);
+    if (first < 0) return { errno: first };
+    let blits = 0;
+    for (let i = 0; i < plan.strips; i += 1) {
+      const top = i * plan.rows;
+      const stripRows = Math.min(plan.rows, at.h - top);
+      const buf = stripRows === plan.rows ? pool.buf : pool.tail;
+      if (!buf) continue;
+      buf.set(rows.subarray(top * at.w * 4, (top + stripRows) * at.w * 4), BITMAP_HEADER);
+      const set = env.data.set(pool.fd, DOBJ_BITMAP, buf);
+      if (set < 0) return { why: `dataobj_set: ${env.std.errnoName(set)}` };
+      const drew = env.win.draw(made.fd, [encodeBlit(pool.fd, at.x, at.y + top)]);
+      if (drew < 0) return { errno: drew };
+      blits += 1;
+    }
     account.repaints += 1;
+    account.blits += blits;
     logExtent(at);
-    return ops.length;
+    return { blits, at, strips: plan.strips, source };
   };
 
   /** RE-RENDER WHAT IS ON SCREEN at the size the store is now. Four kinds, one per painter, and
    *  the default is the empty frame rather than a silent return: a `view` this does not recognise
    *  would otherwise leave a stretched canvas, which is the bug. The icon re-renders for the same
    *  reason the picture does — `iconBox` reads the extent, so a sheet left at the old size is the
-   *  CSS stretch R34 removed, arriving through the one state R34 never had. */
-  const repaint = () => {
-    if (view.kind === "bitmap") return drawBitmap(view.bmp);
+   *  CSS stretch R34 removed, arriving through the one state R34 never had.
+   *
+   * A RE-RENDER THAT FAILS FALLS BACK TO THE TYPE ICON AND SAYS WHY. The bytes decoded once, so a
+   * second refusal is a resource failure — an object the budget would not grant, a readback the
+   * renderer refused — and leaving the previous pixels on a resized store is the stretch R34 is
+   * about. */
+  const repaint = async () => {
+    if (view.kind === "picture") {
+      const drew = await drawPicture();
+      if (drew.blits) return drew.blits;
+      const why = drew.why || env.std.errnoName(drew.errno);
+      env.std.warn(env, `${NAME}: the picture could not be redrawn: ${why}\n`);
+      account.refusals.push(`repaint: ${why}`);
+      return paintTypeIcon(fmtName(view.format).toUpperCase(), "could not be redrawn");
+    }
     if (view.kind === "refused") return paintRefusal();
     if (view.kind === "icon") return paintTypeIcon(view.tag, view.reason);
     return paintEmpty(view.edge);
@@ -481,60 +688,92 @@ export function run(env) {
    * Show one object, by asking for the formats this program can use — IN ORDER OF PREFERENCE, and
    * refusing by name when none of them is there.
    */
-  const show = (objFd, offer, source) => {
+  const show = async (objFd, offer, source) => {
     const offered = fmtsOf(offer);
     const row = { source, offered: offered.map(fmtName) };
-    if (offer & fmtBit(DOBJ_BITMAP)) {
-      const got = env.data.get(objFd, DOBJ_BITMAP);
+    /* THE FIRST FORMAT IN `TAKES` THE OBJECT ACTUALLY CARRIES, and the loop stops there. Asking for
+     * every format an object offers would pull a second copy of the same picture through the byte
+     * region for nothing: the formats are alternatives, not layers. */
+    const format = TAKES.find((f) => (offer & fmtBit(f)) !== 0) || 0;
+    if (format !== 0) {
+      const got = env.data.get(objFd, format);
       /* EVERY PATH BELOW FALLS THROUGH TO THE ONE `account.shown.push(row)`, and the two that
-       * returned early did not — a critic found it. A bitmap offered but never written (-ENOENT),
+       * returned early did not — a critic found it. A payload offered but never written (-ENOENT),
        * or one whose header lies about its size, refused correctly and then left NO ROW: the page
        * and the check both read `shown[0]`, so that failure arrived as a missing row or as the
        * PREVIOUS paste's row, with the evidence pointing at the wrong object. A refusal is a
        * result and has to be reported as one. */
-      const bmp = typeof got === "number" ? null : decodeBitmap(got);
       if (typeof got === "number") {
-        refuse(`${source}: the bitmap could not be read: ${env.std.errnoName(got)}`);
+        refuse(`${source}: the ${fmtName(format)} could not be read: ${env.std.errnoName(got)}`);
         row.refused = env.std.errnoName(got);
-      } else if (!bmp) {
-        // A PAYLOAD THAT LIES ABOUT ITS SIZE IS REFUSED, not clamped: these bytes came from
-        // another process (`decodeBitmap` is the one validator).
-        refuse(`${source}: ${got.length} bytes are not a whole bitmap`);
+      } else if (!beginsAs(format, got)) {
+        /* BYTES THAT DO NOT EVEN BEGIN AS WHAT THEY CLAIM. Refused and not handed to a decoder: a
+         * decoder's own rejection cannot tell "this is not a PNG" from "this PNG is one I cannot
+         * read", and a reader needs the first said plainly. These bytes came from another process.
+        */
+        refuse(`${source}: ${got.length} bytes are not a ${fmtName(format)}`);
         row.refused = "malformed";
+        row[fmtName(format)] = { bytes: got.length, malformed: true };
       } else {
-        row.bitmap = { w: bmp.w, h: bmp.h, bytes: got.length };
-        if (bmp.w * bmp.h > MAX_DRAW_PX) {
-          refuse(`${source}: ${bmp.w}x${bmp.h} is more than ${MAX_DRAW_PX} fill-rects, `
-            + "which is how this program scales a bitmap");
-          row.refused = "too-large";
-        } else {
-          const ops = drawBitmap(bmp);
-          if (ops < 0) {
-            refuse(`${source}: win_draw: ${env.std.errnoName(ops)}`);
-            row.refused = env.std.errnoName(ops);
-          } else {
-            row.ops = ops;
-            row.drawn = true;
-            // THE EXTENT AT THE MOMENT IT WAS DRAWN, in SURFACE px. A resize re-renders and moves
-            // it, which `account.extents` records; this is the first entry's origin and the figure
-            // a one-shot `-f`/`-p` run reports without ever receiving a client event.
-            row.box = drawnBox(bmp, store);
+        /* THE BITMAP'S OWN HEADER IS STILL READ, and it is the one format whose size is known
+         * before a decode. `row.bitmap` is what `www/m10.html`'s paste and drop proofs assert the
+         * arriving payload by, so it reports what ARRIVED rather than what was drawn. */
+        if (format === DOBJ_BITMAP) {
+          const raw = decodeBitmap(got);
+          if (!raw) {
+            refuse(`${source}: ${got.length} bytes are not a whole bitmap`);
+            row.refused = "malformed";
+            account.shown.push(row);
+            return row;
           }
+          row.bitmap = { w: raw.w, h: raw.h, bytes: got.length };
+        }
+        view = { kind: "picture", format, bytes: got };
+        const drew = await drawPicture();
+        if (drew.blits) {
+          row.drawn = true;
+          row.blits = drew.blits;
+          row.strips = drew.strips;
+          // THE EXTENT AT THE MOMENT IT WAS DRAWN, in SURFACE px. A resize re-renders and moves it,
+          // which `account.extents` records; this is the first entry's origin and the figure a
+          // one-shot `-f`/`-p` run reports without ever receiving a client event.
+          row.box = drew.at;
+          row.image = {
+            format: fmtName(format),
+            w: drew.source.w,
+            h: drew.source.h,
+            bytes: got.length,
+          };
+        } else if (drew.errno !== undefined) {
+          /* THE DRAW WAS REFUSED BY THE KERNEL. Not a decode failure and not a bad payload, so it
+           * is the pink band and not the type icon: nothing is known to be wrong with the image. */
+          view = { kind: "refused" };
+          refuse(`${source}: win_draw: ${env.std.errnoName(drew.errno)}`);
+          row.refused = env.std.errnoName(drew.errno);
+        } else {
+          /* THE BYTES ARE THAT FORMAT AND THIS PLATFORM WILL NOT DECODE THEM — the third state, and
+           * the one the type icon exists for. A reader who met the pink band here would learn
+           * something false: the image arrived whole and only the decode failed.
+           * `bench/img-formats/`
+           * is what makes this reachable rather than theoretical, SVG being the case it found.
+           *
+           * PRINTABLE ASCII AND NO EM DASH, which is the one typographic rule a display-list string
+           * has here: `advanceWidth` prices ADV_CP_MIN..ADV_CP_MAX and answers null for anything
+           * outside it, so a run carrying one cannot be measured by the layer that will eventually
+           * implement `DLT_ELLIPSIS`. */
+          const tag = fmtName(format).toUpperCase();
+          const reason = `${got.length} bytes - ${drew.why}`;
+          row.icon = { tag, reason };
+          row.refused = "no-decoder";
+          view = { kind: "icon", tag, reason };
+          account.refusals.push(`${source}: ${tag} ${reason}`);
+          paintTypeIcon(tag, reason);
+          env.std.warn(env, `${NAME}: ${source}: ${tag} ${got.length} bytes arrived intact and `
+            + `this platform refused to decode them: ${drew.why}\n`);
         }
       }
     }
-    if (offer & fmtBit(DOBJ_PNG)) {
-      const got = env.data.get(objFd, DOBJ_PNG);
-      if (typeof got === "number") {
-        row.png = { refused: env.std.errnoName(got) };
-      } else {
-        const size = pngSize(got);
-        // THE BYTES ARRIVED INTACT OR THEY DID NOT, and the signature plus IHDR is what says so.
-        row.png = size ? { ...size, bytes: got.length } : { bytes: got.length, malformed: true };
-        if (!size) refuse(`${source}: ${got.length} bytes are not a PNG`);
-      }
-    }
-    if (!row.bitmap && !row.png) {
+    if (format === 0) {
       /* THE HEADLINE REFUSAL. The object may well carry a path or a line of text — it is just not
        * an image, and this program will not render one as the other. `-ENOTSUP` is the kernel's own
        * answer for a format an object never offered, and it is asked for ON PURPOSE here so the
@@ -544,38 +783,13 @@ export function run(env) {
       refuse(`${source}: no image here — it offers ${row.offered.join(", ") || "nothing"} `
         + `(${row.refused})`);
     }
-    /* AN IMAGE ARRIVED AND IS STILL NOT ON SCREEN — the one state that would otherwise leave this
-     * window blank: the header is read, the size goes into the report, and nothing is painted, so
-     * the window keeps the amber hover frame a drag left or the empty rectangle `-f` started with.
-     *
-     * CONDITIONED ON A WHOLE HEADER AND NOT ON THE FORMAT BIT. Bytes that are not a PNG, and a PNG
-     * the kernel refused to hand over, are REFUSALS and already painted as one above — a type icon
-     * for them would claim the bytes are fine. This draws only for a payload whose own header says
-     * it is the image it claims to be.
-     *
-     * `row.drawn` IS THE DISCRIMINATOR, so an object offering both formats whose bitmap drew keeps
-     * its picture: the icon is what a window shows INSTEAD of an image, never over one. */
-    if (row.drawn !== true && row.png && !row.png.malformed && !row.png.refused) {
-      const tag = fmtName(DOBJ_PNG).toUpperCase();
-      /* PRINTABLE ASCII AND NO EM DASH, which is the one typographic rule a display-list string has
-       * here: `advanceWidth` prices ADV_CP_MIN..ADV_CP_MAX and answers null for anything outside
-       * it, so a run carrying one cannot be measured by the layer that will eventually implement
-       * `DLT_ELLIPSIS`. The size is the EVIDENCE the bytes arrived whole, which is why it is on
-       * screen and not only in the report. */
-      const reason = `${row.png.w}x${row.png.h}, ${row.png.bytes} bytes - no decoder`;
-      row.icon = { tag, reason };
-      account.refusals.push(`${source}: ${tag} ${reason}`);
-      paintTypeIcon(tag, reason);
-      env.std.warn(env, `${NAME}: ${source}: ${tag} ${row.png.w}x${row.png.h}, `
-        + `${row.png.bytes} bytes arrived intact and this program has no decoder\n`);
-    }
     account.shown.push(row);
     return row;
   };
 
   /** Paste: open the clipboard and show it. -ENOENT for an empty clipboard, reported rather than
    *  drawn as an empty picture. */
-  const paste = () => {
+  const paste = async () => {
     const opened = env.data.open(DOBJ_WHERE_CLIPBOARD);
     if (typeof opened === "number") {
       refuse(`paste: the clipboard is ${env.std.errnoName(opened)}`);
@@ -583,7 +797,7 @@ export function run(env) {
     }
     account.pastes += 1;
     try {
-      return show(opened.fd, opened.offer, "clipboard");
+      return await show(opened.fd, opened.offer, "clipboard");
     } finally {
       env.fs.close(opened.fd);
     }
@@ -598,7 +812,7 @@ export function run(env) {
    * refused BY NAME whether it arrived from a drag, the clipboard or the filesystem — which is the
    * whole of what a typed clipboard bought (constraint 247).
    */
-  const openFile = (path) => {
+  const openFile = async (path) => {
     const format = env.std.formatForPath(path);
     if (!format) {
       refuse(`${path}: no format rule covers this extension`);
@@ -621,7 +835,7 @@ export function run(env) {
         return set;
       }
       account.opened = path;
-      return show(obj.fd, obj.offer, `file ${path}`);
+      return await show(obj.fd, obj.offer, `file ${path}`);
     } finally {
       // THE FD GOES EITHER WAY. The object is refcounted and this process is its only holder, so
       // closing is what frees the payload — a viewer that leaked one per file opened would spend
@@ -633,10 +847,10 @@ export function run(env) {
   env.std.say(env, `${NAME}: win ${made.win} on fd ${made.fd}, surface ${store.w}x${store.h} `
     + "device px, resized to the client box when the page reports it\n");
   env.std.say(env, "drop a file on this window, or press v to paste. q quits.\n");
-  if (flags.p === true) paste();
+  if (flags.p === true) await paste();
   if (typeof flags.f === "string") {
     env.win.setTitle(made.fd, `${NAME} — ${flags.f}`);
-    openFile(flags.f);
+    await openFile(flags.f);
   }
 
   /* ---- THE COLOUR SCHEME THIS PROCESS DRAWS IN ------------------------------------------------
@@ -667,7 +881,7 @@ export function run(env) {
     const r = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
     if (typeof r === "number") {
       if (r === -EINTR) {
-        if (applyScheme()) repaint();
+        if (applyScheme()) await repaint();
         continue;
       }
       account.why = `poll: ${env.std.errnoName(r)}`;
@@ -719,8 +933,12 @@ export function run(env) {
         account.surface = { w: got.w, h: got.h, dpr: got.dpr, wCss: got.wCss, hCss: got.hCss };
         /* R34. THE RE-RENDER IS THE REQUIREMENT, not the re-surface. A new backing store that
          * nothing drew into is a blank window; one drawn at the old scale is the stretched png the
-         * reader reported, arriving a second way. */
-        repaint();
+         * reader reported, arriving a second way.
+         *
+         * AWAITED HERE, INSIDE THE EVENT LOOP, which is the one place a decode may happen. The
+         * batch being drained is already in hand, so the awaits cost this loop no events. */
+        // eslint-disable-next-line no-await-in-loop -- see above: the await IS the decode site
+        await repaint();
         continue;
       }
       if (ev.type === WEV_DRAG_ENTER) {
@@ -729,7 +947,7 @@ export function run(env) {
          * shows the user the difference: an amber frame for something it can take, a pink one for
          * something it cannot. */
         account.enters += 1;
-        const can = (ev.c & (fmtBit(DOBJ_BITMAP) | fmtBit(DOBJ_PNG))) !== 0;
+        const can = (ev.c & TAKES_MASK) !== 0;
         account.lastOffer = { offer: ev.c, formats: fmtsOf(ev.c).map(fmtName), accepts: can };
         paintEmpty(can ? HOVER : REFUSED);
         continue;
@@ -747,7 +965,7 @@ export function run(env) {
           continue;
         }
         try {
-          const row = show(opened.fd, opened.offer, "drop");
+          const row = await show(opened.fd, opened.offer, "drop");
           row.at = { x: ev.a, y: ev.b };
         } finally {
           // THE FD IS THE REFERENCE. Closing it releases the payload, which is what gives the
@@ -761,7 +979,7 @@ export function run(env) {
         if (bytes.length !== 1) continue;
         const ch = String.fromCharCode(bytes[0]);
         if (ch === "q") { account.why = "q"; break; }
-        if (ch === "v") paste();
+        if (ch === "v") await paste();
         continue;
       }
       if (ev.type === WEV_CLOSE) { account.why = "the window asked to close"; break; }
@@ -770,11 +988,16 @@ export function run(env) {
     if (account.why) break;
   }
 
+  /* THE OBJECT GOES BEFORE THE WINDOW. It is refcounted and this process is its only holder, so
+   * closing the fd is what returns the payload to the kernel's data budget (constraint 241); a
+   * viewer that leaked one per run would spend the budget on pictures nobody is looking at. */
+  dropPool();
   const destroyed = env.win.destroy(made.fd);
   account.destroyed = Array.isArray(destroyed) ? destroyed : [];
   account.ms = performance.now() - t0;
   env.std.say(env, `${NAME}: ${account.why}. ${account.drops} drop(s), ${account.pastes} `
-    + `paste(s), ${account.refusals.length} refusal(s), ${account.resurfaced} re-surface(s) `
-    + `of ${account.clients} client event(s), ${account.extentRows} extent row(s)\n`);
+    + `paste(s), ${account.refusals.length} refusal(s), ${account.blits} blit(s), `
+    + `${account.resurfaced} re-surface(s) of ${account.clients} client event(s), `
+    + `${account.extentRows} extent row(s)\n`);
   return { exit: 0, ...account };
 }

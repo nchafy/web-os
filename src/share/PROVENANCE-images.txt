@@ -1,0 +1,41 @@
+logo.gif, logo.jpg, logo.svg, logo.webp -- the shipped logo in the four
+other formats `img` draws.
+
+Committed rather than derived, which is a departure from the rule the icons and
+the WAD follow (scripts/mkicons.py --check, scripts/trimwad.mjs --check) and is
+stated rather than hidden. A generator here would need a JPEG and a WebP
+encoder; this repository depends on the standard library alone, plus
+websocket-client for CDP (docs/PROCEDURES.md section 8), and neither encoder is
+in it. The command below is the derivation, run once, and the sha256 of each
+output is the drift gate a reader can run by hand.
+
+  python3 - <<'EOF'
+  from PIL import Image
+  im = Image.open('src/share/logo.png').convert('RGBA')
+  im.convert('RGB').save('src/share/logo.jpg', 'JPEG',
+                         quality=95, subsampling=0, optimize=True)
+  im.convert('RGB').convert('P', palette=Image.ADAPTIVE,
+                            colors=3).save('src/share/logo.gif', 'GIF')
+  EOF
+  cwebp -lossless -quiet src/share/logo.png -o src/share/logo.webp
+
+logo.svg is one <rect> per horizontal run of equal pixels, emitted by the same
+one-off script; 72 rects for 256 pixels. It is the only one of the five that is
+not a raster, which is the point of it being here.
+
+WHAT THE ENCODINGS COST, measured against logo.png with Pillow 10.4.0:
+
+  logo.gif   max channel delta 0   a 3-colour palette and no alpha to lose
+  logo.webp  max channel delta 0   -lossless
+  logo.svg   max channel delta 0   at 1:1; it is exact at any integer scale
+  logo.jpg   max channel delta 15  lossy at quality 95 with 4:4:4 chroma, which
+                                   is why a check over this file asserts a
+                                   tolerance and never equality
+
+THE BYTES, as mounted (src/kernel/providerfs.mjs USR_ENTRIES):
+
+  logo.png      146 B  sha256 43709cafedecd66d7814a835752fb378515c8fc5d26327272be205f344c623fd
+  logo.gif       97 B  sha256 95f4c06fdd3c8ad31e83dfbf4f4e52d35a364c86022f2df72a7e8e53993ad07c
+  logo.jpg      447 B  sha256 30fa84a5171c3b89485d1b6ebc27fa2460ce566170166db1618c387f81ec2688
+  logo.svg     4354 B  sha256 d64e39c1f6fd40a4b8be2c51cc95c8cebf927dc58792bc24822e07f05707bebb
+  logo.webp      88 B  sha256 72ca17d30f80b42514452f5dfaec4225a101e0f9282254f1d97d24ce50af014e

@@ -112,7 +112,7 @@ reader's ability to do anything next.
 ### The first clause was wrong, and it would have reported nine working programs as broken
 
 The probe first scored on *did a prompt come back*. Eight programs — `desktop`, `editor`, `files`,
-`imgview`, `paint`, `taskmgr`, `term`, `winopen` — open a window and then poll, so in the
+`img`, `paint`, `taskmgr`, `term`, `winopen` — open a window and then poll, so in the
 FOREGROUND they hold the prompt for as long as they run. That is what every shell does. Scoring on
 the prompt called all eight broken and would have buried the one that is not, in a table a reader
 was being asked to cut programs from.
@@ -141,7 +141,7 @@ name which of the three states a program is in.
 ```
 python3 bench/m31-bin/probe.py      # 35 programs, one page load each, ~13 min
   tookSession: []
-  heldPrompt:  desktop editor files imgview paint taskmgr term winopen
+  heldPrompt:  desktop editor files img paint taskmgr term winopen
 ```
 
 **No program in `/usr/bin` takes the session.** That is the sentence the review was asked for, and
@@ -303,7 +303,7 @@ reader meets it.
 
 ## What this review does not cover
 
-The windowed programs — `files`, `editor`, `taskmgr`, `desktop`, `paint`, `imgview`, `term`,
+The windowed programs — `files`, `editor`, `taskmgr`, `desktop`, `paint`, `img`, `term`,
 `winopen`, `xclip`, `dpkg`, `sh` — were run at a prompt here and asked only whether they gave the
 prompt back. **Their own surfaces are not reviewed by this.** `files` alone is 7,619 lines and has
 its own milestones; nothing here is evidence about what it draws.

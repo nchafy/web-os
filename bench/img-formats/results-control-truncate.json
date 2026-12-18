@@ -1,0 +1,360 @@
+{
+  "ok": true,
+  "verdict": {
+    "realmHasCreateImageBitmap": "function",
+    "realmFetchIsStripped": true,
+    "decoded": [],
+    "refused": [
+      "png",
+      "jpg",
+      "gif",
+      "webp",
+      "svg"
+    ],
+    "pixelExact": [],
+    "mimeMattersFor": [],
+    "losslessFormatsThatDrifted": [],
+    "every lossless format comes back pixel-exact": true,
+    "lossyFormats": {
+      "jpg": -1
+    },
+    "control": "truncate: eight bytes of each file. Every format MUST refuse; 5 did"
+  },
+  "measured": {
+    "mode": "img-formats",
+    "controls": {
+      "noMime": false,
+      "truncate": true
+    },
+    "realmHas": {
+      "createImageBitmap": "function",
+      "OffscreenCanvas": "function",
+      "Blob": "function",
+      "ImageData": "function",
+      "fetch": "undefined"
+    },
+    "watchdogMs": 1500,
+    "formats": [
+      {
+        "ext": "png",
+        "path": "/usr/share/logo.png",
+        "lossless": true,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/png",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.55
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.24
+          }
+        ],
+        "bytes": 8,
+        "sourceBytes": 146,
+        "decoded": false,
+        "pixelsBack": false,
+        "maxDelta": -1,
+        "exact": false
+      },
+      {
+        "ext": "jpg",
+        "path": "/usr/share/logo.jpg",
+        "lossless": false,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/jpeg",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.23
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.16
+          }
+        ],
+        "bytes": 8,
+        "sourceBytes": 447,
+        "decoded": false,
+        "pixelsBack": false,
+        "maxDelta": -1,
+        "exact": false
+      },
+      {
+        "ext": "gif",
+        "path": "/usr/share/logo.gif",
+        "lossless": true,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/gif",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.185
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.17
+          }
+        ],
+        "bytes": 8,
+        "sourceBytes": 97,
+        "decoded": false,
+        "pixelsBack": false,
+        "maxDelta": -1,
+        "exact": false
+      },
+      {
+        "ext": "webp",
+        "path": "/usr/share/logo.webp",
+        "lossless": true,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/webp",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.22
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.22
+          }
+        ],
+        "bytes": 8,
+        "sourceBytes": 88,
+        "decoded": false,
+        "pixelsBack": false,
+        "maxDelta": -1,
+        "exact": false
+      },
+      {
+        "ext": "svg",
+        "path": "/usr/share/logo.svg",
+        "lossless": true,
+        "tries": [
+          {
+            "typed": true,
+            "type": "image/svg+xml",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.205
+          },
+          {
+            "typed": false,
+            "type": "",
+            "settled": false,
+            "kind": "",
+            "error": "rejected: The source image could not be decoded.",
+            "ms": 0.115
+          }
+        ],
+        "bytes": 8,
+        "sourceBytes": 4354,
+        "decoded": false,
+        "pixelsBack": false,
+        "maxDelta": -1,
+        "exact": false
+      }
+    ],
+    "notes": [],
+    "reference": {
+      "path": "/usr/share/logo.rgba",
+      "w": 16,
+      "h": 16,
+      "bytes": 1032
+    },
+    "summary": {
+      "decoded": [],
+      "refused": [
+        "png",
+        "jpg",
+        "gif",
+        "webp",
+        "svg"
+      ],
+      "exact": [],
+      "mimeMattersFor": []
+    },
+    "exit": 0,
+    "clock": {
+      "n": 200000,
+      "quantumMs": 0.004999999888241291,
+      "zeroFraction": 0.976435,
+      "meanMs": 0.0001196999999973923,
+      "maxMs": 0.14499999955296516,
+      "distinct": [
+        [
+          0,
+          195287
+        ],
+        [
+          0.004999999888241291,
+          4133
+        ],
+        [
+          0.005000000819563866,
+          565
+        ],
+        [
+          0.009999999776482582,
+          3
+        ],
+        [
+          0.010000000707805157,
+          1
+        ],
+        [
+          0.014999999664723873,
+          3
+        ],
+        [
+          0.015000000596046448,
+          1
+        ],
+        [
+          0.024999999441206455,
+          1
+        ]
+      ]
+    },
+    "realm": {
+      "skipped": false,
+      "stripped": [
+        "global.fetch",
+        "global.XMLHttpRequest",
+        "global.importScripts",
+        "global.indexedDB",
+        "global.caches",
+        "global.WebSocket",
+        "global.Worker",
+        "navigator.storage",
+        "URL.createObjectURL",
+        "URL.revokeObjectURL"
+      ],
+      "absent": [
+        "global.SharedWorker"
+      ],
+      "remaining": [],
+      "where": {
+        "global.fetch": [
+          "WorkerGlobalScope"
+        ],
+        "global.XMLHttpRequest": [
+          "DedicatedWorkerGlobalScope"
+        ],
+        "global.importScripts": [
+          "WorkerGlobalScope"
+        ],
+        "global.indexedDB": [
+          "WorkerGlobalScope"
+        ],
+        "global.caches": [
+          "WorkerGlobalScope"
+        ],
+        "global.WebSocket": [
+          "DedicatedWorkerGlobalScope"
+        ],
+        "global.Worker": [
+          "DedicatedWorkerGlobalScope"
+        ],
+        "navigator.storage": [
+          "WorkerNavigator"
+        ],
+        "URL.createObjectURL": [
+          "Function"
+        ],
+        "URL.revokeObjectURL": [
+          "Function"
+        ]
+      }
+    },
+    "abiFingerprint": 620241837,
+    "isolated": true,
+    "exiting": false,
+    "envKeys": [
+      "syscall",
+      "write",
+      "r1of",
+      "rawWriteLength",
+      "probeNotEqual",
+      "samples",
+      "resetSamples",
+      "observeHeartbeat",
+      "barrierArrive",
+      "barrierDepart",
+      "barrierCounters",
+      "publishProgress",
+      "fs",
+      "proc",
+      "tty",
+      "win",
+      "data",
+      "std",
+      "shlex",
+      "deb",
+      "pid",
+      "index",
+      "argv",
+      "envp"
+    ],
+    "envKinds": [
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "function",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "plain",
+      "number",
+      "number",
+      "plain",
+      "plain"
+    ],
+    "pid": 1,
+    "calls": 24,
+    "replies": 24,
+    "errors": 0,
+    "sinkBytes": 0,
+    "sinkSum": 2166136261,
+    "sinkWrites": 0
+  },
+  "engine": "chrome-headless"
+}

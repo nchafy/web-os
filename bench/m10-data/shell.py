@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Type `files` and `imgview` AT A REAL PROMPT, drag a row from one into the other with a real
+"""Type `files` and `img` AT A REAL PROMPT, drag a row from one into the other with a real
 mouse, and read back what arrived.
 
     python3 bench/m10-data/shell.py
@@ -78,7 +78,7 @@ def main(argv=None) -> int:
                          "(THE CONTROL: must be refused)")
     ap.add_argument("--clip", action="store_true",
                     help="the CLIPBOARD route instead: `xclip copy` at the prompt, then `v` in "
-                         "imgview")
+                         "img")
     ap.add_argument("--port", type=int, default=0,
                     help="0 (the default) asks the OS for a free port; a fixed one can collide")
     ap.add_argument("--out", default="")
@@ -149,31 +149,31 @@ def main(argv=None) -> int:
                 time.sleep(1.2)
                 page.type_keys("xclip list\n")
                 time.sleep(1.2)
-                page.type_keys("imgview &\n")
+                page.type_keys("img &\n")
                 opened = ""
                 deadline = time.time() + 40
                 while time.time() < deadline:
                     opened = page.evaluate(STATE)
-                    if opened and any("imgview" in t for t in json.loads(opened)["titles"]):
+                    if opened and any("img" in t for t in json.loads(opened)["titles"]):
                         break
                     time.sleep(0.25)
-                if not opened or not any("imgview" in t for t in json.loads(opened)["titles"]):
-                    print("imgview did not open from the shell: %s" % opened)
+                if not opened or not any("img" in t for t in json.loads(opened)["titles"]):
+                    print("img did not open from the shell: %s" % opened)
                     return 1
-                at = page.evaluate(SURFACE_AT % "'imgview'")
+                at = page.evaluate(SURFACE_AT % "'img'")
                 if not at:
-                    print("imgview has no canvas")
+                    print("img has no canvas")
                     return 1
                 box = json.loads(at)
                 page.evaluate(
                     "(() => { const w = [...document.querySelectorAll('.window')]"
                     ".find((x) => ((x.querySelector('h2')||{}).textContent||'')"
-                    ".includes('imgview'));"
+                    ".includes('img'));"
                     " const c = w && w.querySelector('canvas'); if (c) c.focus();"
                     " return !!c })()")
                 page.type_keys("v")
                 time.sleep(1.5)
-                pixel = page.evaluate(pixel_expr("imgview", box))
+                pixel = page.evaluate(pixel_expr("img", box))
                 shot = page.call("Page.captureScreenshot", format="png")
                 pathlib.Path(args.out).write_bytes(base64.b64decode(shot["data"]))
                 print("terminal %s" % page.evaluate(
@@ -194,17 +194,17 @@ def main(argv=None) -> int:
             if focus_terminal():
                 print("could not focus the terminal for the second command")
                 return 1
-            page.type_keys("imgview &\n")
+            page.type_keys("img &\n")
             opened = ""
             deadline = time.time() + 40
             while time.time() < deadline:
                 opened = page.evaluate(STATE)
                 titles = json.loads(opened)["titles"] if opened else []
-                if any("files" in t for t in titles) and any("imgview" in t for t in titles):
+                if any("files" in t for t in titles) and any("img" in t for t in titles):
                     break
                 time.sleep(0.25)
             titles = json.loads(opened)["titles"] if opened else []
-            if not (any("files" in t for t in titles) and any("imgview" in t for t in titles)):
+            if not (any("files" in t for t in titles) and any("img" in t for t in titles)):
                 print("the two programs did not both open from the shell: %s" % opened)
                 return 1
             print("opened   %s" % json.dumps(json.loads(opened)))
@@ -212,9 +212,9 @@ def main(argv=None) -> int:
                 "document.querySelector('.terminal').textContent.slice(-500)"))
 
             src = page.evaluate(SURFACE_AT % "'files'")
-            dst = page.evaluate(SURFACE_AT % "'imgview'")
+            dst = page.evaluate(SURFACE_AT % "'img'")
             if not src or not dst:
-                print("one of the two windows has no canvas: files=%r imgview=%r" % (src, dst))
+                print("one of the two windows has no canvas: files=%r img=%r" % (src, dst))
                 return 1
             s = json.loads(src)
             d = json.loads(dst)
@@ -244,7 +244,7 @@ def main(argv=None) -> int:
             time.sleep(1.5)
 
             after = json.loads(page.evaluate(STATE))
-            pixel = page.evaluate(pixel_expr("imgview", d))
+            pixel = page.evaluate(pixel_expr("img", d))
             shot = page.call("Page.captureScreenshot", format="png")
             pathlib.Path(args.out).write_bytes(base64.b64decode(shot["data"]))
             print("mid-drag %s" % json.dumps(mid))
@@ -276,7 +276,7 @@ def main(argv=None) -> int:
                       "logo's amber. The bytes either did not cross or arrived under a format the "
                       "receiver could not use." % pixel)
                 return 1
-            print("ok: `files &` and `imgview &` from a REAL prompt, a REAL mouse dragged row %d "
+            print("ok: `files &` and `img &` from a REAL prompt, a REAL mouse dragged row %d "
                   "between two processes' windows, and the logo is on the receiver's canvas"
                   % args.row)
         return 0
@@ -287,7 +287,7 @@ def main(argv=None) -> int:
 def pixel_expr(title: str, box: dict) -> str:
     """One pixel of a window's canvas, read back out of the canvas the browser painted.
 
-    THE LOGO IS DRAWN SCALED AND CENTRED by `src/bin/imgview.mjs`, so the pixel to read is derived
+    THE LOGO IS DRAWN SCALED AND CENTRED by `src/bin/img.mjs`, so the pixel to read is derived
     from the canvas's own size rather than written as a number: a 16x16 bitmap at an integer scale
     in a 200x200 surface puts the amber corner at (4,4) plus a little.
     """

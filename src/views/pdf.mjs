@@ -21,7 +21,7 @@
  * with curves, shading, or an image gets those parts counted and named, never silently omitted —
  * `dropped` on a `PageModel` is that count, broken down by cause.
  *
- * This is the same shape `src/bin/imgview.mjs` chose for a PNG and `src/bin/doom.mjs` for actors:
+ * This is the same shape `src/bin/img.mjs` chose for a PNG and `src/bin/doom.mjs` for actors:
  * a named absence beats a plausible picture. A viewer that quietly dropped a figure would leave a
  * reader believing they had read the page.
  *
@@ -1467,7 +1467,7 @@ function codeForGlyphName(name) {
  * printable ASCII here, once, with the typographic characters mapped to the ASCII a terminal would
  * use and everything else counted as lost.
  *
- * The fold is visible and not silent: `src/bin/imgview.mjs` states the same rule for its own
+ * The fold is visible and not silent: `src/bin/img.mjs` states the same rule for its own
  * strings, and a run that loses characters raises `substituted` on the model so a reader is told
  * how much of the page is an approximation rather than a reading.
  */
