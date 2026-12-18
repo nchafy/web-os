@@ -153,18 +153,27 @@ const SKEL_LINKS = Object.freeze([
  */
 const OPENS_OWN_WINDOW = new Set([
   "term", "winopen", "files", "img", "paint", "editor", "top", "strace",
-  "doom", "syscount", "debugfs", "wchan", "inspect", "pdfview", CONTROL_PROG, NAME,
+  "doom", "syscount", "debugfs", "wchan", "inspect", "pdfview", "mdview",
+  CONTROL_PROG, NAME,
 ]);
 
-/** Programs the menu does not list even though they draw a window. ONE ENTRY AND A REASON: a second
- *  `desktop` is refused by the kernel with -EBUSY (there is one desktop, and `WinMgr.setRole`
- *  enforces it), so a row for it would be a row that always fails.
+/** Programs the menu does not list even though they draw a window. TWO ENTRIES AND A REASON EACH,
+ *  and in both cases the reason is that the row could not do anything:
+ *
+ *  - a second `desktop` is refused by the kernel with -EBUSY (there is one desktop, and
+ *    `WinMgr.setRole` enforces it), so a row for it would be a row that always fails.
+ *  - `mdview` NEEDS A DOCUMENT. A menu row launches a program with argv `[name]` and nothing else,
+ *    and this ABI gives a viewer no way to be handed a file afterwards, so the row would open a
+ *    window that says `usage:` and exits. `src/bin/pdfview.mjs` answers the same problem the other
+ *    way — it ships one sample document and keeps its row — and that choice is available only to a
+ *    viewer of a format this tree HAS a sample of. A reader reaches `mdview` by opening a `.md`,
+ *    which is what the association is for (`OPENS_FILES` in `src/libos/std.mjs`).
  *
  *  It is the spec's `NoDisplay` — *"this application exists, but don't display it in the menus"*
  *  (<http://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>) — and so it
  *  subtracts from `OPENS_OWN_WINDOW` rather than from `/usr/bin`. A program that owns no window is
  *  not hidden, it simply has no entry to display; that test is `OPENS_OWN_WINDOW`'s. */
-const HIDDEN_FROM_MENU = new Set([NAME]);
+const HIDDEN_FROM_MENU = new Set([NAME, "mdview"]);
 
 /**
  * WHERE THE TASKBAR'S PIN LIST LIVES: a file in the session's own tree, beside `Desktop`.

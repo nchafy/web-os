@@ -1,0 +1,141 @@
+mdview -- read a markdown document in a window.
+
+A document is a thing to be read and a file is a thing to be changed, and those
+are two verbs. A double-click on a .md file opens it here, rendered; the text
+editor is one row of a context menu away. Opening markdown in an editor shows a
+reader the asterisks instead of the emphasis they mark, which is the source and
+not the document.
+
+The parse is src/views/markdown.mjs and holds every decision about the format.
+This program holds the window: where the view is, how a model becomes a display
+list, and what a reader is told about the parts it could not draw.
+
+
+HOW TO EDIT WHAT IS ON SCREEN
+
+Press the secondary mouse button anywhere in the window, or press e. Either
+spawns the text editor on this same path, with the argv the file association
+would have used. The viewer stays open: the reader asked to edit the document,
+not to stop reading it.
+
+Press r after saving in the editor and this window rereads the file. The place
+in the document is kept rather than reset, because a file that grew by a line
+should not send a reader back to the top.
+
+The same Edit row is in the file manager's own context menu over a .md file, so
+the two places a reader meets the command behave the same way. It is absent
+there for a .txt, whose Open already launches the editor, and a menu that lists
+one command twice is a menu a reader has to read carefully.
+
+
+WHAT IS RENDERED
+
+Headings, both the # form and the underlined form. Paragraphs, with a hard break
+where a line ends in two spaces. Bullet and numbered lists, nested to any depth,
+and task boxes. Blockquotes, drawn with a bar in the margin. Fenced and indented
+code, on a plate. Thematic breaks. Pipe tables, with their declared alignment.
+
+Inline: code, bold, italic, strikethrough, links, bracketed URLs and backslash
+escapes. A link is drawn in the accent colour and underlined, colour alone not
+being enough to carry a fact. There is no network in this system, so a link
+cannot be followed; press l to list every destination the document points at.
+
+
+WHAT IT CANNOT DRAW, AND SAYS SO ON THE BAND
+
+Italic is parsed and drawn upright. The display list carries a family and an
+alignment -- bold, monospace, and two alignments -- and no italic among them,
+and there is no transform. Drawing it bold instead would be a weight the
+document did not ask for, and drawing the asterisks would be a viewer that had
+not read its own input. The band says when a document contains any.
+
+An image is not decoded. There is no route from a path inside a document to
+pixels in this window, so the alt text is drawn as a link and counted. Open the
+file itself to see the picture.
+
+Raw HTML is not parsed and is drawn as the literal text it is. A reference-style
+link is the same. Both are counted.
+
+A code line wider than the column is clipped and never wrapped, because wrapping
+code changes what it says: a continuation line in a shell command reads as a
+second command. The band counts the lines it cut.
+
+
+WHAT IS MEASURED AND WHAT IS APPROXIMATED
+
+A program cannot measure a string -- the renderer has the font -- so every wrap
+here is arithmetic over /dev/advance, the measured advance table. The table
+prices printable ASCII at eleven sizes and nothing else, which leaves two
+approximations, and the band names each one that occurred.
+
+A character outside printable ASCII is measured as an n. A type size outside the
+table is measured by scaling the nearest size that is in it, and then widened by
+four percent so the figure is an upper bound: a word priced too wide wraps one
+word early, where one priced too narrow is drawn past the column. Measured over
+the 28,714 distinct words of this repository's own prose, scaling under-states a
+word by at most 2.9 percent.
+
+Every heading is measured that way at a two-times display scale, the table
+stopping at 26 pixels where a first-level heading is 48.
+
+
+WHAT IT REFUSES, AND SAYS SO
+
+A file past one mebibyte. Half a markdown file is not a markdown file -- a cut
+inside a fence parses as something the document does not say -- so it is refused
+by name rather than half read.
+
+A document with no path. The start menu has no row for this program, because a
+menu row launches a program with no arguments and a viewer that opened empty
+could never stop being empty. A reader reaches it by opening a .md file.
+
+A drop. Accepting one would make this a second route into a file, and the file
+association already is that.
+
+
+THERE IS NO SCROLL BAR
+
+A drawn bar reads as a control and this window has no drag to give it, so a bar
+a reader could not pull would be a control that looks live and is not. The band
+says how far down the document the view is, in percent, which is the same fact
+without the false affordance.
+
+The column is a measure and not a fill. A maximised window is some 1500 pixels
+of prose at one line, which is measurably harder to read than seventy
+characters, so the column stops at 760 and is centred. Widening the window still
+does something: it stops the column being narrower than that.
+
+
+SYNOPSIS
+
+  mdview FILE
+  mdview -f FILE
+  mdview --text FILE
+
+
+OPTIONS
+
+  -f FILE         show a file, which is what a double-click on an icon means
+  --text          write the document's words to stdout and exit, no window
+  --outline       write its headings to stdout and exit, one per level of indent
+  --links         write every destination it points at to stdout, and exit
+
+
+KEYS
+
+  e               open this document in the text editor
+  r               reread the file from disk, keeping the place in it
+  arrows          scroll, by a fraction of the view
+  Page Down       forward a view, keeping one line of overlap
+  Page Up         back a view, keeping one line of overlap
+  space           forward a view
+  Home            the top of the document
+  End             the end of the document
+  t               write the document's words to stdout
+  o               write its headings to stdout
+  l               write every destination it points at to stdout
+  q               quit
+
+The three text routes exist so the parse can be checked at a prompt rather than
+by photograph. A viewer whose only output is pixels can only be checked by
+looking at it, and mdview --text FILE is a reading no surface is involved in.
