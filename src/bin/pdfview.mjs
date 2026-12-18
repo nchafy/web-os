@@ -31,6 +31,8 @@ import {
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_CLIP, DLC_RESET, DL_MAX_OPS,
   DLT_BOLD, DLT_CENTER,
+  BITMAP_HEADER, DOBJ_BITMAP, DOBJ_MAX_BYTES, DOBJ_CAP, DOBJ_BUDGET_BYTES,
+  encodeBitmap, encodeBlit,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
   WKEY_PAGE_UP, WKEY_PAGE_DOWN,
   encodeTextRun, keyBytesOf, keysymOf, wheelAt,
@@ -40,6 +42,8 @@ import {
 import {
   parseDocument, readPage, fitPage, layoutPage, textLines, droppedTotal, PDF_MAX_BYTES,
 } from "/src/views/pdf.mjs";
+import { Path, coverage, compose, fillRect } from "/src/views/raster.mjs";
+import { openProgram, outlineFor } from "/src/views/typeface.mjs";
 
 const NAME = "pdfview";
 
@@ -179,6 +183,55 @@ const DROPPED_WORDS = Object.freeze({
   unknownOps: "operator(s) this program does not know",
   strayBytes: "stray byte(s) stepped over",
 });
+
+/**
+ * How a page bitmap is cut into data objects, derived from the kernel's own three limits.
+ *
+ * A data object holds at most `DOBJ_MAX_BYTES`, a process may hold `DOBJ_CAP` of them, and every
+ * live payload together is bounded by `DOBJ_BUDGET_BYTES` -- so a page is not one blit however
+ * much simpler that would be. Each strip is as many whole rows as fit one object, and the last
+ * strip is short: `fbShape` in `src/abi.mjs` is the shared version of this arithmetic and divides
+ * the height EXACTLY, which `src/bin/doom.mjs` can do because it chose its own 200-row frame. A
+ * window is whatever height a reader dragged it to, so a ragged last strip is the difference and
+ * is why this is not that function.
+ *
+ * `fits` is false when the whole page would pass the budget. The caller then draws no bitmap and
+ * says so, rather than issuing a `dataobj_set` the kernel will refuse.
+ */
+export function stripPlan(w, h) {
+  const rowBytes = Math.max(1, w * 4);
+  const rows = Math.max(1, Math.floor((DOBJ_MAX_BYTES - BITMAP_HEADER) / rowBytes));
+  const strips = Math.ceil(h / rows);
+  const total = w * h * 4 + strips * BITMAP_HEADER;
+  return {
+    rows,
+    strips,
+    total,
+    fits: strips <= DOBJ_CAP && total <= DOBJ_BUDGET_BYTES && w > 0 && h > 0,
+    why: strips > DOBJ_CAP
+      ? `a ${w}x${h} page needs ${strips} data objects and a process may hold ${DOBJ_CAP}`
+      : (total > DOBJ_BUDGET_BYTES
+        ? `a ${w}x${h} page is ${total} bytes against a ${DOBJ_BUDGET_BYTES} byte budget`
+        : ""),
+  };
+}
+
+/**
+ * The most glyph bitmaps held at once.
+ *
+ * A glyph is rasterized per (font, code, size) and kept, because a page draws the same letter
+ * hundreds of times and the fill is the expensive half. The bound exists because a reader who
+ * zooms through every step would otherwise accumulate one cache entry per letter per size for the
+ * life of the process; at the cap the cache is dropped whole rather than evicted one at a time,
+ * since a page redraw refills exactly what that page needs and a least-recently-used list would
+ * cost more bookkeeping than the refill.
+ */
+const GLYPH_CACHE_CAP = 4096;
+
+/** Key, deliberately including the sub-pixel phase of the origin. Two instances of the same letter
+ *  a third of a pixel apart are DIFFERENT bitmaps, and rounding them to the same one is what makes
+ *  spacing look uneven. Three phases is the resolution a reader can see at text sizes. */
+const PHASES = 3;
 
 export function statusLine(state) {
   const parts = [`page ${state.page + 1} of ${state.pages}`];
@@ -366,6 +419,186 @@ export function run(env) {
     };
   };
 
+  /* ---- the page's own pixels -----------------------------------------------------------------
+   *
+   * The data objects and their buffers are allocated once per GEOMETRY and reused, which is
+   * `src/bin/doom.mjs`'s rule: a fresh `encodeBitmap` per strip per repaint is megabytes of
+   * garbage per keystroke. A resize changes the geometry, so the pool is rebuilt then and only
+   * then.
+   */
+  const pool = { w: 0, h: 0, plan: null, fds: [], bufs: [], why: "" };
+
+  const freePool = () => {
+    for (const fd of pool.fds) env.fs.close(fd);
+    pool.fds = [];
+    pool.bufs = [];
+    pool.plan = null;
+    pool.w = 0;
+    pool.h = 0;
+  };
+
+  /** Build the pool for a `w` by `h` page, or report why it cannot be built. */
+  const ensurePool = (w, h) => {
+    if (pool.w === w && pool.h === h && pool.plan) return pool.plan.fits;
+    freePool();
+    const plan = stripPlan(w, h);
+    pool.plan = plan;
+    pool.w = w;
+    pool.h = h;
+    pool.why = plan.why;
+    if (!plan.fits) return false;
+    for (let i = 0; i < plan.strips; i += 1) {
+      const rows = Math.min(plan.rows, h - i * plan.rows);
+      const obj = env.data.create([DOBJ_BITMAP]);
+      if (typeof obj === "number") {
+        pool.why = `dataobj_create: ${env.std.errnoName(obj)}`;
+        freePool();
+        return false;
+      }
+      pool.fds.push(obj.fd);
+      pool.bufs.push(encodeBitmap(w, rows, new Uint8Array(w * rows * 4)));
+    }
+    return true;
+  };
+
+  /** Rasterized glyphs, by font, code, size and sub-pixel phase. See `GLYPH_CACHE_CAP`. */
+  const glyphs = new Map();
+
+  /**
+   * One glyph's coverage bitmap, rasterized at `scale` with its origin at sub-pixel phase `phase`.
+   *
+   * Returns `{cov, w, h, left, top}` where `left` and `top` are the offsets from the pen position
+   * to the bitmap's top-left corner, or null when this font has no outline for the code.
+   */
+  const glyphBitmap = (font, program, code, scale, phase) => {
+    const key = `${font.id}:${code}:${scale.toFixed(3)}:${phase}`;
+    const had = glyphs.get(key);
+    if (had !== undefined) return had;
+    if (glyphs.size >= GLYPH_CACHE_CAP) glyphs.clear();
+    const outline = outlineFor(font, program, code);
+    if (!outline) {
+      glyphs.set(key, null);
+      return null;
+    }
+    const upem = program.upem || 1000;
+    const k = scale / upem;
+    const sub = phase / PHASES;
+    // The outline is in font units with y UP; a bitmap has y DOWN, so the fill flips it here. The
+    // sub-pixel phase is added to x before the floor, which is what makes two instances of a
+    // letter a fraction of a pixel apart different bitmaps rather than the same one.
+    const x0 = Math.floor(outline.minX * k + sub);
+    const y1 = Math.ceil(outline.maxY * k);
+    const w = Math.ceil(outline.maxX * k + sub) - x0 + 2;
+    const h = y1 - Math.floor(outline.minY * k) + 2;
+    if (!(w > 0) || !(h > 0) || w > 4096 || h > 4096) {
+      glyphs.set(key, null);
+      return null;
+    }
+    const path = new Path();
+    const e = outline.edges;
+    for (let i = 0; i < e.length; i += 4) {
+      path.edges.push(
+        e[i] * k + sub - x0, y1 - e[i + 1] * k + 1,
+        e[i + 2] * k + sub - x0, y1 - e[i + 3] * k + 1,
+      );
+    }
+    const made = { cov: coverage(path, w, h), w, h, left: x0, top: -(y1 + 1) };
+    glyphs.set(key, made);
+    return made;
+  };
+
+  /**
+   * Render the page's ink into the pool's buffers and return the blits that place them.
+   *
+   * `fallbackRuns` is every run this could not draw: a font with no embedded program has no
+   * outline in the document, so the caller draws those with the shell's typeface and the band says
+   * how many. That count is the honest measure of how much of the page is the document's own type.
+   */
+  const renderInk = (placed, paper) => {
+    const out = { blits: [], glyphs: 0, fallbacks: 0, fallbackRuns: [], why: "" };
+    if (!ensurePool(paper.w, paper.h)) {
+      out.why = pool.why;
+      // Every run falls back when there is no bitmap to draw into.
+      out.fallbackRuns = placed.texts;
+      out.fallbacks = placed.texts.length;
+      return out;
+    }
+    const plan = pool.plan;
+    const { w } = pool;
+    const h = pool.h;
+    // One page-sized view over the strip buffers: a strip is a window onto the same rows, so the
+    // renderer draws into one coordinate space and the strips are how it is handed over.
+    const page = new Uint8ClampedArray(w * h * 4);
+    // The paper. A document declares no background, and white is what a page is.
+    fillRect(page, w, h, 0, 0, w, h, PAPER);
+
+    for (const r of placed.rects) fillRect(page, w, h, r.x, r.y, r.w, r.h, r.rgba);
+    for (const l of placed.lines) {
+      // A rule is axis-aligned by construction (`runContent` counts a diagonal rather than
+      // drawing it), so a line is a rectangle of its own width.
+      const x0 = Math.min(l.x0, l.x1);
+      const y0 = Math.min(l.y0, l.y1);
+      const lw = Math.max(l.w, Math.abs(l.x1 - l.x0));
+      const lh = Math.max(l.w, Math.abs(l.y1 - l.y0));
+      fillRect(page, w, h, x0 - (lw === l.w ? l.w / 2 : 0), y0 - (lh === l.w ? l.w / 2 : 0),
+        lw, lh, l.rgba);
+    }
+    for (const bar of placed.bars) {
+      const bh = Math.max(1, Math.round(bar.h * 0.62));
+      fillRect(page, w, h, bar.x, bar.y + Math.round(bar.h * 0.2), bar.w, bh, UNMAPPED);
+    }
+
+    for (const t of placed.texts) {
+      const font = view.model.fontsById.get(t.fontId);
+      const program = font ? openProgram(font) : null;
+      if (!program || !t.codes || t.codes.length === 0) {
+        out.fallbackRuns.push(t);
+        out.fallbacks += 1;
+        continue;
+      }
+      let drew = 0;
+      for (let i = 0; i < t.codes.length; i += 1) {
+        // The pen, in device pixels: the run's own unrounded origin plus this code's offset along
+        // the baseline, scaled. Unrounded is the point -- the phase below is what is left of it.
+        const penX = t.baseX + (t.offsets[i] || 0) * t.unitScale;
+        const penY = t.baseY;
+        const phase = Math.min(PHASES - 1, Math.floor((penX - Math.floor(penX)) * PHASES));
+        const g = glyphBitmap(font, program, t.codes[i], t.emScale, phase);
+        if (!g) continue;
+        const ox = Math.floor(penX) + g.left;
+        const oy = Math.round(penY) + g.top;
+        compose(page, w, h, g.cov, g.w, g.h, ox, oy, t.rgba);
+        drew += 1;
+      }
+      out.glyphs += drew;
+      /* A run whose font HAS a program but drew nothing is still a fallback. Without this it would
+       * be an invisible run with a green count beside it, which is the one failure this program is
+       * built not to have. */
+      if (drew === 0) {
+        out.fallbackRuns.push(t);
+        out.fallbacks += 1;
+      }
+    }
+
+    // Hand the rows over, strip by strip, into the buffers the pool already holds.
+    for (let i = 0; i < plan.strips; i += 1) {
+      const top = i * plan.rows;
+      const rows = Math.min(plan.rows, h - top);
+      const buf = pool.bufs[i];
+      buf.set(page.subarray(top * w * 4, (top + rows) * w * 4), BITMAP_HEADER);
+      const set = env.data.set(pool.fds[i], DOBJ_BITMAP, buf);
+      if (set < 0) {
+        out.why = `dataobj_set: ${env.std.errnoName(set)}`;
+        out.blits.length = 0;
+        out.fallbackRuns = placed.texts;
+        out.fallbacks = placed.texts.length;
+        return out;
+      }
+      out.blits.push(encodeBlit(pool.fds[i], paper.x, paper.y + top));
+    }
+    return out;
+  };
+
   /**
    * Draw the current page.
    *
@@ -408,32 +641,25 @@ export function run(env) {
       });
       b.push([clip]);
       const shift = (x, y) => [paper.x + x, paper.y + y];
-      for (const r of placed.rects) {
-        const [x, y] = shift(r.x, r.y);
-        b.push([{ op: DL_FILL_RECT, a0: x, a1: y, a2: r.w, a3: r.h, a4: r.rgba }]);
-      }
-      for (const l of placed.lines) {
-        const [x0, y0] = shift(l.x0, l.y0);
-        const [x1, y1] = shift(l.x1, l.y1);
-        b.push([{ op: DL_LINE, a0: x0, a1: y0, a2: x1, a3: y1, a4: l.rgba, a5: l.w }]);
-      }
-      for (const bar of placed.bars) {
-        const [x, y] = shift(bar.x, bar.y);
-        // Two thirds of the line's height, sitting on its baseline, so a bar reads as a line of
-        // something rather than as a filled block.
-        const h = Math.max(1, Math.round(bar.h * 0.62));
-        b.push([{
-          op: DL_FILL_RECT, a0: x, a1: y + Math.round(bar.h * 0.2), a2: bar.w, a3: h, a4: UNMAPPED,
-        }]);
-      }
-      for (const t of placed.texts) {
+
+      /* The page's ink is RENDERED and blitted; only the chrome below stays as display-list ops.
+       *
+       * Rectangles and rules could be `DL_FILL_RECT` and `DL_LINE` and were, but they share the
+       * page with glyphs: a fill drawn as an op lands on the canvas AFTER the blit whatever order
+       * it is pushed in, so a highlight the document drew behind its words would cover them. One
+       * surface, one order. */
+      const ink = renderInk(placed, paper);
+      if (ink.blits.length) b.push(ink.blits);
+      account.glyphs = ink.glyphs;
+      account.glyphFallbacks = ink.fallbacks;
+      account.inkWhy = ink.why;
+
+      /* What the renderer could not draw stays a text run, which is the honest fallback and not a
+       * second renderer: a font with no embedded program has no outline in this document at all,
+       * so the shell's own typeface is the only thing left. The status band counts them. */
+      for (const t of ink.fallbackRuns) {
         const [x, y] = shift(t.x, t.y);
-        const ops = encodeTextRun(t.text, {
-          x, y, size: t.size, rgba: t.rgba, flags: t.flags,
-        });
-        // The array is emitted before it is priced, so `Batcher.push` charges the run what it
-        // really costs. A count derived from the string instead is what `push` refuses to take.
-        b.push(ops);
+        b.push(encodeTextRun(t.text, { x, y, size: t.size, rgba: t.rgba, flags: t.flags }));
       }
       for (const im of placed.images) {
         const [x, y] = shift(im.x, im.y);

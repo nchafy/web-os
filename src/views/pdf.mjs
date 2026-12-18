@@ -1663,6 +1663,14 @@ export function readFont(doc, dict) {
     twoByte: false, widths: new Map(), defaultWidth: 0.5, toUnicode: null,
     differences: new Map(), baseEncoding: "Standard", missingGlyphNames: 0, blind: false,
     unknownNames: new Set(),
+    /* The embedded program, when there is one: `{kind, subtype, bytes}`. Null means this font has
+     * no outlines here and a caller must fall back to the shell's own typeface. */
+    program: null,
+    /* Code to GLYPH NAME, which is a different question from code to character. A Type 1 program
+     * is addressed BY NAME, so `/Differences [65 /alpha]` has to reach the font as `alpha` and not
+     * as the character an alpha is. `differences` answers the second question and this the first;
+     * merging them would make a glyph a font cannot name indistinguishable from one it can. */
+    glyphNames: new Map(),
   };
   if (!(dict instanceof Map)) return font;
   const sub = doc.resolve(dict.get("Subtype"));
@@ -1794,6 +1802,9 @@ export function readFont(doc, dict) {
       if (typeof v === "number") { code = v; continue; }
       if (v instanceof Name) {
         const cp = codeForGlyphName(v.name);
+        // The NAME is recorded whether or not this tree can say which character it is: the font
+        // program may well have an outline for a glyph nothing here can name.
+        font.glyphNames.set(code, v.name);
         if (cp) font.differences.set(code, String.fromCodePoint(cp));
         else {
           /* A code the document NAMED and this table cannot resolve, recorded so `charsOf` can
@@ -1816,6 +1827,42 @@ export function readFont(doc, dict) {
   // A symbolic font with no encoding draws from its own built-in one, which lives in the font
   // program. Latin-1 is the only reading available here and is wrong for a dingbat face, which is
   // what `missingGlyphNames` and the substitution count are for.
+
+  /*
+   * The embedded font PROGRAM, as bytes and a kind, so the letterforms a reader sees can be the
+   * document's own. `src/views/typeface.mjs` is what turns these bytes into outlines; this layer
+   * only finds and decodes them, because finding them is a question about the PDF and reading them
+   * is a question about the font format.
+   *
+   * The three keys are the three formats, and which key a program sits under IS its format --
+   * there is no sniffing to do. `/FontFile3` carries its own `/Subtype` because that key holds
+   * both bare CFF (`/Type1C`, `/CIDFontType0C`) and a whole sfnt (`/OpenType`).
+   *
+   * It is read off the DESCENDANT font's descriptor for a composite font, which is where a Type 0
+   * font keeps it, and `metrics` already resolved that.
+   */
+  if (descriptor instanceof Map) {
+    for (const [key, kind] of [["FontFile", "type1"], ["FontFile2", "truetype"],
+      ["FontFile3", "cff"]]) {
+      const ff = doc.resolve(descriptor.get(key));
+      if (!(ff instanceof PdfStream)) continue;
+      const got = decodeStream(doc, ff);
+      if (!got.ok) {
+        doc.warn(`the embedded ${kind} program did not decode: ${got.why}`);
+        break;
+      }
+      const st = doc.resolve(ff.dict.get("Subtype"));
+      const sub = st instanceof Name ? st.name : "";
+      font.program = {
+        // An `/OpenType` program is an sfnt wrapper and reduces to one of the other two; which
+        // one is a question for the sfnt's own table directory, not for this layer.
+        kind: key === "FontFile3" && sub !== "OpenType" ? "cff" : (sub === "OpenType" ? "sfnt" : kind),
+        subtype: sub,
+        bytes: got.out,
+      };
+      break;
+    }
+  }
 
   const tu = doc.resolve(dict.get("ToUnicode"));
   if (tu instanceof PdfStream) {
@@ -1977,6 +2024,13 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
       unknownOps: 0, strayBytes: 0,
     },
     substituted: 0, unmapped: 0, invisible: 0, chars: 0, ops: 0, fonts: new Set(), warnings: [],
+    /* Every font this page used, by id, and each text run names one.
+     *
+     * The run carries an ID and not the font OBJECT because a model is read by a layout pass and
+     * a program that both need the font, and a page has tens of runs per font: a shared table is
+     * one parse of each program instead of one per run. It is a Map and not an array because the
+     * ids are allocated by a resource-name cache whose order is the content stream's. */
+    fontsById: new Map(),
   };
   if (depth > MAX_DEPTH) return out;
   const warn = (w) => {
@@ -1990,6 +2044,8 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
     const dict = fonts instanceof Map ? doc.resolve(fonts.get(name)) : null;
     if (!dict) warn(`the page shows text in /${name}, which its resources do not define`);
     const font = readFont(doc, dict);
+    font.id = out.fontsById.size + 1;
+    out.fontsById.set(font.id, font);
     fontCache.set(name, font);
     out.fonts.add(font.base || `/${name}`);
     return font;
@@ -2118,6 +2174,11 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
     let text = "";
     let glyphs = 0;
     let advance = 0;
+    /** The codes of the current segment, and the advance each one starts at, both in the order
+     *  they were shown. A glyph renderer needs the code to find an outline and the offset to place
+     *  it, and neither survives the fold to ASCII. */
+    let codes = [];
+    let offsets = [];
 
     /** A point `d` text-space units along from the run's origin, in user space. */
     const pointAt = (d) => {
@@ -2131,8 +2192,12 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
       const from = segmentAt;
       const to = advance;
       const body = text;
+      const hadCodes = codes;
+      const hadOffsets = offsets;
       text = "";
       glyphs = 0;
+      codes = [];
+      offsets = [];
       segmentAt = advance;
       if (had === 0 || !visible) {
         if (had > 0 && !visible) out.invisible += 1;
@@ -2159,6 +2224,12 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
         rgba: state.render === 1 || state.render === 5 ? state.stroke : state.fill,
         bold: font.bold, italic: font.italic, mono: font.mono, serif: font.serif,
         font: font.base, clip: state.clip,
+        // What the document actually asked for, as against what the fold could say.
+        fontId: font.id, codes: hadCodes,
+        // Each code's own offset from the run's origin, in text-space units before the matrix.
+        offsets: hadOffsets,
+        // The scale a font unit becomes at this run: the size times the matrix's own scale.
+        unitScale: at.scale,
       });
     };
 
@@ -2191,6 +2262,15 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
         const folded = foldToAscii(chars);
         text += folded.text;
         out.substituted += folded.substituted;
+        codes.push(code);
+        /* RELATIVE to the segment's own start, which is what the run's origin already is.
+         *
+         * Pushing the absolute advance double-counted every segment after the first: the origin is
+         * `pointAt(segmentAt)` and the offset was measured from the run's start, so a right-aligned
+         * segment 403 text units along was drawn 403 units past an origin already 403 units along
+         * and landed off the page. Measured: every right-hand column of a real resume was missing
+         * from the render while its run was present in the model with a correct x. */
+        offsets.push(advance - segmentAt);
         glyphs += 1;
         out.chars += 1;
         let w = widthOf(font, code) * state.size + state.charSpace;
@@ -2434,6 +2514,7 @@ export function readPage(doc, index) {
   }
   const resources = pageAttr(doc, page, "Resources");
   const model = runContent(doc, content.bytes, resources instanceof Map ? resources : new Map());
+  // `fonts` is flattened for a reader; `fontsById` is NOT, because a renderer indexes it.
   model.fonts = Array.from(model.fonts);
   if (!content.ok && content.why) model.warnings.push(content.why);
   return { ok: true, why: "", model, box, rotate: rotationOf(doc, page) };
@@ -2567,6 +2648,30 @@ export function layoutPage(model, box, fit, { scroll = { x: 0, y: 0 }, view } = 
       x: Math.round(ax), y: top, size, text: t.text, rgba: t.rgba,
       flags: (t.bold ? DLT_BOLD : 0) | (t.mono ? DLT_MONO : 0),
       clip: clipBox(t.clip),
+      /* The run's BASELINE and its unrounded origin, which a glyph renderer needs and a
+       * `DL_TEXT` caller does not: `y` above is a top edge, derived from the baseline by an
+       * assumed ascent, and a glyph's own outline already knows where its baseline is. Rounding
+       * is left to the renderer for the same reason -- a glyph placed on a whole pixel at every
+       * size is a glyph whose spacing quantises. */
+      baseX: ax,
+      baseY: ay,
+      fontId: t.fontId,
+      codes: t.codes,
+      offsets: t.offsets,
+      /* Two scales, because they answer two questions and conflating them is wrong by the font
+       * size.
+       *
+       * `unitScale` turns a TEXT-SPACE unit into a device pixel, which is what an entry in
+       * `offsets` is measured in: a glyph half an em wide at size 10 advances 5 text units, and
+       * the text matrix maps those to user space.
+       *
+       * `emScale` turns ONE EM into device pixels, which is what a font's units are measured
+       * against: an outline 1000 units wide is one em wide. It is the size in points times the
+       * fit, UNROUNDED -- `size` above is rounded for `DL_TEXT`, whose field is an integer, and a
+       * glyph scaled by a rounded size is a glyph whose spacing quantises with the window. */
+      unitScale: (t.unitScale || 1) * fit.scale,
+      emScale: t.size * fit.scale,
+      sizePt: t.size,
     });
   }
   for (const b of model.bars || []) {

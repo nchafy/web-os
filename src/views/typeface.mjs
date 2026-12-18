@@ -466,6 +466,65 @@ export function runType1(font, cs, path, state) {
 }
 
 /**
+ * Parse a PDF font's embedded program, once, caching the result on the font object.
+ *
+ * Returns the parsed program, or null when the font embeds none or the program will not read.
+ * `why` on the font says which, because "this document ships no outline for this face" and "its
+ * outline did not parse" are two different things to tell a reader.
+ *
+ * Caching on the font object rather than in a table here is deliberate: this module holds no state
+ * at all, so two pages of one document share a program only if the caller shares the font object,
+ * which `runContent`'s `fontsById` already does.
+ */
+export function openProgram(font) {
+  if (!font) return null;
+  if (font.parsed !== undefined) return font.parsed;
+  font.parsed = null;
+  const prog = font.program;
+  if (!prog || !prog.bytes || prog.bytes.length === 0) return null;
+  if (prog.kind === "type1") {
+    const t1 = readType1(prog.bytes);
+    font.parsed = t1.charstrings.size > 0 ? t1 : null;
+    if (!font.parsed) font.programWhy = t1.why || "no charstrings";
+    return font.parsed;
+  }
+  // CFF, TrueType and sfnt are not read yet. Saying so is what keeps a caller's fallback honest.
+  font.programWhy = `${prog.kind} is not read yet`;
+  return null;
+}
+
+/**
+ * The glyph NAME a code means, for a program addressed by name.
+ *
+ * The order is the specification's and each step is a different authority: the PDF's own
+ * `/Differences` overrides everything because the document said so explicitly; then the program's
+ * built-in encoding, which is what a subset font relies on and what every pdfTeX font carries;
+ * then StandardEncoding as the last resort.
+ */
+export function glyphNameFor(font, program, code) {
+  if (font && font.glyphNames && font.glyphNames.has(code)) return font.glyphNames.get(code);
+  if (program && program.encoding && program.encoding.has(code)) return program.encoding.get(code);
+  return STANDARD_ENCODING[code] || "";
+}
+
+/**
+ * The outline for one code, in FONT UNITS, or null.
+ *
+ * Font units and not pixels: the caller scales, because the same outline is wanted at several
+ * sizes and scaling a flattened path is not the same as flattening a scaled one — the second is
+ * what gives a curve the right number of segments for the size it is drawn at.
+ */
+export function outlineFor(font, program, code) {
+  if (!program) return null;
+  if (program.kind === "type1") {
+    const name = glyphNameFor(font, program, code);
+    if (!name) return null;
+    return type1Outline(program, name);
+  }
+  return null;
+}
+
+/**
  * Adobe's StandardEncoding, as the codes a Type 1 font falls back to.
  *
  * Only the positions a document actually reaches are listed: printable ASCII, whose names are the
