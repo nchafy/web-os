@@ -11,6 +11,11 @@ mkdir -p "$WORK/src/kernel" "$WORK/src/fs"
 cp -R src/fs "$WORK/src/"
 cp src/abi.mjs "$WORK/src/"
 cp src/kernel/synth.mjs src/kernel/providers.mjs src/kernel/hostfs.mjs "$WORK/src/kernel/"
+# `providerfs.mjs` imports the generated skel rows, so the mutated copy cannot load without
+# them — and a probe that cannot load reports no red, which the guard below reads as a
+# control that moved nothing.
+mkdir -p "$WORK/src/skel"
+cp src/skel/content.mjs "$WORK/src/skel/"
 
 fail=0
 world() {

@@ -545,7 +545,7 @@ def _landing_menu(env: Env) -> Dict[str, Any]:
 #: no serving in this suite passes (468). Listing it would make the clause assert a mount that
 #: cannot exist here, which is the clause failing over a tree that is right.
 #:
-#: It is a SET OF EXCEPTIONS AND NOT A WEAKENING: every unconditional mount is still derived from
+#: It is a set of exceptions and not a weakening: every unconditional mount is still derived from
 #: the kernel and still asserted, so a `/usr` that stopped mounting still fails. A mount added here
 #: without a reason is the thing to refuse at review.
 CONDITIONAL_MOUNTS = frozenset({"/mnt/host"})

@@ -15,6 +15,7 @@ import {
   READ_CEILING,
 } from "./providers.mjs";
 import { buildKeyFor, EIO, NAME_MAX } from "../abi.mjs";
+import { SKEL_CONTENT } from "../skel/content.mjs";
 
 /**
  * The mode a row gets when it does not name one: read and EXECUTE, no write.
@@ -404,6 +405,21 @@ export const ETC_ENTRIES = Object.freeze([
     path: "src/skel/Desktop/inspect.desktop",
     mode: DATA_MODE,
   }),
+  /* The content files, generated from the directory by `scripts/mkskel.py`.
+   *
+   * A row is what makes a file REACH A VISITOR: `scripts/publish.py` derives the provider manifest
+   * from these `path:` rows, so a document added to `src/skel/Desktop/` and never rowed is present
+   * in the repository, absent from the bundle, and reported by nothing. Deriving them removes the
+   * one step that gets forgotten; `mkskel.py --check` is the gate that says so when it has been.
+   *
+   * Spread and not concatenated into a second manifest: `ETC_ENTRIES` is what `providerfs` mounts
+   * and what `check.py`'s `_landing_shortcuts` reads, so a second list would be a second answer to
+   * "what is on the shipped desktop".
+   *
+   * The mode is added HERE and not in the generated file: a content file is data and never
+   * executable, and that is the mount's decision rather than the generator's (`DATA_MODE`).
+   */
+  ...SKEL_CONTENT.map((row) => Object.freeze({ ...row, mode: DATA_MODE })),
 ]);
 
 /** `/bench`, mounted when `cfg.bench === 1` (src/kernel/kernel.mjs) — which `www/shell.mjs`'s

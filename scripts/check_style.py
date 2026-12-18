@@ -80,6 +80,16 @@ EXEMPT = {
         ("*",),
         "Freedoom's licence, quoted verbatim. A licence is not this project's prose and a project "
         "that reformatted the terms it ships under would be shipping different terms"),
+    "src/skel/Desktop/AUTHOR.txt": (
+        ("S1",),
+        "the reader's own about-page, shipped to every visitor's desktop. Its SUBJECT is its "
+        "author, which is S1's own `Stale when`, and an about-page written in the third person is "
+        "not one. S6 still applies and the file is wrapped: a long line in `editor` needs "
+        "horizontal scrolling, so wrapping it serves the reader rather than the house style"),
+    "src/skel/Desktop/README.txt": (
+        ("S1",),
+        "the reader's own welcome note, shipped to every visitor's desktop, addressed from its "
+        "author to a visitor. `AUTHOR.txt`'s reason, and S6 still applies for the same reason"),
     "src/share/freedoom/CREDITS.txt": (
         ("*",),
         "Freedoom's attribution list, quoted verbatim. `COPYING.txt` NAMES this file as the "

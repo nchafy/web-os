@@ -72,9 +72,14 @@ def edit_paths(root: str) -> frozenset[str]:
         edit_paths._cached = cache
     if root not in cache:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from publish import PROVIDER_MANIFEST, provider_rows  # noqa: PLC0415
-        with open(os.path.join(root, PROVIDER_MANIFEST), encoding="utf-8") as fh:
-            cache[root] = frozenset(provider_rows(fh.read()))
+        from publish import PROVIDER_MANIFESTS, provider_rows  # noqa: PLC0415
+        # BOTH manifests, as `publish.py` parses both: a row this allowlist cannot see is a save
+        # edit mode refuses on a file that is plainly part of the shipped desktop.
+        text = []
+        for rel in PROVIDER_MANIFESTS:
+            with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                text.append(fh.read())
+        cache[root] = frozenset(provider_rows("\n".join(text)))
     return cache[root]
 
 

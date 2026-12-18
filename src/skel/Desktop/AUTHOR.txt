@@ -1,0 +1,6 @@
+My name is Nick Chafy. I am a software engineer at Amazon. I work on backend
+systems. They handle high tps, single-digit latency, 100% correctness, 100%
+completeness, idempotency and more. It is fun to find ways to deliver
+solutions that put customers first AND maintain this high bar.
+
+In my free time I read, make things out of silver, and run.

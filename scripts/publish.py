@@ -122,6 +122,20 @@ TREE_SKIP_DIRS = (
 #: provider manifests at once: a fourth added later needs no edit here.
 PROVIDER_MANIFEST = "src/kernel/providerfs.mjs"
 
+#: The second file whose `path:` rows are provider rows, written by `scripts/mkskel.py` from the
+#: shipped desktop's content files.
+#:
+#: Parsed beside the manifest and not instead of it. Constraint 343 is that these rows are fetched
+#: at run time and so are invisible to a static scan — which is why the derivation exists at all,
+#: and why a row kept anywhere this parse does not read is a row the bundle silently lacks.
+#: Measured: with the rows in this file and the parse reading only `PROVIDER_MANIFEST`, the
+#: assembly succeeded and left both objects out, and `/etc` is atomic — every visitor would have
+#: got a desktop with no shortcuts.
+SKEL_MANIFEST = "src/skel/content.mjs"
+
+#: Both, in parse order. A reader adding a third manifest adds it HERE and the parse follows.
+PROVIDER_MANIFESTS = (PROVIDER_MANIFEST, SKEL_MANIFEST)
+
 #: The file the deployed origin reads for response headers, and the rule that matches every path.
 HEADERS_AS = "_headers"
 HEADERS_RULE = "/*"
@@ -408,6 +422,21 @@ def refuse_published_skips(rows: tuple[str, ...]) -> None:
                 "left behind, and `/usr` is atomic, so the mount would refuse and nothing would "
                 "paint. Remove the skip or remove the row." % (
                     prefix, why, len(named), ", ".join(named[:4])))
+    # And the same for a skipped suffix, which this refusal did not cover and which fails in exactly
+    # the way its own docstring describes. Measured: two `skel/Desktop/*.md` rows were added and the
+    # assembly SUCCEEDED, 207 files digested, with both objects left out of the tree — so `/etc`
+    # would have asked the origin for them at boot, been answered 404, and refused the whole mount,
+    # leaving every visitor a desktop with no shortcuts on it. A prefix and a suffix are two
+    # spellings of one statement: the product has no route to those bytes.
+    for suffix in TREE_SKIP_SUFFIXES:
+        named = [rel for rel in rows if rel.endswith(suffix)]
+        if named:
+            raise Refused(
+                "TREE_SKIP_SUFFIXES leaves every %s unpublished because prose is not the product "
+                "— but %d provider manifest row(s) name one: %s. The mount is atomic, so the OS "
+                "would ask the origin at boot for a file the tree copy left behind and refuse. "
+                "Rename the file to a published suffix, or remove the row." % (
+                    suffix, len(named), ", ".join(named[:4])))
 
 
 def headers_blocks() -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -476,7 +505,8 @@ def manifest(omit: tuple[str, ...]) -> dict:
             files[rel] = rel
 
     if "providers" not in omit:
-        text = (REPO / PROVIDER_MANIFEST).read_text(encoding="utf-8")
+        text = "\n".join(
+            (REPO / rel).read_text(encoding="utf-8") for rel in PROVIDER_MANIFESTS)
         got = provider_rows(text)
         rows["providers"] = got
         missing = [rel for rel in got if not (REPO / rel).is_file()]
