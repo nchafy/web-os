@@ -1338,6 +1338,17 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/specials.
                                      # a locked door names its key. The sharp one is that a shut
                                      # door is a sector no player can stand in and opening it makes
                                      # one -- reachability was tried first and measured the map
+node bench/m37-doom/mapfacts.mjs     # what the shipped WAD and its maps say about an AUTOMAP,
+                                     # before one is written. Three readings
+                                     # `docs/designs/doom-automap.md` cites and nothing else: it
+                                     # prints numbers and never passes or fails, so it carries no
+                                     # clause and no control. Two of the three were going to be
+                                     # assumed and both would have been assumed WRONG -- the
+                                     # shipped WAD carries 0 of the 10 `AMMNUM*` lumps
+                                     # `AM_loadPics` caches, and no map's blockmap origin is a
+                                     # multiple of the 128 `AM_drawGrid` phases to. The third is
+                                     # the per-frame walk `AM_drawWalls` owes: 4,337 linedefs on
+                                     # E1M7 against a 28 ms tic the renderer uses 2.37 ms of
 node bench/range-optional/read-ceiling.mjs
                                      # does a mount notice it read only the first part of an
                                      # object? 8 clauses over two real node:http origins, one

@@ -4891,9 +4891,20 @@ and
     caller would have to remember the swap.
     **One default cannot be honoured and is labelled rather than quietly rebound.** `key_fire` is
     right Ctrl pressed ALONE, and `src/abi.mjs`'s keysym table has no row for a bare modifier, so
-    a Ctrl press on its own reaches a process as nothing. Fire is on `f`, and the manual page says
-    which default it stands in for — `src/wm/chords.mjs`'s precedent for a gesture this shell may
-    not have (312).
+    a Ctrl press on its own reaches a process as nothing. Fire is on SPACE and use is on `e`, and
+    the manual page says which defaults they stand in for — `src/wm/chords.mjs`'s precedent for a
+    gesture this shell may not have (312).
+    **Adding a keysym row for a bare modifier would not recover Ctrl, and the reason is not the
+    keysym table.** `bytesForKey` has already spent the modifier: with Ctrl held, a one-character
+    key becomes a C0 control byte, which is where Ctrl-C's 0x03 comes from and what `ISIG` raises
+    SIGINT on (106). So a fire bound to Ctrl turns every letter binding into a byte `tokenOf`
+    answers `""` for — `w` arrives as 23, `a` as 1 — while `,`, `.`, the digits and SPACE return
+    null and are dropped in the page before they reach any process. Moving and shooting at once
+    would work on the arrows and nowhere else, and it would fail by doing nothing, which is this
+    constraint's own defect. C0 overlaps the program's named tokens too: `Ctrl-I` is byte 9 and
+    reads as TAB, `Ctrl-[` is 27 and reads as ESC. A second blocker sits behind that one —
+    `MOD_TOKENS` already owns the strings `SHIFT`/`CTRL`/`ALT`/`META`, so a keysym token spelled
+    `CTRL` would collide with the modifier namespace `isModToken` and `bindRefusal` read.
     **The mouse is the half the missing release never reached, and it was being dropped on the
     floor.** The event loop read `ev.type !== WEV_KEY` and skipped everything else, so no pointer
     event had ever reached the program. A pointer event carries a POSITION rather than a held
