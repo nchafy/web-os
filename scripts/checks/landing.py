@@ -423,8 +423,9 @@ def _landing_facts() -> Dict[str, Any]:
     # for a bench boot (www/shell.mjs `bootShell`); a mount that became conditional on something
     # this page does not set would fail this clause, which is the drift message firing rather than
     # a defect, and the two sides are then decided between.
-    mounts = tuple(dict.fromkeys(
-        re.findall(r'mounts\.add\(\s*"([^"]+)"', _landing_source("src/kernel/kernel.mjs"))))
+    mounts = tuple(path for path in dict.fromkeys(
+        re.findall(r'mounts\.add\(\s*"([^"]+)"', _landing_source("src/kernel/kernel.mjs")))
+        if path not in CONDITIONAL_MOUNTS)
 
     # THE SHORTCUTS A NEW SESSION STARTS WITH, BY THE NAME A READER SEES. `src/bin/desktop.mjs`
     # copies `/etc/skel/Desktop` into the session's own Desktop at the `mkdir` that created it and
@@ -534,6 +535,20 @@ def _landing_menu(env: Env) -> Dict[str, Any]:
         if seen["kind"] == "start" or time.monotonic() >= deadline:
             return seen
         time.sleep(0.1)
+
+
+#: Mounts the kernel adds only when something outside the page is true, so the clause above cannot
+#: expect them. The comment beside the derivation says this case would read as drift rather than a
+#: defect and that the two sides are then decided between; this is that decision, written down.
+#:
+#: `/mnt/host` is mounted when the ORIGIN offers a directory — `scripts/serve.py --host-dir`, which
+#: no serving in this suite passes (468). Listing it would make the clause assert a mount that
+#: cannot exist here, which is the clause failing over a tree that is right.
+#:
+#: It is a SET OF EXCEPTIONS AND NOT A WEAKENING: every unconditional mount is still derived from
+#: the kernel and still asserted, so a `/usr` that stopped mounting still fails. A mount added here
+#: without a reason is the thing to refuse at review.
+CONDITIONAL_MOUNTS = frozenset({"/mnt/host"})
 
 
 def _landing_mount_paths(printed: str) -> Tuple[str, ...]:
