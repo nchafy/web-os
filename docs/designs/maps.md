@@ -312,6 +312,19 @@ opposite assertion: a tile cap must be *small*, and a row that permits megabytes
 cannot bound a pan. Both assertions stay at module load, where a table and a constant cannot drift
 silently.
 
+**A second mechanical consequence, and it is the one that could violate a licence.**
+`SynthFS.listRel` calls `lookup` on **every child** of the directory it lists
+(`src/kernel/synth.mjs:179`-`:186`) — which is why `/proc/idle` is rendered by a bare `ls /proc`,
+and is stated in this repository as a reason that file's renderer must tolerate a context with no
+window manager. Over `tilefs` the same loop is a fetch per entry: `ls /net/tiles/14/4823` would
+issue one request per listed tile, from a program that asked for a directory listing and not for a
+map. OpenFreeMap's terms forbid bulk downloading, so this is a terms question and not only a
+latency one. **So a tile directory MUST NOT enumerate.** `#list` answers an empty array for a
+coordinate directory, which makes `ls` show nothing and `cat` of a known path still work — the
+shape `/proc/<pid>/fd` does not have and `/dev/trace` does. The alternative, lazy children that
+`lookup` resolves without fetching, needs `lookup` to answer a `filestat` whose size is unknown
+before the fetch, and §4.3's park is on `open` rather than `stat` for exactly that reason.
+
 ### 4.3 The open parks; the read stays synchronous
 
 **This is not a new syscall**, and the mechanism exists: `src/kernel/calls.mjs:43` states that an
@@ -349,9 +362,22 @@ ops method MAY return a promise, the call then becoming PENDING with `later()` a
    the decision record — and `src/kernel/files.mjs:113` already names this `openDecision` as the
    one definition of the snapshot rule.
 
+   **`bytes` MUST NOT be the promise, and an earlier draft of this section specified both readings
+   at once.** It argued for the new branch on the grounds that a promise makes `decision.synth`
+   undefined — true only if the whole *decision* is the promise — and then said four lines later
+   that "only a tile mount's `bytes` is a promise". **The second reading panics the kernel.**
+   `openDecision` would return `{synth: true, …, bytes: <Promise>}`, so `decision.synth` is truthy,
+   the existing branch installs the description, and nothing parks. Then `fstat` is synchronous and
+   outside every `try` — `src/kernel/calls.mjs:613` reads `size: synthBytes(d).length`, which is
+   `undefined` — and `F_SYNTH`'s `read` does `from >= have.length` (`0 >= undefined`, false) and
+   then `have.subarray(...)` on a promise, which throws a TypeError in a row whose own comment says
+   what that costs: "the dispatcher wraps no handler, so a throw escaping this row panics the
+   kernel" (`src/kernel/files.mjs:176`). So **the promise is the DECISION**, the branch tests for it
+   before `:350`, and `bytes` is a `Uint8Array` by the time any description exists.
+
    **The blast radius is one branch and eight justified non-reaches.** `openDecision` has nine
-   call sites across seven files, and the declared source makes none of them async: only a tile
-   mount's `bytes` is a promise, and only the `open` handler parks on one. Each other site is
+   call sites across five files, and the branch makes none of them async: only a tile mount returns
+   a pending decision, and only the `open` handler parks on one. Each other site is
    unreachable for its own stated reason — `src/kernel/exec.mjs:215` asks `wantX` and a tile
    carries no execute bit, `src/kernel/calls.mjs:791` asks `wantW` and a tile mount answers
    `EROFS`, `src/kernel/calls.mjs:1785`-`:1788` open directories and a tile directory node is
@@ -494,16 +520,35 @@ renderer code.
 From `fbShape(w, h, strips)`, which derives rows, chunks, append recopy and syscalls per frame
 from `MAX_INLINE` of 65,404:
 
+**Three budgets bound a frame and not one, which is the correction that rewrote this section.**
+`fbShape` prices the strips; it does not know about `src/kernel/dataobj.mjs`, where `DataMgr.set`
+refuses a payload over `DOBJ_MAX_BYTES` (1 MiB) with `-EFBIG` at `:215`-`:218` and a *manager-wide*
+total over `DOBJ_BUDGET_BYTES` (8 MiB) with `-ENOMEM` at `:220`-`:225`, and `create` refuses a
+process's 33rd live object with `-EMFILE` at `:172`. A table that reports only `fbShape` reports
+cost where the real answer is refusal.
+
 | surface, in DEVICE px | best legal shape | syscalls/frame | bytes/frame | append recopy |
 | --- | --- | --- | --- | --- |
 | 320×200 (doom's surface) | 4 strips × 50 rows | 5 | 256,032 | 0 |
 | 720×480 | 24 strips × 20 rows | 25 | 1,382,592 | 0 |
 | 760×520 | **26 strips × 20 rows** | 27 | 1,581,008 | 0 |
-| 1024×768 | 32 strips × 24 rows | 65 | 3,145,984 | **~2.09 MB** |
-| 1520×1040 (760×520 CSS at dpr 2) | 26 strips × 40 rows | **105** | 6,323,408 | **~10.2 MB** |
-| 1170×2490 (a 390×844 phone at dpr 3) | 30 strips × 83 rows | 181 | 11,653,440 | ~29.4 MB |
-| 1640×2320 (an 820×1180 tablet at dpr 2) | 29 strips × 80 rows | 262 | 15,219,432 | ~68.3 MB |
-| 3840×2080 (4K, maximized, dpr 1) | 32 strips × 65 rows | **513** | 31,949,056 | **~251 MB** |
+| 1024×768 | 32 strips × 24 rows | 65 | 3,145,984 | ~2.09 MB |
+| 1520×1040 (760×520 CSS at dpr 2) | 26 strips × 40 rows | 105 | 6,323,408 | ~10.2 MB — **75% of the whole system's object budget** |
+| 1170×2490 (a 390×844 phone at dpr 3) | **no legal shape** | — | 11,653,440 | every shape `-ENOMEM` |
+| 1640×2320 (an 820×1180 tablet at dpr 2) | **no legal shape** | — | 15,219,432 | every shape `-ENOMEM` |
+| 3840×2120 (4K maximized, dpr 1) | **no legal shape** | — | — | every shape `-ENOMEM` |
+
+**The last three rows were published as costs and are refusals.** An earlier draft of this table
+gave them as 181, 262 and 513 syscalls with 29.4 MB, 68.3 MB and 251 MB of recopy, and §5.3's prose
+then negotiated them — "a map is not a game, which is the reframing that makes the chunked rows
+negotiable". They are not negotiable; they are unreachable. A program that drew them would write
+strips until the budget ran out and then take `-ENOMEM` mid-frame: at 3840×2120 the refusal lands
+around strip 9, leaving eight strips of a new frame over the rest of the old one — a half-stale
+banded window with one errno nobody is reading. **No height near a true 4K maximized box has any
+legal shape at all** (3840 × 2080 through 2160, every divisor of each, all refused), which also
+means the earlier row labelled "4K, maximized" named a box no 4K screen produces: 2160 minus
+`TASKBAR_H` of 40 is 2120, and the heights that *were* printed had been chosen because the strip
+count divided them.
 
 **The column is device pixels, and that is the whole trap.** `WEV_CLIENT` reports the client
 content box in DEVICE px with the ratio riding the record, "the unit `win_surface` takes"
@@ -535,22 +580,41 @@ does without being asked: a normal window is mapped MAXIMIZED on a small screen,
 about the screen and never about the window (constraint 369, 372). So a fixed 760×520 was wrong,
 and this design no longer states one.
 
-What cannot follow the screen is the *surface*, and the table above is why. The ceiling is derived
-rather than chosen: a chunk-free strip needs `BITMAP_HEADER + w × rows × 4 <= MAX_INLINE`, so
-`rows <= (MAX_INLINE − BITMAP_HEADER) / 4w`, and `strips <= DOBJ_CAP` bounds the total at
+What cannot follow the screen is the *surface*, and the table above is why.
 
-```
-FB_AREA_MAX = ((MAX_INLINE - BITMAP_HEADER) / 4) * DOBJ_CAP = 523,168 device px
-```
+**An area ceiling is necessary and NOT sufficient, and treating it as sufficient was this design's
+second arithmetic error.** The reasoning that produced one runs: a chunk-free strip needs
+`BITMAP_HEADER + w × rows × 4 <= MAX_INLINE`, so `rows <= (MAX_INLINE − BITMAP_HEADER) / 4w`, and
+`strips <= DOBJ_CAP` bounds the product at `((MAX_INLINE - BITMAP_HEADER) / 4) * DOBJ_CAP` =
+523,168 device px, "about 723 px square and independent of aspect ratio". Every step is right and
+the conclusion does not follow, because **`strips` must also DIVIDE `h`** — `fbShape` computes
+`rows = h / strips` (`src/abi.mjs:2442`) and `encodeBitmap` refuses a pixel count that is not
+`w × h × 4` (`:2415`). Checked rather than assumed: **982×532, 723×723 and 874×598 — the three boxes
+that reasoning names — have ZERO legal chunk-free shapes between them.** Only about half of all
+area-fitting boxes have any.
 
-— about 723 px square, and **independent of aspect ratio**. 760×520 is 395,200 and fits; a dpr-2
-window of the same CSS size is 1,580,800 and is three times over. So the surface is the largest box
-with the window's own aspect whose area is within `FB_AREA_MAX` and whose height divides into at
-most `DOBJ_CAP` strips, and the compositor stretches it. That stretch is not hoped for: `pinned` in
+So the surface is chosen by **a search over divisors, not by an area formula**, and the honest
+ceilings are lower than the formula's:
+
+| aspect | largest legal chunk-free box | shape | syscalls/frame |
+| --- | --- | --- | --- |
+| 760:520 | **842×576** (484,992 px) | 32 strips × 18 rows | 33 |
+| 16:10 | 893×558 (498,294 px) | 31 strips × 18 rows | 32 |
+| 1:1 | 704×704 (495,616 px) | 32 strips × 22 rows | 33 |
+
+**And every one of those takes all 32 objects, which the tree already has a discipline against.**
+`DOBJ_CAP` is live objects per *process*, and `src/bin/files.mjs:1055`-`:1066` sets
+`DOBJ_RESERVE = 4` with its reason stated: a cache allowed to fill the cap "would make the next Copy
+answer `-EMFILE`, which is a file manager that stopped being able to copy because a reader
+scrolled." A 32-strip map is that defect with a different noun — the reader's next Copy or drag gets
+`-EMFILE`. Honouring the same reserve gives **789×540 (426,060 px) at 27 strips and 28 syscalls**,
+and that, not 523,168, is the figure the bounded tier should be sized from.
+
+The compositor stretches the result, and that stretch is not hoped for: `pinned` in
 `src/wm/surface.mjs` is MEASURED and not declared, and a surface smaller than its container keeps
 `width: 100%` — the behaviour `src/bin/doom.mjs` and `src/bin/imgview.mjs` both already depend on.
-`FB_AREA_MAX` belongs in `src/abi.mjs` beside `fbShape`, derived from the same three constants, and
-MUST NOT be spelled as a number.
+A constant belongs in `src/abi.mjs` beside `fbShape` and MUST NOT be spelled as a number; what it
+cannot be is a bare area that callers divide by an aspect.
 
 **The consequence, stated rather than discovered: a 4K reader gets a bigger map, not a sharper
 one.** That is doom's bargain and it is a worse one here, because labels are glyphs and not 1993
@@ -606,12 +670,32 @@ Settled 2026-12-18, both halves by the owner, the second after the cost below wa
 
 **The render is two-tier: bounded while moving, full while still.** A map is static between
 gestures, so the expensive frame is paid once per gesture rather than thirty-five times a second.
-During a drag or a zoom the surface is the bounded one — `FB_AREA_MAX`, no recopy, 27 syscalls at
-the 760×520 row — and when the gesture settles the frame is re-rendered once at the window's own
-resolution. **This largely moots §11.1**: the smooth-versus-whole-tile question was a question
-about what a *pan frame* may cost, and a pan frame is now the cheap tier by construction. What
-replaces it is a smaller question — how a settle is detected, and what a reader sees in the
-interval.
+During a drag or a zoom the surface is the bounded one of §5.3 — 789×540, 27 strips, 28 syscalls,
+no recopy — and when the gesture settles the frame is re-rendered once at a higher resolution.
+**This largely moots §11.1**: the smooth-versus-whole-tile question was about what a *pan frame* may
+cost, and a pan frame is now the cheap tier by construction.
+
+**"At the window's own resolution" is wrong, though, and the ABI says so without a measurement.**
+The sharp tier is bounded by the same three budgets, and the binding one is `DOBJ_BUDGET_BYTES`:
+past about **2,093,553 device px** no strip shape is legal at any divisor — 1749×1197 at this
+window's aspect is the largest, at 19 strips and 134 syscalls. So the sharp tier cannot follow a
+large window either, and a 4K maximized map has no sharp frame at all.
+
+**That ceiling is also where D-p's cap comes from, which is better than owing it to §9.3.** A window
+whose client box exceeds the sharp tier's ceiling is a window whose sharp tier silently does not
+exist, so the cap is **the box at which a 1:1 render is still legal** — an ABI consequence, not a
+preference, and derived from `MAX_INLINE`, `BITMAP_HEADER`, `DOBJ_CAP`, `DOBJ_MAX_BYTES` and
+`DOBJ_BUDGET_BYTES` rather than measured. What §9.3 still owes is not the cap but whether a frame
+that large is *fast* enough to be worth drawing.
+
+**One policy question the arithmetic cannot answer.** At its ceiling the sharp frame holds 8,374,364
+B — **99.8% of `DOBJ_BUDGET_BYTES`, which is manager-wide and shared with every other program**. A
+map at full stretch would leave nothing for any other program's clipboard, drag payload or thumbnail
+cache, and `src/bin/files.mjs` would start refusing its own thumbnails. The map MUST take a declared
+*share* of that budget rather than what is left, and the share is a number a person picks: §11.3.
+
+What remains of §11.1 is narrower — how a settle is detected, and what a reader sees in the
+interval, which §5.5's own re-surface finding makes sharper than it looks.
 
 **The tile fetch follows the BOUNDED surface and never the window**, which is what keeps the
 opening view a constant. Tiles are 512 CSS px (absent from the TileJSON, so MapLibre's vector
@@ -626,25 +710,87 @@ this program.** There is no per-window maximum in the tree: `src/wm/window.mjs:4
 `MIN_W`/`MIN_H` floor of 220×120 and `clampBox` (`:103`-`:104`) clamps a box to the *desktop*, with
 no ceiling anywhere. So a cap needs all of:
 
-1. **A selector, kernel-side.** `WIN_SET_*` runs 1 to 6 (`src/abi.mjs:563`-`:581`); this is a
-   seventh. It MUST be the kernel's and not the page's, because `src/wm/winhost.mjs:649`-`:651`
-   states the rule: `askState` "asks and does NOT do it … A page that set `WST_MAX` itself would be
-   a second authority on the show state" (constraint 226). A cap enforced page-side is that second
-   authority. **Default 0 meaning no cap**, so every existing window is unchanged by construction —
-   the discipline `mut` and `sinks` already use in `src/kernel/synth.mjs`.
-2. **`WST_MAX` stops meaning the work area.** `src/wm/window.mjs:396` is `if (state === WST_MAX)
-   return { ...wa };`, one line, and `:384`'s docstring says outright that "`WST_MAX` means 'as big
-   as a window may be'". Under a cap those two are no longer the same sentence. **The docstring
-   MUST be edited in the same change**, because a comment contradicting the code it sits on is
-   worse than no comment.
-3. **The Maximize button is drawn disabled at the cap.** This repo's own rule: a live-looking
-   button that silently does nothing is the defect, and Windows 7 draws an inapplicable caption
-   command disabled. `src/wm/window.mjs:220` is where the caption buttons are built.
-4. **Aero Snap must not arm past the cap.** Half of a 3840-px screen is 1920×2080, over any cap
-   this design would set, so the snap either clamps or does not arm — and a ghost that previews a
-   box the release will not produce is the same defect as the button.
-5. **The eight resize grips must stop at it.** `src/wm/window.mjs:738`-`:749` is the grip
-   arithmetic and handles only the floor.
+1. **A selector carrying the NUMBER, kernel-side — and the CLAMP page-side.** `WIN_SET_*` runs 1 to
+   6 (`src/abi.mjs:563`-`:581`); this is a seventh, and it must also join the collision assertion at
+   `src/abi.mjs:3893`-`:3894` or the module-load check silently stops covering it. **The first draft
+   of this section said the enforcement must be kernel-side and was wrong**, by a rule stated three
+   times in the code: `src/kernel/wins.mjs:179`-`:181` — "the kernel records geometry and never
+   computes it, because the surface it would have to measure is in the other agent" — `:587`-`:589`
+   — "The kernel RECORDS geometry; it never decides it" — and `src/kernel/calls.mjs:1133`-`:1134`,
+   "the page owns the clamp (`src/wm/window.mjs`) and reports back what it did, so the kernel's
+   recorded box is never a geometry no frame ever had." Constraint 226 and
+   `src/wm/winhost.mjs:649`-`:651` govern the **show state**, not the box; a page-side ceiling is
+   not a second authority, it is the *same* authority that already owns `MIN_W`/`MIN_H`. A
+   kernel-enforced area cap is worse than untidy: the kernel has no client box until the page
+   measures and reports one, and `src/wm/winhost.mjs:1552`-`:1558` forbids deriving it, stating that
+   the client box is measured and never modelled. So it could only refuse *after* the illegal frame
+   was laid out, giving one rubber-band correction per grip sample. **Kernel owns the number;
+   the page applies it**, which is exactly how a docked box already travels
+   (`src/kernel/wins.mjs:1246`-`:1255`). **Default 0 meaning no cap**, so every existing window is
+   unchanged by construction — the discipline `mut` and `sinks` already use in
+   `src/kernel/synth.mjs`. It also needs a role refusal beside `setState`'s and `setRole`'s
+   (`src/kernel/wins.mjs:1218`-`:1221`): a capped `WROLE_DESKTOP` leaves bare page no icon can be
+   dropped on, and a capped `WROLE_SCREENSAVER` leaves the taskbar on screen.
+2. **TWO clamp sites, not one, because `apply` bypasses `clampBox` for every docked state.**
+   `src/wm/window.mjs:411`-`:414` is
+   `this.placed = docked || (… clampBox(this.box, this.surface()))` — so a ceiling written only in
+   `clampBox` is **silently dead for `WST_MAX`, `WST_SNAP_L` and `WST_SNAP_R`**, and the symptom is
+   a cap that holds for a grip drag and not for Maximize, with nothing raised. The cap must live in
+   `boxForState` **and** on the normal-state path. And `clampBox` is not free to change: it is a
+   committed two-argument pure function that `bench/m4a-window/probe.mjs:8` imports *because* it is
+   pure, with 12 declared labels and constraint 168 recording the subsets — so a third argument
+   moves that probe, which §10 must own.
+3. **`WST_MAX` stops meaning the work area, and that is a presentation and gesture change, not only
+   a docstring.** `src/wm/window.mjs:396` is `if (state === WST_MAX) return { ...wa };`, and `:384`
+   says "`WST_MAX` means 'as big as a window may be'" — no longer the same sentence under a cap, so
+   the docstring MUST be edited in the same change. But `state === WST_MAX` also drives
+   `is-maximized` (`:430`), which is `border-radius: 0` and `.window-grip { display: none }`
+   (`src/wm/aero.mjs:715`-`:722`), and `#startResize` (`:707`) and `#barKey` (`:806`) both refuse on
+   the **state** and not on whether the box is actually the work area. A capped maximized window is
+   therefore square-cornered, un-resizable and un-movable while floating in the middle of a desktop.
+4. **FIVE routes reach Maximize, and disabling the caption button reaches one.** The others are the
+   caption **double-click** (`src/wm/window.mjs:282`-`:285` → `toggleMaximize` `:444`-`:446`), its
+   touch **double-tap** twin (`src/wm/winhost.mjs:709`-`:714`), **Ctrl+ArrowUp**
+   (`src/wm/window.mjs:787`-`:797`, with Ctrl+Left/Right for the snaps), and the **taskbar window
+   menu's own Maximize row** (`src/wm/taskbar.mjs:1121`-`:1123`), which carries its own
+   `disabled: entry.state === WST_MAX` test in a different file. A reader right-clicking the taskbar
+   button gets a live Maximize that does nothing — this repo's own "a live-looking button that
+   silently does nothing is the defect", reproduced by the item meant to honour it. **And `maxBtn`
+   is Maximize *or* Restore depending on state** (`:495`-`:496`), so "disabled at the cap" read
+   literally disables Restore and strands a window with no grips, no keyboard move and no way back.
+5. **A disabled caption button is currently pixel-identical to a live one.** `src/wm/aero.mjs` has
+   no `.title-box:disabled` or `[disabled]` rule, and `.title-box:hover` (`:525`) carries no
+   `:not(:disabled)` — unlike `.band-chev` (`:1023`), `.tray-icon` (`:1118`) and `.shell-row`
+   (`:1184`), each of which has both. So `maxBtn.disabled = true` keeps its gradient, its
+   `cursor: pointer` and its hover glow. `.title-box[hidden]` at `:549` is the precedent that a
+   caption button's state needs an explicit rule here.
+6. **`WIN_SET_BOX` bypasses all of the above, and it is the route this program itself uses.**
+   `src/kernel/calls.mjs:1130`-`:1136` validates only `w < 0 || h < 0`; `WinHost.#box`
+   (`src/wm/winhost.mjs:1530`-`:1536`) assigns the box and calls `apply()`. A capped window asking
+   for 4000×3000 is clamped to the desktop and is four times its cap. This is a second argument for
+   item 1's split: a page-side clamp catches it by construction, a kernel-side area cap does not.
+7. **Aero Snap is free if item 2 is done and broken if it is not.** `#renderSnap` reads
+   `this.boxForState(this.armed)` (`src/wm/window.mjs:680`) precisely "so it cannot promise a
+   rectangle the window will not take" (`:661`-`:663`). The top edge arms `WST_MAX` and not a third
+   state (`:655`), so items 3 and 7 are one mechanism there. **What is not addressed anywhere:** a
+   capped `WST_SNAP_L`/`WST_SNAP_R` is not half the screen, and the ghost will faithfully promise
+   whatever it is.
+8. **The eight resize grips must stop at it.** `src/wm/window.mjs:738`-`:749` is the grip
+   arithmetic and handles only the floor. This is the one item the first draft had right, and
+   `www/m16.html:416`-`:427` is its gate.
+
+**And one thing the cap cannot do without a decision that is not yet made: coexist with the
+small-screen fill rule.** `WinHost.#create` asks `WST_MAX` unconditionally for every `WROLE_NORMAL`
+window whose work area fails `screenMustFill` (`src/wm/winhost.mjs:671`-`:674`), and that test reads
+the work area and two defaults with no per-window term. So on a 390×844 phone at dpr 3 — a client
+box near 2.8 M device px against `FB_AREA_MAX`'s 523,168 — the kernel grants `WST_MAX`, item 3's
+`boxForState` returns the capped box, and the map opens as a small square in the corner of the
+phone, wearing `is-maximized` and therefore holding no grips and no arrow-key move. **That is the
+exact state constraints 369 and 372 exist to prevent, reached through the cap instead of through the
+placement**, and warning the implementer not to merge the two rules (below) does not prevent it —
+the two meet in the geometry without either calling the other. The honest resolutions are
+materially different from each other and from what D-p records, so **this is an open question and
+not a detail**: §11.2.
 
 **The cap's NUMBER is owed to §9.3 and is deliberately not written here.** It cannot be a CSS
 figure, because the cost it exists to bound is in device px and the ratio is the reader's: 760×520
@@ -762,11 +908,17 @@ pan is interactive or a slideshow.
 4. **Do the hosts still answer as §3 says?** The table in §3 becomes a committed probe, per
 `docs/LEARNING-MODE.md`: *"A provider that silently stops supporting `Range` or CORS would make a
 page show a clean picture of a broken device. The probe … belongs in the suite so the build fails
-instead."* Its negative control is the HTML-fallback stub of §4.5. **It extends `bench/coep-tiles/`
-rather than starting beside it**: that probe already drives all four of these hosts under full
-isolation with a blocked-by-COEP control, and D14 rests on it — what it does not measure is `Range`,
-the `{build}` segment, or an empty tile. **It must probe per PATH and not per host**, because §3
-measured one origin answering 200 on two prefixes and 206 on a third: a probe keyed by host would
+instead."* Its negative control is the HTML-fallback stub of §4.5. **An earlier draft said it
+extends `bench/coep-tiles/` rather than starting beside it. That rig cannot be run.** Verified: the
+directory holds `nocors/`, `plain_server.py`, `probe.py` and `README.md`; `probe.py:6` launches a
+`serve.py` and `:8` a `plain.py` that are not there, and the page it drives lives in the `../webxp`
+sibling checkout and is absent from this machine. So **D14 rests on a measurement nothing in the
+tree can reproduce**, and this probe owes the whole rig rather than an extension to one — which
+makes §9.4 larger than it looked and is the reason step 1 of the plan is sized the way it is. The
+old rig is a citation (`docs/PRACTICES.md`: a stale probe is deleted and its measurement cited from
+the commit that holds it), not a starting point. **It must probe per PATH and not per host**,
+because §3 measured one origin answering 200 on two prefixes and 206 on a third: a probe keyed by
+host would
 read `tiles.openfreemap.org` off whichever path it happened to ask for and call that the row's
 behaviour.
 5. **How many tiles does a pan pull?** Drive the real gesture and count. The budget in §4.4 is a
@@ -843,9 +995,20 @@ is a constant nothing reads.
   that never runs and a bounded-only renderer are the same screenshot, which is this repo's
   lever-that-cannot-move failure in its purest form.
 - The cap's own controls, owed by the shared change and not by `maps`: a window driven past the cap
-  by each of the eight grips, by a caption drag, by Snap and by Maximize, and **all 46 of M16's
-  expectations still passing** — M16 drives a grip at a box deliberately bigger than the desktop,
-  which is the exact shape constraint 372 says a per-window box test silently breaks.
+  by each of **the five Maximize routes** in §5.5 item 4, by each of the eight grips, by a caption
+  drag, by Snap, and by `win_set(WIN_SET_BOX)` from the program itself. **Three committed sets are
+  the gate, and the first draft named only one.** `www/m16.html:416`-`:427` and its 46 expectations
+  cover item 8's *arithmetic*; **M14's six `WST_MAX` clauses** — "a drag to the top maximizes to the
+  work area", the 49/51 px hold-and-release pair, "a maximized frame stops at the bar rather than
+  covering it", "the kernel records the work area's height" and "the ghost promised the box the
+  window took" — cover item 3's *semantic* change and are the ones a redefinition of `WST_MAX`
+  actually moves; and `bench/m4a-window/probe.mjs`'s 12 `clampBox` labels (constraint 168) move if
+  item 2 gives that function a third argument. **`scripts/check.py`'s `no-workarea` control
+  (`Control.NO_WORKAREA`, `:739`) declares six of those labels by name**
+  (`_NO_WORKAREA_FAILS`, `:4953`-`:4960`), so a cap on any window that page opens makes that
+  declaration false and the failure reads as a work-area defect. An earlier draft of this line
+  named the control `NO_WORK_AREA` and said it declares two labels; both were wrong, and the
+  declared-subset rule in `docs/PRACTICES.md` P3 is what the real count makes expensive.
 - The contrast clause the palette already earned: re-check the water labels, because navy water
   broke liberty's own at about 1.5:1. **And re-check them over the relief layer**, since D-m puts a
   shaded raster under the land at the zooms where country labels sit.
@@ -870,13 +1033,43 @@ is absent from the menu · `src/skel/Desktop/maps.desktop` and its row · `scrip
 `bench/m40-maps/` with a Firefox driver each · a `MILESTONES.md` status-table row each, since
 `audit()` refuses to run anything when a milestone row has no check.
 
-**The icon is more than five edits, and the sixth is the one that fails silently.** A new id needs
+**And `www/shell.mjs`, which a program list does not mention and both cited precedents touched.**
+`PROGRAMS` and `DESKTOP_HELP` are the frozen data a milestone adds a row to, stated in `CLAUDE.md`
+and confirmed in the diffs: `69d7b5e` (`control`) is +7 lines there and `be253fc` (`doom`) is +8. A
+program absent from `PROGRAMS` is not staged on the desktop at all, so M40's own page would open a
+desktop the map is missing from — with nothing raised, because `stageDesktop` stages what it is
+given.
+
+**M39 owes three filesystem obligations a `SynthFS` row does not imply.** `FS_TYPES` in
+`src/fs/mounts.mjs:20` is a frozen five-member set and `:43` answers `ENODEV` for anything outside
+it, so `tilefs` is a sixth member and that is an edit to the pure half of the tree — inside
+`scripts/fsfuzz.py`'s gate. The mount itself is registered in `src/kernel/kernel.mjs` beside the
+existing provider mounts. And a mount needs **a real directory at its mountpoint**: `/net` and
+`/net/tiles` do not exist, so both are new rows, and `/net` is a new top level — which
+`src/lessons/`' own precedent says is a measured decision and not a free one.
+
+**The icon is nine edits, and `WICON_LIMIT` is the one that cannot fail quietly.** A new id needs
 `WICON_*` **and `WICON_LIMIT` raised** — `src/abi.mjs:929` is `WICON_LIMIT: 14`, equal to the
-highest id, and `src/wm/icons.mjs` iterates `0..WICON_LIMIT`, so an id left above the limit is
-invisible to `selfTest` and `scripts/mkicons.py` reports it as outside the range. Then `ICON_ART`
-in `src/libos/std.mjs` (not in `abi.mjs`), a `draw_*` in `scripts/mkicons.py`, the **generated
-`src/icons/maps.png` itself**, its manifest row **with `mode: DATA_MODE`** like every other
-`icons/` row, and a drawing in `src/wm/icons.mjs`.
+highest id — and an unraised limit is **the loudest failure available, not a silent one**:
+`selfTest` collects every `WICON_`-prefixed key and asserts
+`Math.max(...icons) === WICON_LIMIT && icons.length === WICON_LIMIT + 1` (`:3979`-`:3992`), so the
+whole of `src/abi.mjs` throws at module load and nothing boots at all. An earlier draft of this
+paragraph and of §13 finding 8 said the opposite. Then `ICON_ART` in `src/libos/std.mjs` (not in
+`abi.mjs`), a `draw_*` in `scripts/mkicons.py`, the **generated `src/icons/maps.png` itself**, its
+manifest row **with `mode: DATA_MODE`** like every other `icons/` row, a drawing in
+`src/wm/icons.mjs`, and `scripts/mkicons.py`'s own `ICONS` table.
+
+**The two that do fail quietly are `ICON_BY_NAME` and `ICON_BY_PROG`**, and neither is gated by
+anything. `iconForName` answers `null` for an unknown `Icon=` by design, so a `.desktop` entry
+naming a leaf no table knows falls back to the path's icon with nothing raised — which is
+constraint 452's own finding, stated there about `ICON_ART` and true here about its two neighbours.
+`ICON_BY_PROG` is the shell's convention for a window publishing no icon of its own, so an omitted
+row gives the taskbar button a generic mark and no error anywhere. **It is at
+`src/wm/icons.mjs:27`, and `CLAUDE.md`'s single-source-of-truth table places it in
+`src/wm/taskbar.mjs`** — verified by grep, which finds it in `icons.mjs` and nowhere else. That is
+one more address in this repository's own index that nothing gates, which is §11.4's last item. The
+`art_coverage` gate in `scripts/mkicons.py --check` covers the id-to-PNG relation and neither of
+these.
 
 **Two more obligations the procedures carry and a program list does not.**
 `src/kernel/exec.mjs:34`-`:36`: every `PROGRAM_IMPORTS` entry **must also be imported by
@@ -902,7 +1095,9 @@ is fetched, is M39's to decide and is not decided here.
 Eight were settled with the owner on 2026-12-18 and have moved to §8 as D-d and D-h through D-n:
 where the park belongs, whether `SynthFS` gains the source, the budget's scope, the
 `REMOTE_PROVIDERS` form, whether `satellite` ships, the program's name, whether the relief layer is
-in scope, and how the window and the surface are sized. One remains, and it is not a preference.
+in scope, and how the window and the surface are sized. Four remain. **Three are the owner's and one
+is this document's own debt**: 1, 2 and 3 are numbers and policies a person picks, and 4 is
+verification work owed before §13's own list can be trusted.
 
 1. **What a settle is, and what a reader sees before it.** D-o replaced the smooth-versus-whole-tile
 question rather than answering it. A pan frame is now the cheap tier by construction, so the
@@ -912,6 +1107,36 @@ in this tree — a timer is a threshold on a continuous input and owes hysteresi
 an idle count fed by the program's own drawing is constraint 456, where a saver survived 0 of 1,000
 frames because its repaint reset the clock it was waiting on. §9.3 still owes the browser-measured
 frame figure that prices the sharp tier at all.
+2. **What a capped window's `WST_MAX` means on a small screen.** Opened by a critic and verified at
+`src/wm/winhost.mjs:671`-`:674`; §5.5 carries the failure. Three answers, and they are not
+refinements of each other. **(a) The cap bounds a floating box only**, so a docked state is still
+the work area — 369 and 372 are untouched, `is-maximized` stays honest, and a 4K reader can still
+maximize to the whole screen, which means D-p no longer bounds the sharp render and `FB_AREA_MAX`
+is doing that work alone. **(b) The cap bounds every state**, and the phone case is answered by
+never setting a cap below the work area — which is the merge constraint 372 forbids, wearing a
+different hat. **(c) `WST_MAX` is refused outright for a capped window**, with Maximize drawn
+disabled at all five routes in §5.5 item 4. This one needs the owner, because (a) materially shrinks
+what D-p was asked for.
+3. **What share of the manager-wide object budget the map may declare.** `DOBJ_BUDGET_BYTES` is
+8 MiB across every process (`src/kernel/dataobj.mjs:220`-`:225`), and §5.3's corrected arithmetic
+puts one sharp frame at the window cap at 8,374,364 B — 99.8% of it. So the cap cannot be derived
+from the frame budget alone: it has to be derived from a *share* a person allocates, with the rest
+left for `files`' thumbnails, `imgview` and the clipboard. **D-i settled that there are two limits;
+it did not settle either number.** A per-process limit is new mechanism and owes its own refusal
+errno and its own control.
+4. **Findings from the second critic round that are reported and not yet verified.** Listed so they
+are not lost, and marked so none is cited as fact. From the renderer critic: that re-surfacing
+destroys the canvas and its contents (`src/wm/winhost.mjs:1195`-`:1198`), that every blit
+structured-clones its whole payload across the channel, that `std.resurface` and `std.cssPointAt`
+are unavailable to a program that is not in `PROGRAM_IMPORTS`' reach, that a pointer record's unit
+changes when a window gains a surface mid-gesture, and that an `ImageBitmap` cannot be held across
+a park. From the delivery critic: that `/net/tiles` needs real mountpoint directories to exist
+first, that nothing in the ABI bounds one fetch with a timeout, and that `source.maxZoom` is
+specified 18 in one place and 14 in another — which, if 14 is the data's real ceiling, is a
+permanently blank map above z14 rather than a scaled one. From the milestones critic: that §11's
+own arithmetic predates D-o, D-p and D-q, and that nothing in the repository gates a path
+reference inside `docs/designs/` at all, this file included. **Each owes the same treatment the
+eleven got**: an address, a reading, and a correction or a written answer.
 
 ---
 
@@ -954,12 +1179,51 @@ before it was acted on. Eight findings changed the design rather than its wordin
 6. **`/usr` mounts 9,012,843 B, not 1.2 MB.** The draft's scale comparison was inverted.
 7. **Two more committed clauses move** — `bench/m3-provider/probe.mjs:239` and `www/m3.html:259` —
    neither of which the draft accounted for.
-8. **The icon is not five edits**, and the missing one, `WICON_LIMIT`, is the one that fails
-   silently.
+8. **The icon is not five edits.** This entry originally added that the missing one, `WICON_LIMIT`,
+   fails silently; **that half was wrong and the second round corrected it** — an unraised limit
+   throws from `src/abi.mjs`' own `selfTest` at module load.
 
 Two findings were style and are not recorded. One claim the reviewer could not check — §3's network
 measurements — is re-measurable from the commands §3 names, and §9.4 makes it a committed probe for
 that reason.
+
+### A second round, after the decisions were settled
+
+Four fresh critics, none given this document's conclusions, one per subject: the window cap, the
+renderer, the filesystem and the milestone obligations. Eleven findings survived verification
+against the code. **Three of them are errors in numbers this document published with a measurement
+beside them**, which is the half worth keeping:
+
+1. **Three rows of §5.3's surface table were refusals, not costs.** The computation behind them
+   checked `fbShape` and never `DOBJ_MAX_BYTES` or `DOBJ_BUDGET_BYTES`, so a phone, a tablet and a
+   4K desktop were published with syscall counts for frames the kernel answers `-EFBIG` or
+   `-ENOMEM`. §5.3 carries the corrected table and the old figures as the error.
+2. **`FB_AREA_MAX` was right arithmetic and the wrong conclusion.** `strips` must also divide `h`,
+   so an area ceiling is necessary and not sufficient; the three boxes the formula named have zero
+   legal shapes between them. §5.3 now names the real ceilings.
+3. **§4.3 specified parking two incompatible ways, and one of the two panics the kernel.** Recorded
+   in §4.3 itself, where the branch is.
+4. **Box authority was stated backwards.** §5.5 item 1 said the page owns the number; the kernel
+   does (`src/kernel/wins.mjs:179`, `:587`, `src/kernel/calls.mjs:1133`), and the correction makes
+   the cap cheaper rather than more expensive.
+5. **`apply()` bypasses `clampBox` for every docked state** (`src/wm/window.mjs:411`-`:414`), so a
+   cap applied only inside `clampBox` leaves `WST_MAX` uncapped. §5.5 item 2.
+6. **`WIN_SET_BOX` validates only that the extents are non-negative**, so the program can ask for
+   any box. §5.5 item 5.
+7. **Five routes reach Maximize**, not one. §5.5 item 4 names each.
+8. **`bench/coep-tiles/` cannot start.** §9.4 proposed extending it; its `probe.py` launches two
+   scripts that do not exist and its probe page lives in a sibling checkout that is missing. §9.4
+   now owes the rig rather than inheriting it.
+9. **`SynthFS.listRel` calls `lookup` on every child** (`src/kernel/synth.mjs:179`-`:186`), so a
+   bare `ls` of a tile directory is one fetch per entry against a host with no bulk licence. §4.2.
+10. **`www/shell.mjs`'s `PROGRAMS` and `DESKTOP_HELP` were missing from the repo-edit list**, and
+    both cited precedents touched that file.
+11. **The `no-workarea` control and the icon claim**, above.
+
+**Several further findings were reported and are not in this list, because they are not yet
+verified against the code.** They are recorded in §11.4 as open rather than folded in as fact, since
+a critic's mistakes arrive in the same register as its catches and three of the eleven above were
+this document's own numbers.
 
 ---
 
