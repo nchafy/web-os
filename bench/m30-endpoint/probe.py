@@ -138,6 +138,10 @@ MUST_404 = (
     # development server which this tree never publishes. Measured against the real origin
     # 2026-12-17: `GET https://nickchafy.com/edit/` answered 404 with an empty body.
     serve_mod.EDIT_PREFIX,
+    # The host mount's endpoint, which the product must not answer on either. `scripts/serve.py`
+    # answers it only under `--host-dir`, and that script is a local development server this tree
+    # never publishes.
+    serve_mod.HOST_PREFIX,
 )
 
 #: The 404 rows grouped by the clause each belongs to, because "something 404'd" is not a finding.
@@ -156,6 +160,9 @@ FOUR_OH_FOUR_GROUPS = {
     # rather than a readable file. Grouped with the markdown it would read as one more fetchable
     # document; alone, a red here says the deployed site accepts writes.
     "noEditEndpointIsPublished": (serve_mod.EDIT_PREFIX,),
+    # Its own clause for `noEditEndpointIsPublished`'s reason, and a sharper one: a published
+    # host mount would be a write endpoint into a directory on whatever machine served it.
+    "noHostMountIsPublished": (serve_mod.HOST_PREFIX,),
 }
 
 #: Responses that MUST NOT carry the process realm's policy, and `/src/kernel/kernel.mjs` is the

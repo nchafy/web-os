@@ -112,7 +112,8 @@ import affected  # noqa: E402  - the one derivation of "which checks can a chang
 import cdp  # noqa: E402  - scripts/ is sys.path[0] when this file is the entry point
 from cdp import CDPError, Session  # noqa: E402
 from serve import (  # noqa: E402
-    EDIT_PREFIX, ISOLATION_HEADERS, PROCESS_REALM_CSP, PROCESS_REALM_PREFIX, Handler, Server,
+    EDIT_PREFIX, HOST_PREFIX, ISOLATION_HEADERS, PROCESS_REALM_CSP, PROCESS_REALM_PREFIX,
+    Handler, Server,
     BUILD_MANIFEST_PATH as BUILD_MANIFEST_NAME,
     BUILDCONF_PATH as BUILDCONF_NAME,
 )
@@ -170,8 +171,15 @@ BUILDCONF_404 = "/" + BUILDCONF_NAME
 #: renamed `EDIT_PREFIX` stops forgiving the old spelling instead of silently forgiving both.
 EDIT_PROBE_404 = EDIT_PREFIX
 
+#: The host mount's capability probe, whose 404 is the answer and not a fault — `EDIT_PROBE_404`'s
+#: standing exactly. No serving in this suite passes `--host-dir`, so every boot asks and every ask
+#: 404s; without this entry that is 131 witnesses across 39 checks. Unscoped for the same reason:
+#: the prefix is not a real directory in any tree, so no root makes a 200 here correct.
+HOST_PROBE_404 = HOST_PREFIX
+
 ALLOWED_404 = (
-    "/favicon.ico", PROBE_MISSING_PATH, BUILD_MANIFEST_PATH, BUILDCONF_404, EDIT_PROBE_404)
+    "/favicon.ico", PROBE_MISSING_PATH, BUILD_MANIFEST_PATH, BUILDCONF_404, EDIT_PROBE_404,
+    HOST_PROBE_404)
 
 #: A 404 THAT IS A PROPERTY OF THE DOCUMENT ROOT AND NOT OF THE TREE, which the flat list above
 #: cannot express: its own rule is that a path answering 200 is a failure, because the allowance

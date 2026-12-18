@@ -7,7 +7,7 @@ not part of the repository. This drives that.
 
 The exercise is `echo > /mnt/host/...` at a real prompt, for `bench/edit-mode/drive.py`'s reason:
 `>` opens with `O_TRUNC`, writes and CLOSES, which is the flush point, and it is what a reader would
-actually type. The clause is read off the HOST FILESYSTEM and never off the page.
+actually type. The clause is read off the host filesystem and never off the page.
 
 The directory is a scratch directory this script makes and deletes, so the run touches nothing a
 reader owns and cannot be made to write into the repository — `serve.py` refuses a `--host-dir`

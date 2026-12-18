@@ -7935,3 +7935,30 @@ and
     a real `img` window through `host-files` and then opens the staged path. `--control
     no-path-drop` is the tree as it shipped: all three sizes refused on the drop route, all three
     still drawing through `-f`, and that asymmetry is what separates this from 468.
+470. **A row created after boot has no provider path, so its bytes stay in the volume — and
+    inventing one is right for a mount whose mapping is arithmetic and wrong for one whose mapping
+    is a curated manifest.** `pathFor` in `src/kernel/providerfs.mjs` is a MOUNT declaring which it
+    is, and `#add` is the one place a new row's path is decided.
+    **Why `/usr` must keep answering null.** `USR_ENTRIES` is hand-written, so a derived path there
+    names a file `scripts/publish.py` never ships and `provider_rows` refuses — the save 403s at the
+    next close, having looked like it worked. `every-mount-derives` in `bench/hostfs/control.sh`
+    is that world, and it is the fix a careless reading makes.
+    **Why a host mount can derive one.** `/mnt/host/notes/a.md` is `notes/a.md` under the
+    served
+    root and can be nothing else, so a file created a moment ago is as writable as one read at
+    mount. That — and not a default — is what closed the gap a reader hit when three documents they
+    authored on `~/Desktop` stayed in the browser profile.
+    **Structure is refused rather than allowed to diverge.** A host unlink or rename answers EPERM:
+    removing the row would leave the file on the host disk for the next mount to bring back, which
+    is a delete that undoes itself. A visible refusal beats a silent divergence.
+    **Containment replaces the allowlist, and it is load-bearing here in a way it was not for 463.**
+    Edit mode writes only `path:` rows, so no spelling of `..` is reachable; a host mount writes
+    anything under a directory a reader named, so every endpoint re-derives `realpath` after
+    decoding. The case membership gave away free is a symlink inside the directory pointing out
+    of it, refused on read and on write and absent from the listing.
+    **Measured.** `bench/hostfs/probe.mjs` is 19 clauses under plain Node with three mutated-module
+    worlds; `bench/hostfs/drive.py` is the browser half, where `echo > /mnt/host/fresh.md` at a real
+    prompt put a file that did not exist on the host disk with exactly those bytes, and
+    `--control no-host-dir` leaves the desktop up, the mount absent and the disk untouched. The
+    published bundle answers 404 to `/host/`, `/host/tree` and a `PUT`, asserted standing by
+    `noHostMountIsPublished` in `bench/m30-endpoint/probe.py`.

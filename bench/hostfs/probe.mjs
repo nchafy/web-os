@@ -80,7 +80,7 @@ clause("the root maps to nothing", hostPathOf("/"), null);
   tree.create("/made-in-the-os.md", 0o644);
   tree.writeAt("/made-in-the-os.md", 0, enc("authored inside"));
   const r = await tree.flush("/made-in-the-os.md");
-  // THE CLAUSE THIS FILE EXISTS FOR. Before `pathFor` this answered 0 having sent nothing.
+  // The clause this file exists for. Before `pathFor` this answered 0 having sent nothing.
   clause("a created row flushes", r, 0);
   clause("a created row reaches the host", sent.length, 1);
   clause("at its derived path", at(sent, 0, "path"), "made-in-the-os.md");
@@ -125,10 +125,10 @@ clause("the root maps to nothing", hostPathOf("/"), null);
   tree.create("/doc/new.txt", 0o644);
   tree.writeAt("/doc/new.txt", 0, enc("invented"));
   const r = await tree.flush("/doc/new.txt");
-  // THE REQUEST COUNT AND NOT THE RETURN VALUE. `flush` answers 0 both for a row with nothing to
-  // send and for a send that SUCCEEDED, so `r === 0` holds in both worlds and cannot tell them
-  // apart — `control.sh`'s `every-mount-derives` was declared against it and moved a different
-  // clause. What only a pathless row can produce is zero requests.
+  // The request count and not the return value. `flush` answers 0 both for a row with nothing
+  // to send and for a send that succeeded, so `r === 0` holds in both worlds and cannot tell
+  // them apart — `control.sh`'s `every-mount-derives` was declared against it and moved a
+  // different clause. What only a pathless row can produce is zero requests.
   clause("a created /usr row's flush is a no-op", r, 0);
   clause("a created /usr row reaches nothing", sent.length, 0);
 }
@@ -139,7 +139,7 @@ clause("the root maps to nothing", hostPathOf("/"), null);
   clause("a mounted /usr row still flushes", at(sent, 0, "path"), "src/doc/editor.txt");
 }
 
-// ---- structure is refused rather than allowed to diverge -----------------------------------------
+// ---- structure is refused rather than allowed to diverge ------------------------------------
 
 {
   const { tree } = hostTree();

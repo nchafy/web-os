@@ -17,14 +17,17 @@
 // as writable as one read at mount. That is the whole of what closed `path: null`.
 //
 // The directory is read once, at mount. `SynthFS` is synchronous, so a filesystem answering each
-// lookup over the network would make path resolution async throughout `src/kernel/calls.mjs`. A
+// each lookup over the network would make path resolution async throughout
+// `src/kernel/calls.mjs`. A
 // file another program writes therefore appears at the next mount and not before, which is stated
 // in `docs/designs/HOSTFS.md` rather than implied.
 
 import { SynthFS } from "./synth.mjs";
 import { FsError } from "../fs/vfs.mjs";
 import { ProviderTree, DATA_MODE } from "./providerfs.mjs";
-import { READ_CEILING, hostUrlFor, probeHost, readHostTree, writeHostObject } from "./providers.mjs";
+import {
+  READ_CEILING, hostUrlFor, probeHost, readHostTree, writeHostObject,
+} from "./providers.mjs";
 
 /** The mode a host file gets: readable and writable, never executable.
  *

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Negative controls for bench/hostfs/probe.mjs, each a MUTATED COPY of the module under test.
+# Negative controls for bench/hostfs/probe.mjs, each a mutated copy of the subject.
 # An inverted expectation proves a clause exists and nothing about whether it would catch a
 # regression, so the subject is what moves: the probe takes `--module` for that reason.
 set -u
@@ -40,7 +40,7 @@ world "created-row-has-no-path" \
 # 2. The fix applied too widely: every mount derives a path, including `/usr`, whose derived path
 #    `scripts/publish.py` never ships and the server refuses. This is the one a careless fix makes.
 world "every-mount-derives" \
-  's|    row.path = this.#pathFor ? this.#pathFor(key) : null;|    row.path = key.replace(/^\\/+/, "") \|\| null;|' \
+  's|this.#pathFor ? this.#pathFor(key) : null|key.replace(/^\\/+/, "") \|\| null|' \
   "a created /usr row reaches nothing"
 
 # 3. Structure allowed to diverge: a host unlink removes the row and leaves the file on disk, so

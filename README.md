@@ -37,8 +37,26 @@ kernel asks the origin whether it will take a write (`GET /edit/`, 404 everywher
 cannot be selected by URL, because `check_landing` asserts the landing page carries no query
 parameter), and a `close` on a changed row writes the object back to the file it was read from.
 Only the `path:` rows of `src/kernel/providerfs.mjs` are writable, so a file created inside the OS
-after boot still lives only in RAM. Off by default: a browser tab that can rewrite your working
-copy is a thing to ask for.
+after boot does not reach the repository. Off by default: a browser tab that can rewrite your
+working copy is a thing to ask for.
+
+**A host directory, mounted at `/mnt/host`.**
+
+```sh
+scripts/serve.py --host-dir ~/Documents/web-os-files
+```
+
+That directory appears inside the OS, and a file created in it lands on real disk — `echo >
+/mnt/host/notes.md` at a prompt writes `notes.md` under the path you named. It is where a document
+you author belongs: the session's own tree persists in the browser's volume and is reachable only
+from the origin that wrote it, which is how three files authored on `~/Desktop` came to be invisible
+to git and to every other program on the machine.
+
+The mapping is what makes it work: `/mnt/host/notes.md` is `notes.md` and can be nothing else, so a
+file created a moment ago has a path as good as one read at mount (470). `--host-dir` is refused
+when it contains this repository — the OS would otherwise be able to rewrite the code it is running
+— and unlink and rename answer `EPERM` for now, because the server grew no `DELETE` and a row
+removed from the mount alone comes back at the next one. `docs/designs/HOSTFS.md` carries the rest.
 
 The proof pages at `www/m0.html` through `www/m25.html` are the harness's to open, not a reader's.
 A proof stages its own windows and then blocks waiting for a driver, so a person who opens one gets
