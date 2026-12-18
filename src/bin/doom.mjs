@@ -614,6 +614,24 @@ export const W = 320;
 export const H = 200;
 const HALF_W = W / 2;
 const HALF_H = H / 2;
+/**
+ * The rows a reader can SEE, and the row the horizon sits on.
+ *
+ * The frame is `H` rows and the status bar is painted over the bottom `H - VIEW_H` of them rather
+ * than the view being shrunk to `VIEW_H` -- a cost §13 takes deliberately and states, because
+ * moving `H` would move every clause that measures the picture.
+ *
+ * **What that cost does NOT include is the horizon**, and leaving it at `H / 2` was a separate
+ * defect wearing the decision's clothes. `R_ExecuteSetViewSize` sets `centery = viewheight / 2`,
+ * which is 84 over a 168-row view; at 100 the eye line sits 16 rows below the middle of what the
+ * reader is shown, so the frame is biased a sixth of its height upward -- more ceiling than floor,
+ * the floor at the player's feet never drawn, and a view that reads as tilted up (466).
+ *
+ * `HALF_H` stays for what is about the FRAME rather than the world: §17's menu centres its text on
+ * the screen, and the screen is 200 rows whatever the horizon does.
+ */
+export const VIEW_H = 168;
+const CENTER_Y = VIEW_H / 2;
 /** 90 degrees horizontal at 320 wide: Doom's own `centerx`, and it is used VERTICALLY too.
  *  `R_InitTextureMapping` derives focallength from centerxfrac, and `yslope` from centerx again,
  *  so one number serves both axes and the 4:3 stretch of a 320x200 mode supplied the rest. */
@@ -813,6 +831,8 @@ function planeLightRow(light, z) {
 }
 
 const SKY_FLAT = "F_SKY1";
+/** `R_InitSkyMap`'s `skytexturemid`: the sky texture's row 100 is the row the horizon is on. */
+const SKY_TEXTUREMID = 100;
 
 /** One frame. Returns the stats the probe reads. The frame is left in `r.frame` as palette
  *  indices, already lit -- RGBA conversion is a separate pass, once. */
@@ -846,6 +866,13 @@ export function renderFrame(r, view) {
      * arm fires is a sign test written the wrong way round, and a frame where their sum is every
      * column has lost the diagonal case (465). */
     contrastDarker: 0, contrastBrighter: 0,
+    /* The eye line, read off the painted picture. A floor is below the eye and a ceiling above it,
+     * so a floor plane can never paint at or above the horizon and a ceiling plane never at or
+     * below it -- the row where the two meet IS `centery`, and a frame looking down a long room
+     * puts a pixel of each within a row or two of it. Published so the horizon can be asserted
+     * against the rows the status bar leaves visible rather than against the constant that set it
+     * (466). */
+    floorTopRow: H, ceilBottomRow: -1,
     sprites: 0, spritePixels: 0,
     /* The masked middle textures, counted by WHEN each was drawn: `maskedEarly` is a grate a
      * sprite in front of it rendered first, `maskedLate` is `R_DrawMasked`'s tail. Their sum is
@@ -1001,7 +1028,7 @@ export function renderFrame(r, view) {
        * where the line hangs it. `+ ds.mYOff` is `dc_texturemid += rowoffset`, in texels, which
        * for a Doom texture is the same unit. */
       const vStep = 1 / ds.mScale[k];
-      const topScreen = HALF_H - ds.mMid * ds.mScale[k];
+      const topScreen = CENTER_Y - ds.mMid * ds.mScale[k];
       drawColumn(x, ds.mTop[k], ds.mBot[k], ds.mTex, ds.mu[k],
         (ds.mTop[k] - topScreen) * vStep + ds.mYOff, vStep, ds.mRow[k], false);
     }
@@ -1192,8 +1219,8 @@ export function renderFrame(r, view) {
          * a region's two ends round to one row, and the sliver is black because the frame is
          * cleared each time (463). `--control round-both-ends` is that world.
          */
-        const cTop = Math.ceil(HALF_H - (effCeil - view.z) * scale);
-        const cBot = Math.floor(HALF_H - (frontSec.floor - view.z) * scale);
+        const cTop = Math.ceil(CENTER_Y - (effCeil - view.z) * scale);
+        const cBot = Math.floor(CENTER_Y - (frontSec.floor - view.z) * scale);
         let yTop = Math.max(cTop, r.ceilClip[x] + 1);
         let yBot = Math.min(cBot, r.floorClip[x] - 1);
         const row = wallLightRow(frontSec.light, z, contrast);
@@ -1227,7 +1254,7 @@ export function renderFrame(r, view) {
           // slides every door frame vertically.
           const pegTop = (line.flags & ML_DONTPEGBOTTOM)
             ? (frontSec.floor + (tex ? tex.h : 0)) : frontSec.ceil;
-          const vStart = (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff;
+          const vStart = (yTop - (CENTER_Y - (pegTop - view.z) * scale)) * vStep + side.yOff;
           drawColumn(x, yTop, yBot, tex, Math.floor(u), vStart, vStep, row);
           r.ceilClip[x] = H;
           r.floorClip[x] = -1;
@@ -1240,8 +1267,8 @@ export function renderFrame(r, view) {
            * `mid = (pixlow + HEIGHTUNIT - 1) >> HEIGHTBITS` (`r_segs.c:648-676`). The opening
            * between them is `[bTopY + 1, bBotY - 1]`, and the two steps and that opening tile the
            * column for the same reason `cTop`/`cBot` do. */
-          const bTopY = Math.floor(HALF_H - (backSec.ceil - view.z) * scale);
-          const bBotY = Math.ceil(HALF_H - (backSec.floor - view.z) * scale);
+          const bTopY = Math.floor(CENTER_Y - (backSec.ceil - view.z) * scale);
+          const bBotY = Math.ceil(CENTER_Y - (backSec.floor - view.z) * scale);
           /**
            * **A seg that marked a plane closes the column down to the wall it revealed**, whether
            * or not it drew a step there.
@@ -1277,7 +1304,7 @@ export function renderFrame(r, view) {
              * lintel and a window's head were cut from the wrong part of the art (464). */
             const pegTop = (line.flags & ML_DONTPEGTOP)
               ? frontSec.ceil : backSec.ceil + (upTex ? upTex.h : 0);
-            const vStart = (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff;
+            const vStart = (y0 - (CENTER_Y - (pegTop - view.z) * scale)) * vStep + side.yOff;
             drawColumn(x, y0, y1, upTex, Math.floor(u), vStart, vStep, row);
             /* Where an unpegged upper's own foot lands, read off the column that was DRAWN.
              *
@@ -1291,7 +1318,7 @@ export function renderFrame(r, view) {
              * wrong end still draws, still fills its band, and still counts its pixels. */
             if (upTex && !(line.flags & ML_DONTPEGTOP) && y1 >= y0) {
               stats.upperFootRows += 1;
-              const backRow = HALF_H - (backSec.ceil - view.z) * scale;
+              const backRow = CENTER_Y - (backSec.ceil - view.z) * scale;
               const vAtBack = vStart + (backRow - y0) * vStep - side.yOff;
               // A sixty-fourth of a texel: the arithmetic is all doubles, so the only slack this
               // needs is float noise, and the error it is about is a whole texture height.
@@ -1306,7 +1333,7 @@ export function renderFrame(r, view) {
             const vStep = 1 / scale;
             const pegTop = (line.flags & ML_DONTPEGBOTTOM) ? frontSec.ceil : backSec.floor;
             drawColumn(x, y0, y1, lowTex, Math.floor(u),
-              (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
+              (y0 - (CENTER_Y - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
             r.floorClip[x] = Math.min(r.floorClip[x], y1 >= y0 ? y0 : yBot + 1);
           } else if (markFloor) {
             r.floorClip[x] = Math.min(r.floorClip[x], yBot + 1);
@@ -1392,7 +1419,7 @@ export function renderFrame(r, view) {
       const gzt = m.z + patch.topOffset;
       r.vissprites.push({
         x1, x2, z: tz, scale, patch, mirror: false,
-        yTop: HALF_H - (gzt - view.z) * scale,
+        yTop: CENTER_Y - (gzt - view.z) * scale,
         light: sec.light,
         full: m.full,
       });
@@ -1468,7 +1495,7 @@ export function renderFrame(r, view) {
       const gzt = mo.z + patch.topOffset;
       r.vissprites.push({
         x1, x2, z: tz, scale, patch, mirror: fr.mirror[rot],
-        yTop: HALF_H - (gzt - view.z) * scale,
+        yTop: CENTER_Y - (gzt - view.z) * scale,
         light: sec.light,
         /* `FF_FULLBRIGHT`. Every `S_BEXP*` frame is `32768|n` in `info.c:944-948`, so an explosion
          * is lit by itself and not by the room -- a barrel going up in a dark corner must light
@@ -1535,7 +1562,7 @@ export function renderFrame(r, view) {
       // The patch's `topOffset` is where its own origin sits relative to the art.
       const base = spawnZ(sec, info);
       const gzt = base + patch.topOffset;
-      const yTop = HALF_H - (gzt - view.z) * scale;
+      const yTop = CENTER_Y - (gzt - view.z) * scale;
       r.vissprites.push({
         x1, x2, z: tz, scale, patch, mirror: fr.mirror[rot], yTop,
         light: info.mon || info.pickup ? sec.light : sec.light,
@@ -1614,8 +1641,9 @@ export function renderFrame(r, view) {
       continue;
     }
     // `view.z - height`, not the other way round. A plane is in front of the eye when the sign of
-    // its height difference matches the sign of `y - HALF_H`: a floor is below and drawn below the
-    // horizon, a ceiling above and above it. Written the natural way round, z came out NEGATIVE
+    // its height difference matches the sign of `y - CENTER_Y`: a floor is below and is
+    // drawn below the horizon, a ceiling above and above it. Written the natural way
+    // round, z came out NEGATIVE
     // for both and every plane pixel was skipped by the `z <= 0` guard -- 21 visplanes found with
     // correct spans and nothing drawn, which looks exactly like a missing flat.
     const dh = view.z - p.height;
@@ -1632,7 +1660,11 @@ export function renderFrame(r, view) {
             const ang = (view.angle + Math.atan2(xoff, 1)) / (Math.PI * 2);
             const u = Math.floor(ang * skyTex.w * 4) % skyTex.w;
             const uu = ((u % skyTex.w) + skyTex.w) % skyTex.w;
-            const v = Math.min(skyTex.h - 1, Math.max(0, y));
+            /* `dc_texturemid = skytexturemid` with `frac = dc_texturemid + (y - centery) * step`
+             * (`r_sky.c`, `R_DrawColumn`), so the sky's row 100 sits on the horizon and the
+             * texture rides UP and DOWN with it. Written as the raw `y` it is right only while
+             * `centery` is 100, which is the shape of a constant that was never derived (466). */
+            const v = Math.min(skyTex.h - 1, Math.max(0, y - CENTER_Y + SKY_TEXTUREMID));
             if (r.coverage[y * W + x]) stats.planeOverwrites += 1;
             r.frame[y * W + x] = skyTex.pixels[uu * skyTex.h + v];
             r.coverage[y * W + x] = 1;
@@ -1640,7 +1672,7 @@ export function renderFrame(r, view) {
           stats.planePixels += 1;
           continue;
         }
-        const denom = y - HALF_H;
+        const denom = y - CENTER_Y;
         if (denom === 0) continue;
         const z = (dh * FOCAL) / denom;
         if (z <= 0) continue;
@@ -1652,6 +1684,8 @@ export function renderFrame(r, view) {
         // Counted at the WRITE and never at the top of the loop: a row this pass skips -- the
         // horizon, or a plane behind the eye -- paints nothing and so overwrites nothing.
         if (r.coverage[y * W + x]) stats.planeOverwrites += 1;
+        if (dh > 0) { if (y < stats.floorTopRow) stats.floorTopRow = y; }
+        else if (y > stats.ceilBottomRow) stats.ceilBottomRow = y;
         r.frame[y * W + x] = r.cmap.table[row * PAL_COLORS + flat[fy * FLAT_SIDE + fx]];
         r.coverage[y * W + x] = 1;
         stats.planePixels += 1;
@@ -6955,13 +6989,27 @@ export function drawPlayerSprite(r, player, stats) {
  * deliberately and stated. The gun's foot moves up to sit on the bar, which is vanilla's own
  * placement.
  *
+ * **The HORIZON was never part of that cost**, and for a milestone it was treated as though it
+ * were: `centery` is `viewheight / 2` and the viewheight a reader has is `VIEW_H`, so the eye line
+ * belongs on row 84 and sat on row 100 (466). The 32 rows under the bar are still drawn and still
+ * covered -- which is what keeps every pixel of the frame written for a probe that renders with no
+ * player -- and they are now the 32 rows BELOW the visible view rather than its bottom fifth.
+ *
  * The face is Doom's one piece of pure characterisation and the one thing here that is a lookup
  * rather than a number: `STFST<pain><n>` by health band, with `STFDEAD0` at zero.
  */
 
-/** Where the bar sits, and the row the numbers sit on. `st_stuff.c`'s `ST_Y` is 168. */
-export const ST_Y = 168;
+/** Where the bar sits, and the row the numbers sit on. `st_stuff.c`'s `ST_Y` is 168, and that is
+ *  §4's `VIEW_H` -- the rows the world is shown in -- so it is derived from it rather than written
+ *  twice. The renderer's horizon is `VIEW_H / 2`, and a bar that did not start exactly where the
+ *  view ends would put the eye line off the middle of what the reader sees (466). */
+export const ST_Y = VIEW_H;
 export const ST_HEIGHT = 32;
+
+if (ST_Y + ST_HEIGHT !== H) {
+  throw new Error(`the view is ${ST_Y} rows and the bar ${ST_HEIGHT}, which is not the `
+    + `${H}-row frame`);
+}
 
 /* The weapon must not show more than the view has room for, asserted here rather than in §12 for
  * constraint 301's reason: that section is above this one, so reading `ST_Y` there would read it

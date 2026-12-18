@@ -539,18 +539,21 @@ const proofPixels = (live) => ({
      E1M1, and how many of the 25 points look at one. A page where this grows is a page whose
      exactness has quietly gone, and the clause above would stay green through it.
 
-     NONE of them do, and it was ONE until 463. The point at (213,33) was painted by `FWATER1` at
-     height 136 -- the ceiling of a room two doors away, painted over this room's by a seg that
-     marked a visplane and left its column's clip alone -- and that room's sector is one of the
-     nine with a light thinker. With the clip closed it shows `SLIME14` at 128, the ceiling the
-     camera is actually under, whose light does not animate. So every one of the 25 points now
-     keeps exactly one colour and the comparison above is exact at all of them, which is the
-     stronger form of this clause rather than a relaxed one.
+     The count is a property of the camera and the lattice, not of the renderer, and it moved
+     twice in one change: 463 took it to 0 and 466 brought it back to 1. The point at (213,33) was
+     painted by `FWATER1` at height 136 -- the ceiling of a room two doors away, painted over this
+     room's by a seg that marked a visplane and left its column's clip alone -- and that room's
+     sector is one of the nine with a light thinker. With the clip closed it showed `SLIME14` at
+     128, which does not animate; with the horizon moved to the middle of the visible rows, a
+     different point of the 25 looks at an animating sector again.
 
-     The colour-set machinery is kept: it is what keeps the clause exact rather than tolerant if a
-     camera, a map or a renderer change puts a point back on an animating surface. */
-  'the lights reach no sampled point of twenty-five, and nine sectors animate':
-    live.animatedSectors === 9 && live.animatedPoints === 0,
+     So it is pinned EXACTLY and not loosened to a range, for the reason above: any change to it is
+     a change to which surfaces the sampled points see, which is a thing to look at rather than
+     tolerate. What the number guards is the per-point colour set -- a point no animation can reach
+     keeps one colour and is asserted exactly, and one that animates must show a colour its own
+     sector's range produces -- and that machinery is unexercised whenever this reads 0. */
+  'the lights reach one sampled point of twenty-five, and nine sectors animate':
+    live.animatedSectors === 9 && live.animatedPoints === 1,
   /* Without this the clause above is satisfied by a flat frame compared against a flat frame. */
   'and the sample is not one flat colour': live.distinct >= 4,
   'typing changed the picture': live.moved > 0,

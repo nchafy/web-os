@@ -29,7 +29,7 @@ import {
   readPlaypal, readColormap, readPatch, readPnames, readTextureDirectory, readFlat,
   readLevel, pointOnSide, subsectorAt, sectorAt, SUBSECTOR_BIT, PAL_COLORS, FLAT_SIDE,
   readSpriteDefs, THING_SPRITES, THING_MARKERS, makeRenderer, renderFrame,
-  makeWorld, spawnPlayer,
+  makeWorld, spawnPlayer, VIEW_H,
 } from "../../src/bin/doom.mjs";
 /* `src/abi.mjs` and not a restated 8 + w*h*4: `fbShape` and `BITMAP_HEADER` are the ABI's, and a
  * probe that computed a payload's layout itself would be checking its own arithmetic. */
@@ -353,6 +353,8 @@ function readingsOf(mod) {
     contrastDarker: st.contrastDarker,
     contrastBrighter: st.contrastBrighter,
     wallColumns: st.columns,
+    floorTopRow: st.floorTopRow,
+    ceilBottomRow: st.ceilBottomRow,
     /* How many visplanes one frame needs. A cost reading, and the one that can see `markceiling`
      * and `markfloor`: a seg that marks a plane it does not reveal paints the same flat over the
      * same rows, so no pixel of the frame differs -- `checkPlane` simply splits the plane again
@@ -509,6 +511,22 @@ ok("no visplane painted over a pixel a wall had already drawn",
  * must be less than the frame's wall columns, or the diagonal case has been lost. The amount is
  * `wallLightRow`'s to carry and is a LEVEL rather than a colormap row -- a sector at light 0
  * cannot be darkened further, which is why the clamp is on the level. */
+/* The eye line, read off the painted picture and asserted against the rows a reader is SHOWN.
+ *
+ * `centery` is `viewheight / 2` (`R_ExecuteSetViewSize`), and the viewheight a reader has here is
+ * `VIEW_H` -- the status bar covers the rest. A floor plane cannot paint at or above the horizon
+ * and a ceiling plane cannot paint at or below it, so the two readings straddle it; what pins the
+ * row is how CLOSE the floor gets, since a floor running away from the camera approaches the eye
+ * line and stops one or two rows short of it. At `H / 2` the nearest floor row is 102 against a
+ * visible middle of 84, which is the view biased a sixth of its height upward (466).
+ *
+ * The ceiling side carries no tightness bound: the nearest ceiling in this frame is a room away
+ * and stops eight rows short, which is the geometry and not the projection. */
+ok("the eye line sits at the middle of the rows the status bar leaves visible",
+  BASE.ceilBottomRow < VIEW_H / 2 && BASE.floorTopRow >= VIEW_H / 2
+    && BASE.floorTopRow - VIEW_H / 2 <= 2,
+  { eyeLine: VIEW_H / 2, nearestFloorRow: BASE.floorTopRow,
+    lowestCeilingRow: BASE.ceilBottomRow });
 ok("a wall running east-west is drawn darker and one running north-south brighter",
   BASE.contrastDarker > 0 && BASE.contrastBrighter > 0
     && BASE.contrastDarker + BASE.contrastBrighter < BASE.wallColumns,
@@ -734,13 +752,29 @@ const BREAKS = {
     mustMove: ["planeOverwrites"],
     mustHold: ["unwrittenPixels", "tileHoles", "tileOverwrites", "descentHits", "stripsWritten"],
   },
+  /* The horizon left at the middle of the FRAME instead of the middle of the view. The bar still
+   * covers the bottom 32 rows, so the eye line sits 16 rows below the middle of what a reader is
+   * shown: more ceiling than floor, and the floor at the player's feet drawn into rows the bar is
+   * about to cover. Every pixel is still written and nothing is painted twice, which is why this
+   * needed a reading of its own. */
+  "horizon-at-the-middle-of-the-frame": {
+    why: "`centery` left at `H / 2` where `R_ExecuteSetViewSize` has it at `viewheight / 2`, so "
+      + "the eye line is 16 rows below the middle of the rows the status bar leaves visible (466)",
+    find: "const CENTER_Y = VIEW_H / 2;",
+    with: "const CENTER_Y = H / 2;",
+    mustMove: ["floorTopRow", "ceilBottomRow", "planePixels", "wallPixels"],
+    mustHold: ["unwrittenPixels", "tileHoles", "planeOverwrites", "tileOverwrites",
+      "planeSpanClobbers", "descentHits", "stripsWritten", "upperFootOffBottom"],
+  },
   /* Doom without its fake contrast: every wall at its sector's own light, so two perpendicular
    * faces of one texture meet with nothing between them. The counters go to zero and the picture
-   * moves with them, which is what says the adjustment reached pixels and not just a counter --
-   * though the reading that carries it is `distinctIndices` and NOT `midBandLit`: the two arms
-   * move the band's mean in opposite directions and it comes out at the same rounded 36 in both
-   * worlds, measured. A luminance average over a frame is the wrong instrument for a change that
-   * is symmetric by construction. */
+   * moves with them, which is what says the adjustment reached pixels and not just a counter.
+   *
+   * `midBandLit` reads 32 against 33, and it did NOT move at all while the horizon was at the
+   * middle of the frame (466): rows 100-140 then straddled the eye line and the two arms cancelled
+   * in the mean. A luminance average is a poor instrument for a change that is symmetric by
+   * construction, and that it moves here is an accident of which surfaces that band now shows --
+   * which is why `distinctIndices` is the reading declared beside the counters. */
   "no-fake-contrast": {
     why: "every wall drawn at its sector's own light level, with no adjustment for the direction "
       + "it runs, so a corner between two faces of one texture is invisible (465)",
@@ -748,7 +782,7 @@ const BREAKS = {
     with: "    const contrast = 0;",
     mustMove: ["contrastDarker", "contrastBrighter", "distinctIndices"],
     mustHold: ["wallColumns", "wallPixels", "planePixels", "unwrittenPixels", "tileHoles",
-      "planeOverwrites", "midBandLit", "descentHits", "stripsWritten"],
+      "planeOverwrites", "descentHits", "stripsWritten"],
   },
   /* The anchor this port shipped: an unpegged upper texture hung by its TOP, where vanilla hangs
    * it by its bottom. Every pixel count holds -- the band is drawn, filled and counted either way
@@ -790,10 +824,10 @@ const BREAKS = {
     why: "the top and the bottom of a region both rounded, where `R_RenderSegLoop` ceils the top "
       + "and floors the bottom, so a region whose two ends round together leaves a row the "
       + "ceiling span, the wall and the floor span all exclude (463)",
-    find: "        const cTop = Math.ceil(HALF_H - (effCeil - view.z) * scale);"
-      + "\n        const cBot = Math.floor(HALF_H - (frontSec.floor - view.z) * scale);",
-    with: "        const cTop = Math.round(HALF_H - (effCeil - view.z) * scale);"
-      + "\n        const cBot = Math.round(HALF_H - (frontSec.floor - view.z) * scale);",
+    find: "        const cTop = Math.ceil(CENTER_Y - (effCeil - view.z) * scale);"
+      + "\n        const cBot = Math.floor(CENTER_Y - (frontSec.floor - view.z) * scale);",
+    with: "        const cTop = Math.round(CENTER_Y - (effCeil - view.z) * scale);"
+      + "\n        const cBot = Math.round(CENTER_Y - (frontSec.floor - view.z) * scale);",
     mustMove: ["tileHoles"],
     mustHold: ["planeOverwrites", "tileOverwrites", "descentHits", "stripsWritten"],
   },

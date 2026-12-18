@@ -7788,11 +7788,41 @@ and
     test written the wrong way round adjusts half the walls backwards and still moves a single
     counter -- and their sum must be under the frame's wall columns, or the diagonal case has been
     lost. `--control no-fake-contrast` moves both and `distinctIndices` with them.
-    **`midBandLit` is the wrong instrument for it and that is worth recording.** The two arms move
-    a band's mean in opposite directions, so the luminance average over rows 100-140 comes out at
-    the same rounded 36 with the adjustment and without it. A symmetric change is invisible to a
-    mean, however large it is per pixel.
+    **`midBandLit` is a poor instrument for it and that is worth recording.** The two arms move a
+    band's mean in opposite directions, so while the horizon was at the middle of the FRAME (466)
+    the luminance average over rows 100-140 came out at the same rounded 36 with the adjustment and
+    without it -- that band straddled the eye line and the arms cancelled. With the horizon at 84 it
+    moves by one, which is an accident of which surfaces those rows now show and not a reading about
+    contrast. A symmetric change is invisible to a mean, however large it is per pixel.
     **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
     ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 420 columns darker and 1,312 brighter
     of E1M1's first frame, against 0 and 0 before, with the frame's palette entries moving 117 to
     114.
+466. **The status bar covering the bottom 32 rows of a 200-row frame is a stated cost; the horizon
+    staying at row 100 was not part of it, and left the view biased a sixth of its height upward.**
+    `R_ExecuteSetViewSize` sets `centery = viewheight / 2`, and the viewheight a reader of this port
+    has is 168 -- `src/bin/doom.mjs` draws all 200 rows and `drawStatusBar` paints over the bottom
+    32 -- so the eye line belongs on row 84. At 100 it sat 16 rows below the middle of what the
+    reader is shown: 100 rows of world above the horizon against 68 below it, more ceiling than
+    floor, the floor at the player's feet drawn only into rows the bar then covers, and a frame that
+    reads as though the player were looking up.
+    **The decision it hid behind is unchanged.** The frame is still `H` rows, the bar is still
+    painted over the bottom `H - VIEW_H` of them, and those rows are still drawn -- which is what
+    keeps every pixel of the frame written for a probe that renders with no player. What moved is
+    only which row the projection is centred on.
+    **`VIEW_H` is the one definition and `ST_Y` is derived from it**, because the horizon and the
+    bar must name the same boundary: a bar starting anywhere else would put the eye line off the
+    middle of the visible rows again, and the two were separate numbers that happened to agree.
+    `HALF_H` stays for what is about the FRAME -- §17's menu centres its text on a 200-row screen,
+    whatever the horizon does.
+    **The sky moves with the horizon.** `dc_texturemid = skytexturemid` is 100 and the column is
+    walked as `frac = dc_texturemid + (y - centery) * step`, so the sky's own row 100 sits on the
+    eye line. Written as the raw screen row, which is what this did, it is right only while
+    `centery` is 100 -- a constant that was never derived, and whose error is invisible until the
+    horizon moves.
+    **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
+    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: the nearest floor-plane row of E1M1's
+    first frame is 86 against a visible middle of 84, and 102 before -- read off the painted picture
+    rather than off the constant, since a floor plane cannot paint at or above the eye line and a
+    ceiling plane cannot paint at or below it. `--control horizon-at-the-middle-of-the-frame` is
+    that world and moves both rows by exactly 16, with every coverage reading holding.
