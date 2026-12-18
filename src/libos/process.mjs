@@ -46,6 +46,9 @@ import "../views/columns.mjs";
 import "../views/syscount.mjs";
 import "../views/wchan.mjs";
 import "../views/strace.mjs";
+import "../views/pdf.mjs";
+import "../views/raster.mjs";
+import "../views/typeface.mjs";
 
 /** The file API, as one object on `env.fs`. Grouped rather than spread across nineteen more keys
  *  because constraint 15's seam is asserted by ENUMERATING what a program was handed: every value

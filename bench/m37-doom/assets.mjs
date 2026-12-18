@@ -414,7 +414,7 @@ function readingsOf(mod) {
      * configuration where the rounding of a region's two ends decides whether a row is owned by
      * the ceiling span, by the wall, by the floor span, by two of them, or by nobody. A reading
      * taken on E1M1 alone cannot move for either half, which is what made two controls here reach
-     * their subject and report nothing (463).
+     * their subject and report nothing (467).
      *
      * Two numbers and not one, because the two failures are opposite and a control that produced
      * either would satisfy a combined reading: a row owned twice is a plane over a wall, a row
@@ -488,7 +488,7 @@ ok("no visplane span was written over another -- R_CheckPlane split where it had
  * it does not then clip away has the farthest sector's ceiling drawn over the nearest walls --
  * and the frame stays FULL, so the holes clause above is 0 in that world too. 35,992 of 55,096
  * plane pixels over eight headings at E1M1's start, with every other clause in this file green
- * (463). `--control stale-ceiling-clip` is that world. */
+ * (467). `--control stale-ceiling-clip` is that world. */
 ok("no visplane painted over a pixel a wall had already drawn",
   BASE.planeOverwrites === 0, { overwrites: BASE.planeOverwrites, of: BASE.planePixels });
 /* An unpegged upper texture hangs by its FOOT. `R_StoreWallRange` puts `rw_toptexturemid` at
@@ -721,7 +721,7 @@ const BREAKS = {
      * palette entries present are not. A declaration naming `wallPixels` was refused by the gate
      * for exactly that reason. */
     /* `midBandLit` was here and no longer moves. It is a luminance average over rows 100-140, and
-     * once the clips tile the column (463) that band is painted by surfaces this break does not
+     * once the clips tile the column (467) that band is painted by surfaces this break does not
      * touch -- the two worlds now agree to the rounded unit. `planeOverwrites` replaces it and is
      * the better reading anyway: an inline draw puts wall pixels in the OPENING, which belongs to
      * the sectors behind, and the plane pass then paints over them. */
@@ -737,7 +737,7 @@ const BREAKS = {
    * frame is FULL in this world, just full of the wrong surface. */
   "stale-ceiling-clip": {
     why: "a seg that marked a ceiling and drew no upper step leaves the clip alone, so the "
-      + "farthest sector's ceiling is painted over the nearest walls (463)",
+      + "farthest sector's ceiling is painted over the nearest walls (467)",
     /* The shipped test, verbatim: the BACK ceiling's own row, which in the no-upper case sits at
      * or above the front ceiling's -- so the clip is left short of the span the seg just marked
      * rather than past it. Writing it the other way round, `r.ceilClip[x] = bTopY`, OVER-closes
@@ -809,7 +809,7 @@ const BREAKS = {
   "mark-without-revealing": {
     why: "`markceiling` answered by whether the plane EXISTS rather than by whether this seg "
       + "reveals it, so a line between two sectors with the same ceiling marks one anyway and the "
-      + "frame is built out of more visplanes than it needs (463)",
+      + "frame is built out of more visplanes than it needs (467)",
     find: "      const markCeil = ceilPlane !== null && (solidWall",
     with: "      const markCeil = ceilPlane !== null && (true || solidWall",
     mustMove: ["planes"],
@@ -823,7 +823,7 @@ const BREAKS = {
   "round-both-ends": {
     why: "the top and the bottom of a region both rounded, where `R_RenderSegLoop` ceils the top "
       + "and floors the bottom, so a region whose two ends round together leaves a row the "
-      + "ceiling span, the wall and the floor span all exclude (463)",
+      + "ceiling span, the wall and the floor span all exclude (467)",
     find: "        const cTop = Math.ceil(CENTER_Y - (effCeil - view.z) * scale);"
       + "\n        const cBot = Math.floor(CENTER_Y - (frontSec.floor - view.z) * scale);",
     with: "        const cTop = Math.round(CENTER_Y - (effCeil - view.z) * scale);"

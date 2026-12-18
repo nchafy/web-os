@@ -7710,41 +7710,31 @@ and
     popup it opened is `row-actions` and that the pin row's index is NOT the program row's — a
     clause that would pass over a shell drawing the owner instead of the action.
 
-463. **A seg that marks a visplane and does not then clip its own column leaves every seg behind
-    it marking from the same stale row, and the plane pass -- which runs after every wall -- paints
-    those spans over the walls.** `R_RenderSegLoop`'s two-sided arm ends `else if (markceiling)
-    ceilingclip[rw_x] = yl - 1;` and `else if (markfloor) floorclip[rw_x] = yh + 1;`, and
-    `src/bin/doom.mjs` advanced the clip only where the BACK sector's own ceiling or floor happened
-    to land inside the opening -- false in exactly the case those two `else`s are for. The last
-    plane created wins a column, so the FARTHEST sector's ceiling covered the nearest walls: a
-    water flat hanging in a doorway two rooms away, and a room's whole ceiling drawn over the
-    shelves in front of it, both reported by a reader looking at the screen.
-    **The frame stays FULL, which is why nothing caught it.** `unwrittenPixels` is 0 in that world
-    and so are `planeSpanClobbers` and `missingFlats`; `wallPixels + planePixels` clears its floor
-    because the overwritten pixels are counted twice, once by each pass. `planeOverwrites` is the
-    reading that can see it and is counted at the WRITE, never at the top of the plane loop -- a row
-    the pass skips paints nothing and so overwrites nothing.
-    **Three ranges, meeting exactly, is the invariant underneath.** `yl` ceils and `yh` floors
-    (`r_segs.c:615-630`), which is what makes the ceiling span `[ceilingclip + 1, yl - 1]`, the wall
-    `[yl, yh]` and the floor span `[yh + 1, floorclip - 1]` tile the column with no row owned twice
-    and none owned by nobody. Rounding BOTH ends leaves rows nobody owns -- measured, and only
-    that, since the spans are derived from `cTop - 1` and `cBot + 1` and no rounding can put one on
-    top of the wall. Marking the floor from `cBot` rather than `cBot + 1` is the other half and the
-    other direction: a one-pixel band of flat along the foot of every wall.
-    **`markceiling`/`markfloor` are not "does the plane exist".** A two-sided line between two
-    sectors whose ceilings agree in height, flat and light reveals nothing, and vanilla marks
-    nothing; before the rounding was fixed, marking it anyway closed the clip over a row the span
-    did not cover and cost E2M2's start 21 pixels. Once the ranges tile it costs only visplanes,
-    which is the honest statement of what the test buys and is why its control reads the plane
-    COUNT.
-    **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
-    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 35,992 of 55,096 plane pixels landing
-    on painted ones over eight headings at E1M1's start, 81,823 at E1M2's and 9,274 at E1M3's,
-    against 0 after, with the 288-frame sweep over all 36 maps reporting 0 holes and 0 overwrites.
-    Four controls in that file, each declaring the subset it moves: `stale-ceiling-clip` (11,341
-    overwrites, holes HOLD at 0), `floor-span-on-the-wall-row` (1,131), `round-both-ends` (3 holes,
-    overwrites hold) and `mark-without-revealing` (130 visplanes to 136, and not one pixel of the
-    frame).
+463. **A published bundle that could write to the origin that served it would let any visitor edit
+    the live site, and `/usr` is writable on exactly that build.** Edit mode's write-through is
+    refused by `cfg.ephemeral`, in `src/kernel/kernel.mjs`, and never by the absence of the
+    endpoint.
+    **The two polarities are opposite and they meet here.** A published bundle mounts `/usr`
+    WRITABLE — that is 397's RAM tree, where a reader may break the system and get a pristine one
+    back by reloading — while a developer tree mounts it read-only. Edit mode inverts that: it is
+    the developer tree whose writes must land, in the working copy, through the origin that served
+    the bytes. So the one combination that must never exist is `ephemeral + writeThrough`, and it is
+    refused at the probe: `editCap` is `null` when `cfg.ephemeral` is true, so the capability is
+    never even asked for.
+    **The belt that does not depend on a check staying correct.** The endpoint lives in
+    `scripts/serve.py`, a local development server, and `scripts/publish.py` ships no `scripts/` at
+    all; `wrangler.toml` is an assets-only Worker with no `main`, so the deployed site runs no code
+    that could accept a `PUT`, and `not_found_handling` stays `"none"` so no fallback answers 200
+    where a capability document is expected. Any one of those suffices. The `cfg.ephemeral` refusal
+    is the one that holds even if a future deploy breaks all three.
+    **`probeEdit` refuses a body it cannot parse**, which is what stops a host answering 200 with a
+    fallback page from reading as a capability — the case `src/kernel/providers.mjs`'s `local` row
+    records as no longer detectable by the range probe.
+    **Measured** by `bench/edit-mode/drive.py --control published-bundle`: the bundle is served with
+    `--edit`, so the origin is offering, and the shell write is still accepted into RAM and read
+    back by `cat` while the file on disk does not move. Against the deployed origin 2026-12-17,
+    `GET /edit/` answered 404 with an empty body and `PUT` of a provider row answered 404.
+    `noEditEndpointIsPublished` in `bench/m30-endpoint/probe.py` is the standing clause.
 464. **An unpegged upper texture hangs by its FOOT, and anchoring it by its head draws a door's
     lintel from the wrong end of its own art.** `R_StoreWallRange` sets `rw_toptexturemid` to
     `worldtop` when `ML_DONTPEGTOP` is present and to `backsector->ceilingheight +
@@ -7826,3 +7816,38 @@ and
     rather than off the constant, since a floor plane cannot paint at or above the eye line and a
     ceiling plane cannot paint at or below it. `--control horizon-at-the-middle-of-the-frame` is
     that world and moves both rows by exactly 16, with every coverage reading holding.
+467. **A seg that marks a visplane and does not then clip its own column leaves every seg behind
+    it marking from the same stale row, and the plane pass -- which runs after every wall -- paints
+    those spans over the walls.** `R_RenderSegLoop`'s two-sided arm ends `else if (markceiling)
+    ceilingclip[rw_x] = yl - 1;` and `else if (markfloor) floorclip[rw_x] = yh + 1;`, and
+    `src/bin/doom.mjs` advanced the clip only where the BACK sector's own ceiling or floor happened
+    to land inside the opening -- false in exactly the case those two `else`s are for. The last
+    plane created wins a column, so the FARTHEST sector's ceiling covered the nearest walls: a
+    water flat hanging in a doorway two rooms away, and a room's whole ceiling drawn over the
+    shelves in front of it, both reported by a reader looking at the screen.
+    **The frame stays FULL, which is why nothing caught it.** `unwrittenPixels` is 0 in that world
+    and so are `planeSpanClobbers` and `missingFlats`; `wallPixels + planePixels` clears its floor
+    because the overwritten pixels are counted twice, once by each pass. `planeOverwrites` is the
+    reading that can see it and is counted at the WRITE, never at the top of the plane loop -- a row
+    the pass skips paints nothing and so overwrites nothing.
+    **Three ranges, meeting exactly, is the invariant underneath.** `yl` ceils and `yh` floors
+    (`r_segs.c:615-630`), which is what makes the ceiling span `[ceilingclip + 1, yl - 1]`, the wall
+    `[yl, yh]` and the floor span `[yh + 1, floorclip - 1]` tile the column with no row owned twice
+    and none owned by nobody. Rounding BOTH ends leaves rows nobody owns -- measured, and only
+    that, since the spans are derived from `cTop - 1` and `cBot + 1` and no rounding can put one on
+    top of the wall. Marking the floor from `cBot` rather than `cBot + 1` is the other half and the
+    other direction: a one-pixel band of flat along the foot of every wall.
+    **`markceiling`/`markfloor` are not "does the plane exist".** A two-sided line between two
+    sectors whose ceilings agree in height, flat and light reveals nothing, and vanilla marks
+    nothing; before the rounding was fixed, marking it anyway closed the clip over a row the span
+    did not cover and cost E2M2's start 21 pixels. Once the ranges tile it costs only visplanes,
+    which is the honest statement of what the test buys and is why its control reads the plane
+    COUNT.
+    **Measured** 2026-12-17 on the reference machine by `node --experimental-loader
+    ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs`: 35,992 of 55,096 plane pixels landing
+    on painted ones over eight headings at E1M1's start, 81,823 at E1M2's and 9,274 at E1M3's,
+    against 0 after, with the 288-frame sweep over all 36 maps reporting 0 holes and 0 overwrites.
+    Four controls in that file, each declaring the subset it moves: `stale-ceiling-clip` (11,341
+    overwrites, holes HOLD at 0), `floor-span-on-the-wall-row` (1,131), `round-both-ends` (3 holes,
+    overwrites hold) and `mark-without-revealing` (130 visplanes to 136, and not one pixel of the
+    frame).

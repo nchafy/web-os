@@ -854,7 +854,7 @@ export function renderFrame(r, view) {
      * Counted because this one is silent the way a clobber is, and WORSE: the frame stays full, so
      * `unwrittenPixels` reads 0 in both worlds. A stale clip left 35,992 of 55,096 plane pixels
      * landing on painted ones over eight headings at E1M1's start -- the farthest sector's ceiling
-     * over the nearest walls -- with every existing reading here green (463). */
+     * over the nearest walls -- with every existing reading here green (467). */
     planeOverwrites: 0,
     /* The columns an UNPEGGED upper texture was drawn in, and how many of them anchor it at the
      * wrong end of itself. Zero by construction: the texture's bottom rests on the back ceiling,
@@ -1146,7 +1146,7 @@ export function renderFrame(r, view) {
        * no floor -- the same surface runs under both sides -- so vanilla marks none and leaves the
        * column open for the sector behind to mark. Having the plane is not the same question, and
        * answering only that cost 21 pixels on E2M2: the mark closes the clip over the row the
-       * front floor sits on, and with nothing revealed there is no span to paint it (463).
+       * front floor sits on, and with nothing revealed there is no span to paint it (467).
        *
        * A one-sided line and a shut door mark both, which is what `solidWall` carries here.
        * `effCeil` and not `frontSec.ceil`, so the sky hack's moved ceiling is compared against the
@@ -1217,7 +1217,7 @@ export function renderFrame(r, view) {
          * derived from `cTop - 1` and `cBot + 1`, so no rounding can put one on top of the wall.
          * E2M2's start loses 3 pixels to it at eight headings, on a zero-height sky boundary where
          * a region's two ends round to one row, and the sliver is black because the frame is
-         * cleared each time (463). `--control round-both-ends` is that world.
+         * cleared each time (467). `--control round-both-ends` is that world.
          */
         const cTop = Math.ceil(CENTER_Y - (effCeil - view.z) * scale);
         const cBot = Math.floor(CENTER_Y - (frontSec.floor - view.z) * scale);
@@ -1239,7 +1239,7 @@ export function renderFrame(r, view) {
           /* `cBot + 1` and not `cBot`: `R_RenderSegLoop` marks the floor from `yh + 1`, and `yh`
            * is the wall's own last row. Starting at `cBot` hands the flat the row the wall drew,
            * and the plane pass runs after every wall -- a one-pixel band of floor along the foot
-           * of every wall in the frame (463). */
+           * of every wall in the frame (467). */
           const b0 = Math.max(cBot + 1, r.ceilClip[x] + 1), b1 = r.floorClip[x] - 1;
           if (b1 >= b0) {
             if (floorPlane.top[x] !== -1) stats.planeSpanClobbers += 1;
@@ -1285,7 +1285,7 @@ export function renderFrame(r, view) {
            * and the plane pass -- which runs after every wall -- painted those spans over the
            * walls. The last plane created wins a column, so the FARTHEST sector's ceiling covered
            * the nearest walls: a water flat hanging in a doorway, and a room's whole ceiling drawn
-           * over the shelves in front of it (463).
+           * over the shelves in front of it (467).
            *
            * `yTop - 1` and `yBot + 1` are vanilla's `yl - 1`/`yh + 1`: the clipped wall top and
            * bottom, so the clip lands on the row the wall itself did not take.

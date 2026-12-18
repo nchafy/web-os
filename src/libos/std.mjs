@@ -387,6 +387,10 @@ export function formatForPath(path) {
 export const OPENS_FILES = Object.freeze({
   png: { prog: "imgview", argv: (path) => ["imgview", "-f", path] },
   rgba: { prog: "imgview", argv: (path) => ["imgview", "-f", path] },
+  /* A PDF is not text and the editor would refuse it in a sentence (`notTextFault`), which is the
+   * fallback working correctly and is still not a document a reader can read. `-f` rather than a
+   * bare path for `imgview`'s reason: the argv is part of the association. */
+  pdf: { prog: "pdfview", argv: (path) => ["pdfview", "-f", path] },
   txt: { prog: "editor", argv: (path) => ["editor", path] },
   md: { prog: "editor", argv: (path) => ["editor", path] },
 });
@@ -565,6 +569,13 @@ export const ICON_BY_EXT = Object.freeze({
    * the blank page -- and a reader met the game filed as a document. The extension answers without
    * a stat, so this row is what makes the picture right before the mode is known (442). */
   mjs: WICON_PROGRAM,
+  /* A PDF is a document, so it gets the document icon and not the blank page `WICON_GENERIC`
+   * would give it. It is deliberately the SAME picture as a `.txt`: this ABI has one document
+   * icon, and inventing a second would mean artwork in `scripts/mkicons.py`, a `WICON_*` row and a
+   * `selfTest` case -- an ABI change for a picture, where the extension is already in the name
+   * under it. It carries no claim about the bytes: `FORMAT_BY_EXT` has no `pdf` row, so the Type
+   * cell stays the mark for a type nothing in this ABI names. */
+  pdf: WICON_TEXT,
 });
 
 /**

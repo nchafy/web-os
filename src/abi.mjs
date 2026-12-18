@@ -2962,7 +2962,7 @@ export function schemeOfPalette(pal) {
 export const BUILD_MANIFEST = "/build.json";
 
 /**
- * WHERE EDIT MODE ANSWERS: `GET` is the capability probe the kernel reads at boot, `PUT <prefix> +
+ * Where edit mode answers: `GET` is the capability probe the kernel reads at boot, `PUT <prefix> +
  * <provider path>` is the write that lands in the served working copy.
  *
  * IN THE ABI FOR `BUILD_MANIFEST`'S REASON — two readers on two sides of a language boundary, and
@@ -2971,7 +2971,7 @@ export const BUILD_MANIFEST = "/build.json";
  * `/edit/` while the kernel probes `/write/` logs nothing, mounts `/usr` read-only, and loses every
  * save with no error on either side.
  *
- * A PREFIX THAT IS NOT A REAL DIRECTORY, so no tree the server is pointed at can shadow it.
+ * A prefix that is not A real directory, so no tree the server is pointed at can shadow it.
  */
 export const EDIT_PREFIX = "/edit/";
 

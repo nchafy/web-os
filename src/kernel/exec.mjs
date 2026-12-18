@@ -55,6 +55,19 @@ export const PROGRAM_IMPORTS = Object.freeze([
   "/src/views/syscount.mjs",
   "/src/views/wchan.mjs",
   "/src/views/strace.mjs",
+  /* The PDF reader's parse. It is a view by this list's own test rather than by analogy: it
+   * imports `/src/abi.mjs` alone, performs no I/O, closes over nothing, and every function in it
+   * is total over bytes -- `bench/pdf/probe.mjs` runs all of it under plain node with no kernel.
+   * It is named here because `src/bin/pdfview.mjs` is a window over a parse, and a parse of this
+   * size inside a program would be unreachable from a probe. */
+  "/src/views/pdf.mjs",
+  /* The two halves of drawing a document's own letterforms. `raster.mjs` imports nothing at all
+   * and `typeface.mjs` imports only it, so both meet this list's test the same way `pdf.mjs`
+   * does: no I/O, no capability, every function total over bytes. They are separate entries
+   * because they are separate subjects -- one fills a path and one reads a font program -- and
+   * this list is one reviewed entry per file rather than a directory. */
+  "/src/views/raster.mjs",
+  "/src/views/typeface.mjs",
 ]);
 
 /**
