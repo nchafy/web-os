@@ -120,29 +120,56 @@ terse will be wrong — is the argument against option B in §3. It is not a pri
 
 ## 3. The options, priced
 
-### A. Rename the headers to plain words — **rejected**
+### A. Rename the headers — **partly accepted, and the fidelity argument does not hold**
 
-The direct reading of the ask, and the most expensive thing in this file.
+This section first rejected every rename on the grounds that the heads are transcriptions of Unix
+tools. **That was checked and it is wrong for most of them.** Counted by
+`scripts/head_provenance.py` against the four cited pages:
 
-- Every rename needs its `max` raised or the new head clips (C3), and the width it needs comes out
-  of a neighbour in a table already clipping at 1600 px (C3).
-- Every rename renames a seam and drops its stored offset (C4).
-- It diverges from the tools these views are transcriptions of. `ps(1)` prints `PID`, `STAT`,
-  `COMMAND`, `WCHAN`; `top(1)` §3a introduces its field list as
-  <https://man7.org/linux/man-pages/man1/top.1.html>
+| | Count | Heads |
+| --- | --- | --- |
+| Transcribed exactly from a real tool | 7 | `PID` `STAT` `PGID` `SID` `WCHAN` (ps(1)); `TARGET` `SIZE` (findmnt(8)) |
+| The real tool spells it **longer** | 7 | `PROG`→`COMMAND`, `FD`→`FDS` (ps(1)); `TYPE`→`FSTYPE`, `DEV`→`SOURCE` (findmnt(8)); `CALL`→`SYSCALL`, `CALLS`→`COUNT`, `LAT/ms`→`TIME (us)` (bcc syscount) |
+| No tool prints this header at all | 31 | `KRNL%` `WIN` `CALLS/s` `READ/s` `WRITE/s` `FAIL` `FAIL%` `us/CALL` `MAX/us` `TIMED` `MODE` `JOURNAL` `BSIZE` `NAMEMAX` `BLOCKS` `FILES` `INO` `T` `LINKS` `FOUND` `NAMES` `GEN` `BLOB` `PROCESS` `ON` `WAITED/ms` `STEP` `SEQ` `OPERATION` `RESULT` `us` |
 
-  > Listed below are top's available process fields (columns).
+Sources, each read in full rather than from memory: `ps(1)`
+<https://man7.org/linux/man-pages/man1/ps.1.html> (standard format specifiers — `comm` and `args`
+both print `COMMAND`; there is no `fd` code, `fds` prints `FDS`); `top(1)` §3a
+<https://man7.org/linux/man-pages/man1/top.1.html>; `findmnt(8)`
+<https://man7.org/linux/man-pages/man8/findmnt.8.html>; bcc's `syscount`, the tool
+`src/bin/syscount.mjs` is named for, which prints
+<https://raw.githubusercontent.com/iovisor/bcc/v0.30.0/tools/syscount_example.txt>
 
-  by those same abbreviations. Spelling them out makes this an invented UI with Unix-looking data,
-  which `CONTEXT.md`'s whole argument is against.
-- It does not actually clarify. `WCHAN` spelled out as a wait channel is still a term a reader does
-  not know; what a reader needs is the clause, not the expansion.
+> SYSCALL             COUNT
 
-**Where a rename is still right:** a head that is wrong rather than terse. None found —
-`src/views/debugfs.mjs`' `T` is the one candidate, and §4 glosses it instead. If the owner supplies
-specific headers they want changed, each one costs a `max` raise, a width measurement against its
-neighbour at 900, 1280 and 1600 px, and a seam-id note; that is the price, per header, and it is why
-the default here is no renames.
+**So the argument reverses for the second row.** `syscount` is named for a tool that writes
+`SYSCALL` and `COUNT` in full, and this project shortened them. There is no fidelity being
+protected there; the abbreviation is a departure from the original, not a transcription of it.
+And for the 31 in the third row there is no original at all — an invented abbreviation has nothing
+to be faithful to, so the only question left is width.
+
+**What stays, and why.** The 7 transcribed heads are not renamed: a reader who knows `ps` knows
+`WCHAN` and `STAT`, and spelling `WCHAN` out as a wait channel explains nothing a reader did not
+already not-know — the clause is what they need, not the expansion. **`STAT` is the answer to "why
+is STAT shorthanded": because `ps(1)` prints `STAT`.** `PROG`, `KRNL%` and `WIN` have no such
+answer.
+
+**What is renamed.** The near-misses, to the spelling their own tool uses, where the width allows:
+`CALL`→`SYSCALL`, `CALLS`→`COUNT`, `TYPE`→`FSTYPE`, `DEV`→`SOURCE`, `FD`→`FDS`,
+`PROG`→`COMMAND`. Each is a `max` raise (C3) and a seam-id change (C4), and each needs its width
+measured against the neighbour it takes room from at 900, 1280 and 1600 px — §6.3 carries that
+measurement as owed. `top`'s grid is the tight one: `src/doc/top.txt` already prices a tenth column
+at 46.4 px out of `PROG`, so `PROG`→`COMMAND` (four more glyphs, about 26 px) may not fit beside
+the seven right-anchored figures and is the first candidate to fall.
+
+**What cannot be renamed into clarity, and keeps a gloss instead.** `KRNL%` and `WIN` are invented
+and would need to become a phrase, not a word, to explain themselves — "kernel service time, not
+CPU" does not fit a head at any width. `T` is the sharpest case: two characters for a file type,
+and `max: 2` means even `TYPE` clips (C3). These are what the fields screen in §4 is for.
+
+**Renaming is therefore not the whole answer and never was.** A head is one word; several of these
+questions need a sentence, and three of them need a change to something that is not a head at all
+(§4.7).
 
 ### B. An always-drawn gloss row under the heads — **rejected**
 
@@ -197,14 +224,18 @@ regardless of which option above is taken.
 
 ## 4. The design
 
-### 4.1 Three layers, and no renames
+### 4.1 Three layers, plus the renames §3A admits
 
 1. **A fields screen in the window**, opened by a key and by a button. One screen per grid, listing
-   the columns **that view actually drew**, each with a one-clause `says`.
+   the columns **and the meters** that view actually drew (§4.6), each with a one-clause `says`.
 2. **The man pages**, repaired: `debugfs.txt` gains a columns section covering all 17 of its heads,
    `inspect.txt` gains one that names each tab's columns and points at the tab's own page.
 3. **`man <program>`**, unchanged, carrying the refusals and the derivations that do not fit a
    clause.
+
+Beside those three, two things that are not layers: the six renames §3A admits, each priced
+separately in §6.3, and the four corrections in §4.7, which are independent of everything above and
+can land first.
 
 ### 4.2 Where the text lives: one definition
 
@@ -377,11 +408,86 @@ work is **51 glosses, one per drawn column**, not 45 per distinct head.
 which the clause above only points at. That asymmetry is the argument in §4.2 for not generating the
 page.
 
+### 4.6 Four of the questions are not about columns at all
+
+`ring`, `sampled`, `in a call` and `answered` are **meters**, not heads — the census bars in
+`src/views/syscount.mjs`' `METERS` (`:244`), each with an `id`, a `label`, a `frac` and a figure.
+The fields screen must therefore cover a view's meters as well as its columns, which makes
+`renderFields` take two lists rather than one. They are the hardest labels in the window, because
+each names a ratio and the label names only its numerator.
+
+| Label | What the bar is | What it is not | From |
+| --- | --- | --- | --- |
+| `ring` | how full the kernel's trace ring is: `available / capacity` | not how much this window read. **It saturates on the first lap and stays full**, so what moves is `overwritten` beside it | `syscount.mjs:246` |
+| `sampled` | what this window read of what the ring has ever written | not clamped to 100%: a window opened an hour after boot can never cover what came before it | `syscount.mjs:279` |
+| `in a call` | processes parked inside a syscall, over all processes | a state, not a coverage — which is why it is the one meter in a different ink | `syscount.mjs:302` |
+| `answered` | `/proc`'s replies over its calls, **live processes only** | not the system's lifetime total: an exited process's counters are reaped with it | `syscount.mjs:327` |
+
+`TIMED` is a column and does belong in §4.5: how many of `CALLS` had a measurable duration.
+
+**A unit belongs in the gloss wherever the question was "measured in what".** `BSIZE`, `SIZE` (both
+grids) and `BLOCKS` are bytes and blocks respectively, and none of the three says so today. The
+glosses in §4.5 are amended: `BSIZE` "the filesystem's block size, in bytes", names-grid `SIZE`
+"the inode's size in bytes", blobs-grid `SIZE` "the blob's size on the volume, in bytes", `BLOCKS`
+"blocks the filesystem reports, of `BSIZE` bytes each".
+
+### 4.7 Four items are defects or wordings, and a gloss would not fix any of them
+
+A fields screen explains a label. It cannot rescue a line that should not be drawn, a question that
+leads, or a sentence in the wrong register. These are separable changes and each is cheap.
+
+**1. The futex line goes.** `src/views/wchan.mjs:1351` draws
+
+> every park is Atomics.wait on the SAB: re-arms every 50 ms, gives up after 3 missed heartbeats
+> at 10 ms
+
+on every paint. It is true, it is derived from the ABI's own constants, and **it is the same
+sentence whatever the window shows** — it does not vary with the sample, so it carries no reading.
+That is this project's own test for a permanent zero (`src/views/syscount.mjs:266`: "a permanent
+`dropped: 0` trains a reader to stop reading the line"), applied to prose instead of a figure. It
+belongs in `src/doc/wchan.txt`, which already explains the park. Removing it returns a whole row to
+the table and takes `FUTEX_Y` with it.
+
+**2. `% of the trace is mine` needs saying in words.** `account.minePct` is
+`records with this window's own pid / all records` (`src/views/wchan.mjs:1088`) — the observer's own
+share of what it is observing, which is the honest disclosure `src/doc/top.txt` already makes in
+prose, in the paragraph telling a reader that the window appears in its own table and measures
+itself. The figure should stay and the phrasing
+should not: `12% of these records are this window's own` says the same thing without a first person
+or a possessive pronoun, and matches the de-first-person pass already in the backlog.
+
+**3. `Blocked on what` is a leading question and no shipped tool asks one.**
+`src/views/wchan.mjs:1499` heads the relationship pane with `Blocked on what — …`. A heading in the
+interrogative tells a reader what to wonder rather than what they are looking at. `lsof` heads the
+same relation `NODE`, `ps` heads it `WCHAN`, `findmnt` heads a relation `SOURCE` / `TARGET` — all
+nouns. The row is a pair of ends, so the noun is the relation: **`Waiting on`**, with the same
+two tails (`4 of 7 with both ends named`, `nothing is waiting on a named resource`). One word,
+no behaviour change.
+
+**4. `OPERATION` should read as a call, not as a narration.** `sentenceFor`
+(`src/views/strace.mjs:956`) builds `calls readdir(fd 8)` on an enter and `readdir returns` on an
+exit. `strace(1)` itself writes `readdir(8) = 0`, and the verb form is this project's invention.
+Proposed: the enter row reads `readdir(fd 8)` and the exit row `readdir(fd 8) returns`, dropping
+`calls` entirely — `OPERATION` is already the column saying that this is an operation.
+
+**The exit row is the work.** An exit record carries `r0` and **not** the arguments
+(`src/views/strace.mjs:968`), so `readdir(fd 8) returns` needs the enter's `arg0`, which means
+reading it off the pair. That route already exists and is already used — `took` on the same row is
+derived from `tookAt[recordIndex]`, which is `pairCalls`' output — so this is reusing the pairing,
+not building one. Two consequences to hold: an exit whose enter is outside the window has no
+argument to print and must fall back to `readdir returns` rather than inventing one, and
+`ARG0_IS` only knows the first argument of some calls (`:958`), so the bare `readdir()` form has to
+stay legal.
+
 ## 5. What this costs
 
 | Piece | Size |
 | --- | --- |
 | `says` on 51 column entries | one line each, five files |
+| `says` on `syscount`'s 4 meters (§4.6) | one line each, one file |
+| the four corrections in §4.7 | a deleted line, two rewordings, one `sentenceFor` change |
+| the six renames in §3A | a `max` raise and a width measurement each (§6.3) |
+| `scripts/head_provenance.py` | **written, shipped with this design** |
 | `src/views/fields.mjs` | one renderer, about 120 lines with its docstring |
 | the key, the button, the state flag, per view | five programs |
 | `debugfs.txt` and `inspect.txt` columns sections | two man-page sections |
@@ -391,7 +497,7 @@ page.
 A day's work, most of it the glosses and the gates, if the measurements in §6 come back where §4.3
 assumes. Longer if the `MIN_W` reading forces a layout other than stacked pairs.
 
-## 6. The two measurements this design is still owed
+## 6. The measurements this design is still owed
 
 Neither is written down above as if it had been taken.
 
@@ -413,6 +519,46 @@ Neither is written down above as if it had been taken.
 The ABI is what `textOpCount` divides by and what `STRIP_OPS` = 14 reconciles against (`2 + 4 * (1 +
 textOpCount(19))` with `LABEL_MAX` = 19), so the comment is the stale one. It is out of this
 design's scope and is recorded here rather than left for the next reader to re-derive.
+
+### 6.3 What each admitted rename costs in width
+
+Six renames in §3A, each lengthening a head. **A longer head does not widen its column** (C3), so
+each needs its `max` raised and the room taken from a neighbour, measured at 900, 1280 and 1600 px
+the way `bench/columns/probe.mjs` already measures the tables. Owed per rename, not as one figure:
+
+| Rename | Extra glyphs | The neighbour it takes room from |
+| --- | --- | --- |
+| `CALL`→`SYSCALL` | 3 | `syscount`'s table, which already clips `CALL` to 15 of 16 at 900 and 1280 px |
+| `CALLS`→`COUNT` | 0 | none — same length, so this one is free |
+| `TYPE`→`FSTYPE` | 2 | `debugfs` mounts, `max: 12`, so it fits inside the declared width |
+| `DEV`→`SOURCE` | 3 | `debugfs` mounts, `max: 4` — needs a raise to 6 |
+| `FD`→`FDS` | 1 | `top`, right-anchored at `fromRight: 26` beside `WIN` |
+| `PROG`→`COMMAND` | 3 | `top`, the one left-anchored column that absorbs the slack |
+
+`CALLS`→`COUNT` costs nothing and should land first. `PROG`→`COMMAND` is the one most likely to be
+refused: `src/doc/top.txt` records a tenth column costing 46.4 px out of `PROG` and taking the
+program name from 28 characters to 20, so this grid has the least to give.
+
+### 6.4 Why `PROCESS` reads empty in the trace — unmeasured, two candidates
+
+Reported by the owner and **not yet reproduced**, so no fix is proposed. Two mechanisms, both real
+and either sufficient; the measurement must say which:
+
+1. **The cell says `?`, not nothing.** `progOf` answers `"?"` for a pid absent from the snapshot's
+   process list (`src/bin/strace.mjs:536`), and `procListAt` fabricates a row with `prog: "?"` and
+   `state: "gone"` for a pid seen only in the trace (`src/views/strace.mjs:1360`). A trace holds
+   records from processes that have since exited, so `?(4)` is the expected cell for those — which
+   is what `src/doc/strace.txt:51` already documents. If most records in a snapshot are from exited
+   processes, most of the column is `?`.
+2. **The cell is clipped away.** `PROCESS` declares `max: 16` and draws
+   `` `${s.prog}(${s.pid})` ``, and `bench/columns/probe.mjs` records that `strace` declares more
+   characters than its width holds — `SEQ` draws 8 of its declared 10 at every width. A `PROCESS`
+   squeezed under `OPERATION`'s 44 would show the clip mark and little else.
+
+The two are told apart by reading the cell text rather than looking at it: `Surface.runs` carries
+what was drawn, so a driver can say whether the column holds `?(4)`, a clip mark, or nothing.
+**Candidate 1 is a documentation and gloss problem; candidate 2 is a width defect.** They have
+different fixes, which is why this is a measurement and not a repair.
 
 ## 7. The gates
 
@@ -483,8 +629,15 @@ whichever page gates the screen; lowering a floor is a reviewable diff and none 
 
 ## 8. What must not be redone
 
-- **Do not rename a head to clarify it.** C3 and C4 price it, §3A argues it, and the tools these
-  views transcribe keep the abbreviations and explain them elsewhere.
+- **Do not restore the claim that the heads are Unix transcriptions.** It was in the first draft of
+  §3A and it is false for 38 of 45: `scripts/head_provenance.py` is the count, and for
+  `CALL`/`CALLS`/`LAT/ms` the tool `syscount` is named for spells the same thing LONGER. A rename
+  is priced by width (C3) and by its seam id (C4), and by nothing else.
+- **Do not rename one of the 7 transcribed heads.** `PID`, `STAT`, `PGID`, `SID`, `WCHAN`, `TARGET`
+  and `SIZE` are what `ps(1)` and `findmnt(8)` print, and a reader who knows those tools reads them
+  already.
+- **Do not fix §4.7's four items with a gloss.** A line that carries no reading, a leading heading
+  and a narrated call are not explained by explaining them.
 - **Do not add an always-drawn gloss row.** `src/bin/top.mjs:930` refused the same shape for the
   keys on a measurement, and the width has not changed.
 - **Do not reuse `columnOfX` as a containment test.** It matches an anchor within 0.5 px
@@ -503,8 +656,19 @@ whichever page gates the screen; lowering a floor is a reviewable diff and none 
 
 ## 9. Open for the owner
 
-The owner offered to supply the exact headers. This design's answer is that **the headers should not
-change** and the clause beside each one is what was missing — but a head the owner reads as *wrong*
-rather than *terse* is a different case, and `debugfs`' `T` is the only one this research found.
-Each supplied rename costs a `max` raise, a width measurement at 900, 1280 and 1600 px against the
-neighbour it takes room from, and a seam-id note (§2, C3 and C4).
+The owner's own list of questions is what this design is now built from, and it moved three things:
+
+1. **§3A reversed in part.** The claim that the heads are Unix transcriptions was checked and is
+   false for 38 of 45. Six renames are admitted, priced in §6.3; `CALLS`→`COUNT` costs nothing.
+2. **§4.6 exists because four of the questions were not about columns.** `ring`, `sampled`,
+   `in a call` and `answered` are meters, so the fields screen covers both lists.
+3. **§4.7 exists because four items are not missing glosses.** The futex line should go, two
+   wordings should change, and `OPERATION` should read as a call rather than a narration.
+
+**What still needs the owner.** `PROCESS` reading empty (§6.4) is unreproduced here and has two
+candidate mechanisms with different fixes — whether the cell shows `?`, a clip mark or nothing is
+the one thing a screenshot of the actual window would settle in a second, and it is worth asking
+for before any of §6.4 is built.
+
+And `PROG`→`COMMAND` is the rename most likely to be refused on width (§6.3). If `top` must keep a
+short head there, `CMD` is `ps`'s own alias and costs nothing.
