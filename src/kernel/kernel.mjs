@@ -33,6 +33,7 @@ import {
 import {
   mountProvider, readBuildManifest, buildFaultOf, USR_ENTRIES, ETC_ENTRIES, BENCH_ENTRIES,
 } from "./providerfs.mjs";
+import { probeEdit, writeObject } from "./providers.mjs";
 import { makeExec, EXEC_VIEW_ID, EXEC_CHUNK } from "./exec.mjs";
 import {
   seedVolume, ensureHome, journalMeta, readSchemeSetting,
@@ -1817,8 +1818,69 @@ async function handle(m) {
          * are mounted above with `MNT_RO` and no store: a generated view of live kernel state has
          * nothing a write could mean, and `/dev/null` is already the one writable row (211).
          */
-        const providerWritable = cfg.ephemeral === true;
-        const providerFlags = providerWritable ? 0 : MNT_RO;
+        /**
+         * EDIT MODE: whether the origin that served these bytes will take them back.
+         *
+         * ASKED ONLY OF A DEVELOPER TREE, and `!cfg.ephemeral` is the test. The two worlds are
+         * opposite and the combination that must never exist is `ephemeral + writeThrough`: a
+         * published bundle writing to whatever origin served it. A published bundle has no
+         * `--edit` to pass either, so this is belt and braces — but the belt is the one that does
+         * not depend on an endpoint check staying correct.
+         *
+         * ONE PROBE FOR ALL THREE MOUNTS, for `build`'s reason directly below: three asks could
+         * disagree, and a capability that appeared between two of them would leave `/usr`
+         * write-through and `/etc` read-only with nothing comparing the two.
+         *
+         * A REFUSED OR UNREACHABLE PROBE IS `null` AND MOUNTS READ-ONLY. `probeEdit` never throws
+         * (see its own docstring), so a boot against an origin with no edit mode is the boot every
+         * existing check already describes — which is what makes `--edit`'s absence the negative
+         * control rather than a separate code path.
+         */
+        const editCap = cfg.ephemeral === true ? null : await probeEdit({ id: "local" });
+
+        /* The one write-through, shared by the three mounts so a row's bytes go back to the path
+         * they were read from. `null` where there is no edit mode, which is what `ProviderTree`
+         * tests before it ever marks a row for flushing. */
+        const providerWriteThrough = editCap === null ? null : ({ path, bytes }) => {
+          if (!editCap.paths.has(path)) {
+            // REFUSED BEFORE THE REQUEST, naming the disagreement. The server allowlists from the
+            // same manifest, so this means the two parsed different trees — a 403 at save time
+            // would say only "forbidden" about a row plainly in the file the reader is editing.
+            return Promise.resolve({ ok: false,
+              why: `${path} is not a row this origin's edit mode will accept` });
+          }
+          return writeObject({ id: "local", path, bytes });
+        };
+
+        /**
+         * EDIT MODE IS PER MOUNT, because `/usr` is the one mount whose provider is a knob.
+         * `cfg.usrProvider` can point it at jsdelivr or ghraw, and those rows' bytes did NOT come
+         * from this origin — writing them back to it would push a CDN's copy into the reader's
+         * working tree under a path that merely happens to match. `/etc` and `/bench` are always
+         * `local`, so this answers them the same way without special-casing them.
+         */
+        const writeThroughFor = (id) => (id === "local" ? providerWriteThrough : null);
+
+        /**
+         * A MOUNT GETS THE WRITE BIT ONLY WHERE A WRITE CAN GO SOMEWHERE.
+         *
+         * `writable` IS EITHER WORLD AND THEY ARE NOT THE SAME WORLD (see `mountProvider`'s own
+         * note): ephemeral is a RAM tree a reload discards, edit mode is a tree whose saves land in
+         * the working copy. Both need the mount's write bit; only the second gets `writeThrough`.
+         *
+         * PER MOUNT, because `/usr`'s provider is a knob and a boot-wide answer was wrong for it.
+         * With `--edit` and `cfg.usrProvider: "jsdelivr"` the boot-wide flag was true while
+         * `writeThroughFor` answered null for that mount, so `/usr` mounted READ-WRITE with nowhere
+         * to write: `flush` returned 0 because there is no write-through, and a save reported
+         * success over bytes that reached neither the disk nor the CDN. EROFS is the honest answer
+         * there — a refusal a reader can act on instead of a success they cannot.
+         *
+         * THE EPHEMERAL BUILD IS UNAFFECTED: its tree IS the destination (397), so it is writable
+         * whatever the provider is.
+         */
+        const writableFor = (id) => (
+          cfg.ephemeral === true || writeThroughFor(id) !== null);
+        const flagsFor = (id) => (writableFor(id) ? 0 : MNT_RO);
 
         /* WHICH BUILD THIS BOOT IS READING, read ONCE and handed to all three mounts (358).
          *
@@ -1864,10 +1926,11 @@ async function handle(m) {
               id: usrId,
               entries: cfg.usrEntries || USR_ENTRIES,
               build: await buildFor(usrId),
-              writable: providerWritable,
+              writable: writableFor(usrId),
+              writeThrough: writeThroughFor(usrId),
             });
             mounted.fs.setDev(
-              mounts.add("/usr", { fs: mounted.fs, type: FS_PROVIDER, flags: providerFlags }).dev);
+              mounts.add("/usr", { fs: mounted.fs, type: FS_PROVIDER, flags: flagsFor(usrId) }).dev);
             usrReport = { ok: true, ...mounted.report };
           } catch (error) {
             // LOUD, and specifically not a mount: with no `/usr` row a path under it falls to the
@@ -1899,10 +1962,11 @@ async function handle(m) {
               id: "local",
               entries: ETC_ENTRIES,
               build: await buildFor("local"),
-              writable: providerWritable,
+              writable: writableFor("local"),
+              writeThrough: writeThroughFor("local"),
             });
             mounted.fs.setDev(
-              mounts.add("/etc", { fs: mounted.fs, type: FS_PROVIDER, flags: providerFlags }).dev);
+              mounts.add("/etc", { fs: mounted.fs, type: FS_PROVIDER, flags: flagsFor("local") }).dev);
             etcReport = { ok: true, ...mounted.report };
           } catch (error) {
             etcReport = {
@@ -1926,11 +1990,12 @@ async function handle(m) {
               id: "local",
               entries: BENCH_ENTRIES,
               build: await buildFor("local"),
-              writable: providerWritable,
+              writable: writableFor("local"),
+              writeThrough: writeThroughFor("local"),
             });
             mounted.fs.setDev(
               mounts.add("/bench",
-                { fs: mounted.fs, type: FS_PROVIDER, flags: providerFlags }).dev);
+                { fs: mounted.fs, type: FS_PROVIDER, flags: flagsFor("local") }).dev);
             benchReport = { ok: true, ...mounted.report };
           } catch (error) {
             benchReport = {

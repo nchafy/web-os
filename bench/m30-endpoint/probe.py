@@ -133,6 +133,11 @@ MUST_404 = (
     "/www/index.html",
     "/wrangler.toml",
     "/.gitignore",
+    # EDIT MODE'S ENDPOINT, WHICH THE PRODUCT MUST NOT ANSWER ON. `scripts/serve.py` answers `GET`
+    # here with a capability document and `PUT` by writing the file, and that script is a LOCAL
+    # development server which this tree never publishes. Measured against the real origin
+    # 2026-12-17: `GET https://nickchafy.com/edit/` answered 404 with an empty body.
+    serve_mod.EDIT_PREFIX,
 )
 
 #: The 404 rows grouped by the clause each belongs to, because "something 404'd" is not a finding.
@@ -147,6 +152,10 @@ FOUR_OH_FOUR_GROUPS = {
     # copy at the publish root would be a fetchable config file serving nothing. `.gitignore` is in
     # the same clause for the same reason: both are repository tooling, and the product has neither.
     "noRepositoryToolingConfigIsPublished": ("/wrangler.toml", "/.gitignore"),
+    # ITS OWN CLAUSE, because it is the only row here whose presence would be a WRITE endpoint
+    # rather than a readable file. Grouped with the markdown it would read as one more fetchable
+    # document; alone, a red here says the deployed site accepts writes.
+    "noEditEndpointIsPublished": (serve_mod.EDIT_PREFIX,),
 }
 
 #: Responses that MUST NOT carry the process realm's policy, and `/src/kernel/kernel.mjs` is the

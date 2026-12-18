@@ -112,7 +112,7 @@ import affected  # noqa: E402  - the one derivation of "which checks can a chang
 import cdp  # noqa: E402  - scripts/ is sys.path[0] when this file is the entry point
 from cdp import CDPError, Session  # noqa: E402
 from serve import (  # noqa: E402
-    ISOLATION_HEADERS, PROCESS_REALM_CSP, PROCESS_REALM_PREFIX, Handler, Server,
+    EDIT_PREFIX, ISOLATION_HEADERS, PROCESS_REALM_CSP, PROCESS_REALM_PREFIX, Handler, Server,
     BUILD_MANIFEST_PATH as BUILD_MANIFEST_NAME,
     BUILDCONF_PATH as BUILDCONF_NAME,
 )
@@ -158,7 +158,20 @@ BUILD_MANIFEST_PATH = "/" + BUILD_MANIFEST_NAME
 #: allowance has to be scoped or it forgives a real 404. This file is absent under EVERY root, so an
 #: unscoped allowance keeps its teeth — there is no root where a 200 here would be correct.
 BUILDCONF_404 = "/" + BUILDCONF_NAME
-ALLOWED_404 = ("/favicon.ico", PROBE_MISSING_PATH, BUILD_MANIFEST_PATH, BUILDCONF_404)
+
+#: EDIT MODE'S CAPABILITY PROBE, whose 404 is the ANSWER and not a fault — the same standing as
+#: `BUILDCONF_404` above and for the same reason. The kernel asks the origin whether it will take a
+#: write (`probeEdit`), because `check_landing` forbids selecting a mode by query parameter and the
+#: origin's own answer is the only channel left. No serving in this suite passes `--edit`, so every
+#: boot asks and every ask 404s; without this entry that is 135 witnesses across 39 checks.
+#:
+#: UNSCOPED FOR `BUILDCONF_404`'S TEST: the prefix is not a real directory in any tree, so there is
+#: no root under which a 200 here would be correct. DERIVED through `serve.py`'s `abi_const`, so a
+#: renamed `EDIT_PREFIX` stops forgiving the old spelling instead of silently forgiving both.
+EDIT_PROBE_404 = EDIT_PREFIX
+
+ALLOWED_404 = (
+    "/favicon.ico", PROBE_MISSING_PATH, BUILD_MANIFEST_PATH, BUILDCONF_404, EDIT_PROBE_404)
 
 #: A 404 THAT IS A PROPERTY OF THE DOCUMENT ROOT AND NOT OF THE TREE, which the flat list above
 #: cannot express: its own rule is that a path answering 200 is a failure, because the allowance
