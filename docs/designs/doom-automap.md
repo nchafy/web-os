@@ -12,7 +12,7 @@ that fail are the parts someone made up.
 
 ## 0. Why this is owed
 
-The `map` row was deleted, and the deletion is recorded in four places. `src/bin/doom.mjs:7878-7884`
+The `map` row was deleted, and the deletion is recorded in four places. `src/bin/doom.mjs:7896-7902`
 carries the reason in the code:
 
 > `map` IS GONE AND WAS NEVER THERE. It carried `TAB` for the whole of M37 and no code path ever
@@ -80,7 +80,7 @@ Three things the research corrected, each of which a port would otherwise have c
 fixed-point layer at all: `src/bin/doom.mjs` carries map coordinates as plain JavaScript numbers
 (`spawnPlayer`, doom.mjs:2428-2429) and the player angle as **radians as a float**
 (doom.mjs:2431). `FRACBITS` and `FRACUNIT` appear only inside comments quoting the original; the one
-live constant, `FIXED_ONE = 65536` (doom.mjs:8112), exists to *derive* per-tic speeds from Doom's
+live constant, `FIXED_ONE = 65536` (doom.mjs:8130), exists to *derive* per-tic speeds from Doom's
 tables and is not a coordinate scale.
 
 So the automap cannot be transcribed symbol for symbol. **P21 is satisfied by transcribing the
@@ -230,7 +230,7 @@ Read `readLevel` (doom.mjs:354-567) before writing anything: the field names are
 | `lines[i].frontsector` | `level.sectors[level.sides[line.right].sector]` | three hops; `line.right`/`line.left` are **sidedef** indices, `-1` for absent |
 | `lines[i].backsector` | `line.left < 0 ? null : level.sectors[level.sides[line.left].sector]` | the `!backsector` test becomes `line.left < 0` |
 | `->floorheight` / `->ceilingheight` | `sector.floor` / `sector.ceil` | `ceil`, not `ceiling` |
-| `plr->mo->x`, `->angle` | `player.x`, `player.angle` | angle in **radians**, increasing **left** (doom.mjs:8157) |
+| `plr->mo->x`, `->angle` | `player.x`, `player.angle` | angle in **radians**, increasing **left** (doom.mjs:8175) |
 | `plr->powers[pw_allmap]` | `player.powers.allmap` | **already exists** — granted by thing type 2026 (doom.mjs:1868), listed in `INERT_POWERS` (doom.mjs:1900) and documented as having no counter because the map stays for the level |
 | `screens[0]` / `fb` | `r.frame`, `Uint8Array(W*H)` | palette-indexed; `W = 320`, `H = 200` (doom.mjs:613-614) |
 | `SCREENHEIGHT - 32` | `ST_Y = 168` (doom.mjs:6824) | the automap window is rows `0 .. ST_Y-1`, exactly what `dimView` already uses |
@@ -294,8 +294,8 @@ Two consequences carried from vanilla:
   `automapactive` (`d_main.c:234-268`). The port inherits this for free by not calling `renderFrame`
   on an automap frame.
 - **The flag lives in the live `lines[]` array and persists for the level.** `restartAt`
-  (doom.mjs:9731) calls `readLevel` fresh and so rebuilds every `line` object, which resets
-  `ML_MAPPED` for free. `retargetRenderer` (doom.mjs:9418) resets none of the automap's own state
+  (doom.mjs:9749) calls `readLevel` fresh and so rebuilds every `line` object, which resets
+  `ML_MAPPED` for free. `retargetRenderer` (doom.mjs:9436) resets none of the automap's own state
   and gains a line for it.
 
 ---
@@ -332,7 +332,7 @@ over or the plan must waive by name:
    in scope.
 
 **And the loop does not currently tolerate skipping `renderFrame` at all.** `const st =
-renderFrame(r, {…})` is at doom.mjs:9963 and `account.segs += st.segs` at :9978, followed by eight
+renderFrame(r, {…})` is at doom.mjs:9981 and `account.segs += st.segs` at :9978, followed by eight
 more `st.*` reads through :9986, none of them guarded. The first automap frame throws
 `TypeError: Cannot read properties of undefined (reading 'segs')`. §5's claim that the port
 "inherits this for free" is true of the *marking* behaviour and false of the loop: the `st.*`
@@ -340,7 +340,7 @@ accounting needs a guard, or the automap branch needs to return a zeroed stats o
 decision the implementation must make explicitly, and the zeroed object is the better one — a guard
 at nine call sites is nine places to forget.
 
-`drawMenu` stays last (doom.mjs:9991), matching `D_Display`'s order.
+`drawMenu` stays last (doom.mjs:10009), matching `D_Display`'s order.
 
 ---
 
@@ -351,13 +351,13 @@ Vanilla's event chain is `M_Responder` (menu) → `G_Responder` → `HU_Responde
 `g_game.c:536-550`). The automap is the last named responder, which is why the menu shadows its
 keys.
 
-This port's loop already has the first link: `menuResponder(menu, ev, menuCtx)` at doom.mjs:9825,
+This port's loop already has the first link: `menuResponder(menu, ev, menuCtx)` at doom.mjs:9843,
 with `if (seen.took) { … continue; }`. So:
 
 > **`automapResponder(am, ev, …)` goes after `menuResponder` and before `handleKey`**
-> (doom.mjs:9848), mirroring the vanilla order exactly.
+> (doom.mjs:9866), mirroring the vanilla order exactly.
 
-It does **not** go in `applyAction`. `applyAction(world, player, action, run)` (doom.mjs:8149)
+It does **not** go in `applyAction`. `applyAction(world, player, action, run)` (doom.mjs:8167)
 reaches no view state, and widening its signature for one case is the abstraction-with-a-flag that
 `CLAUDE.md` §Code conventions refuses. A responder is also the shape the feature needs, because
 the automap must *swallow* its keys while it is up, which a single `map` action cannot express.
@@ -369,17 +369,32 @@ the automap must *swallow* its keys while it is up, which a single `map` action 
   measured reason (a rebind prompt swallows the next key); that reason does not apply here, so
   `paused` is not set. A reader who opens the map is still in danger, as in Doom.
 
-  **And in Doom they can shoot back, which at this port's default bindings they could not.**
-  `AM_FOLLOWKEY` is `'f'` (`am_map.c:99`) and this port binds `fire: Object.freeze(["f"])`
-  (doom.mjs:7894). Vanilla has no collision because `key_fire` defaults to RCTRL, `AM_Responder`
-  returns false for it, and `gamekeydown[key_fire]` still raises `BT_ATTACK`. Transcribe the key
-  table blind and opening the map silently disarms the player — the exact opposite of the paragraph
-  above. **This is a decision the implementation owes, and it is the owner's**, because all three
-  answers cost something: move follow off `f`, leave fire shadowed while the map is up, or make the
-  automap's own keys bindable. The third is the most work and the most consistent with §17, which
-  already refuses to print a control it will not change (constraint 455). Note the same question
-  applies to all seven of the automap's letter and digit keys — `0 = - f g m c` — none of which
-  appear in `DEFAULT_BINDS`, `BIND_LABELS`, or `bindRefusal`'s fixed-row list today.
+  **And in Doom they can shoot back, which at the bindings this design was written against they
+  could not. That is now settled and the defaults have moved.** `AM_FOLLOWKEY` is `'f'`
+  (`am_map.c:99`), and `fire` was `["f"]` — so transcribing the key table blind would have silently
+  disarmed the player the moment the map opened, the exact opposite of the paragraph above. Vanilla
+  has no collision because `key_fire` is RCTRL, `AM_Responder` returns false for it, and
+  `gamekeydown[key_fire]` still raises `BT_ATTACK`.
+
+  **RCTRL is not available here and the reason is not the keysym table**, which is worth stating
+  because the keysym table is the obvious suspect and fixing it would not help. `bytesForKey`
+  (`src/wm/terminal.mjs:26-36`) has already spent the Ctrl modifier: with it held, a one-character
+  key becomes a C0 control byte — the source of Ctrl-C's 0x03 and what `ISIG` raises SIGINT on. So
+  a fire on Ctrl turns `w` into byte 23 and `a` into byte 1, which `tokenOf` answers `""` for,
+  while `,`, `.`, the digits and SPACE return null and never leave the page. Moving and shooting at
+  once would work on the arrows alone, failing by doing nothing. C0 also collides with this
+  program's own named tokens — `Ctrl-I` is byte 9 and reads as `TAB`, `Ctrl-[` is 27 and reads as
+  `ESC` — and `MOD_TOKENS` already owns the string `CTRL`, so a keysym token of that name would
+  collide with the namespace `isModToken` and `bindRefusal` read. Constraint 393 carries it.
+
+  **The owner settled it (P23): fire is `SPACE`, use is `e`, and turning is the arrows and the
+  mouse.** `DEFAULT_BINDS` (doom.mjs:7904) now reads `fire: ["SPACE"]`, `use: ["e"]`,
+  `turnLeft: ["LEFT"]`, `turnRight: ["RIGHT"]`. SPACE is the one unspent key whose press actually
+  arrives; `e` is where every game since has put use; the `q`/`e` turn aliases were this port's own
+  addition and their removal returns turning to vanilla's own arrangement. **Nothing is left bound
+  to nothing**, which is the whole of 393. That frees `f`, `g`, `m` and `c` — every letter
+  `AM_Responder` wants — so the automap needs no further binding negotiation, and the seven
+  automap keys `0 = - f g m c` stay out of `DEFAULT_BINDS` until `am_map.c` is in the tree.
 - **In follow mode the arrows still turn the player.** `AM_Responder` has
   `if (!followplayer) m_paninc.x = FTOM(F_PANINC); else rc = false;` (`am_map.c:641-643`) — the
   automap *declines* the arrow when following, so it falls through to movement. `followplayer`
@@ -399,8 +414,8 @@ halves are the shape of §17's "opening the menu must drop every held key", and 
 thing a clause should go at.
 
 **Key table**, transcribed from `am_map.c:613-735`. Tab is both `AM_STARTKEY` and `AM_ENDKEY`, which
-is how it toggles. `KEY_TOKENS.TAB` already exists (doom.mjs:7820) and `tokenOf` already returns it
-(doom.mjs:7838), so no ABI or token work is needed — **and the key does arrive**, which is worth an
+is how it toggles. `KEY_TOKENS.TAB` already exists (doom.mjs:7838) and `tokenOf` already returns it
+(doom.mjs:7856), so no ABI or token work is needed — **and the key does arrive**, which is worth an
 address rather than an assumption: a surfaced window's `keydown` runs `bytesForKey`, which returns
 byte 9 for Tab (`src/wm/terminal.mjs:41`), then calls `preventDefault` before delivering
 (`src/wm/winhost.mjs:840-846`), so Tab reaches the process instead of moving focus out of the
@@ -418,12 +433,12 @@ window. `map-desktop.py` still owes the end-to-end proof; this says the path exi
 | `c` | `AM_CLEARMARKKEY` | clear marks, message |
 
 The messages are `d_englsh.h:326-333` verbatim: `Follow Mode ON` / `OFF`, `Grid ON` / `OFF`,
-`Marked Spot`, `All Marks Cleared`. They go through `tell(...)` (doom.mjs:9677), which is
+`Marked Spot`, `All Marks Cleared`. They go through `tell(...)` (doom.mjs:9695), which is
 `plr->message`, and they are suppressible by the messages setting exactly as every other message is.
 
-The bindings become a `map` row in `DEFAULT_BINDS` (doom.mjs:7886), `BIND_LABELS` (:8794),
+The bindings become a `map` row in `DEFAULT_BINDS` (doom.mjs:7904), `BIND_LABELS` (:8794),
 `CONTROL_PAGE_ROWS` (:8818) and `CONFIG_KEY_ROWS` (:9256) — **the row goes back only when the code
-is in**, which is what doom.mjs:7884 says and what makes this feature the repair of constraint 393
+is in**, which is what doom.mjs:7902 says and what makes this feature the repair of constraint 393
 rather than a second instance of it.
 
 ---
@@ -512,7 +527,7 @@ translates, then draws. `AM_drawPlayers` passes `scale = 0` because `player_arro
 The rotation is the one place the port's radians are an advantage rather than a mismatch.
 `AM_rotate` uses `finecosine`/`finesine` indexed by a BAM angle; `player.angle` is already radians,
 so `Math.cos`/`Math.sin` is the same function, and the port already does exactly this in
-`applyAction` (doom.mjs:8182) and `renderFrame` (doom.mjs:816-817).
+`applyAction` (doom.mjs:8200) and `renderFrame` (doom.mjs:816-817).
 
 **`AM_drawGrid`** (`am_map.c:1071-1104`) is 128-unit lines, **phased to the blockmap origin and not
 to the map origin** (`am_map.c:1079-1081`):
@@ -782,13 +797,21 @@ developer, and the §10 performance measurement can invalidate step 5.
    functions.
 5. **The responder and the loop.** `automapResponder` after `menuResponder`, follow, pan, `0`, `g`,
    the messages, the `map` row restored across all four tables and the config round trip. The §6
-   hazard lives here, and so does the `f` collision, **which is the owner's decision and blocks
-   this step**. A day.
+   hazard lives here. **No longer blocked** — the `f` collision was settled before this step was
+   reached and the defaults have already moved, so every key `AM_Responder` wants is free. A day.
 6. **The grid, the marks and the WAD.** `AM_drawGrid` phased to `bmaporgx` with an answer for a
    null blockmap, `AUTOMAP_LUMPS` in `trimwad.mjs` with its refusal, `AM_drawMarks` with the named
    size deviation. Half a day.
 7. **The desktop gate and the performance measurement.** `map-desktop.py`, the per-frame cost on
    E1M7, and a critic. Half a day.
+
+**A standing hazard for whoever implements this.** This document cites about sixteen `doom.mjs`
+line numbers, and §18 is a new section inside that file — so building it moves every anchor below
+wherever it lands, and `scripts/check_links.py` resolves no `:NNN` anchor in `docs/designs/`
+(`AUTHORED`, scripts/check_links.py:13-20, lists no design doc). Moving the bindings already did
+this once: adding the paragraph §6 cites shifted eighteen of them by eighteen lines, all still
+pointing at real code and none of it the right code. Re-resolve every anchor against the file
+before this document is read as current. The identifier is the stable address; the number is not.
 
 **Where it lands.** Appended to `MILESTONES.md`'s M37 row as a dated paragraph, following the
 precedent of "Controls and pickups, 2026-12-14" and "A pause menu, 2026-12-16" — the automap is the
@@ -839,10 +862,12 @@ nothing: "the whole of `am_map.c`'s scaling collapses to one float" is true of t
 says nothing about `AM_activateNewScale`, the two zoom clamps, the pan clamp, or the fact that
 panning turns follow mode off. Six functions, four of §10's controls, and a day of work.
 
-**And one is a decision this document is not entitled to make.** `AM_FOLLOWKEY` is `'f'` and this
-port's fire key is `'f'`, so a blind transcription disarms the player at the moment §6 argues they
-are still in danger. It is now named as the owner's call, with the three options priced, and it
-blocks step 5.
+**And one was a decision this document was not entitled to make.** `AM_FOLLOWKEY` is `'f'` and
+this port's fire key was `'f'`, so a blind transcription would have disarmed the player at the
+moment §6 argues they are still in danger. It went to the owner with the options priced and came
+back settled: fire is `SPACE`, use is `e`, and the `q`/`e` turn aliases are gone. The defaults moved
+before any automap code, so the collision is closed rather than carried — §6 records it, and
+`src/bin/doom.mjs`, `src/doc/doom.txt` and constraint 393 were updated with the bindings.
 
 Two further measurements came out of the critique and are folded into §7 and §8: **no shipped map's
 blockmap origin is a multiple of 128**, so a grid phased to the map origin is 56 map units out on

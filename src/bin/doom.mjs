@@ -7795,6 +7795,24 @@ export function frameToStrips(r, pal, bufs, shape) {
  * says which default it stands in for, on `src/wm/chords.mjs`'s precedent for a chord this shell
  * may not have.
  *
+ * Adding that row would not recover Ctrl, and the reason is not the keysym table. `bytesForKey`
+ * (`src/wm/terminal.mjs`) has already spent the Ctrl modifier: with it held, a one-character key
+ * becomes a C0 control byte, which is where Ctrl-C's 0x03 comes from and what `ISIG` raises SIGINT
+ * on. So a fire bound to Ctrl would turn every letter binding into a byte `tokenOf` answers `""`
+ * for -- `w` arrives as 23, `a` as 1 -- and `,`, `.`, the digits and SPACE return null and are
+ * dropped in the page. Moving and shooting at once would work only on the arrows, and it would
+ * fail by doing nothing, which is 393's shape again. C0 also overlaps this file's own named
+ * tokens: `Ctrl-I` is byte 9 and reads as TAB, `Ctrl-[` is 27 and reads as ESC.
+ *
+ * So fire is SPACE, use is `e`, and the turn keys are the arrows alone. Three departures from
+ * `m_misc.c`, recorded here because a reader meets them here, and settled with the owner rather
+ * than chosen (P23). Doom's `key_use` is SPACE and `key_fire` is right Ctrl; fire takes SPACE
+ * because it is the one unspent key a press of which actually arrives, and use takes the letter
+ * that every game since has used for it. The `q`/`e` turn aliases were this port's own addition
+ * and are gone, which returns turning to the arrows and the mouse -- vanilla's own arrangement --
+ * and frees `f`, `g`, `m` and `c` for `am_map.c`, whose own table wants all four. Nothing is left
+ * bound to nothing: that is the whole of 393 and the reason `map` is absent below.
+ *
  * IT IS A DEFAULT AND NOT THE TABLE. §17 lets a reader rebind these, as `SETUP.EXE` did and as
  * `M_SaveDefaults` persisted, so this is `m_misc.c`'s `defaults[]` row and the live table is a
  * copy of it. Nothing reads this at run time except `makeBinds` and the menu's own reset.
@@ -7886,12 +7904,12 @@ export function isModToken(token) {
 export const DEFAULT_BINDS = Object.freeze({
   forward: Object.freeze(["UP", "w"]),
   back: Object.freeze(["DOWN", "s"]),
-  turnLeft: Object.freeze(["LEFT", "q"]),
-  turnRight: Object.freeze(["RIGHT", "e"]),
+  turnLeft: Object.freeze(["LEFT"]),
+  turnRight: Object.freeze(["RIGHT"]),
   strafeLeft: Object.freeze([",", "a"]),
   strafeRight: Object.freeze([".", "d"]),
-  use: Object.freeze(["SPACE"]),
-  fire: Object.freeze(["f"]),
+  use: Object.freeze(["e"]),
+  fire: Object.freeze(["SPACE"]),
   run: Object.freeze(["SHIFT"]),
   strafe: Object.freeze(["ALT"]),
   quit: Object.freeze(["x"]),
