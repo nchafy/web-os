@@ -614,6 +614,22 @@ beside `MENU_LUMPS` and for the same reason, plus the assembly refusal that fire
 The cost is small enough that deferring it would be the more expensive choice — `AMMNUM0`–`AMMNUM9`
 are **527 B over 10 lumps**, measured above.
 
+**The assembly refusal is necessary and is no longer sufficient, because edit mode gave the WAD a
+second way to lose a lump.** `src/share/doom/doom1.wad` is a `path:` row of `USR_ENTRIES`
+(`src/kernel/providerfs.mjs:143`), and a `path:` row is what edit mode makes writable — the
+allowlist is `publish.py`'s `provider_rows`, read by `scripts/serve.py:48,75-77`, and membership is
+the whole test. Membership was checked rather than inferred: `provider_rows` over the shipped
+manifest returns 136 rows and the WAD is one of them, alongside `src/bin/doom.mjs` and
+`src/doc/doom.txt`. So under `scripts/serve.py --edit` a save to `/usr/share/doom/doom1.wad`
+rewrites the working copy on disk.
+`scripts/trimwad.mjs --check` guards the repository and says nothing about a volume a reader has
+saved into, so the set of ways `AMMNUM3` can be absent at `AM_loadPics` time grew from one to two:
+trimwad dropped it, or a reader wrote a WAD without it. The design's answer does not change —
+**`AM_loadPics` refuses by name rather than letting `blitPatch` answer zero** — but it now has a
+reason that a build-time gate cannot reach, which is the stronger argument for it. A running
+process is unaffected either way: `parseWad` reads the file once at startup, so a mid-session edit
+is seen only by the next launch.
+
 **And `AM_drawMarks` must deviate here, with the deviation named.** Vanilla comments out the real
 reads and hardcodes the size, in that order (`am_map.c:1313-1316`, verbatim):
 
