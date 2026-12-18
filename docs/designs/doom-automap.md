@@ -20,8 +20,8 @@ carries the reason in the code:
 > swallowed, while `src/doc/doom.txt` and §17's own page both advertised an automap. … **OWED:
 > `am_map.c`**
 
-`src/doc/doom.txt:271` says the same to a reader, `MILESTONES.md:71` lists the automap first under
-"Still absent", and `docs/CONSTRAINTS.md:7517-7524` still describes `map`/Tab as a live fixed row,
+`src/doc/doom.txt:285` says the same to a reader, `MILESTONES.md:71` lists the automap first under
+"Still absent", and `docs/CONSTRAINTS.md:7528-7535` still describes `map`/Tab as a live fixed row,
 which is now stale against the code and is corrected by this work.
 
 A reader found the dead row by asking what it was for. That is the standard this feature is measured
@@ -631,10 +631,10 @@ are **527 B over 10 lumps**, measured above.
 
 **The assembly refusal is necessary and is no longer sufficient, because edit mode gave the WAD a
 second way to lose a lump.** `src/share/doom/doom1.wad` is a `path:` row of `USR_ENTRIES`
-(`src/kernel/providerfs.mjs:143`), and a `path:` row is what edit mode makes writable — the
+(`src/kernel/providerfs.mjs:163`), and a `path:` row is what edit mode makes writable — the
 allowlist is `publish.py`'s `provider_rows`, read by `scripts/serve.py:48,75-77`, and membership is
 the whole test. Membership was checked rather than inferred: `provider_rows` over the shipped
-manifest returns 136 rows and the WAD is one of them, alongside `src/bin/doom.mjs` and
+manifest returns 139 rows and the WAD is one of them, alongside `src/bin/doom.mjs` and
 `src/doc/doom.txt`. So under `scripts/serve.py --edit` a save to `/usr/share/doom/doom1.wad`
 rewrites the working copy on disk.
 `scripts/trimwad.mjs --check` guards the repository and says nothing about a volume a reader has
@@ -808,7 +808,7 @@ developer, and the §10 performance measurement can invalidate step 5.
 **A standing hazard for whoever implements this.** This document cites about sixteen `doom.mjs`
 line numbers, and §18 is a new section inside that file — so building it moves every anchor below
 wherever it lands, and `scripts/check_links.py` resolves no `:NNN` anchor in `docs/designs/`
-(`AUTHORED`, scripts/check_links.py:13-20, lists no design doc). Moving the bindings already did
+(`AUTHORED`, scripts/check_links.py:13-21, lists no design doc). Moving the bindings already did
 this once: adding the paragraph §6 cites shifted eighteen of them by eighteen lines, all still
 pointing at real code and none of it the right code. Re-resolve every anchor against the file
 before this document is read as current. The identifier is the stable address; the number is not.
@@ -816,9 +816,9 @@ before this document is read as current. The identifier is the stable address; t
 **Where it lands.** Appended to `MILESTONES.md`'s M37 row as a dated paragraph, following the
 precedent of "Controls and pickups, 2026-12-14" and "A pause menu, 2026-12-16" — the automap is the
 same shape of work on the same subject, and a new milestone row would split M37's record of Doom
-across two places. New constraints append from **461**; the highest in `docs/CONSTRAINTS.md` is 460.
-`docs/CONSTRAINTS.md:7517-7524` is corrected on the way, since it describes the `map` row as live.
-`src/doc/doom.txt:271`'s "There is no automap" paragraph is replaced, and the "Still absent" list in
+across two places. New constraints append from **464**; the highest in `docs/CONSTRAINTS.md` is 463.
+`docs/CONSTRAINTS.md:7528-7535` is corrected on the way, since it describes the `map` row as live.
+`src/doc/doom.txt:285`'s "There is no automap" paragraph is replaced, and the "Still absent" list in
 both the manual and `MILESTONES.md` loses its first entry.
 
 Per `~/.claude/rules/adversarial-review.md`, the implementation goes to a critic before it is
