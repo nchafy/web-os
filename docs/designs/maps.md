@@ -646,6 +646,16 @@ no ceiling anywhere. So a cap needs all of:
 5. **The eight resize grips must stop at it.** `src/wm/window.mjs:738`-`:749` is the grip
    arithmetic and handles only the floor.
 
+**The cap's NUMBER is owed to §9.3 and is deliberately not written here.** It cannot be a CSS
+figure, because the cost it exists to bound is in device px and the ratio is the reader's: 760×520
+CSS is 395,200 device px at dpr 1 and 1,580,800 at dpr 2, which are the no-recopy row and the
+10.2 MB row of §5.3's table. So the cap is **an area in device px on the client box**, derived from
+what the sharp tier may cost — and §9.3 says that frame has no browser-measured figure at all, only
+node's 35.65 fps upper bound. Writing a number before that measurement is how this design would
+commit to a frame cost nobody has priced, which is the thing §11.1 is open about. What is settled
+is the mechanism and the five places it touches; what is owed is one derived constant with its
+derivation beside it.
+
 **The trap beside it is constraint 372, and it is close enough to touch.** That constraint exists
 because asking "does THIS window's requested box fit" instead of "is the SCREEN small" silently
 removed all 46 of M16's expectations — and M16 deliberately drives a resize grip at a box bigger
@@ -744,6 +754,11 @@ pan is interactive or a slideshow.
 3. **What does a real frame cost in a browser?** M33 publishes 35.65 fps at a 28 ms pace from
    **node**, as an upper bound, and `bench/m33-fb/` holds no results artifact. 26 strips at
    1.58 MB a frame has no browser-measured figure at all. Measure before sizing the window.
+   **Two numbers now hang off this one probe**, and both are constants a reader meets: D-p's window
+   cap, which is an area in device px derived from what the sharp tier may cost, and §11.1's settle
+   interval. Measure the chunked rows too — 1024×768 and 1520×1040 — and not only the free one,
+   because the whole point of D-o is that a recopy paid once per gesture may be affordable where
+   the same recopy paid per frame is not, and nothing in this document separates those two.
 4. **Do the hosts still answer as §3 says?** The table in §3 becomes a committed probe, per
 `docs/LEARNING-MODE.md`: *"A provider that silently stops supporting `Range` or CORS would make a
 page show a clean picture of a broken device. The probe … belongs in the suite so the build fails
