@@ -600,6 +600,60 @@ once, and cannot ask for one that was not". An in-process canvas sidesteps that 
 own bitmap, which is a widening of what a process can learn and should be named in the decision
 log, not discovered later.
 
+### 5.5 Two renders, and a window that stops growing
+
+Settled 2026-12-18, both halves by the owner, the second after the cost below was put to them.
+
+**The render is two-tier: bounded while moving, full while still.** A map is static between
+gestures, so the expensive frame is paid once per gesture rather than thirty-five times a second.
+During a drag or a zoom the surface is the bounded one — `FB_AREA_MAX`, no recopy, 27 syscalls at
+the 760×520 row — and when the gesture settles the frame is re-rendered once at the window's own
+resolution. **This largely moots §11.1**: the smooth-versus-whole-tile question was a question
+about what a *pan frame* may cost, and a pan frame is now the cheap tier by construction. What
+replaces it is a smaller question — how a settle is detected, and what a reader sees in the
+interval.
+
+**The tile fetch follows the BOUNDED surface and never the window**, which is what keeps the
+opening view a constant. Tiles are 512 CSS px (absent from the TileJSON, so MapLibre's vector
+default) and the bounded surface is at most about 982×532 whatever the window, so the opening view
+is **9 tiles and about 1.6 MB from 760×520 to 4K**, and 6 tiles on a phone. Fetching for the window
+instead costs 54 tiles and 9.7 MB on a maximized 4K screen — more than `/usr`'s whole 9,012,843 B
+mount, for one screenful before any pan, and past the budget D-i sets. The sharp tier re-renders
+the tiles it already has; it does not fetch deeper ones.
+
+**And the window itself stops growing — which is a change to shared window-manager code, not to
+this program.** There is no per-window maximum in the tree: `src/wm/window.mjs:41`-`:42` declares a
+`MIN_W`/`MIN_H` floor of 220×120 and `clampBox` (`:103`-`:104`) clamps a box to the *desktop*, with
+no ceiling anywhere. So a cap needs all of:
+
+1. **A selector, kernel-side.** `WIN_SET_*` runs 1 to 6 (`src/abi.mjs:563`-`:581`); this is a
+   seventh. It MUST be the kernel's and not the page's, because `src/wm/winhost.mjs:649`-`:651`
+   states the rule: `askState` "asks and does NOT do it … A page that set `WST_MAX` itself would be
+   a second authority on the show state" (constraint 226). A cap enforced page-side is that second
+   authority. **Default 0 meaning no cap**, so every existing window is unchanged by construction —
+   the discipline `mut` and `sinks` already use in `src/kernel/synth.mjs`.
+2. **`WST_MAX` stops meaning the work area.** `src/wm/window.mjs:396` is `if (state === WST_MAX)
+   return { ...wa };`, one line, and `:384`'s docstring says outright that "`WST_MAX` means 'as big
+   as a window may be'". Under a cap those two are no longer the same sentence. **The docstring
+   MUST be edited in the same change**, because a comment contradicting the code it sits on is
+   worse than no comment.
+3. **The Maximize button is drawn disabled at the cap.** This repo's own rule: a live-looking
+   button that silently does nothing is the defect, and Windows 7 draws an inapplicable caption
+   command disabled. `src/wm/window.mjs:220` is where the caption buttons are built.
+4. **Aero Snap must not arm past the cap.** Half of a 3840-px screen is 1920×2080, over any cap
+   this design would set, so the snap either clamps or does not arm — and a ghost that previews a
+   box the release will not produce is the same defect as the button.
+5. **The eight resize grips must stop at it.** `src/wm/window.mjs:738`-`:749` is the grip
+   arithmetic and handles only the floor.
+
+**The trap beside it is constraint 372, and it is close enough to touch.** That constraint exists
+because asking "does THIS window's requested box fit" instead of "is the SCREEN small" silently
+removed all 46 of M16's expectations — and M16 deliberately drives a resize grip at a box bigger
+than the desktop. A per-window maximum is a per-window box test living one function away from the
+test 372 forbids. **The cap MUST NOT be implemented by making the small-screen maximize rule
+consult it**: the floor that maximizes on a phone and the ceiling that stops a 4K window are
+independent, and merging them re-creates 372 exactly. M16's count is the gate on that.
+
 ---
 
 ## 6. The program
@@ -610,7 +664,7 @@ equality, and a miss is `-ENOEXEC` at spawn, so `src/mapstyle.mjs` must be added
 
 | | |
 | --- | --- |
-| **Window** | dynamic, following the reader's screen (§5.3). 760×520 is webxp's Base map size and the opening request on a desktop, not a cap — the kernel maximizes it on a small screen without being asked (369, 372), and the surface is bounded separately by `FB_AREA_MAX` |
+| **Window** | dynamic, following the reader's screen (§5.3), **up to a cap it cannot be grown past** (D-p, §5.5). 760×520 is webxp's Base map size and the opening request on a desktop; the kernel maximizes it on a small screen without being asked (369, 372). Three sizes that must not be confused: the window, the cap on it, and `FB_AREA_MAX` on the surface inside it |
 | **Pan** | pointer down records an anchor; every move with a button held is a sample. The kernel preserves intermediate samples deliberately (`src/kernel/wins.mjs:482`), capture keeps a drag alive off-canvas, and a leave must clear the anchor, tested as `ev.mods & WPTR_LEAVE`, because a leave carries no position |
 | **Zoom** | `WEV_WHEEL` carries its own aim point, which is the anchor a zoom-about-the-cursor needs and the only one available. `Ctrl`+wheel as a second axis is already shipped precedent at `src/bin/files.mjs:4465` |
 | **Keyboard** | arrows pan, `+`/`-` zoom. A key is bytes or a keysym and never both |
@@ -666,6 +720,9 @@ and the absence is a stated licence position rather than an unfinished feature.
 | **D-l** | The program is `maps` | `mapview`, after this tree's `imgview`. GNOME's name won; the icon leaf is invented either way, `doom.png` being the precedent |
 | **D-m** | Liberty's `ne2_shaded` relief is in scope | Dropping it as a stated divergence. It costs a third enumerated row but no third origin, and it decodes through the one capability already proven in both engines. It draws only at zoom 7 and below, so it is invisible at the default camera and needs its own clause |
 | **D-n** | The window follows the reader's screen; the surface is bounded by a derived area | A committed window size. Other people open this site at other resolutions, and the system already maximizes a normal window on a small screen (369, 372). The surface cannot follow, because `FB_AREA_MAX` is 523,168 device px and a dpr-2 window of 760×520 CSS is three times that |
+| **D-o** | Two renders: bounded while a gesture runs, full when it settles | One render path at either resolution. Always-bounded leaves a 4K reader's labels soft at 3.9× upscale; always-full costs 513 syscalls and 251 MB of recopy a frame on a maximized 4K window. A map is static between gestures, so the sharp frame is paid once per gesture |
+| **D-p** | The window stops growing at a cap | Letterboxing the map inside a window that grows freely, which costs nothing outside `src/bin/maps.mjs`. The owner chose the window cap with that cost stated. It needs a seventh `WIN_SET_*`, enforced kernel-side per constraint 226; `WST_MAX` stops meaning the work area and its docstring changes with it; Maximize is drawn disabled at the cap; Snap must not arm past it; the grips must stop at it. §5.5 carries the constraint-372 trap beside it |
+| **D-q** | Tiles are fetched for the bounded surface, never for the window | Fetching to cover the window, which is 54 tiles and 9.7 MB on a maximized 4K screen — more than `/usr`'s whole mount for one screenful. Following the surface holds the opening view at 9 tiles and ~1.6 MB on every screen from 760×520 to 4K |
 
 ---
 
@@ -733,8 +790,15 @@ answer**, not return an empty tile.
 
 **What lands.** `scripts/mkmapstyle.py` and `src/mapstyle.mjs` with its drift gate;
 `src/bin/maps.mjs`; the MVT reader; the relief raster path; `FB_AREA_MAX` and the surface
-derivation; the strip renderer; pan, zoom, the switcher, the credit; the man page; the desktop
-entry; the icon.
+derivation; the two-tier render and its settle detector; the strip renderer; pan, zoom, the
+switcher, the credit; the man page; the desktop entry; the icon.
+
+**And one thing that is not this program's at all.** D-p's window cap is a seventh `WIN_SET_*`, a
+kernel-side field on `WinMgr`, four edits in `src/wm/window.mjs` and a `docs/ABI.md` row — shared
+code every other program's windows pass through. **It SHOULD be its own change, landed and gated
+before `maps` depends on it**, for the reason `MILESTONES.md` gives for milestone order generally:
+a single milestone would hide which half broke. A map that draws correctly inside a cap that
+silently mis-clamps every other window is a green milestone and a regression.
 
 **Proof.** The window opens at `[-73.95, 40.7]` zoom 10 on `simple`, and what a reader would
 actually hit is asserted rather than a property that implies it: the credit is hit-tested in
@@ -756,6 +820,17 @@ is a constant nothing reads.
 - Pin the surface to the client box, as the design first proposed: it must move the syscall and
   recopy counts for a large window and nothing else. If it moves a drawn pixel too, the surface
   and the picture were never separate readings.
+- Fetch tiles for the window instead of the bounded surface (D-q's rejected arm): the tile count
+  must go from 9 to 54 on a maximized 4K viewport, and the picture must be **unchanged**. A control
+  that moves the picture means the fetch and the render were reading one size where there are two.
+- Delete the settle detector so the sharp tier never fires (D-o's rejected arm): every drawn pixel
+  must stay legal and only the resolution moves. **It must be shown to fire at all** — a sharp tier
+  that never runs and a bounded-only renderer are the same screenshot, which is this repo's
+  lever-that-cannot-move failure in its purest form.
+- The cap's own controls, owed by the shared change and not by `maps`: a window driven past the cap
+  by each of the eight grips, by a caption drag, by Snap and by Maximize, and **all 46 of M16's
+  expectations still passing** — M16 drives a grip at a box deliberately bigger than the desktop,
+  which is the exact shape constraint 372 says a per-window box test silently breaks.
 - The contrast clause the palette already earned: re-check the water labels, because navy water
   broke liberty's own at about 1.5:1. **And re-check them over the relief layer**, since D-m puts a
   shaded raster under the land at the zooms where country labels sit.
@@ -814,14 +889,14 @@ where the park belongs, whether `SynthFS` gains the source, the budget's scope, 
 `REMOTE_PROVIDERS` form, whether `satellite` ships, the program's name, whether the relief layer is
 in scope, and how the window and the surface are sized. One remains, and it is not a preference.
 
-1. **Smooth pan or whole-tile pan.** §5.3 shows a horizontal pan dirties every strip, because a
-strip spans the full width. A map that pans in tile steps is cheap and feels wrong; a smooth one is
-1.58 MB a frame at the one surface size that costs no recopy at all. **This is §9.3's measurement
-and not an opinion**, and it stays open because answering it from taste is how a design commits to a
-frame cost nobody has priced. D-n sharpened it rather than settling it: a map repaints on a gesture
-and not on a clock, so the question is really *how much recopy a pan may cost in total*, and the
-two candidate answers differ by the frame count of a drag — a figure no part of this document
-supplies.
+1. **What a settle is, and what a reader sees before it.** D-o replaced the smooth-versus-whole-tile
+question rather than answering it. A pan frame is now the cheap tier by construction, so the
+remaining question is narrower and sharper: how long a gesture must be quiet before the sharp
+render fires, and what the reader looks at in between. Both candidate answers have a known failure
+in this tree — a timer is a threshold on a continuous input and owes hysteresis and both edges, and
+an idle count fed by the program's own drawing is constraint 456, where a saver survived 0 of 1,000
+frames because its repaint reset the clock it was waiting on. §9.3 still owes the browser-measured
+frame figure that prices the sharp tier at all.
 
 ---
 
@@ -832,7 +907,9 @@ supplies.
 | The renderer cannot fill a path in a stripped realm | §5 has no fallback; the milestone is dead | §9.1, before any code |
 | MVT decode is too slow to pan | A map that stutters is worse than no map | §9.2; whole-tile panning; a lower default zoom |
 | Two new outbound origins in the privileged realm, across three rows | This is the one file that reaches the network, and it is written to deny exactly this shape of thing | §4.1's integer composition; the ARCC and `builder-security` pass in §9; the rows stay unmountable; D-j keeps every row enumerated |
-| The surface ceiling makes a 4K reader's map soft rather than sharp | Labels are glyphs, not 1993 pixels, and a reader on a large screen is the one who expects detail | D-n states it instead of discovering it; §9.1 looks at `fillText` at the scaled size with a person's eye, not a pixel assertion |
+| The surface ceiling makes a 4K reader's map soft rather than sharp | Labels are glyphs, not 1993 pixels, and a reader on a large screen is the one who expects detail | D-o's sharp tier when the gesture settles; D-n states the bargain instead of discovering it; §9.1 looks at `fillText` at the scaled size with a person's eye, not a pixel assertion |
+| D-p's window cap is a change to code every window passes through | A map milestone could go green while every other window mis-clamps, and constraint 372 is one function away | Land and gate the cap as its own change before `maps` depends on it (§10); keep the small-screen floor and the large-screen ceiling independent; all 46 of M16's expectations are the gate |
+| The sharp tier never fires and nobody notices | A sharp tier that does not run and a bounded-only renderer are the same screenshot | A control that deletes the settle detector and must move the resolution — §10 names it, and it has to be shown to fire |
 | A host changes its answer | A clean picture of a broken device | §9.4 as a committed probe with the fallback stub as its control |
 | OpenTopoMap's non-commercial, no-bulk terms | A pan is not a sweep, but an unbounded cache is | §4.4's byte-bounded cache and budget, asserted as data |
 | Liberty changes under the committed paint table | The map silently repaints itself | `scripts/mkmapstyle.py --check` as a drift gate, the WAD's shape |
