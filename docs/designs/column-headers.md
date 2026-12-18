@@ -1337,4 +1337,29 @@ count and a naive comparison refuses every correct edit.
 | the hover box in the other three views | **held, by instruction** |
 | a registered check for the gloss | **not done** — `bench/` probe and a `scripts/check.py` row |
 | `src/doc/inspect.txt`'s columns section | **not done** — the four tabs are the four views' |
-| a browser run of the renames | see below |
+| a browser run of the renames | **done** — see below |
+
+### 14.7 The browser run
+
+Four tabs in a real headless Chrome at dpr 2, reached the way a reader reaches them: the bare URL,
+the Inspector icon, then each tab clicked by its own drawn label. The reading is `Surface.runs`,
+the renderer's own record, because these tables are painted into a process's surface and have no
+elements to query.
+
+**Two clauses per grid and not one.** "the new head is drawn" passes over a table drawing BOTH,
+which is what a half-finished rename looks like; "no retired head is drawn" passes over a table
+drawing NEITHER, which is what a broken view looks like. The retired set is read from
+`git show HEAD~1` rather than written down, so it cannot drift from what was actually renamed, and
+the probe refuses when that diff names no head at all.
+
+> kernel activity  drew SYSCALL COUNT                 retired: none drawn
+> filesystem metadata  drew DEVICE FSTYPE BLOCKSIZE   retired: none drawn
+> wait channels    drew COMMAND WAITED (ms)           retired: none drawn
+> syscall trace    drew COMMAND RECORD RETURN         retired: none drawn
+>
+> 8 of 8 clause(s)
+
+`top` is not in that run: it is a second window with its own positioned grid, and
+`scripts/check.py --only m16` already drives it with the heads read off `M.COLUMNS` — passed, as
+did `--only m32` at 60 expectations and `bench/inspect/probe.py` at 21 of 21, which includes
+`aDragOnAColumnBoundaryNarrowsThatColumn` driving `col:COUNT` by its renamed id.
