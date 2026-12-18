@@ -81,7 +81,7 @@ Five facts. Each is why some obvious shortcut is not available.
 1. **A process cannot reach the network, twice over.** `fetch`, `XMLHttpRequest` and `WebSocket` are
 deleted from the realm before program text is evaluated — three of the eleven rows of `TARGETS`,
 `src/libos/lockdown.mjs:17` — and the realm's response carries
-`default-src 'none'; script-src 'self' blob:; connect-src 'none'`, `scripts/serve.py:121`. The two
+`default-src 'none'; script-src 'self' blob:; connect-src 'none'`, `scripts/serve.py:175`. The two
 halves are disjoint and neither is sufficient alone (constraint 139). There is no socket syscall
 to grant instead.
 2. **A process cannot be handed a canvas.** "A capability cannot be the reply to the call that asked
@@ -170,7 +170,7 @@ A 760×520 window at zoom 10 covers four to six tiles, so **the opening view is 
 protobuf to fetch and decode**. That is the number the budget in §4.4 is set from. For scale,
 `/usr` mounts 9,012,843 B (`MILESTONES.md:71`, measured when the Doom WAD landed) — so one
 screenful of map is about an eighth of the whole read-only volume, fetched again every time the
-reader moves. The 1,203,930 B figure at `src/kernel/providers.mjs:70` is a pre-WAD stat sum and is
+reader moves. The 1,203,930 B figure at `src/kernel/providers.mjs:72` is a pre-WAD stat sum and is
 not the mount's size today.
 
 ---
@@ -187,7 +187,7 @@ A new synthetic filesystem mounted at `/net/tiles`, one directory level per sour
 ```
 
 `SynthFS` already takes exactly two functions — `lookup(rel)` and `list(rel)`, relative to the
-mountpoint so a generator cannot depend on where it was mounted (`src/kernel/synth.mjs:62`,
+mountpoint so a generator cannot depend on where it was mounted (`src/kernel/synth.mjs:63`,
 constructor at `:86`). A new generated filesystem is those two functions and a row in the mount
 table (D18). `list` on a tile directory answers `null`: the set is 4^z entries and must not be
 enumerable.
@@ -204,7 +204,7 @@ above answers "is this a tile coordinate", and a process that can only contribut
 integers holds no SSRF primitive at all.
 
 **And `urlFor` stays the only place a request URL is constructed.** It has exactly one slot —
-`provider.template.replace("{path}", clean)`, `src/kernel/providers.mjs:150`, under a header
+`provider.template.replace("{path}", clean)`, `src/kernel/providers.mjs:152`, under a header
 declaring that line the sole composer. So a row MUST NOT grow `{z}`, `{x}` or `{y}` slots: nothing
 would fill them, and the template would be requested verbatim. `tilefs` renders the path string
 itself, from the three integers it has already validated, and hands it to `urlFor` like any other
@@ -217,6 +217,15 @@ urlFor("ofmvector", `${z}/${x}/${y}.pbf`)
 The string reaching `urlFor` is built by the kernel out of bounded numbers and is never supplied
 by the process, which is exactly the property the header states: *a process cannot supply a URL,
 and there is no path by which a process-supplied string becomes a request origin.*
+
+**Edit mode is the precedent, and it landed while this was being written.** `editUrlFor`
+(`src/kernel/providers.mjs:693`, from `29d31cc`) composes a write URL by prefixing *what `urlFor`
+returns* rather than by templating alongside it, and its comment states the reason this design
+needs too: `checkPath` already refuses a scheme, an authority, `%`, a backslash, a query and every
+spelling of `..`, "so the write URL cannot be steered off the origin or out of the tree, and edit
+mode adds no second path parser to keep in agreement with that one". A tile path MUST be composed
+the same way — through `urlFor`, never beside it — and `tilefs`'s integer grammar is then a
+*narrowing* of `checkPath` rather than a second parser competing with it.
 
 ### 4.2 The provider rows, and a declared read strategy
 
@@ -248,7 +257,7 @@ defined by ranged block reads and a 32 MiB object arriving where 64 B was asked 
 `REJECTED_PROVIDERS.unpkg` records.
 - A `whole` row is read by a new `readWhole(id, …)`, not by `readRange`, and **it MUST NOT reuse
 `sliceWhole`**: that function refuses an empty body outright — `if (offset >= body.length) throw
-new FsError("EIO", …)` at `src/kernel/providers.mjs:292` — and §3 measured an absent tile as a
+new FsError("EIO", …)` at `src/kernel/providers.mjs:294` — and §3 measured an absent tile as a
 zero-length 200. Reusing it would turn every tile over the ocean into an `EIO`. The checks that do
 carry over are: not redirected, and inside `maxObject`. Emptiness is a legal answer here and is
 §4.4's business, not an error.
@@ -264,11 +273,11 @@ written. **Three committed clauses do move, and all three are in §10's work:**
   - `www/m3.html:259`-`:261` probes **every** `REMOTE_PROVIDERS` id at the hard-coded path
     `npm/jquery@3.7.1/package.json`. If a tile row joins that list the page requests
     `https://tiles.openfreemap.org/npm/jquery@3.7.1/package.json`; if it does not,
-    `src/kernel/providers.mjs:108`-`:109` leaves two public-internet rows whose probe is not
+    `src/kernel/providers.mjs:112` leaves two public-internet rows whose probe is not
     excused when the network is unreachable. Neither branch is free, and the design owes a choice:
     a third category, `tile`, probed at a committed tile coordinate.
 
-**One mechanical consequence.** `src/kernel/providers.mjs:678` throws at module load if any row's
+**One mechanical consequence.** `src/kernel/providers.mjs:787` throws at module load if any row's
 `maxObject <= READ_CEILING` (8 MiB), because "`READ_CEILING` is the bytes a mount keeps from one
 object and `maxObject` the request a provider will be asked for, so the first must be reachable
 through every one of the second". **Both proposed rows are under that ceiling, so importing
@@ -297,7 +306,8 @@ ops method MAY return a promise, the call then becoming PENDING with `later()` a
 2. **A rejection escapes the errno mapping.** `atPath` catches synchronously
    (`src/kernel/calls.mjs:208`-`:216`); a rejected promise is not in that `try`, and a rejection
    inside a `later` body becomes a kernel-log line plus a bare `EIO`
-   (`src/kernel/kernel.mjs:396`-`:405`). So the parked body MUST map `FsError` to an errno itself.
+   (`src/kernel/kernel.mjs:386`, refusal at `:405`). So the parked body MUST map `FsError` to an
+   errno itself.
    Without it, M39's control "the open fails naming the host's answer" cannot pass: the reader gets
    `EIO` and the reason goes to a log they are not reading.
 3. **`openDecision` is `SynthFS`'s own method, not a hook, and it is shared.** A generated
@@ -528,7 +538,7 @@ It stays out until the terms are confirmed, and that is a question for a person,
 | **D-a** | Tiles arrive live, through the kernel | A tile archive shipped in the repo — the Doom WAD's shape, zero new network surface, boots offline. Rejected by the owner on 2026-12-17 in favour of the live path. **It remains the cheaper milestone and the better fallback**, and §12 keeps it open |
 | **D-b** | The URL is composed from three integers | Validating a process-supplied path string. `checkPath` is a good filesystem-path test and a weak URL test; three bounded integers are not a string at all |
 | **D-c** | `range: "whole"` as a declared strategy | Declaring `rangeOptional` on remote rows, which would weaken the one probe that catches a CDN ignoring `Range`, and break `bench/m3-provider/probe.mjs:248`-`:250` to do it |
-| **D-d** | The *open* parks; reads stay synchronous | A new blocking description kind. The snapshot already happens at open, `calls.mjs:43` already permits a promise, and a tile read in two calls must not straddle two tiles |
+| **D-d** | The *open* parks; reads stay synchronous | A new blocking description kind. The snapshot already happens at open, `src/kernel/calls.mjs:43` already permits a promise, and a tile read in two calls must not straddle two tiles |
 | **D-e** | The paint table is derived and committed | Fetching and interpreting liberty's 111-layer style at runtime, which is a style-spec interpreter on the first frame's critical path |
 | **D-f** | Labels via `fillText`, divergence declared | An SDF glyph pipeline, which is a text renderer and a milestone of its own. The `ofmfonts` row keeps it reachable |
 | **D-g** | Flat, north-up, no compass | Porting the satnav tilt. There is no 3D camera to tilt, and a compass over a fixed bearing is furniture |
@@ -621,7 +631,7 @@ neither says anything about what an icon costs:
 
 `src/bin/maps.mjs` · a `bin/` row in `USR_ENTRIES` (`src/kernel/providerfs.mjs:44`) and a `doc/`
 row **carrying `mode: DATA_MODE`**, because a `0o555` text file is spawnable
-(`docs/PROCEDURES.md:362`-`:365`) · `src/doc/maps.txt` with a `KEYS` block, 80 columns and a
+(`docs/PROCEDURES.md:364`) · `src/doc/maps.txt` with a `KEYS` block, 80 columns and a
 distinctive last line as the harness sentinel · `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs` or it
 is absent from the menu · `src/skel/Desktop/maps.desktop` and its row · `scripts/checks/m39.py` and
 `m40.py`, imported in `scripts/check.py` · a blessed row each in `scripts/check_floors.json` ·
@@ -647,7 +657,7 @@ requires a run of `bench/m31-bin/probe.py`, whose program set is a glob over `sr
 program.
 
 **And `stat` is unanswered.** `SynthFS.stat` and `#info` are synchronous and read a size off the
-node already in hand (`src/kernel/synth.mjs:155`-`:167`, `:124`-`:141`), with `volatile` nodes
+node already in hand (`src/kernel/synth.mjs:157`, `:124`-`:141`), with `volatile` nodes
 publishing 0. A tile has no size before its fetch, so `ls -l /net/tiles/liberty/10/301` would
 report every tile as 0 bytes while `cat … | wc -c` answers 179,750 — the `/proc` divergence that
 file documents, applied to something a reader will treat as an ordinary file. §4.3 changes
