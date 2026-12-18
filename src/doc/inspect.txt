@@ -180,7 +180,7 @@ columns already draw at the longest value they declare, so widening one of
 those shows nothing new and narrowing its neighbour is the point.
 
 Some do not, and the syscall trace is where to see it: that table declares more
-characters across its columns than its width holds, so `SEQ` draws 8 digits of
+characters across its columns than its width holds, so `RECORD` draws 8 digits of
 the 10 it allows and the sentence column gives up the rest. Widening the window
 gives the room to the sentence, and a drag is how a reader takes it back.
 

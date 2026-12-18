@@ -258,12 +258,30 @@ export const columnsFor = (v, list) => v.columns.filter((c) => {
 });
 
 const MOUNT_COLUMNS = [
-  { head: "DEV", max: 4, of: (r) => r.dev },
-  { head: "TYPE", max: 12, of: (r) => r.type },
-  { head: "TARGET", max: 24, of: (r) => r.path },
-  { head: "MODE", max: 8, of: (r) => r.mode },
-  { head: "JOURNAL", max: 8, of: (r) => r.journal },
-  { head: "BSIZE", max: 8, of: (r) => r.bsize },
+  {
+    head: "DEVICE", max: 6, of: (r) => r.dev,
+    says: "the device number, which is what names a filesystem here",
+  },
+  {
+    head: "FSTYPE", max: 12, of: (r) => r.type,
+    says: "what kind of filesystem it is, not where it is mounted",
+  },
+  {
+    head: "TARGET", max: 24, of: (r) => r.path,
+    says: "the directory it is mounted on -- its mount point",
+  },
+  {
+    head: "MODE", max: 8, of: (r) => r.mode,
+    says: "whether this mount accepts writes",
+  },
+  {
+    head: "JOURNAL", max: 8, of: (r) => r.journal,
+    says: "whether a write here is logged before it is applied",
+  },
+  {
+    head: "BLOCKSIZE", max: 9, of: (r) => r.bsize,
+    says: "the block size in bytes, which BLOCKS is counted in",
+  },
   /* `dropWhenUniform`: the only information this column can carry is a disagreement. `namemax` is
    * `NAME_MAX` from `src/abi.mjs`, published by every `statfs` and restated by none, so on a tree
    * whose filesystems all come from this ABI the column is one compile-time constant drawn once a
@@ -271,27 +289,72 @@ const MOUNT_COLUMNS = [
    * disagree, which is the one state a reader would need it for, and `bsize` beside it is why the
    * flag is per column and not a rule over the table: it reads 4096 on five rows and 1 on two, and
    * that split is a reading. */
-  { head: "NAMEMAX", max: 8, dropWhenUniform: true, of: (r) => r.namemax },
-  { head: "BLOCKS", max: 12, of: (r) => r.blocks },
-  { head: "FILES", max: 12, of: (r) => r.files },
+  {
+    head: "NAMEMAX", max: 8, dropWhenUniform: true, of: (r) => r.namemax,
+    says: "the longest one path component it will accept",
+  },
+  {
+    head: "BLOCKS", max: 12, of: (r) => r.blocks,
+    says: "how many blocks it holds, of BLOCKSIZE bytes each",
+  },
+  {
+    head: "FILES", max: 12, of: (r) => r.files,
+    says: "how many inodes it holds",
+  },
 ];
 
 const NAME_COLUMNS = [
-  { head: "DEV", max: 4, of: (r) => r.dev },
-  { head: "INO", max: 8, of: (r) => r.ino },
-  { head: "T", max: 2, of: (r) => r.t },
-  { head: "LINKS", max: 6, of: (r) => r.links },
-  { head: "FOUND", max: 6, of: (r) => r.found },
-  { head: "SIZE", max: 12, of: (r) => r.size },
-  { head: "NAMES", max: NAME_MAX, of: (r) => r.names },
+  {
+    head: "DEVICE", max: 6, of: (r) => r.dev,
+    says: "which filesystem this inode is on",
+  },
+  {
+    head: "INODE", max: 8, of: (r) => r.ino,
+    says: "the inode number: the file itself, apart from its names",
+  },
+  {
+    head: "TYPE", max: 4, of: (r) => r.t,
+    says: "d directory, - file, l symlink, ? unknown -- ls -l's letter",
+  },
+  {
+    head: "LINKS", max: 6, of: (r) => r.links,
+    says: "hard links the filesystem counts, never symlinks",
+  },
+  {
+    head: "FOUND", max: 6, of: (r) => r.found,
+    says: "names this walk reached. < means it is a lower bound",
+  },
+  {
+    head: "SIZE", max: 12, of: (r) => r.size,
+    says: "the file's length in bytes, not in blocks",
+  },
+  {
+    head: "NAMES", max: NAME_MAX, of: (r) => r.names,
+    says: "every path this walk found reaching the inode",
+  },
 ];
 
 const BLOB_COLUMNS = [
-  { head: "INO", max: 8, of: (r) => r.ino },
-  { head: "GEN", max: 4, of: (r) => r.gen },
-  { head: "BLOB", max: 20, of: (r) => r.blob },
-  { head: "SIZE", max: 12, of: (r) => r.size },
-  { head: "NAMES", max: NAME_MAX, of: (r) => r.names },
+  {
+    head: "INODE", max: 8, of: (r) => r.ino,
+    says: "the inode whose bytes this blob holds",
+  },
+  {
+    head: "GEN", max: 4, of: (r) => r.gen,
+    says: "the generation, which is already inside BLOB's name",
+  },
+  {
+    head: "BLOB", max: 20, of: (r) => r.blob,
+    says: "the OPFS file the bytes are really stored in",
+  },
+  {
+    head: "SIZE", max: 12, of: (r) => r.size,
+    says: "the file's length in bytes, not in blocks",
+  },
+  {
+    head: "NAMES", max: NAME_MAX, of: (r) => r.names,
+    says: "every path this walk found reaching the inode",
+  },
 ];
 
 /**
@@ -642,9 +705,10 @@ export const VIEWS = Object.freeze([
  * directory listing, where `seamAt` would answer it for a press on a row.
  *
  * The OFFSET a reader's drag is stored under is `src/views/columns.mjs`' and is keyed by head
- * alone, so two tabs that share a head share the displacement -- `INO`, `SIZE` and `NAMES` in both
- * `names` and `blobs`, and `DEV` in `mounts` beside them. A drag on one moves the other, clamped to
- * its own table's bounds. It is left that way rather than worked around: the heads name the same
+ * alone, so two tabs that share a head share the displacement -- `INODE`, `SIZE` and `NAMES` in
+ * both `names` and `blobs`, and `DEVICE` in `mounts` beside them. A drag on one moves the other,
+ * clamped
+ * to its own table's bounds. It is left that way rather than worked around: the heads name the same
  * fact in both tables, the key is that module's to widen, and a per-view key spelled here would
  * be a second answer to what a column offset is keyed by.
  *

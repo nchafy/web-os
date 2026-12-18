@@ -4798,7 +4798,7 @@ other two.
    | `top` | `Math.max(wCss, TABLE_W)` | 1 — a comment | 0 | 3 |
 
    **`top` is not in the defect and its comment is the rule the other four break.**
-   `src/bin/top.mjs:1092` discards `dx` deliberately, says the narrow box does clip, and names its
+   `src/bin/top.mjs:1181` discards `dx` deliberately, says the narrow box does clip, and names its
    intended answer — column widths a reader can drag — closing with *"an undeclared half-working
    axis is the worse of the two"*. Four programs then shipped exactly the undeclared half.
 

@@ -443,7 +443,7 @@ def seam_point(page, title: str, seam_id: str, dx: int = 0,
     resolves its boundaries against the columns it drew, not against its whole table: `columnsFor`
     drops the four `timedOnly` columns whenever no call carries a duration, which is every call on
     this kernel. Asking for the frame without the list answers for eight columns where the window
-    has four, and `col:CALLS` then comes back 130 CSS px from the live hairline -- the press lands
+    has four, and `col:COUNT` then comes back 130 CSS px from the live hairline -- the press lands
     on the surface, the grab never takes, and the drag reads as a column that did not resize.
     Measured, and it is the same class as `extra` above: a stage of a frame that depends on state
     the page cannot see has to be told.
@@ -999,8 +999,8 @@ CONTROLS = {
     "process-name-on-every-row": {
         "why": "the trace repeats the process name down every row, as it did before",
         "replace": ("/src/views/strace.mjs",
-                    '      if (col.head === "PROCESS" && !switched) continue;',
-                    '      if (col.head === "PROCESS" && false) continue;', 1),
+                    '      if (col.head === "COMMAND" && !switched) continue;',
+                    '      if (col.head === "COMMAND" && false) continue;', 1),
         "moves": {"theTraceNamesAProcessWhereItChanges"},
     },
     "digits-eat-the-view": {
@@ -1290,7 +1290,7 @@ def run(headed: bool, control: str = "") -> dict:
             out["clauses"]["theParkedPaneStillHasRoomForItsRows"] = len(pane_rows) >= 1
 
             #: A column boundary is a seam too, and this is the one press that proves it from
-            #: outside the process. `col:CALLS` divides `CALL` from `CALLS`, and `CALL` is the
+            #: outside the process. `col:COUNT` divides `SYSCALL` from `COUNT`, and `SYSCALL` is the
             #: only column in the table anchored to the left edge -- so its own x is untouched by
             #: the pane drag two blocks above, and what a narrowing does to it is visible in the
             #: TEXT alone.
@@ -1303,12 +1303,12 @@ def run(headed: bool, control: str = "") -> dict:
             #: Three conjuncts, because two of them hold in a world where the drag reached the
             #: wrong thing. A cell that merely got shorter is also what a different sample of
             #: syscalls looks like; a cell carrying the mark is what only a narrowed column can
-            #: draw. And `CALLS` keeping its anchor is the other half of the model -- the boundary
+            #: draw. And `COUNT` keeping its anchor is the other half of the model -- the boundary
             #: resizes the column to its LEFT and the one to its right stays where the view put it.
             #: BEFORE the pane drag below, and the order is load-bearing. `seam_point` resolves
             #: the frame with NO offsets, because a process's `seamOffset` lives in its own account
             #: and the page cannot read it -- so it aims at the UNDRAGGED position of whatever it
-            #: is asked for. `col:CALLS` is `fromRight: 390`, so once the pane has been dragged
+            #: is asked for. `col:COUNT` is `fromRight: 390`, so once the pane has been dragged
             #: 120 CSS px left every right-anchored boundary has moved with the table's edge and
             #: this point is 120 px off the live hairline. Measured: the press landed on the
             #: surface, the grab never took, and `posAfter` came back equal to `pos` -- which is
@@ -1317,9 +1317,9 @@ def run(headed: bool, control: str = "") -> dict:
             #: A drag past the floor is clamped, and the clause then reads as a boundary that did
             #: not track the pointer over a view that refused correctly. The gate is what makes a
             #: floor RISE a refusal rather than a silent clamp, and it has fired once: under the
-            #: content-sized table `col:CALLS` admits 85.8 CSS px of leftward travel where it
+            #: content-sized table `col:COUNT` admits 85.8 CSS px of leftward travel where it
             #: admitted 93, and the refusal named the figure rather than the clause going red over
-            #: a clamp. 80 px also left `CALL` at exactly `COL_MIN_CHARS`, which the floor test
+            #: a clamp. 80 px also left `SYSCALL` at exactly `COL_MIN_CHARS`, which the floor test
             #: below reads as a snap; 64 leaves it 7 characters of 14. The drag is NOT derived from
             #: `lo`, which would hide the next such rise.
             COL_DRAG_CSS = 64
@@ -1329,7 +1329,7 @@ def run(headed: bool, control: str = "") -> dict:
             #: The heads the window actually drew, read out of the renderer's own record, so the
             #: frame this aims at is the one the view's hit test answers from. See `seam_point`.
             drawn_heads = sorted(set(sc_texts) & set(sc_all))
-            col_grip = seam_point(page, LABEL, "col:CALLS", heads=drawn_heads)
+            col_grip = seam_point(page, LABEL, "col:COUNT", heads=drawn_heads)
             pre_runs = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})")
                         or {}).get("runs") or []
 
@@ -1338,7 +1338,7 @@ def run(headed: bool, control: str = "") -> dict:
             def col_cells(runs, head):
                 """That head's cells: the runs at its x, below it and above the footer.
 
-                The footer bound is not tidiness. `CALL` is the one left-anchored column, and the
+                The footer bound is not tidiness. `SYSCALL` is the one left-anchored column, and the
                 footer line sits at the same x under it -- `rows 1-26 of 31`, fifteen characters,
                 which is longer than any cell the column can hold once it is narrowed. Without the
                 bound the longest "cell" is the footer in both worlds, so the clause reads a run
@@ -1351,8 +1351,8 @@ def run(headed: bool, control: str = "") -> dict:
                 return [r["text"] for r in runs
                         if r["x"] == at["x"] and at["y"] < r["y"] < foot_top]
 
-            pre_cells = col_cells(pre_runs, "CALL")
-            pre_right = next((r["x"] for r in pre_runs if r["text"] == "CALLS"), None)
+            pre_cells = col_cells(pre_runs, "SYSCALL")
+            pre_right = next((r["x"] for r in pre_runs if r["text"] == "COUNT"), None)
             #: Read off `src/abi.mjs` and not written out, because the mark is the ABI's and a
             #: literal here would agree with a view that stopped using it.
             clip_mark = page.evaluate(
@@ -1382,8 +1382,8 @@ def run(headed: bool, control: str = "") -> dict:
                 settle(page, 600)
                 post_runs = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})")
                              or {}).get("runs") or []
-                post_cells = col_cells(post_runs, "CALL")
-                post_right = next((r["x"] for r in post_runs if r["text"] == "CALLS"), None)
+                post_cells = col_cells(post_runs, "SYSCALL")
+                post_right = next((r["x"] for r in post_runs if r["text"] == "COUNT"), None)
                 marked = [t for t in post_cells if t.endswith(clip_mark)]
                 dpr_col = band.get("dpr") or 1
                 want_col = round(COL_DRAG_CSS * dpr_col)
@@ -1407,27 +1407,28 @@ def run(headed: bool, control: str = "") -> dict:
                 #: red one needs: which heads the narrowed table still draws, and the texts sitting
                 #: at the leftmost x. A clause that reports zero cells and nothing about the
                 #: picture sends its reader back to the browser.
-                pre_x = next((r["x"] for r in pre_runs if r["text"] == "CALL"), None)
+                pre_x = next((r["x"] for r in pre_runs if r["text"] == "SYSCALL"), None)
                 out["readings"]["columnAfter"] = {
                     "callXBefore": pre_x,
                     "headsAfter": [r["text"] for r in post_runs if r["text"] in sc_all],
                     "atCallX": [r["text"] for r in post_runs if r["x"] == pre_x][:6],
                     "leftmost": sorted({r["x"] for r in post_runs})[:4],
                 }
-                #: The BOUNDARY moves by exactly the drag and `CALL` loses characters: the two
+                #: The BOUNDARY moves by exactly the drag and `SYSCALL` loses characters: the two
                 #: halves of the model, asserted separately. The boundary's displacement is the one
                 #: that cannot be produced by anything but a tracked drag -- a boundary that snapped
                 #: to a floor also moves, and only one that followed the pointer moves by the
                 #: distance it was dragged. The cell reading is the one that cannot be produced by
                 #: moving a line without re-fitting the grid.
                 #:
-                #: Read off the seam and not off `CALLS`' head, which is this clause's own
+                #: Read off the seam and not off `COUNT`' head, which is this clause's own
                 #: correction. It asserted that the head moved by the drag, which was true of the
                 #: anchor model: the boundary WAS the anchor of the column to its right, so moving
-                #: it moved that column's ink. Under the width model the boundary is `CALL`'s right
-                #: edge and `CALLS`' left edge, and `CALLS` is right-aligned -- its ink is flush to
+                #: it moved that column's ink. Under the width model the boundary is `SYSCALL`'s
+                #: right edge and `COUNT`' left edge, and `COUNT` is right-aligned -- its ink is
+                #: flush to
                 #: the far side of its box, so its own head does not move at all. Measured:
-                #: `callsMovedPx` 0 against a wanted 160, while `CALL`'s longest cell went 14
+                #: `callsMovedPx` 0 against a wanted 160, while `SYSCALL`'s longest cell went 14
                 #: characters to 7. The clause was reporting the model it was written for, over a
                 #: drag that had done exactly what the new model promises.
                 #: The displacement is NOT read back here, and that is a limit of this rig rather
@@ -1723,9 +1724,9 @@ def run(headed: bool, control: str = "") -> dict:
             settle(page, 1500)
             tr = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})") or {}).get("runs") or []
             tr_texts = [r["text"] for r in tr]
-            tr_anchor = {h: r["x"] for h in ("STEP", "PROCESS")
+            tr_anchor = {h: r["x"] for h in ("STEP", "COMMAND")
                          for r in tr if r["text"] == h}
-            tr_head_y = {h: r["y"] for h in ("STEP", "PROCESS")
+            tr_head_y = {h: r["y"] for h in ("STEP", "COMMAND")
                          for r in tr if r["text"] == h}
 
             def tr_cells(head):
@@ -1735,7 +1736,7 @@ def run(headed: bool, control: str = "") -> dict:
                         if r["x"] == tr_anchor[head] and r["y"] > tr_head_y[head]]
 
             steps = tr_cells("STEP")
-            names = tr_cells("PROCESS")
+            names = tr_cells("COMMAND")
             out["readings"]["traceColumn"] = {
                 "rows": len(steps), "namesDrawn": len(names),
                 "sample": names[:4], "headsFound": sorted(tr_anchor),

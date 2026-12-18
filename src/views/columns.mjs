@@ -37,7 +37,7 @@
  * offset, and the renderer does not clip a text run (constraint 355), so a glyph pushed past the
  * table's edge would be drawn over whatever is beyond it. With the total fixed by the window,
  * translating leaves two outcomes and both are refused: the rightmost column slides off the edge --
- * and in all six of these tables that column is the figure (`TIMED`, `WAITED/ms`, `us`, `FILES`),
+ * and in all six of these tables that column is the figure (`TIMED`, `WAITED (ms)`, `us`, `FILES`),
  * so a reading would be destroyed silently -- or the drag stops where the tail reaches the edge,
  * which makes a boundary immovable on account of a distant column, which is reading 2 again at a
  * new address. The trade is what `NSTableView` and GTK's `GtkTreeView` do at a fixed total width.
@@ -77,9 +77,9 @@
  *     no rightward travel at all. At rest every column of `syscount` and of `wchan` draws exactly
  *     its declared `max`, and four of `strace`'s six do, so that is 19 of 21 boundaries drawn,
  *     zoned and unable to move -- the live-looking control this project treats as the defect.
- *   - Where a column owns the slack between its own ink and its neighbour's -- `CALL` owns 38 px of
- *     it at a 900 px window -- its box is wider than `colInk(max)`, so the ceiling sits below the
- *     resting position and moves a boundary nobody touched.
+ *   - Where a column owns the slack between its own ink and its neighbour's -- `SYSCALL` owns
+ *     38 px of it at a 900 px window -- its box is wider than `colInk(max)`, so the ceiling sits
+ *     below the resting position and moves a boundary nobody touched.
  *
  * A bound that is either inert or retroactive is not a bound. What is left is a reader dragging
  * past a column's `max` and gaining blank room, and that is a true statement about the column
@@ -93,7 +93,7 @@
  * A boundary is `col:${head}` of the column that begins at it, so the line is drawn at that
  * column's leading edge. A rightward drag grows the column on the other side and shrinks the one
  * the identifier names. A spreadsheet names the grip after the column it grows, which would make
- * `wchan`'s first boundary `col:PID` and not `col:PROCESS`.
+ * `wchan`'s first boundary `col:PID` and not `col:COMMAND`.
  *
  * The divergence is stated rather than corrected because the identifiers are fixed from outside
  * this file: `bench/seams/probe.mjs` builds a clause name per seam id and spells `wchan`'s five in
@@ -106,8 +106,9 @@
  * `syscount` drops four columns over a table with nothing timed (`timedOnly`) and `debugfs` drops
  * one whose values are all equal (`dropWhenUniform`). An offset stored against an index therefore
  * lands on a different boundary the moment a column appears or leaves -- a reader who widened
- * `CALL` would find `FAIL%` widened instead the first time a call was timed. The offset is keyed by
- * the column's `head`, which is constraint 284's rule for the desktop's arrangement one dimension
+ * `SYSCALL` would find `FAIL%` widened instead the first time a call was timed. The offset is keyed
+ * by the column's `head`, which is constraint 284's rule for the desktop's arrangement one
+ * dimension
  * over: an arrangement is keyed by name and holds a position.
  */
 
@@ -190,7 +191,7 @@ export const COL_MIN_GAP = colMinBox(COL_SIZE_MAX);
  *  Measured: `colInk(8, 10)` is 48.239999999999995, and 48.239999999999995 / 6.0299999999999994
  *  floors to 7. A column sized to hold exactly 8 characters reported 8 before this model derived
  *  its width from its ink and 7 after, so `strace`'s `us` lost a digit at 900 and 1280 px and
- *  `wchan`'s `WAITED/ms` lost one at 1280 and 1600 -- both figure columns, both silently. The
+ *  `wchan`'s `WAITED (ms)` lost one at 1280 and 1600 -- both figure columns, both silently. The
  *  tolerance is a billionth of a character: it can only admit a glyph whose ink already fits to
  *  within a nanometre, and it cannot admit one that does not. */
 const CHAR_EPSILON = 1e-9;
@@ -220,8 +221,11 @@ const needOf = (col, size) =>
  * What a column must be able to DRAW to count as legible, in characters, which is a different
  * question from how narrow its box may be dragged.
  *
- * `debugfs`' `T` declares `max: 2`, so it can never reach `COL_MIN_CHARS` whatever room it is
- * given, and a width search asking it to would never terminate. The drag floor is not relaxed the
+ * A column may declare fewer characters than `COL_MIN_CHARS`, and then it can never reach the
+ * floor whatever room it is given -- a width search asking it to would not terminate. No table
+ * declares one today, the narrowest being `debugfs`' `TYPE` and `GEN` at exactly four; the `min`
+ * is what keeps a two-character column from being a non-terminating search rather than a narrow
+ * one. The drag floor is not relaxed the
  * same way and MUST NOT be: a box narrower than `COL_MIN_CHARS` characters is a box whose cut
  * cannot carry the mark, and `clipTo` answers an unmarked slice below `CLIP_MARK.length` -- the one
  * reading a resizable column may never produce. The margin there is exactly one character and
@@ -245,16 +249,16 @@ const legibleCharsOf = (col) =>
  * This replaced a table of hand-tuned `x` and `fromRight` anchors, one pair per column, which the
  * owner reported three separate ways.
  *
- *   - *"INO and T are together"*, and the same of `SIZE`/`NAMES`, `DEV`/`TYPE`, `GEN`/`BLOB`,
- *     `PID`/`PROCESS`, `SID`/`WCHAN`, `SEQ`/`PROCESS`. Each pair's anchors were a character or two
- *     apart, so the gutter between them was narrower than the mark that divides them.
- *   - *"a random phantom column mover that doesn't correlate to either"*, between `T` and `LINKS`,
- *     `JOURNAL` and `BSIZE`, `PROCESS` and `PGID`, `RESULT` and `us`. The mirror case: those
+ *   - *"INO and T are together"*, and the same of `SIZE`/`NAMES`, `DEVICE`/`FSTYPE`, `GEN`/`BLOB`,
+ *     `PID`/`COMMAND`, `SID`/`WCHAN`, `RECORD`/`COMMAND`. Each pair's anchors were a character or
+ *     two apart, so the gutter between them was narrower than the mark that divides them.
+ *   - *"a random phantom column mover that doesn't correlate to either"*, between `TYPE`/`LINKS`,
+ *     `JOURNAL` and `BLOCKSIZE`, `COMMAND` and `PGID`, `RETURN` and `us`. The mirror case: those
  *     anchors were far enough apart that the boundary sat in open paper, attached to neither head.
  *   - *"some columns move the cells on the right, where some move the columns on the left"*. The
  *     anchors were set against a narrower table than any that ships, so every box was wider than
  *     its content and the two justifications pulled their cells to opposite ends of it --
- *     `mounts` drew four columns crammed into its left half, 100 px of paper, `BSIZE` alone,
+ *     `mounts` drew four columns crammed into its left half, 100 px of paper, `BLOCKSIZE` alone,
  *     another 100 px, then `BLOCKS` and `FILES` against the right edge.
  *
  * All three are one defect: a position declared independently of the content it holds. A box sized
@@ -307,9 +311,10 @@ const padsOf = (columns, size) => columns.map(() => colGutter(size) / 2);
  * Capped at the resting width, which is what keeps a drag from relocating a column nobody touched:
  * a table whose resting box is already narrower than the floor has a boundary that may be dragged
  * one way and not the other, and that is a true statement about that table rather than a correction
- * applied to it. `debugfs`' `T` declares `max: 2`, so its box is three characters wide where
- * `colMinBox` is four: a flat floor would widen it at rest, with no drag and nothing reporting
- * it.
+ * applied to it. A flat floor would widen such a column at rest, with no drag and nothing
+ * reporting it. No table rests under the floor today -- `bench/columns/probe.mjs` asserts that per
+ * view -- so the cap is what keeps the next narrow column from being silently widened rather than
+ * a correction any current table needs.
  */
 const floorsOf = (columns, div, pad, size) => columns.map((c, i) => Math.min(
   div[i + 1] - div[i], pad[i] + colMinBox(size),
@@ -359,7 +364,7 @@ export function colLayout(columns, right, size, offsets, left = 0) {
      stops a drag at its undragged neighbour's resting position however much room the columns beyond
      that have, which is the inexplicable wall a reader meets. Measured at 900 px before this was
      derived -- `syscount`'s `col:FAIL` had 36 px of travel, `wchan`'s `col:SID` 36 and `strace`'s
-     `col:SEQ` 48, each stopping against one neighbour while the rest of the table was slack. */
+     `col:RECORD` 48, each stopping against one neighbour while the rest of the table was slack. */
   const tailFloor = new Float64Array(n + 1);
   for (let i = n - 1; i >= 0; i -= 1) tailFloor[i] = tailFloor[i + 1] + floor[i];
   const headFloor = new Float64Array(n + 1);
@@ -384,7 +389,7 @@ export function colLayout(columns, right, size, offsets, left = 0) {
    own LEFT division, which under a content-sized table is nowhere near the table's right edge:
    measured at 900 px, `col:TIMED` rests 73 px clear of the nearest section seam and `col:us` 58 px,
    against the 17 px two grab zones need. Excluding the last column instead leaves one per table --
-   `TIMED`, `WAITED/ms`, `us`, `FILES`, the figure column in each -- with no grip at all. */
+   `TIMED`, `WAITED (ms)`, `us`, `FILES`, the figure column in each -- with no grip at all. */
 
 /**
  * `columns` as seam rows, in the order their divisions resolve, left to right.
@@ -480,7 +485,7 @@ export function colSeams(columns, rightOf, band, size, left = 0) {
        stop naming a single neighbour is the explicable one. It is the opposite: it stops a drag at
        an undragged neighbour's RESTING position however slack the rest of the table is, which is a
        wall with no visible cause. Measured at 900 px -- `col:FAIL` 36 px of travel, `col:SID` 36,
-       `col:SEQ` 48, each against a tail with hundreds of pixels to give. A bound that names the
+       `col:RECORD` 48, each against a tail with hundreds of pixels to give. A bound that names the
        tail is still explicable, because the reader can see the tail.
        Both are resolved against the live box, so a narrower window tightens both rather than
        letting a boundary sit outside the table. */
@@ -561,7 +566,7 @@ export function colFrame(columns, frame, right, size, left = 0) {
          answers no every time, because `chars` is the budget that was already fitted to the box.
          `bench/columns/probe.mjs` exempts a pair whose declared cells abut, and read `chars` for it
          first -- which found no abutting pair in any table and demanded a line be drawn through
-         strace's `SEQ`. */
+         strace's `RECORD`. */
       max: c.max,
       /* The budget never exceeds what the column declares it can need. `max` prices the op budget
          (`textOpCount(c.max)` a cell), so a cell allowed to grow past it would cost ops the row

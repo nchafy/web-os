@@ -47,14 +47,14 @@ KEYS
 THE COLUMNS
 
   STEP       which record this is, counting from 1. The cursor's own step is in the title.
-  SEQ        the kernel's own record number. Monotonic, and it survives the ring wrapping.
-  PROCESS    the program and its pid, as /proc had them when the snapshot was taken. `?` means the
+  RECORD     the kernel's own record number. Monotonic, and it survives the ring wrapping.
+  COMMAND    the program and its pid, as /proc had them when the snapshot was taken. `?` means the
              process had already exited — the trace outlives the process, which is what a trace is
              for.
   OPERATION  as a sentence. "calls read(fd 7)" is an ENTER, "read returns" the exit. An argument
              is named only where the ABI fixes its meaning: `open`'s first is a pointer into the
              shared buffer, so nothing is said rather than printing a number with no referent.
-  RESULT     what came back. A refusal is BY NAME — EROFS, ENOENT — from the ABI's own table, whose
+  RETURN     what came back. A refusal is BY NAME — EROFS, ENOENT — from the ABI's own table, whose
              numbers are WASI preview1's and not Linux's. "in call" means no exit record for that
              call is in the window: it is still running, or its exit was one of the lost. It read
              "..." until that collided with the ellipsis a clipped cell ends in.
@@ -67,7 +67,7 @@ program's own record.
 Any boundary between two columns can be dragged. The hairline under a head is
 the anchor of the column to its right, so dragging it moves that column and
 changes the width of the one to its left. A column narrowed past its content
-clips, with the same three dots `RESULT` had to give up. Four characters is the
+clips, with the same three dots `RETURN` had to give up. Four characters is the
 floor -- one of content, plus the mark. What a seam is, and why what it stores
 is a displacement rather than a position, is in /usr/doc/inspect.txt.
 

@@ -722,8 +722,8 @@ function runClauses({
        * the two must never be read as one — so the page carries the distinction or the program
        * draws an unexplained figure. */
       ok("the page distinguishes latency from kernel service time by name",
-        /kernelms/.test(doc) && /KRNL%/.test(doc),
-        "the page names `/proc/<pid>/status`' kernelms and `top`'s KRNL% beside its own LAT");
+        /kernelms/.test(doc) && /SYS%/.test(doc),
+        "the page names `/proc/<pid>/status`' kernelms and `top`'s SYS% beside its own LAT");
     }
   }
 

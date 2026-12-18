@@ -8,14 +8,14 @@ leaks.
 THE COLUMNS
 
   PID          the process id
-  PROG         the program it is running
+  COMMAND      the program it is running
   STAT         spawning, running, zombie or dead
   CALLS/s      syscalls per second
-  KRNL%        the share of the sample the kernel spent serving this process
+  SYS%         the share of the sample the kernel spent serving this process
   READ/s       bytes read per second
   WRITE/s      bytes written per second
-  FD           open file descriptors
-  WIN          windows it owns
+  FDS          open file descriptors
+  WINDOWS      windows it owns
 
 
 THERE IS NO CPU COLUMN, and that is a refusal rather than an omission. A process
@@ -92,7 +92,7 @@ THERE IS NO PER-PROCESS MEMORY COLUMN. The browser's own measurement
 one number for every Worker together and attribute it to whichever process
 asked. An absent column is honest; that one would not be.
 
-A KRNLms COLUMN BESIDE KRNL% WAS COSTED AND REFUSED, which is htop's TIME+/CPU%
+A KRNLms COLUMN BESIDE SYS% WAS COSTED AND REFUSED, which is htop's TIME+/CPU%
 pair exactly. The grid is width-bound, and a tenth column collides with STAT:
 46.4 px would have come out of PROG, leaving 20 characters of program name
 instead of 28. The measurement is re-runnable -- it is

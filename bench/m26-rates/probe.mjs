@@ -37,27 +37,27 @@ const w = (text, flags) => advanceWidth(ADVANCES, text, { size: SIZE, flags });
 const { COLUMNS, colX, TABLE_W, PAD, UNKNOWN_CELL, REFRESH_MS } = TOP_METRICS;
 
 /** The widest cell each column can hold, as DATA. A rate's worst case is `perSec`'s own ceiling —
- *  three significant figures and a unit letter — and `KRNL%` is budgeted at six glyphs rather than
+ *  three significant figures and a unit letter — and `SYS%` is budgeted at six glyphs rather than
  *  the five `100.0` needs, because the column is deliberately NOT clamped and a fault reads
- *  `123.4`. `PROG` is absent: it is left-anchored and absorbs the slack by design. */
+ *  `123.4`. `COMMAND` is absent: it is left-anchored and absorbs the slack by design. */
 const WORST = {
   PID: "99999",
   STAT: "spawning",
   "CALLS/s": "1023G",
   /* FIVE GLYPHS AND NOT SIX, because `percent` bounds its own output at `>999` — the column is
      deliberately unclamped in VALUE and bounded in GLYPHS, and those are two different things. */
-  "KRNL%": "999.9",
+  "SYS%": "999.9",
   "READ/s": "1023G",
   "WRITE/s": "1023G",
-  FD: "999",
-  WIN: "99",
+  FDS: "999",
+  WINDOWS: "99",
 };
 
 const right = TABLE_W - PAD;
 /** Each column's occupied interval in CSS px, from the WIDER of its head and its worst cell — the
  *  head is bold and the cell is not, and at this size mono-bold and mono advance identically, which
  *  the clause below asserts rather than assumes. */
-const spans = COLUMNS.filter((c) => c.head !== "PROG").map((c) => {
+const spans = COLUMNS.filter((c) => c.head !== "COMMAND").map((c) => {
   const anchor = colX(c, right);
   const width = Math.max(w(c.head, DLT_MONO | DLT_BOLD), w(WORST[c.head], DLT_MONO));
   return c.right
@@ -100,31 +100,32 @@ clause("every column is inside the table's own paper",
   `[${Math.min(...spans.map((s) => s.lo)).toFixed(1)}, `
   + `${Math.max(...spans.map((s) => s.hi)).toFixed(1)}] of ${TABLE_W}`);
 
-/* PROG'S ROOM IS UNCHANGED, which is the claim that justified moving the four rate anchors rather
-   than STAT's. A head that grew would otherwise have been paid for out of the one column a long
-   program name needs. */
+/* THE PROGRAM-NAME COLUMN'S ROOM IS UNCHANGED, which is the claim that justified moving the four
+   rate anchors rather than STAT's, and the claim that justified evening the right block's gaps to
+   pay for `WINDOWS` rather than pushing STAT left. A head that grew would otherwise have been paid
+   for out of the one column a long program name needs. */
 const progRoom = spans.find((s) => s.head === "STAT").lo - 52;
-clause("PROG keeps at least 180 CSS px of room",
+clause("COMMAND keeps at least 180 CSS px of room",
   progRoom >= 180, `${progRoom.toFixed(1)} CSS px`);
 
 /* ---- the tenth column, costed and refused ---------------------------------------------------- */
 
 /* WHAT A TENTH COLUMN WOULD COST, PRICED RATHER THAN ASSERTED. A cumulative `KRNLms` beside
-   `KRNL%` is htop's `TIME+`/`CPU%` pair and it is the one thing this change drops, so the refusal
+   `SYS%` is htop's `TIME+`/`CPU%` pair and it is the one thing this change drops, so the refusal
    owes a number.
 
    IT CANNOT COME OUT OF THE RIGHT BLOCK. Every gap there is already between 4.66 and 10.26 CSS px,
    so the column has to be INSERTED, which pushes `STAT` left by its width plus a gap — and `STAT`
-   is what bounds `PROG`. The figure below is therefore what the totals would have cost a program
+   is what bounds `COMMAND`. The figure below is therefore what the totals would have cost a program
    NAME, which is the trade actually on offer. */
 const tenth = Math.max(w("KRNLms", DLT_MONO | DLT_BOLD), w("12345.6", DLT_MONO));
 const GAP = tightest.gap;
 const progRoomWithTenth = progRoom - (tenth + GAP);
 /** A mono glyph at this size, so the loss can be stated in CHARACTERS of program name. */
 const glyph = w("M", DLT_MONO);
-clause("a tenth column is paid for out of PROG, which is why the totals live in /proc instead",
+clause("a tenth column is paid for out of COMMAND, which is why the totals live in /proc instead",
   progRoomWithTenth < 180,
-  `KRNLms needs ${tenth.toFixed(1)} + ${GAP.toFixed(2)} CSS px, leaving PROG `
+  `KRNLms needs ${tenth.toFixed(1)} + ${GAP.toFixed(2)} CSS px, leaving COMMAND `
   + `${progRoomWithTenth.toFixed(1)} of ${progRoom.toFixed(1)} — `
   + `${Math.floor(progRoomWithTenth / glyph)} characters of program name instead of `
   + `${Math.floor(progRoom / glyph)}`);
@@ -171,7 +172,7 @@ const at = (calls, kernelMs, readBytes, writeBytes) =>
 const rowWith = (was, now, dtMs) => ({ pid: 7, prog: "p", state: "running", fds: 1, wins: 1,
   ...now, rates: ratesOf(was, now, dtMs) });
 
-const RATE_HEADS = ["CALLS/s", "KRNL%", "READ/s", "WRITE/s"];
+const RATE_HEADS = ["CALLS/s", "SYS%", "READ/s", "WRITE/s"];
 const cellsOf = (row) => RATE_HEADS.map((h) => cellOf(h, row));
 
 /* 1. NO PREDECESSOR. Every figure is the unknown mark, and this is the first paint of every run. */
@@ -188,7 +189,7 @@ clause("a measured interval gives calls, a percentage and two byte rates",
 
 /* AND THE PERCENTAGE IS THE ms/sec FIGURE OVER TEN, asserted as an identity rather than as a
    remembered constant: 50 ms of service in 1,000 ms of wall clock is 5%. */
-clause("KRNL% is krnlms/sec over ten",
+clause("SYS% is krnlms/sec over ten",
   Math.abs(plain.rates.kernelPct - (90 - 40) / (1000 / 1000) / 10) < 1e-9,
   `${plain.rates.kernelPct}%`);
 
@@ -197,8 +198,8 @@ clause("KRNL% is krnlms/sec over ten",
    truth, and reports it as a figure with no mark on it anywhere. */
 const slipped = rowWith(at(120, 40, 0, 0), at(620, 90, 0, 0), 4000);
 clause("a slipped refresh is divided by the interval that elapsed, not by REFRESH_MS",
-  cellOf("CALLS/s", slipped) === "125" && cellOf("KRNL%", slipped) === "1.3",
-  `${cellOf("CALLS/s", slipped)} calls/s at ${cellOf("KRNL%", slipped)}% over 4.0s`);
+  cellOf("CALLS/s", slipped) === "125" && cellOf("SYS%", slipped) === "1.3",
+  `${cellOf("CALLS/s", slipped)} calls/s at ${cellOf("SYS%", slipped)}% over 4.0s`);
 
 /* 4. A ZERO INTERVAL. Two reads inside one clock tick: `Infinity` is the defect — a figure that
    reads like a measurement — and the mark is the answer. */
@@ -236,14 +237,14 @@ clause("an idle row and an unmeasured row draw differently",
   cellOf("CALLS/s", idle) !== cellOf("CALLS/s", first),
   `idle ${cellOf("CALLS/s", idle)} vs unmeasured ${cellOf("CALLS/s", first)}`);
 
-/* THE GLYPH BOUND ON `KRNL%`, AND THAT IT IS NOT A CLAMP. A clamp would answer `100.0` and assert
+/* THE GLYPH BOUND ON `SYS%`, AND THAT IT IS NOT A CLAMP. A clamp would answer `100.0` and assert
    saturation; this answers `>999` and asserts the figure left the scale. Both halves are asserted,
    because the clause is about telling them apart: a figure inside the scale must still be exact. */
 const wild = rowWith(at(0, 0, 0, 0), at(0, 1e7, 0, 0), 1000);
 const high = rowWith(at(0, 0, 0, 0), at(0, 900, 0, 0), 1000);
-clause("an off-scale KRNL% says so and is not silently clamped to 100",
-  cellOf("KRNL%", wild) === ">999" && cellOf("KRNL%", high) === "90.0",
-  `${cellOf("KRNL%", wild)} off scale, ${cellOf("KRNL%", high)} inside it`);
+clause("an off-scale SYS% says so and is not silently clamped to 100",
+  cellOf("SYS%", wild) === ">999" && cellOf("SYS%", high) === "90.0",
+  `${cellOf("SYS%", wild)} off scale, ${cellOf("SYS%", high)} inside it`);
 
 /* THE CELL WIDTH CEILING, asserted against the figures question 1 priced. A formatter that grew a
    glyph would move every anchor to its right, so this is the coupling between the two halves. */

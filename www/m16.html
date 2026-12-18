@@ -995,7 +995,7 @@ function drawnTable (entry) {
    * copy of the program's sentence, which is the drift this project's metrics exports exist to
    * stop.
    *
-   * THE COLUMN HEADS ARE EXCLUDED BY NAME, AND THAT IS NOT BELT-AND-BRACES. `WIN`'s head is at
+   * THE COLUMN HEADS ARE EXCLUDED BY NAME, AND THAT IS NOT BELT-AND-BRACES. `WINDOWS`' head is at
    * `fromRight: 0`, so it resolves to the SAME x as the caption and sits above `HEAD_H` too — both
    * tests match it. Without this the caption is whichever of the two the program happened to draw
    * first, which is an assertion about op ORDER rather than about the table. The names come out of
@@ -1042,7 +1042,7 @@ async function proofRates (k, host) {
 
   const cells = cellsIn(table)
   /* WHAT A RATE CELL MAY SAY, as one pattern: a figure with at most one decimal and an optional
-   * unit letter, or the off-scale mark `KRNL%` uses. It is deliberately NOT a loose "contains a
+   * unit letter, or the off-scale mark `SYS%` uses. It is deliberately NOT a loose "contains a
    * digit": a cell reading `Infinity` or `-4000` or `NaN` must fail here, and those are the three
    * things the sampling layer exists to prevent. */
   const FIGURE = /^(?:\d+(?:\.\d)?[KMG]?|>\d+)$/

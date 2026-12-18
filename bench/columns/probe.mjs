@@ -532,8 +532,8 @@ async function clauses(C, views = {}) {
   const fFull = frameOf(C, full, 600, 11, off);
   const fDropped = frameOf(C, dropped, 600, 11, off);
   /* The DISPLACEMENT and not the absolute position, which is the subject this section names: a
-     reader who widened `CALL` must not find `FAIL%` widened instead the first time a call is timed.
-     What the offset is keyed by decides that, and nothing else here does.
+     reader who widened `SYSCALL` must not find `FAIL%` widened instead the first time a call is
+     timed. What the offset is keyed by decides that, and nothing else here does.
      The two worlds' `pos` are NOT the same pixel and asserting that they are would be a clause
      about a layout rather than about the keying: a content-sized table closes up over a withheld
      column, so dropping B moves C's own box one box to the left -- by design, and the same way
@@ -592,7 +592,7 @@ async function clauses(C, views = {}) {
        round-trip clause at the table's own numbers rather than at a fixture's: the resting box of a
        figure column is derived from `colInk(max, size)` exactly, so it lands on the one input the
        inverse cannot close by itself. Measured: strace's `us` reported 7 of its 8 digits at 900 and
-       1280 px and wchan's `WAITED/ms` 9 of 10 at 1280 and 1600, with nothing anywhere saying so. */
+       1280 px and wchan's `WAITED (ms)` 9 of 10 at 1280 and 1600, with nothing saying so. */
     const shortOfMax = [];
     for (const w of WIDTHS) {
       for (const c of M.colBudgetFor(w, H, {})) {
@@ -1033,11 +1033,11 @@ async function clauses(C, views = {}) {
       /* The boundary with the most room between its own bounds, and not the first one.
          A boundary whose bounds collapse onto its resting anchor cannot be dragged at all, which is
          a true statement about a table whose anchors are tighter than the floors -- `strace`'s
-         `col:SEQ` is exactly that: `STEP` is right-aligned 56 px to its left and `SEQ` declares 10
-         characters, which is 78 px of ink, so its own declared width does not fit the gap it was
-         given. (A pre-existing defect `CLAUDE.md` already records as `SEQ` drawing 8 of 10 at every
-         width, and reported rather than absorbed here.) Scoring the first boundary therefore read
-         `neither direction moved it` over a working mechanism.
+         `col:RECORD` is exactly that: `STEP` is right-aligned 56 px to its left and `RECORD`
+         declares 10 characters, which is 78 px of ink, so its own declared width does not fit the
+         gap it was given. (A pre-existing defect `CLAUDE.md` already records as `RECORD` drawing
+         8 of 10 at every width, and reported rather than absorbed here.) Scoring the first
+         boundary therefore read `neither direction moved it` over a working mechanism.
          A table where no boundary has room still fails, which is the clause this keeps: `widest` is
          chosen by room and the room of every boundary is printed beside it. */
       const widest = fr.reduce((a2, b2) => ((b2.hi - b2.lo) > (a2.hi - a2.lo) ? b2 : a2));
@@ -1076,15 +1076,15 @@ async function clauses(C, views = {}) {
 
   /* ── A boundary rests in the GUTTER, and never on a head ──────────────────────────────────
    * The owner's report, as a clause: *"INO and T are together"*, and the same of `SIZE`/`NAMES`,
-   * `DEV`/`TYPE`, `GEN`/`BLOB`, `PID`/`PROCESS`, `SID`/`WCHAN` and `SEQ`/`PROCESS` -- eight pairs
-   * in four views reading as one column with a grip stuck to it. Every one was a boundary resting
-   * at exactly a head's own first glyph, where `GRIP_LEN`'s ticks reach 5 px into the word either
-   * side. `seamFrame` already confines the mark to the head band's gutter ACROSS the seam; this is
-   * the same question ALONG it, and nothing asked it.
+   * `DEVICE`/`FSTYPE`, `GEN`/`BLOB`, `PID`/`COMMAND`, `SID`/`WCHAN` and `RECORD`/`COMMAND` --
+   * eight pairs in four views reading as one column with a grip stuck to it. Every one was a
+   * boundary resting at exactly a head's own first glyph, where `GRIP_LEN`'s ticks reach 5 px
+   * into the word either side. `seamFrame` already confines the mark to the head band's gutter
+   * ACROSS the seam; this is the same question ALONG it, and nothing asked it.
    *
    * Scored on the HEADS and not on the cells, because the head band is where the grip is drawn and
    * the head is what a reader is comparing it to. A pair whose heads leave no gutter is exempt and
-   * counted apart: `FOUND`/`SIZE` and `STEP`/`SEQ` declare more characters than their table has
+   * counted apart: `FOUND`/`SIZE` and `STEP`/`RECORD` declare more characters than their table has
    * ever had room for, so there is no position a line could take that is clear of both -- and an
    * exemption that swallowed the whole table would be a clause about nothing, which is why the
    * count is printed and the table total beside it.
@@ -1097,10 +1097,10 @@ async function clauses(C, views = {}) {
      exemption keys on the cells and not on the heads, and that distinction is the measurement: a
      division may not cross a flush edge, so a pair whose declared cells OVERLAP has no position
      clear of both and the derivation pins it to whichever edge it must. strace's `STEP` ends at 52
-     where `SEQ`'s ten declared characters begin at 41.7, and `OPERATION`'s forty-four reach 527.9
-     where `RESULT` begins at 468 -- two pairs whose HEADS leave a comfortable gutter and whose
-     cells leave none. Exempting on the head gutter would have called those a defect and demanded a
-     line drawn through a figure. */
+     where `RECORD`'s ten declared characters begin at 41.7, and `OPERATION`'s forty-four reach
+     527.9 where `RETURN` begins at 468 -- two pairs whose HEADS leave a comfortable gutter and
+     whose cells leave none. Exempting on the head gutter would have called those a defect and
+     demanded a line drawn through a figure. */
   const pairs = [];
   const rows = await tablesOf(views);
   for (const t of rows) {
@@ -1215,9 +1215,9 @@ async function clauses(C, views = {}) {
      answers. So every boundary is dragged both ways and a silent one must be silent because the
      column that has to give is already down to its own declared ink -- a floor, which is a true
      statement about that column -- and never because a gutter absorbed the whole drag.
-     `debugfs`' mount table is the measured case: at 1000 px a 24 px drag on `col:BSIZE` answered
-     nothing in either direction with 140 px of room going spare on each side of the line, and
-     `wchan`'s `col:WAITED/ms` and `syscount`'s `col:CALLS` the same. The owner reported it as
+     `debugfs`' mount table is the measured case: at 1000 px a 24 px drag on `col:BLOCKSIZE`
+     answered nothing in either direction with 140 px of room spare on each side of the line, and
+     `wchan`'s `col:WAITED (ms)` and `syscount`'s `col:COUNT` the same. The owner reported it as
      *"BSIZE column cant be moved"*. */
   const DRAG_PX = 3 * SEAMS.SEAM_GRAB;
   const absorbed = [];
@@ -1288,8 +1288,8 @@ const CONTROLS = [
     why: "the far bound naming one column -- the next boundary's own request less a single floor. "
       + "It stops a drag at its undragged neighbour's resting position however slack the rest of "
       + "the table is, which is a wall a reader cannot see the cause of. Measured at 900 px: the "
-      + "travel between a boundary's own bounds falls from 358 px to 130 on syscount's `col:CALLS` "
-      + "and from 436 to 48 on strace's `col:SEQ`, and at the far bound every later boundary "
+      + "travel between a boundary's own bounds falls from 358 px to 130 on syscount's `col:COUNT` "
+      + "and from 436 to 48 on strace's `col:RECORD`, and at the far bound every later boundary "
       + "is left short of its own bound with the tail still slack",
     /* The travel clauses, and two of the three `which column moved` clauses with them. The second
        set is the informative half and was not predicted: the bound reads `want(i + 2)`, which is a
@@ -1341,7 +1341,7 @@ const CONTROLS = [
       + "exactly `colInk(max, size)` and `colChars` divides by the same product, which binary "
       + "floating point does not close: `colInk(8, 10)` is 48.239999999999995 and floors to 7. A "
       + "figure column then reports one digit fewer than its own box holds -- strace's `us` 7 of 8 "
-      + "at 900 and 1280 px, wchan's `WAITED/ms` 9 of 10 at 1280 and 1600 -- with no error, no "
+      + "at 900 and 1280 px, wchan's `WAITED (ms)` 9 of 10 at 1280 and 1600 -- with no error, no "
       + "clip mark and nothing out of place",
     /* ONE clause now, and the two view clauses it lost are a measurement rather than a shortfall.
        The epsilon is still correct and still load-bearing -- the fixture clause moves -- but no
@@ -1397,7 +1397,7 @@ const CONTROLS = [
       + "reads before the pad splits it. The box is `needOf + colGutter`, so a pad of zero puts "
       + "every division exactly on the next column's first glyph and the hairline is drawn through "
       + "it -- the owner's *\"INO and T are together\"*, and the same of `SIZE`/`NAMES`, "
-      + "`DEV`/`TYPE`, `GEN`/`BLOB`, `PID`/`PROCESS`, `SID`/`WCHAN` and `SEQ`/`PROCESS`, "
+      + "`DEVICE`/`FSTYPE`, `GEN`/`BLOB`, `PID`/`COMMAND`, `SID`/`WCHAN` and `RECORD`/`COMMAND`, "
       + "reproduced by the model that replaced the anchors they were reported against. Measured: "
       + "the clearance either side of a boundary goes from 6.6 px and 6.6 px to 13.3 px and 0",
     /* Two clauses, and every other one in this file holds with the pad at zero -- which is the
@@ -1424,8 +1424,8 @@ const CONTROLS = [
       + "in one line: they were set against a narrower table than any that ships, so every box was "
       + "wider than its content and the paper piled up between the clumps. The owner reported it as "
       + "*\"some columns move the cells on the right, where some move the columns on the left\"* -- "
-      + "`mounts` drew four columns crammed into its left half, 100 px of paper, `BSIZE` alone, "
-      + "another 100 px, then `BLOCKS` and `FILES` against the right edge. Every box still "
+      + "`mounts` drew four columns crammed into its left half, 100 px of paper, `BLOCKSIZE` "
+      + "alone, another 100 px, then `BLOCKS` and `FILES` against the right edge. Every box still "
       + "partitions the table and every cell still clears its floor, which is why nothing but the "
       + "prefix-sum clause can see it: a box too wide for its content is a correct box of the wrong "
       + "size",

@@ -5,7 +5,7 @@
 // syscall boundary leaks.
 //
 // **WHAT IT SHOWS, WHAT IT REFUSES TO SHOW, AND WHY THE FIGURES ARE RATES IS IN THE MAN PAGE**, at
-// `/usr/doc/top.txt` (`std.docPathFor`) — including the absent CPU column, what `KRNL%` is and is
+// `/usr/doc/top.txt` (`std.docPathFor`) — including the absent CPU column, what `SYS%` is and is
 // not, the refused `KRNLms` column and the measurement that refused it, and the three marks a row
 // can carry. It is a reader's documentation and it lived in this header until the owner moved it:
 // *"remove the comment about what top is. if anything, that should all be in a man page."*
@@ -120,23 +120,57 @@ const HOVER_INSET = 1;
    — and every figure keeps the glyph room it was measured for.
 
    THE FOUR RATE ANCHORS MOVED WHEN THE HEADS GREW, AND THEY HAD TO MOVE TOGETHER. `CALLS/s` is
-   two glyphs wider than `CALLS` and `WRITE/s` two wider than `WRITE`, and a right-anchored head
-   grows LEFTWARD into the column before it — so leaving the anchors alone would have drawn
+   two glyphs wider than `CALLS/s`'s stem and `WRITE/s` two wider than `WRITE`, and a right-anchored
+   head grows LEFTWARD into the column before it — so leaving the anchors alone would have drawn
    `CALLS/s` over a `spawning` in `STAT`. The old grid had 0.02 CSS px between those two at the
-   longest state string, which is touching; the new one has 4.66 px, measured at size 11 by
+   longest state string, which is touching; the current one has 4.66 px, measured at size 11 by
    `bench/m26-rates/probe.mjs` against `src/kernel/advance.mjs`'s own table — the same arithmetic
-   the legend's fit is argued from below. STAT, PID, PROG, FD and WIN are UNCHANGED, so `PROG` keeps
-   every pixel of the room a long program name had. */
+   the legend's fit is argued from below.
+
+   SPELLING THE HEADS OUT WAS PAID FOR BY EVENING THE GAPS, NOT BY TAKING ROOM FROM `PROG`.
+   `WINDOWS` is four glyphs wider than `WIN` and sits at the right edge, so it grows leftward into
+   `FDS` — 20.36 CSS px of overlap at the old anchors, measured. The room came out of the right
+   block's own slack, which was unevenly distributed: 4.66 to 16.89 CSS px across six gaps, 53.71
+   px in total against 284.78 px of ink. Repacked they are 4.13 to 4.89, and `STAT`, `PID` and
+   `COMMAND` do not move, so `PROG`'s successor keeps all 188 CSS px the clause below floors at
+   180. Pushing `STAT` left instead would have cost 27 px and taken that figure to 161. */
 const COLUMNS = [
-  { head: "PID", x: 44, right: true, of: (r) => String(r.pid) },
-  { head: "PROG", x: 52, right: false, of: (r) => r.prog },
-  { head: "STAT", fromRight: 312, right: false, of: (r) => r.state },
-  { head: "CALLS/s", fromRight: 208, right: true, of: (r) => perSec(r.rates, "calls", 1000) },
-  { head: "KRNL%", fromRight: 158, right: true, of: (r) => percent(r.rates) },
-  { head: "READ/s", fromRight: 108, right: true, of: (r) => perSec(r.rates, "read", 1024) },
-  { head: "WRITE/s", fromRight: 52, right: true, of: (r) => perSec(r.rates, "write", 1024) },
-  { head: "FD", fromRight: 26, right: true, of: (r) => String(r.fds) },
-  { head: "WIN", fromRight: 0, right: true, of: (r) => String(r.wins) },
+  {
+    head: "PID", x: 44, right: true, of: (r) => String(r.pid),
+    says: "the process id",
+  },
+  {
+    head: "COMMAND", x: 52, right: false, of: (r) => r.prog,
+    says: "the program this process is running",
+  },
+  {
+    head: "STAT", fromRight: 312, right: false, of: (r) => r.state,
+    says: "spawning, running, zombie or dead",
+  },
+  {
+    head: "CALLS/s", fromRight: 208, right: true, of: (r) => perSec(r.rates, "calls", 1000),
+    says: "syscalls per second, over the measured interval",
+  },
+  {
+    head: "SYS%", fromRight: 170, right: true, of: (r) => percent(r.rates),
+    says: "the share of that interval the kernel spent serving it",
+  },
+  {
+    head: "READ/s", fromRight: 126, right: true, of: (r) => perSec(r.rates, "read", 1024),
+    says: "bytes read per second",
+  },
+  {
+    head: "WRITE/s", fromRight: 75, right: true, of: (r) => perSec(r.rates, "write", 1024),
+    says: "bytes written per second",
+  },
+  {
+    head: "FDS", fromRight: 51, right: true, of: (r) => String(r.fds),
+    says: "open file descriptors",
+  },
+  {
+    head: "WINDOWS", fromRight: 0, right: true, of: (r) => String(r.wins),
+    says: "windows this process owns",
+  },
 ];
 
 /** A column's x in CSS px, given the table's right anchor. The ONE resolver, so a header and the
@@ -165,7 +199,7 @@ const UNKNOWN_CELL = "—";
 /** The unit letters, and the index into them IS the power of the base. */
 const RATE_UNITS = ["", "K", "M", "G"];
 
-/** The largest percentage `KRNL%` renders as a figure; above it the cell says `>999`. A GLYPH BOUND
+/** The largest percentage `SYS%` renders as a figure; above it the cell says `>999`. A GLYPH BOUND
  *  and not a clamp — see `percent`, which is the only reader. */
 const PCT_MAX = 999.9;
 
@@ -564,7 +598,7 @@ export function run(env) {
    * and the stamp is at the end; what matters for a DIFFERENCE is that the two stamps sit at the
    * same place in their respective walks, which makes the walk's own duration cancel. The residual
    * error is the DIFFERENCE between two walks' durations — single-digit milliseconds against a
-   * 1,000 ms window — and it is the reason `KRNL%` is not clamped: that error is the only thing
+   * 1,000 ms window — and it is the reason `SYS%` is not clamped: that error is the only thing
    * here that can push a figure past 100, and hiding it would hide the fault.
    */
   const takeSample = (got) => {
@@ -809,7 +843,7 @@ export function run(env) {
     const hair = Math.max(1, px(1));
     const ops = [{ op: DL_CLEAR, a0: PAPER }];
 
-    /* THE TITLE SAYS WHAT THE NUMBERS ARE. A reader who thinks KRNL% is CPU time will draw the
+    /* THE TITLE SAYS WHAT THE NUMBERS ARE. A reader who thinks SYS% is CPU time will draw the
      * wrong conclusion from it, and the one place that misreading can be headed off is here.
      *
      * AND IT NAMES THE WINDOW THE RATES WERE TAKEN OVER, which is the one thing a rates table owes
@@ -828,7 +862,7 @@ export function run(env) {
     }));
     const span = account.sampleMs > 0 ? `${(account.sampleMs / 1000).toFixed(1)}s` : UNKNOWN_CELL;
     ops.push(...encodeTextRun(`rates over ${span}, this window included`
-      + " — KRNL% is kernel service, not CPU", {
+      + " — SYS% is kernel service, not CPU", {
       x: px(right), y: px(PAD - 1), size: px(TEXT_PX - 2), rgba: INK_DIM, flags: DLT_RIGHT,
     }));
 
@@ -899,7 +933,7 @@ export function run(env) {
       for (const col of COLUMNS) {
         ops.push(...encodeTextRun(col.of(row), {
           x: px(colX(col, right)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
-          rgba: col.head === "PROG" ? ink : (row.state === "zombie" ? ZOMBIE_INK : INK_DIM),
+          rgba: col.head === "COMMAND" ? ink : (row.state === "zombie" ? ZOMBIE_INK : INK_DIM),
           flags: DLT_MONO | (col.right ? DLT_RIGHT : 0),
         }));
       }
@@ -982,12 +1016,12 @@ export function run(env) {
   paint();
   std.say(env, `${NAME}: win ${made.win}, ${rows.length} process(es)\n`);
   /* THE ADDRESS AND NOT THE DESCRIPTION. Three lines stood here carrying four facts — what the
-   * figures are, where the totals went, what KRNL% is not, and which modifier takes a range — and
+   * figures are, where the totals went, what SYS% is not, and which modifier takes a range — and
    * every one of them described the interface rather than reporting a fact about this run. They are
    * `/usr/doc/top.txt` now, and this is the one line that has to stay: a file nobody can find
    * is worse than the sentence it replaced. The path is DERIVED from the program's own name, so a
    * rename cannot leave it pointing at nothing. */
-  std.say(env, `keys, the columns and what KRNL% is: ${std.docPathFor(NAME)}\n`);
+  std.say(env, `keys, the columns and what SYS% is: ${std.docPathFor(NAME)}\n`);
 
   /**
    * SIGTERM or SIGKILL to EVERY SELECTED PID. `kill` AND NOT A PRIVILEGE: this program may signal

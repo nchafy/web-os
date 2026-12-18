@@ -26,13 +26,13 @@ from "has not exited".
 THE COLUMNS
 
   PID        the process id
-  PROCESS    the program, indented under the process that spawned it
+  COMMAND    the program, indented under the process that spawned it
   PGID       its process group. A pipeline shares one, set with setpgid
   SID        its session
   WCHAN      the call it is parked in, with that call's first argument where the
              ABI fixes what the argument means. `-` means it is in no call
   ON         the resource it is waiting on: a pipe, a pty, a window, or a pid
-  WAITED/ms  how long it has been in that call
+  WAITED (ms)  how long it has been in that call
 
 `ON` is drawn only where some row in view names a resource. On a quiet desktop
 none does, and a column holding an em dash in every row is not a reading, so it

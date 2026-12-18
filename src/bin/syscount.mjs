@@ -29,10 +29,10 @@
 //
 //   A latency is wall time inside the call and not kernel service time. A blocking `read` on an
 //   empty pipe is mostly a parked process. The service figure is `/proc/<pid>/status`' `kernelms`
-//   and `top`'s `KRNL%`; this is `syscount -L`'s quantity, and the two must never be read as one.
+//   and `top`'s `SYS%`; this is `syscount -L`'s quantity, and the two must never be read as one.
 //
 //   A duration that cannot be measured is withheld and counted, never rendered as `0` (constraints
-//   353, 354). `TIMED` beside `CALLS` is what makes the latency columns' coverage a reading.
+//   353, 354). `TIMED` beside `COUNT` is what makes the latency columns' coverage a reading.
 //
 // The name is bcc's `syscount(8)` — "Summarize syscall counts and latencies"
 // (<https://github.com/iovisor/bcc/blob/v0.30.0/man/man8/syscount.8>), whose columns are a syscall,

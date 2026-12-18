@@ -569,8 +569,8 @@ const SEAM_PANE = Object.freeze({
    * reading runs off the window's edge with no mark saying it did. */
   /* The table's own minimum and not just the section's: `SEAM_FLOOR` guards the section from
      being squeezed away, and the columns anchored from its RIGHT edge are carried left with it.
-     Without the first term a 200 px drag drew `CALL` and `CALLS` as nothing at all (`colMinWidth`
-     carries the measurement). */
+     Without the first term a 200 px drag drew `SYSCALL` and `COUNT` as nothing at all
+     (`colMinWidth` carries the measurement). */
   /* A FUNCTION, though it does not read the box: `COLUMNS` is declared below this table and a
      `const` read by an object literal above its own declaration is a temporal dead zone, which
      throws at module load (301). */
@@ -735,17 +735,17 @@ const METER_OPS = METERS.length * (1 + SPARK_COLS + textOpCount(METER_LABEL_MAX)
  * (`src/bin/strace.mjs`' `clipTo` carries the measurement behind that). It is also the box's width,
  * so a `max` wider than the widest cell is paper a reader scans across.
  *
- * `TIMED` is NOT A spare column. It is how many of `CALLS` had a measurable duration, so it is the
+ * `TIMED` is NOT A spare column. It is how many of `COUNT` had a measurable duration, so it is the
  * denominator of `LAT/ms`, `us/CALL` and `MAX/us` — and without it a reader cannot tell a quiet
  * call from a call whose enters were all lost. It is constraint 353's third loss made into a cell.
  */
 const COLUMNS = [
   {
-    head: "CALL", max: 16, of: (r) => r.name,
+    head: "SYSCALL", max: 16, of: (r) => r.name,
     says: "the syscall, by name from the ABI's own table",
   },
   {
-    head: "CALLS", max: 6, of: (r) => fmtCount(r.calls),
+    head: "COUNT", max: 6, of: (r) => fmtCount(r.calls),
     says: "how many of it returned since this window opened",
   },
   {
@@ -754,7 +754,7 @@ const COLUMNS = [
   },
   {
     head: "FAIL%", max: 5, of: (r) => fmtPct(r.fails, r.calls),
-    says: "FAIL over CALLS, as a percentage",
+    says: "FAIL over COUNT, as a percentage",
   },
   {
     head: "LAT/ms",
@@ -780,7 +780,7 @@ const COLUMNS = [
   {
     head: "TIMED", max: 6, timedOnly: true,
     of: (r) => fmtCount(r.timed),
-    says: "how many of CALLS had a measurable duration",
+    says: "how many of COUNT had a measurable duration",
   },
 ];
 
@@ -870,7 +870,7 @@ const BAR_GAP = 14;
  * shouted run (`scripts/check_style.py` S3) and this file carries none; and a phrase reads as a
  * phrase, where a head of three capitalised words reads as three headings over one column.
  */
-const BAR_HEAD = "% of CALLS";
+const BAR_HEAD = "% of COUNT";
 /**
  * The widest the magnitude bar is drawn, in CSS px.
  *
@@ -924,18 +924,18 @@ const HEADS = new Set(COLUMNS.map((c) => c.head));
  *
  * **`head` is asserted against `COLUMNS` at module load** (`selfTest`), which is constraint 380's
  * rule applied to a mark rather than to a path: The first version of this derived the lit column by
- * prefix-matching the sort's id against the head's text, and `"call"` matched both `CALL` and
- * `CALLS` — two columns lit for one order. A string a program draws must be derived from what it
+ * prefix-matching the sort's id against the head's text, and `"call"` matched both `SYSCALL` and
+ * `COUNT` — two columns lit for one order. A string a program draws must be derived from what it
  * names or asserted against it, and a prefix match is neither.
  *
  * `LAT` ranks by total and NOT by mean, which is `syscount -L`'s own choice: The question "what is
  * the kernel spending its time on" is answered by a total, and a mean ranks a single slow call
  * above ten thousand fast ones.
  *
- * Sorting by NAME lights `CALL`, because that is the column the order is a property of.
+ * Sorting by NAME lights `SYSCALL`, because that is the column the order is a property of.
  */
 export const SORTS = Object.freeze([
-  Object.freeze({ id: "calls", label: "calls", head: "CALLS", cmp: (a, b) => b.calls - a.calls }),
+  Object.freeze({ id: "calls", label: "calls", head: "COUNT", cmp: (a, b) => b.calls - a.calls }),
   Object.freeze({
     id: "lat",
     label: "total latency",
@@ -957,7 +957,7 @@ export const SORTS = Object.freeze([
   }),
   Object.freeze({ id: "fails", label: "failures", head: "FAIL", cmp: (a, b) => b.fails - a.fails }),
   Object.freeze({
-    id: "name", label: "name", head: "CALL", cmp: (a, b) => (a.name < b.name ? -1 : 1),
+    id: "name", label: "name", head: "SYSCALL", cmp: (a, b) => (a.name < b.name ? -1 : 1),
   }),
 ]);
 
@@ -1797,8 +1797,8 @@ export const SYSCOUNT_METRICS = Object.freeze({
   /* Floored at `GRID_W`, which is what `seamFrameFor` two rows up already does and what `render`
      does with `gridW`. Without it the budget a driver reads and the frame a driver reads are
      resolved against two different widths below the floor, and the two numbers are then about
-     different tables: measured at `wCss = 700`, the frame put `col:CALLS` at 126.2 while the
-     budget drew `CALLS` flush at 136.0 with its anchor at 178 -- a hairline 52 px from the column
+     different tables: measured at `wCss = 700`, the frame put `col:COUNT` at 126.2 while the
+     budget drew `COUNT` flush at 136.0 with its anchor at 178 -- a hairline 52 px from the column
      edge it is supposed to divide, with `render` itself correct, because `render` floors. A figure
      a driver reads must not be able to disagree with what the program drew. */
   /** `cols` is the subset a caller drew, for `src/views/wchan.mjs`' reason: a budget resolved over
@@ -2115,7 +2115,7 @@ export function render(state) {
     /* Three inks, and each is about A different fact. A row with a call in flight is amber —
      * Something is happening now; a row whose every call failed is the loss ink — the thing a
      * reader scans for; everything else is the dim figure ink with the NAME brighter, which is
-     * `src/bin/top.mjs`' treatment of its own `PROG` column. */
+     * `src/bin/top.mjs`' treatment of its own program-name column. */
     const allFailed = row.calls > 0 && row.fails === row.calls;
     const figureInk = allFailed ? LOSS_INK : (row.inflight ? INSIDE_INK : INK_DIM);
     /* The count as a LENGTH, in the room the four empty columns held. A column of five-glyph
@@ -2142,7 +2142,7 @@ export function render(state) {
       const b = budgetOf(col.head);
       ops.push(...encodeTextRun(colCell(col.of(row, fmt), b), {
         x: px(b.at), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
-        rgba: col.head === "CALL" ? (allFailed ? LOSS_INK : INK) : figureInk,
+        rgba: col.head === "SYSCALL" ? (allFailed ? LOSS_INK : INK) : figureInk,
         flags: DLT_MONO,
       }));
     }

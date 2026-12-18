@@ -344,13 +344,34 @@ const NO_OBJECT = Object.freeze({
  * cell longer than its room overruns its neighbour in silence. It is also the box's width, so a
  * `max` wider than the widest cell is paper a reader has to scan across. */
 const COLUMNS = [
-  { head: "PID", max: 6, of: (r) => String(r.pid) },
-  { head: "PROCESS", max: 22, of: (r) => `${"  ".repeat(r.depth)}${r.prog}` },
-  { head: "PGID", max: 6, of: (r) => String(r.pgid) },
-  { head: "SID", max: 6, of: (r) => String(r.sid) },
-  { head: "WCHAN", max: 17, of: (r) => r.wchan },
-  { head: "ON", max: 26, of: (r) => r.on },
-  { head: "WAITED/ms", max: 10, of: (r) => r.waited },
+  {
+    head: "PID", max: 6, of: (r) => String(r.pid),
+    says: "the process id",
+  },
+  {
+    head: "COMMAND", max: 22, of: (r) => `${"  ".repeat(r.depth)}${r.prog}`,
+    says: "the program, indented under the process that spawned it",
+  },
+  {
+    head: "PGID", max: 6, of: (r) => String(r.pgid),
+    says: "its process group -- a pipeline shares one",
+  },
+  {
+    head: "SID", max: 6, of: (r) => String(r.sid),
+    says: "its session, which is one terminal's worth of processes",
+  },
+  {
+    head: "WCHAN", max: 17, of: (r) => r.wchan,
+    says: "the call it is parked in. - means it is in no call",
+  },
+  {
+    head: "ON", max: 26, of: (r) => r.on,
+    says: "what it is waiting for: a pipe, a pty, a window or a pid",
+  },
+  {
+    head: "WAITED (ms)", max: 11, of: (r) => r.waited,
+    says: "how long it has been parked, in milliseconds",
+  },
 ];
 
 /* The column boundaries, as seam rows, declared HERE because they are derived from `COLUMNS` and a
@@ -408,7 +429,7 @@ const onCellOf = (row) => row.resourceKey
  * holding the unknown mark in every row is not a reading: it is 26 characters of width spent
  * saying what the census line above already says, in a count, with the reason.
  *
- * `ON` is the only column this applies to. `WAITED/ms` holds the mark for a park with no enter
+ * `ON` is the only column this applies to. `WAITED (ms)` holds the mark for a park with no enter
  * record and a real figure for every other, so dropping it would take a reading away; the pid, the
  * group and the session are always known. Nothing re-anchors: `ON` is a middle column and the one
  * after it is right-anchored, so its room becomes clear space between `WCHAN` and the figure.
@@ -1096,7 +1117,7 @@ export function readSample(ctx, now) {
    *  stamps an exit with its call's ENTRY time (`src/kernel/kernel.mjs`), so an exit written now
    *  can carry a stamp older than an enter written before it, and exits are half the records.
    *  Taking `rows[rows.length - 1].t` let a long call's exit date the window, and a process that
-   *  entered later and is still parked then drew a NEGATIVE `WAITED/ms`. `src/bin/syscount.mjs`
+   *  entered later and is still parked then drew a NEGATIVE `WAITED (ms)`. `src/bin/syscount.mjs`
    *  already took the maximum for the same question, so the two siblings disagreed. */
   let newestT = NaN;
   for (const r of trace.rows) if (!(r.t <= newestT)) newestT = r.t;

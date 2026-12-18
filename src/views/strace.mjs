@@ -366,15 +366,33 @@ const ARG0_IS = Object.freeze({
  *
  * `max` IS IN CHARACTERS AND IS NOT DECORATION: the renderer does not clip (see `clipTo`), so a
  * cell longer than its room overruns its neighbour in silence. Measured on a real desktop before
- * these budgets existed: `2340 (enter lost)` ran out of a `RESULT` column priced for 16.5. It is
+ * these budgets existed: `2340 (enter lost)` ran out of a `RETURN` column priced for 16.5. It is
  * also the box's width, so a `max` wider than the widest cell is paper a reader scans across. */
 const COLUMNS = [
-  { head: "STEP", max: 7, of: (s) => String(s.step) },
-  { head: "SEQ", max: 10, of: (s) => String(s.seq) },
-  { head: "PROCESS", max: 16, of: (s) => `${s.prog}(${s.pid})` },
-  { head: "OPERATION", max: 44, of: (s) => s.what },
-  { head: "RESULT", max: 14, of: (s) => s.result },
-  { head: "us", max: 8, of: (s) => s.took },
+  {
+    head: "STEP", max: 7, of: (s) => String(s.step),
+    says: "which record this is, counting from 1 in this window",
+  },
+  {
+    head: "RECORD", max: 10, of: (s) => String(s.seq),
+    says: "the kernel's own record number, which survives a wrap",
+  },
+  {
+    head: "COMMAND", max: 16, of: (s) => `${s.prog}(${s.pid})`,
+    says: "the program and its pid. ? means it has already exited",
+  },
+  {
+    head: "OPERATION", max: 44, of: (s) => s.what,
+    says: "the call being entered, or the one that is returning",
+  },
+  {
+    head: "RETURN", max: 14, of: (s) => s.result,
+    says: "the return value, with a refusal named rather than numbered",
+  },
+  {
+    head: "us", max: 8, of: (s) => s.took,
+    says: "microseconds from enter to return. An em dash is not zero",
+  },
 ];
 
 /* The column boundaries, as seam rows, declared HERE because they are derived from `COLUMNS` and a
@@ -1715,7 +1733,7 @@ export function render(state) {
 
   /* Where each column sits NOW and how much of its cell survives, from the one frame resolved
      above. This view already clipped to `col.max`; the budget is that cap AND the room, whichever
-     is smaller, so a column a reader narrows clips where the boundary was put -- and `RESULT`,
+     is smaller, so a column a reader narrows clips where the boundary was put -- and `RETURN`,
      whose 14 characters reach 6.9 px PAST the table's right edge and 59.9 px into `us` at every
      window width, is bounded by its room rather than by an anchor nothing checked. */
   const budget = colFrame(COLUMNS, frame, listRight, TEXT_PX - 1, PAD);
@@ -1780,7 +1798,7 @@ export function render(state) {
       ? SELF_INK
       : (say.failed ? FAIL_INK : (say.entering ? INSIDE_INK : INK));
     for (const col of COLUMNS) {
-      if (col.head === "PROCESS" && !switched) continue;
+      if (col.head === "COMMAND" && !switched) continue;
       ops.push(...encodeTextRun(colCell(col.of(cell), budgetOf(col.head)), {
         x: px(budgetOf(col.head).at), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "OPERATION" ? rowInk : (rowInk === INK ? INK_DIM : rowInk),

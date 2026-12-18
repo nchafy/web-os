@@ -1221,3 +1221,120 @@ edge.
 
 The remaining views are wiring against a module that is built and measured, not new design. The
 `says` text for all 51 is already written, in §4.5.
+
+## 14. The fifth round: every rename applied, every cell glossed, no hover wired
+
+The ask, verbatim:
+
+> alright, let's hold of on adding the text boxes yet, but let's put it in the code the short
+> descriptions for all of them. but we should make sure all the column renames are done
+
+So §4's hover box stays wired to `syscount` alone, `says` lands on all 51 cells, and §11.1's
+renames are built.
+
+### 14.1 What `says` covers now
+
+`scripts/head_inventory.py` is the gate and it reads every cell, not every grid:
+
+| grid | cells | unglossed | undocumented |
+| --- | --- | --- | --- |
+| `top` `COLUMNS` | 9 | 0 | 0 |
+| kernel activity `COLUMNS` | 8 | 0 | 0 |
+| `MOUNT_COLUMNS` | 9 | 0 | 0 |
+| `NAME_COLUMNS` | 7 | 0 | 0 |
+| `BLOB_COLUMNS` | 5 | 0 | 0 |
+| wait channels `COLUMNS` | 7 | 0 | 0 |
+| trace `COLUMNS` | 6 | 0 | 0 |
+
+51 cells over 44 distinct strings, from 45 — `PROG` and `PROCESS` collapsed onto one `COMMAND`.
+
+**The 21 undocumented were all `debugfs`, and all one absence**: `src/doc/debugfs.txt` had no
+`THE COLUMNS` section. It has one now, three tables deep. The first draft of it failed the gate
+while reading correctly to a human, because `columns_section` stops at the first unindented line
+and the draft opened with a paragraph — so every row below it was outside the section the gate
+scopes to. The section's own prose is indented for that reason and the two arguments that follow
+it are their own headings.
+
+### 14.2 What the renames cost, measured
+
+`top` is the only grid whose columns are positioned rather than packed, and it is where the cost
+landed. `WINDOWS` is four glyphs wider than `WIN` and sits at `fromRight: 0`, so it grows leftward
+into `FDS`: **20.36 CSS px of overlap** at the old anchors, priced at size 11 against
+`src/kernel/advance.mjs`' own table.
+
+Two ways to pay for it, and the obvious one is wrong:
+
+| | `COMMAND`'s room | tightest gap |
+| --- | --- | --- |
+| before | 188.0 CSS px | 4.66 |
+| push `STAT` left by 27 px | **161.0** — under the declared 180 floor | 4.66 |
+| even the right block's gaps | 188.0 — unchanged | 4.13 |
+
+The right block already held **53.71 CSS px of slack across six gaps against 284.78 px of ink**,
+distributed 4.66 to 16.89. Repacked to 4.13–4.89 it pays for `WINDOWS` with `STAT`, `PID` and the
+program-name column not moving at all. `bench/m26-rates/probe.mjs` is the gate — its `WORST` table
+is keyed by head, so a rename that forgot it would have priced a column that no longer exists —
+and it reports 20 of 20 with `COMMAND keeps at least 180 CSS px of room  188.0 CSS px`.
+
+`SYS%` gives back 6.62 px, which is why the repack fits at all. `FDS` is free: its worst cell is
+`999`, three mono glyphs, exactly as wide as the head.
+
+### 14.3 The five `max` values raised, and the one that stopped being a special case
+
+A head longer than its own `max` clips, because `colInk` uses `max` when it is declared. Five
+renames needed the budget raised first:
+
+| table | rename | head | was | now |
+| --- | --- | --- | --- | --- |
+| mounts | `DEV` → `DEVICE` | 6 | 4 | 6 |
+| mounts | `BSIZE` → `BLOCKSIZE` | 9 | 8 | 9 |
+| entries | `DEV` → `DEVICE` | 6 | 4 | 6 |
+| entries | `T` → `TYPE` | 4 | 2 | 4 |
+| wait channels | `WAITED/ms` → `WAITED (ms)` | 11 | 10 | 11 |
+
+**`T` at `max: 2` was the subject of two comments in `src/views/columns.mjs`, and both died with
+the rename.** `legibleCharsOf`'s `min` was justified by a column that could never reach
+`COL_MIN_CHARS`; `floorsOf`'s cap was justified by a resting box narrower than `colMinBox`. At
+`max: 4` — which is `COL_MIN_CHARS` exactly — `TYPE` is neither. No table now declares fewer than
+four characters or rests under the floor, which `bench/columns/probe.mjs` asserts per view. Both
+guards stay and both comments now say the bound rather than citing a case that is gone: a guard
+whose only example has been fixed is still the thing stopping the next one.
+
+### 14.4 What the gates caught
+
+Three renames would have shipped broken and one comment would have shipped false:
+
+- **`bench/syscount/probe.mjs`** failed on `/KRNL%/.test(doc)` — the clause that makes the page
+  name what a latency is *not*. The head is `SYS%` now and the needle was the old word, so the
+  clause would have gone on passing only while the rename was incomplete.
+- **`scripts/check_links.py`** found `MILESTONES.md:4801 -> src/bin/top.mjs:1092` stale: the
+  `says` block pushed the cited comment to 1181.
+- **`bench/seams/probe.mjs`** and **`bench/inspect/probe.py`** drive seams by id, and a boundary's
+  id is `` col:${head} `` — so `col:CALLS`, `col:PROCESS` and `col:WAITED/ms` all moved. These were
+  renamed by a script that declares a count per needle and refuses the run when one has drifted,
+  which is how 61 prose citations and 23 help-file rows were changed without a silent miss.
+
+### 14.5 What moved in the style ratchet
+
+| rule | before | after |
+| --- | --- | --- |
+| S1 | 238 | 238 |
+| S3 | 14090 | **14095** |
+| S6 | 3346 | 3346 |
+
+The +5 on S3 is four new comment lead-ins and one plain-text man-page heading, which is the voice
+`CLAUDE.md` models and `src/doc/*.txt` already uses for every section. S6 went to +18 first — the
+longer heads pushed eighteen comment lines past 100 characters — and came back to baseline by
+reflowing them. The reflow was done by hand after an automated rewrapper refused its own
+word-sequence guard twice: once because it was reflowing string literals whose bytes a clause
+asserts, and once because the comment markers are tokens too, so any reflow changes the token
+count and a naive comparison refuses every correct edit.
+
+### 14.6 Still owed
+
+| | |
+| --- | --- |
+| the hover box in the other three views | **held, by instruction** |
+| a registered check for the gloss | **not done** — `bench/` probe and a `scripts/check.py` row |
+| `src/doc/inspect.txt`'s columns section | **not done** — the four tabs are the four views' |
+| a browser run of the renames | see below |

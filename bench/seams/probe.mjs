@@ -945,19 +945,19 @@ const CONTROLS = [
        route through the one `pressVerb` this needle disables. The breadth is the finding -- a
        single branch carries every divider in the window -- and it is enumerated rather than
        summarised, because a control satisfied by "a lot of things broke" verifies nothing.
-       SIX and not five. The note here said `WAITED/ms` is anchored at `fromRight: 0` so its
+       SIX and not five. The note here said `WAITED (ms)` is anchored at `fromRight: 0` so its
        boundary IS the table's right edge and `colSeams` declares none for it; that is wrong about
        this module and has been since the width model landed. `colSeams` excludes only the FIRST
        column, because under a box model a column at the right edge is divided by its own LEFT
        division, which is nowhere near the edge -- `src/views/columns.mjs` carries that reversal as
        a standing note and the exclusion it replaced. The boundary was in the frame and drawn the
        whole time; what kept the clause out of this list is that the probe used to aim its press
-       with a row count the view did not share, so `WAITED/ms` answered "" in both worlds and read
+       with a row count the view did not share, so `WAITED (ms)` answered "" in both worlds and read
        as held intact. */
     moves: [
       "wchan's press on its band seam asks to grab it, not to move a row",
       "...and wchan keeps the band grab when the pointer leaves the zone",
-      ...["col:PROCESS", "col:PGID", "col:SID", "col:WCHAN", "col:ON", "col:WAITED/ms"].flatMap(
+      ...["col:COMMAND", "col:PGID", "col:SID", "col:WCHAN", "col:ON", "col:WAITED (ms)"].flatMap(
         (id) => [
           `wchan's press on its ${id} seam asks to grab it, not to move a row`,
           `...and wchan keeps the ${id} grab when the pointer leaves the zone`,

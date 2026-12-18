@@ -10,8 +10,8 @@ pressure to weaken it rather than to write the missing section. `--strict` is th
 `scripts/check.py` to register once `src/doc/debugfs.txt` carries a columns section of its own.
 
 The match is word-bounded, and that is the whole correctness of it. A plain `head in text` reports
-`debugfs`' `T` column as documented, because the letter T occurs inside other words on nearly every
-page -- a false negative that hides the one head least likely to be guessed from its cell. The
+`debugfs`' one-letter `T` column as documented, because T occurred inside other words on nearly
+every page -- a false negative that hides the one head least likely to be guessed from its cell. The
 boundary excludes `/` as well as the word characters, so `us` does not match inside a path and
 `LAT/ms` is matched whole rather than as `LAT` plus `ms`.
 
@@ -60,8 +60,8 @@ UNHEADED = {'FACT_COLUMNS'}
 #:
 #: Splitting on `head:` rather than on the braces is the whole of why this parses. A `\{[^{}]*\}`
 #: entry
-#: scanner was written here first and silently lost two columns of the 51 -- `wchan`'s `PROCESS` and
-#: `strace`'s `PROCESS`, the two whose `of` holds a template literal with a `${...}` inside it. It
+#: scanner was written here first and silently lost two columns of the 51 -- `wchan`'s `COMMAND` and
+#: `strace`'s `COMMAND`, the two whose `of` holds a template literal with a `${...}` inside it. It
 #: reported 49 cells and no error, which is the failure `docs/designs/unified-inspector.md` records
 #: for the view extraction: no regular expression pairs nested backticks. A head delimits an entry
 #: without needing to know where the entry ends, so there is nothing left to mis-pair.

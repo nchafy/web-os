@@ -75,7 +75,7 @@ map, is anchored from the LEFT, and so has nothing beyond it to borrow from. A
 hairline a reader can see and cannot move would be the worse answer.
 
 An offset is stored against the column's HEAD, so the two listings that both
-carry `INO`, `SIZE` and `NAMES` share what a reader did to them: widening `SIZE`
+carry `INODE`, `SIZE` and `NAMES` share what a reader did to them: widening `SIZE`
 in the directory listing widens it in the blob map too, clamped to what that
 table's own neighbours allow.
 
@@ -131,6 +131,62 @@ That is so the row count does not change when you resize: the cursor and the
 scroll position are counted in rows, so a window made wider would move your
 selection out from under you. A wider window gets the same lines with more
 paper beside them.
+
+
+THE COLUMNS
+
+  Mount table, one row per mounted filesystem:
+
+  DEVICE     the device number, which is what names a filesystem here
+  FSTYPE     what kind of filesystem it is, not where it is mounted
+  TARGET     the directory it is mounted on -- its mount point
+  MODE       whether this mount accepts writes
+  JOURNAL    whether a write here is logged before it is applied
+  BLOCKSIZE  the block size in bytes, which BLOCKS is counted in
+  NAMEMAX    the longest one path component it will accept. Drawn only when
+             two mounts disagree about it, since one constant on every row is
+             a column that can carry nothing
+  BLOCKS     how many blocks it holds, of BLOCKSIZE bytes each
+  FILES      how many inodes it holds
+
+  Directory entries, one row per inode and not per name:
+
+  DEVICE     which filesystem this inode is on
+  INODE      the inode number: the file itself, apart from its names
+  TYPE       d directory, - file, l symlink, ? unknown -- ls -l's letter
+  LINKS      hard links the filesystem counts, never symlinks
+  FOUND      names this walk reached. `<` means it is a lower bound, and the
+             section below says when and why
+  SIZE       the file's length in bytes, not in blocks
+  NAMES      every path this walk found reaching the inode
+
+  Data blob map, one row per blob:
+
+  INODE      the inode whose bytes this blob holds
+  GEN        the generation, which is already inside BLOB's name
+  BLOB       the OPFS file the bytes are really stored in
+  SIZE       the file's length in bytes, not in blocks
+  NAMES      every path this walk found reaching the inode
+
+  A head that names the same fact in two tables is the same word in both,
+  which is why DEVICE, INODE, SIZE and NAMES read alike wherever they appear.
+  A column offset is keyed by head, so two tabs sharing a head also share
+  what you did to it.
+
+
+FSTYPE AND TYPE ARE TWO FACTS AND NOT ONE
+
+That is why one of them is prefixed. A filesystem's kind and a file's kind are
+different questions, and the mount table is the only place the first can be
+asked. The second was a single letter under the head `T` until the collision
+was reported: a two-character column cannot be widened to say anything,
+because its own `max` is the clip.
+
+A head here is not a tool's, either. findmnt(8) prints SOURCE where this says
+DEVICE, stat(1) writes `Inode:` where this says INODE, and nothing at all
+prints FOUND, GEN, BLOB, JOURNAL or NAMES as a column.
+`scripts/head_provenance.py` is the list, with the man page each counterpart
+was read from.
 
 
 TWO TENSES, AND THE TENSE IS NOT DECORATION

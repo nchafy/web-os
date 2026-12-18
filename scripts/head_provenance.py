@@ -27,17 +27,25 @@ REAL = {
     'WCHAN': 'ps(1), code `wchan`',
     'TARGET': 'findmnt(8), the mount point column',
     'SIZE': 'findmnt(8) --df',
+    'COMMAND': 'ps(1) codes `comm`/`args`, top(1) §3a',
+    'FDS': 'ps(1), code `fds`',
+    'FSTYPE': 'findmnt(8), the filesystem-kind column',
+    'SYSCALL': 'bcc syscount, the call column',
+    'COUNT': 'bcc syscount, the tally column',
 }
 
-#: Head -> what the tool it comes from actually spells. The argument in §3A REVERSES for these:
-#: the original is longer, so the abbreviation is this project's departure and not its fidelity.
+#: Head -> the tool that prints the SAME FACT under a different spelling, and which spelling.
+#: This bucket is not one-directional: the original is longer for `DEVICE` and `BLOCKSIZE` and
+#: SHORTER for `SYS%`, so a value states what the tool writes rather than leaving it to be read
+#: off the key's length. A head here is a departure from a counterpart that exists; a head in
+#: neither table is a name no tool prints at all.
 NEAR = {
-    'PROG': 'ps(1) prints COMMAND (codes `comm` and `args` both)',
-    'FD': 'ps(1) has no `fd` code; `fds` prints FDS',
-    'TYPE': 'findmnt(8) prints FSTYPE',
-    'DEV': 'findmnt(8) prints SOURCE',
-    'CALL': 'bcc syscount prints SYSCALL',
-    'CALLS': 'bcc syscount prints COUNT',
+    'DEVICE': 'findmnt(8) prints SOURCE for the same fact',
+    'FOUND': 'e2fsck(8) pass 4 counts it; no tool prints it as a column',
+    'INODE': 'stat(1) prints `Inode:`; ls -i prints the number unheaded',
+    'BLOCKSIZE': 'statfs(2) names it f_bsize; stat -f prints `Block size:`',
+    'TYPE': "ls -l prints the kind as its first letter, with no header",
+    'SYS%': 'top(1) prints %sy, and only in its summary line',
     'LAT/ms': 'bcc syscount -L prints the column `TIME (us)`',
 }
 
@@ -76,10 +84,10 @@ def main():
 
     print(f'transcribed exactly ({len(transcribed)}):')
     for h in transcribed:
-        print(f'  {h:10s} {REAL[h]}')
-    print(f'\nthe real tool spells it LONGER ({len(near)}):')
+        print(f'  {h:11s} {REAL[h]}')
+    print(f'\na tool prints the same fact, spelled differently ({len(near)}):')
     for h in near:
-        print(f'  {h:10s} {NEAR[h]}')
+        print(f'  {h:11s} {NEAR[h]}')
     print(f'\nno tool prints this header ({len(invented)}):\n  {" ".join(invented)}')
     print(f'\n{len(heads)} distinct head(s) drawn. Sources:')
     for line in CITATIONS:

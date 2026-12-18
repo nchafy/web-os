@@ -144,7 +144,7 @@ export function seamFrame(seams, box, offsets) {
        so
          at a flat 8 px each side the second boundary is drawn where a reader can see it and
          grabbable only on one edge. Measured: wchan's `SID`@302 beside `WCHAN`@314, and strace's
-         `SEQ`@108 beside `PROCESS`@118. The alternative was moving those columns, which would
+         `RECORD`@108 beside `COMMAND`@118. The alternative was moving those columns, which would
          correct a layout that is right. */
       grab: Number.isFinite(s.grab) ? s.grab : SEAM_GRAB,
       pos: Math.max(lo, Math.min(hi, want)),

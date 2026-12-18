@@ -16,17 +16,17 @@ columns are a syscall, a count and a time. Run it as /usr/bin/syscount.
 
 THE COLUMNS
 
-  `CALL`       the syscall, by the name the kernel's own trace writes
-  `CALLS`      completed calls -- counted at the exit record, never the enter
+  `SYSCALL`    the syscall, by the name the kernel's own trace writes
+  `COUNT`      completed calls -- counted at the exit record, never the enter
   `FAIL`       completed calls that returned a negative value, which is -errno
-  `FAIL%`      `FAIL` over `CALLS`, or an em dash when no call has completed
+  `FAIL%`      `FAIL` over `COUNT`, or an em dash when no call has completed
   `LAT/ms`     total wall time inside the call, over the timed calls only
   `us/CALL`    `LAT/ms` over `TIMED` -- the mean, in microseconds
   `MAX/us`     the slowest single call that was timed
-  `TIMED`      how many of `CALLS` had a measurable duration
+  `TIMED`      how many of `COUNT` had a measurable duration
 
 The last four are drawn only where some call in the table carries a duration.
-Where none does they are not drawn at all, and `% of CALLS` stands in the room
+Where none does they are not drawn at all, and `% of COUNT` stands in the room
 they held: the count as a length, scaled against the whole table's own top. A
 column holding an em dash in every row is not a reading, and it costs the width
 a reading would need. See LATENCY for when that is, and why.
@@ -53,17 +53,17 @@ record and the exit record, so for a blocking call -- a `read` on an empty pipe,
 a `poll` with a timeout -- almost all of it is a parked process and none of it
 is the kernel working.
 
-The service figure is `kernelms` in /proc/<pid>/status, and `top`'s `KRNL%`
+The service figure is `kernelms` in /proc/<pid>/status, and `top`'s `SYS%`
 column is that figure as a rate. A row here with a large latency and a small
-count is a call that waits; a process with a large `KRNL%` is a process the
+count is a call that waits; a process with a large `SYS%` is a process the
 kernel is spending time on. Reading one as the other is the one misreading that
 would make this table dangerous.
 
 `TIMED` is not a spare column. /dev/trace serves a window -- the newest records
 only -- so a call whose enter record scrolled past before this window read it
 arrives as an exit with nothing to subtract from. That call is counted and its
-duration is withheld, which is why `TIMED` can be smaller than `CALLS` and why
-the three time columns are a reading of `TIMED` and not of `CALLS`. A cell with
+duration is withheld, which is why `TIMED` can be smaller than `COUNT` and why
+the three time columns are a reading of `TIMED` and not of `COUNT`. A cell with
 nothing timed is an em dash. It is never a zero: "not measured" and
 "instantaneous" are different claims, and this kernel cannot produce the second.
 
@@ -288,7 +288,7 @@ least one read and a close, so the figure in the bottom right counts three per
 file and is the smallest the sample can have been.
 
 There is no per-errno breakdown, which bcc's syscount offers as -e. The grid is
-width-bound at eight columns and a ninth would come out of `CALL`, where the
+width-bound at eight columns and a ninth would come out of `SYSCALL`, where the
 longest syscall name already sits. The errno of every individual refusal is in
 /dev/trace itself, where a negative r0 is -errno: `cat /dev/trace` prints it.
 
