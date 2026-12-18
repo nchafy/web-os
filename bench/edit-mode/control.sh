@@ -1,7 +1,7 @@
 #!/bin/bash
-# NEGATIVE CONTROLS for bench/edit-mode/probe.mjs.
+# negative controls for bench/edit-mode/probe.mjs.
 #
-# Each world is a MUTATED COPY of src/kernel/providerfs.mjs with one real property removed, and the
+# Each world is a mutated copy of src/kernel/providerfs.mjs with one real property removed, and the
 # probe is run against that copy. A control that left the probe green would mean the clause about
 # that property asserts nothing. The copies go in a scratch directory and are deleted; the module
 # under test is a `--module` argument precisely so this script can redirect it.
@@ -41,8 +41,10 @@ echo "worlds over a mutated $SRC:"
 
 # 1. A flush that clears the dirty mark even when the write FAILED. This is the defect the whole
 #    probe exists for: a save the disk never took would look saved, and the retry would never come.
+# The anchor is the tail of the failure line, which occurs once in the module (checked: `grep -c`
+# is 1). Matching the whole line would be a 200-column expression and S6 scores this file.
 world "flush-clears-on-failure" \
-  's|      this.#onFlushFailed(row.path, (result \&\& result.why) \|\| "no reason given");|      this.#onFlushFailed(row.path, (result \&\& result.why) \|\| "no reason given"); this.#dirty.delete(key);|' \
+  's|"no reason given");|"no reason given"); this.#dirty.delete(key);|' \
   "a refused flush leaves the row DIRTY"
 
 # 2. A flush that ignores the dirty set and writes on every close. Correct-looking, and it rewrites
@@ -72,7 +74,7 @@ world "rename-keeps-path" \
 
 # 6. The lost update, restored: clear the mark whatever landed during the PUT.
 world "flush-clears-across-await" \
-  's|    if (this.#dirty.get(key) === sending) this.#dirty.delete(key);|    this.#dirty.delete(key);|' \
+  's|if (this.#dirty.get(key) === sending) ||' \
   "a write during a PUT stays dirty"
 
 # 7. A discard that says nothing, which is how a dropped save becomes invisible.

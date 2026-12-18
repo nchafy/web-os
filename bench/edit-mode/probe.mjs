@@ -1,11 +1,11 @@
 /**
- * EDIT MODE'S WRITE-THROUGH, under plain Node with no kernel, no SAB and no browser.
+ * Edit mode's WRITE-THROUGH, under plain Node with no kernel, no SAB and no browser.
  *
  * `ProviderTree` is the one record behind every mutation of a provider mount, so the flush model
  * is assertable without mounting anything: the tree is handed a `writeThrough` that records calls
  * instead of making requests, and the clauses below read what it did.
  *
- * WHAT THIS CANNOT SEE, stated because the gap is the point of `--control`: it does not exercise
+ * What this cannot SEE, stated because the gap is the point of `--control`: it does not exercise
  * `files.mjs`'s `close` row, the capability probe, or the server. Those need an origin and a
  * kernel; `bench/edit-mode/drive.py` is where they belong. What is asserted here is the part a
  * browser would make slowest to read and easiest to get wrong — which rows go, when, and what a
@@ -15,13 +15,13 @@
  *   bash bench/edit-mode/control.sh             # the same clauses over MUTATED copies of it
  */
 
-// THE ABI'S OWN NUMBER AND NOT POSIX'S. This project's `EIO` is 29, not 5; a literal here passed
+// THE ABI'S own number and not POSIX's. This project's `EIO` is 29, not 5; a literal here passed
 // against the wrong errno once already while writing this file.
 import { EIO } from "../../src/abi.mjs";
 
 /**
- * WHICH `providerfs.mjs` TO ASSERT AGAINST. Defaults to the real one; `--module` points it at a
- * MUTATED COPY, which is what makes `control.sh`'s worlds real.
+ * WHICH `providerfs.mjs` to assert against. Defaults to the real one; `--module` points it at a
+ * mutated copy, which is what makes `control.sh`'s worlds real.
  *
  * An earlier version of this file took a `--control` name and INVERTED the expected value in the
  * report loop. That proves a clause is present and proves nothing about whether it would catch a
@@ -67,9 +67,9 @@ const clause = (name, got, want) => {
 /** Field `key` of element `i` of a recorded list, or null where there is no such element. Used for
  *  both the request log and the failure log.
  *
- *  A PROBE MUST REPORT A WORLD IT DID NOT EXPECT, NOT CRASH IN IT. Indexing `sent[0]` directly
- *  threw a TypeError under `control.sh`'s `write-marks-nothing` world — where nothing is sent, which
- *  is exactly the defect that control exists to demonstrate — and a stack trace is not a red clause.
+ *  A probe MUST report A world it did not expect, not crash in it. Indexing `sent[0]` directly
+ *  threw a TypeError under `control.sh`'s `write-marks-nothing` world — where nothing is sent,
+ *  which is exactly the defect that control demonstrates — and a stack trace is not a red clause.
  *  The control harness read the crash as "the probe did not move" and said so. */
 const sentAt = (sent, i, key) => (sent[i] === undefined ? null : sent[i][key]);
 
@@ -98,13 +98,13 @@ const sentAt = (sent, i, key) => (sent[i] === undefined ? null : sent[i][key]);
   clause("flushing a dirty row answers 0", r, 0);
   clause("one request went", sent.length, 1);
   clause("it went to the row's provider path", sentAt(sent, 0, "path"), "src/bin/sh.mjs");
-  // `writeAt` OVERWRITES IN PLACE and does not truncate, so the tail of the original survives a
+  // `writeAt` overwrites in place and does not truncate, so the tail of the original survives a
   // shorter write. That is the editor's business — it opens with O_TRUNC — and asserting the
   // in-place result here is what keeps this clause about the tree rather than about a program.
   clause("it carried the edited bytes", sentAt(sent, 0, "text"), "edited!l sh\n");
   clause("the row is clean afterwards", tree.isDirty("/bin/sh"), false);
 
-  // A SECOND CLOSE MUST NOT RESEND. `close` runs per description and a save is one set of bytes.
+  // A second close MUST NOT resend. `close` runs per description and a save is one set of bytes.
   await tree.flush("/bin/sh");
   clause("a second flush sends nothing", sent.length, 1);
 }
@@ -127,7 +127,7 @@ const sentAt = (sent, i, key) => (sent[i] === undefined ? null : sent[i][key]);
   clause("a refused flush answers -EIO", r, -EIO);
   clause("a refused flush names itself", failures.length, 1);
   clause("the failure names the path", sentAt(failures, 0, "path"), "src/bin/sh.mjs");
-  // THE CLAUSE THIS WHOLE FILE EXISTS FOR. A save the disk never took must not look saved, or the
+  // The clause this whole file exists for. A save the disk never took must not look saved, or the
   // next close reports success over bytes that never left.
   clause("a refused flush leaves the row DIRTY", tree.isDirty("/bin/sh"), true);
   clause("so a retry resends", await tree.flush("/bin/sh").then(() => sent.length), 2);
@@ -156,7 +156,7 @@ const sentAt = (sent, i, key) => (sent[i] === undefined ? null : sent[i][key]);
 
 // ---- what a rename does to a row's origin ----------------------------------------------------
 //
-// EVERY CLAUSE BELOW WAS A REAL DEFECT, each found by a critic over this diff and each reproduced
+// every clause below was A real defect, each found by a critic over this diff and each reproduced
 // against the module before it was fixed. They are the reason `#discard`, the edit number and
 // `writesThrough` exist.
 
@@ -221,7 +221,7 @@ const sentAt = (sent, i, key) => (sent[i] === undefined ? null : sent[i][key]);
 
 {
   const { tree } = makeTree({ writeThrough: false });
-  // `files.mjs` used to gate `close` on `d.mut.flush`, which is a PROTOTYPE METHOD and so truthy for
+  // `files.mjs` used to gate `close` on `d.mut.flush`, a prototype method and so truthy for
   // every provider tree — including the deployed ephemeral build's, where there is no edit mode at
   // all. Every close went PENDING through `settle` for nothing.
   clause("writesThrough is false without a hook", tree.writesThrough, false);

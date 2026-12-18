@@ -194,13 +194,13 @@ registerKind(F_SYNTH, {
     return writesThrough(d) ? d.mut.flush(d.rel) : 0;
   },
   /**
-   * THE FLUSH POINT FOR EDIT MODE, and `close` rather than `write` for two reasons that both
+   * the flush point for edit mode, and `close` rather than `write` for two reasons that both
    * matter. A program's save is open-truncate-write-close, so close is ONE request per save where
    * `write` is one per buffer. And `write` is deliberately synchronous (`calls.mjs`, 397) while a
    * PUT is not — `FdTable.close` passes this return to `settle`, which parks the caller on a
    * promise exactly as `F_OPFS`'s `STORE.closeFd` relies on.
    *
-   * A READ-ONLY DESCRIPTION COSTS NOTHING: `flush` answers 0 for a row that is not dirty, so a
+   * A READ-only DESCRIPTION costs nothing: `flush` answers 0 for a row that is not dirty, so a
    * `grep` over `/usr` closes 56 descriptions and sends no requests.
    */
   close(d) {

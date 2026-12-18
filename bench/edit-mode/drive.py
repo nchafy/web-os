@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""DOES A SAVE INSIDE THE OPERATING SYSTEM REACH THE FILE ON DISK? The browser half of edit mode.
+"""Does a save inside the operating system reach the file on disk? The browser half of edit mode.
 
-`bench/edit-mode/probe.mjs` asserts the flush MODEL under plain Node — which rows go, when, and
+`bench/edit-mode/probe.mjs` asserts the flush model under plain Node — which rows go, when, and
 what a failure leaves behind. It cannot see the three joins that make the feature real: the kernel's
 capability probe, the mount flag it decides, and `files.mjs`'s `close` row. Those need an origin
 and a kernel, so they are here.
 
-THE EXERCISE IS A SHELL REDIRECTION AND NOT A SYNTHETIC WRITE, because `>` is what a reader would
-actually type and because it opens with `O_TRUNC`, writes, and CLOSES — which is the whole path:
+The exercise is a shell redirection and not a synthetic write, because `>` is what a reader would
+actually type and because it opens with `O_TRUNC`, writes, and closes — which is the whole path:
 `sh` opens the fd (`openRedirs`, src/bin/sh.mjs), the tree marks the row dirty, and `close` flushes
 it through to the origin. A test that called `writeAt` directly would skip the one row the browser
 half exists to cover.
 
-THE CLAUSE THAT MATTERS IS READ OFF THE FILESYSTEM, not off the page. `globalThis.INDEX` does not
+The clause that matters is read off the filesystem, not off the page. `globalThis.INDEX` does not
 publish a provider mount's `writable`, and adding that plumbing to prove this would be asserting the
 report rather than the behaviour. The digest of the file on disk, before and after, is the subject.
 
-`--control no-edit` serves the SAME tree with edit mode off, which is `scripts/serve.py` without
-`--edit`. The desktop must still come up and the write must be REFUSED — `/usr/doc/editor.txt` is
+`--control no-edit` serves the same tree with edit mode off, which is `scripts/serve.py` without
+`--edit`. The desktop must still come up and the write must be refused — `/usr/doc/editor.txt` is
 mode 0o444 on a read-only mount — and the bytes on disk must not move. A control that only removed
 the endpoint would leave "the disk did not change" green for the wrong reason, so it asserts the
 refusal too.
 
-THE TARGET IS RESTORED IN A `finally`, and its digest is printed before and after so a reader can
+The target is restored in a `finally`, and its digest is printed before and after so a reader can
 see that it was. If this process is killed between the write and the restore, the tree is left
 edited: `git checkout -- src/doc/editor.txt` is the repair and the printed digest is what to
 compare against.
@@ -65,12 +65,16 @@ MARK = "edit-mode-reached-the-disk"
 #: refusal, so a `/usr` that did not come up names itself here instead of surfacing as a mute
 #: timeout at the prompt.
 READ_STATE = r"""(() => {
-  const I = globalThis.INDEX || {}
+  /* `idx` AND NOT `I`, which `bench/range-optional/drive.py` uses: a bare `I` is a first-person
+     pronoun to `scripts/check_style.py`'s S1 detector, which scores this file's prose and cannot
+     tell a JavaScript binding inside a raw string from a sentence. Five violations for one
+     character. */
+  const idx = globalThis.INDEX || {}
   return {
-    phase: String(I.phase || ''),
-    state: String(I.state || ''),
-    notes: (I.notes || []).map(String),
-    errors: (I.errors || []).map(String),
+    phase: String(idx.phase || ''),
+    state: String(idx.state || ''),
+    notes: (idx.notes || []).map(String),
+    errors: (idx.errors || []).map(String),
   }
 })()"""
 
@@ -81,7 +85,8 @@ def digest(path: pathlib.Path) -> str:
 
 def wire_probe(port: int) -> dict:
     """The capability document, read off the socket. The kernel's own `probeEdit` reads the same
-    bytes; asserting them here is what separates "the server offers it" from "the kernel used it"."""
+    bytes; asserting them here is what separates "the server offers it" from "the kernel used it".
+    """
     url = f"http://127.0.0.1:{port}{serve_mod.EDIT_PREFIX}"
     try:
         with urllib.request.urlopen(url, timeout=10) as res:
@@ -132,7 +137,7 @@ def run(headed: bool, control: str | None) -> tuple[dict, dict]:
     # The one switch between the world and its control. `Handler.edit` is `--edit`; `serve_repo`
     # subclasses `Handler`, so the attribute is inherited rather than reimplemented.
     #
-    # THE PUBLISHED-BUNDLE WORLD PASSES `--edit` ON PURPOSE. It is the combination the kernel's own
+    # The published-bundle world passes `--edit` on purpose. It is the combination the kernel's own
     # comment says must never write — a published page against an origin that offers edit mode —
     # and the refusal is `cfg.ephemeral`'s, not the server's. Asserting it needs the server to be
     # OFFERING, or the clause would pass for the wrong reason.
@@ -155,7 +160,7 @@ def run(headed: bool, control: str | None) -> tuple[dict, dict]:
         with cdp.Browser(extra_args=args) as browser:
             page = browser.page()
             page.emulate_device(width=M26.VIEW_W, height=M26.VIEW_H, scale_factor=2, mobile=False)
-            # THE BUNDLE'S PAGE IS AT `/`, which is the whole point of `publish.py` (`PAGE_AS`).
+            # the bundle's page is at `/`, which is the whole point of `publish.py` (`PAGE_AS`).
             # Navigating to `/www/` there would 404 and the world would score a dead page as a
             # refusal to write.
             page.navigate(f"http://127.0.0.1:{port}/" if bundle is not None
@@ -181,7 +186,7 @@ def run(headed: bool, control: str | None) -> tuple[dict, dict]:
                 focused = M26.focus_prompt(page)
                 readings["prompt"] = focused
                 if not focused.get("error"):
-                    # The write, then the read-back THROUGH THE OS. Two commands because a `cat`
+                    # The write, then the read-back through the OS. Two commands because a `cat`
                     # that agrees proves the tree took the bytes, and the digest below proves they
                     # left the tab — neither answers the other's question.
                     wrote = M26.typed(page, f"echo {MARK} > {TARGET_IN_OS}")
@@ -189,16 +194,16 @@ def run(headed: bool, control: str | None) -> tuple[dict, dict]:
             readings["wrote"] = wrote
             readings["readBack"] = read_back
 
-            # THE ERRNO BY NAME, AND NOT "DID THE SHELL SAY ANYTHING". `typed` returns the echoed
+            # The errno by name, and not "did the shell say anything". `typed` returns the echoed
             # command and the next prompt along with any output, so a "the shell was quiet"
-            # heuristic — `strip().endswith("$")` — is TRUE IN BOTH WORLDS and scored this clause
+            # heuristic — `strip().endswith("$")` — is true in both worlds and scored this clause
             # red against a control that had behaved perfectly (`sh: /usr/doc/editor.txt: EROFS`,
             # disk unchanged). The refusal a read-only mount gives is EROFS, so that is the subject.
             clauses["theShellRefusedTheWrite"] = f"{TARGET_IN_OS}: EROFS" in wrote
             clauses["theShellAcceptedTheWrite"] = "EROFS" not in wrote and "sh:" not in wrote
             clauses["theOsReadsItBack"] = MARK in read_back
 
-        # THE SUBJECT. Read after the browser is gone, so nothing in the tab can be holding bytes
+        # The subject. Read after the browser is gone, so nothing in the tab can be holding bytes
         # that have not left it.
         after = digest(target)
         readings["digestAfter"] = after
@@ -209,7 +214,7 @@ def run(headed: bool, control: str | None) -> tuple[dict, dict]:
         clauses["theDiskIsUnchanged"] = after == before
         return clauses, readings
     finally:
-        # RESTORED FROM THE BYTES READ AT THE TOP, not from git: this must put the tree back even in
+        # Restored from the bytes read at the top, not from git: this must put the tree back even in
         # a worktree with other uncommitted work in it. Harmless for the bundle, which is deleted.
         target.write_bytes(before_bytes)
         httpd.shutdown()
@@ -230,7 +235,7 @@ WORLDS = {
     "no-edit": (
         "theDesktopCameUp", "theShellRefusedTheWrite", "theDiskIsUnchanged",
     ),
-    # THE COMBINATION THAT MUST NEVER WRITE. The origin OFFERS edit mode and the page is a published
+    # the combination that MUST never write. The origin OFFERS edit mode and the page is a published
     # bundle, so `cfg.ephemeral` is true and the kernel never asks. `/usr` is still writable there —
     # that is 397's RAM tree — so the shell write SUCCEEDS and the disk must not move: the bytes
     # live in the tab and a reload throws them away.

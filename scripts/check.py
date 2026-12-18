@@ -159,13 +159,13 @@ BUILD_MANIFEST_PATH = "/" + BUILD_MANIFEST_NAME
 #: unscoped allowance keeps its teeth — there is no root where a 200 here would be correct.
 BUILDCONF_404 = "/" + BUILDCONF_NAME
 
-#: EDIT MODE'S CAPABILITY PROBE, whose 404 is the ANSWER and not a fault — the same standing as
+#: Edit mode's capability probe, whose 404 is the ANSWER and not a fault — the same standing as
 #: `BUILDCONF_404` above and for the same reason. The kernel asks the origin whether it will take a
 #: write (`probeEdit`), because `check_landing` forbids selecting a mode by query parameter and the
 #: origin's own answer is the only channel left. No serving in this suite passes `--edit`, so every
 #: boot asks and every ask 404s; without this entry that is 135 witnesses across 39 checks.
 #:
-#: UNSCOPED FOR `BUILDCONF_404`'S TEST: the prefix is not a real directory in any tree, so there is
+#: Unscoped for `BUILDCONF_404`'S TEST: the prefix is not a real directory in any tree, so there is
 #: no root under which a 200 here would be correct. DERIVED through `serve.py`'s `abi_const`, so a
 #: renamed `EDIT_PREFIX` stops forgiving the old spelling instead of silently forgiving both.
 EDIT_PROBE_404 = EDIT_PREFIX
