@@ -3042,7 +3042,7 @@ export const BUILD_MANIFEST = "/build.json";
 export const EDIT_PREFIX = "/edit/";
 
 /**
- * Where a HOST DIRECTORY MOUNT answers. `GET <prefix>` is the capability probe, `GET <prefix>tree`
+ * Where a host directory mount answers. `GET <prefix>` is the capability probe, `GET <prefix>tree`
  * the listing read once at mount, and `<prefix>f/<relative path>` one file — `GET` its bytes, `PUT`
  * them back, `DELETE` to unlink.
  *
@@ -3051,7 +3051,7 @@ export const EDIT_PREFIX = "/edit/";
  * same way — a server answering a prefix the kernel does not probe simply never mounts, with no
  * error on either side.
  *
- * SEPARATE FROM `EDIT_PREFIX` AND NOT A VERB UNDER IT. The two rest on different safety properties:
+ * Separate from `EDIT_PREFIX` AND NOT A verb under it. The two rest on different safety properties:
  * edit mode writes only the `path:` rows of a manifest, so traversal is unreachable by membership,
  * while this one writes anything under a served root and so rests on containment. One prefix for
  * both would make a single parse bug reach both guarantees.

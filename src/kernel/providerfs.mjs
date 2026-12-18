@@ -604,10 +604,11 @@ export class ProviderTree {
    * `mountProvider` hands this object to `SynthFS` as its store at all.
    */
   constructor(rows, {
-    writable = false, now = Date.now, writeThrough = null, onFlushFailed = null,
+    writable = false, now = Date.now, writeThrough = null, onFlushFailed = null, pathFor = null,
   } = {}) {
     this.#writable = writable === true;
     this.#now = now;
+    this.#pathFor = typeof pathFor === "function" ? pathFor : null;
     this.#writeThrough = typeof writeThrough === "function" ? writeThrough : null;
     this.#onFlushFailed = typeof onFlushFailed === "function" ? onFlushFailed : ((path, why) => {
       // eslint-disable-next-line no-console
@@ -666,6 +667,10 @@ export class ProviderTree {
    *  failure is this feature's worst outcome, so the channel that reports it is the one thing that
    *  must itself be testable. */
   #onFlushFailed;
+
+  /** `(key) => string | null`, or null where a mount's name-to-path mapping is a curated manifest
+   *  rather than an arithmetic. `#add` carries the whole argument. */
+  #pathFor;
 
   /** One normalization, so a trailing slash cannot make two rows out of one name. */
   #key(rel) {
@@ -765,11 +770,26 @@ export class ProviderTree {
     return at;
   }
 
+  /**
+   * WHERE `path: null` comes from, and where it stops coming from.
+   *
+   * A row made after boot has no manifest entry, so there is nothing to send its bytes back to and
+   * `flush` answers 0 — which is correct for `/usr`, whose name-to-path mapping is a HAND-WRITTEN
+   * table (`USR_ENTRIES`): a derived path there would be a path `scripts/publish.py` never
+   * publishes and the server's allowlist refuses.
+   *
+   * `pathFor` is the mount saying its mapping is mechanical. A host directory mount derives
+   * `notes/a.md` from `/notes/a.md` and from nothing else, so a file created a moment ago has a
+   * path as good as one read at mount. Absent — every provider mount — this is the old behaviour
+   * exactly, which is what keeps `/usr`'s existing expectations unedited.
+   */
   #add(rel, type, mode) {
     const key = this.#key(rel);
     if (this.#rows.has(key)) throw new FsError("EEXIST", rel);
     this.#parentOf(key);
-    this.#rows.set(key, this.#make(type, mode));
+    const row = this.#make(type, mode);
+    row.path = this.#pathFor ? this.#pathFor(key) : null;
+    this.#rows.set(key, row);
   }
 
   create(rel, mode) {
@@ -792,6 +812,13 @@ export class ProviderTree {
   unlink(rel) {
     const key = this.#key(rel);
     const row = this.#need(rel, key);
+    // A host mount refuses rather than diverging. Removing the row would leave the file on the host
+    // disk with nothing in the mount naming it, so the next mount brings it back — a delete that
+    // looks like it worked and undoes itself. The server grew no `DELETE` in this change, so the
+    // honest answer is a refusal a reader can see. See `docs/designs/HOSTFS.md`.
+    if (this.#pathFor) {
+      throw new FsError("EPERM", rel, "a host mount cannot delete yet; remove it on the host");
+    }
     // EISDIR AND NOT EPERM, which is `src/fs/vfs.mjs`'s answer, so one `rm` reads the same refusal
     // on every mount.
     if (row.type === DIR) throw new FsError("EISDIR", rel);
@@ -814,6 +841,11 @@ export class ProviderTree {
     const b = this.#key(to);
     const row = this.#need(from, a);
     if (a === b) return;
+    // `unlink`'s reason, in the other direction: the new name would be written and the old one left
+    // on disk, so the next mount shows BOTH. A rename is a move and this change can only add.
+    if (this.#pathFor) {
+      throw new FsError("EPERM", from, "a host mount cannot rename yet; rename it on the host");
+    }
     if (a === "/") throw new FsError("EBUSY", from, "the mount root cannot be renamed");
     if (b === `${a}` || b.startsWith(`${a}/`)) {
       throw new FsError("EINVAL", to, "a directory cannot be renamed into itself");

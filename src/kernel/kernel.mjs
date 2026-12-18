@@ -28,12 +28,13 @@ import { makeInlineIo } from "./io-inline.mjs";
 import { ramRoot, syncHandleWorks } from "./ramdisk.mjs";
 import { TraceRing, TR_ENTER, TR_EXIT, TRACE_DEFAULT_BYTES } from "./trace.mjs";
 import {
-  MountTable, MNT_RO, FS_OPFS, FS_PROC, FS_DEV, FS_PROVIDER, FS_TMPFS,
+  MountTable, MNT_RO, FS_OPFS, FS_PROC, FS_DEV, FS_PROVIDER, FS_TMPFS, FS_HOST,
 } from "../fs/mounts.mjs";
 import {
   mountProvider, readBuildManifest, buildFaultOf, USR_ENTRIES, ETC_ENTRIES, BENCH_ENTRIES,
 } from "./providerfs.mjs";
 import { probeEdit, writeObject } from "./providers.mjs";
+import { mountHost } from "./hostfs.mjs";
 import { makeExec, EXEC_VIEW_ID, EXEC_CHUNK } from "./exec.mjs";
 import {
   seedVolume, ensureHome, journalMeta, readSchemeSetting,
@@ -132,6 +133,9 @@ let usrReport = null;
 let etcReport = null;
 /** The same for `/bench`, which exists only under a bench boot. Null reads as "no such mount". */
 let benchReport = null;
+/** `/mnt/host`'s verdict, or null where the origin offered no directory. A THIRD reading beside
+ *  `bench` and `usr`: an absent host mount and a refused one are different facts. */
+let hostReport = null;
 /**
  * WHICH BUILD THIS BOOT READ, once per provider, as `readBuildManifest`'s verdict (358).
  *
@@ -1018,6 +1022,7 @@ function m3State() {
     rootDirs: [...rootDirReport],
     rootLinks: [...rootLinkReport],
     bench: benchReport,
+    host: hostReport,
     exec: EXEC ? EXEC.stats() : null,
     trace: trace ? trace.stats() : null,
     tmp: mounts && mounts.at("/tmp")
@@ -2013,6 +2018,40 @@ async function handle(m) {
               ...buildFaultOf(error),
             };
             noteOut(`/bench not mounted: ${benchReport.code} ${benchReport.why}`);
+          }
+        }
+
+        /**
+         * `/mnt/host`: A directory on the machine running the server, when the origin offers one.
+         *
+         * Its own block and not nested in `/bench`'S. The first attempt put it inside that `try`,
+         * which is gated on `cfg.bench === 1` — true for every page that imports `www/shell.mjs`,
+         * so it did run, and nesting it would still have tied a reader's own directory to a flag
+         * about benchmarks. A mount belongs beside the other mounts.
+         *
+         * Asked only of A developer tree. `cfg.ephemeral` is a published bundle, which must never
+         * write to whatever origin served it (463). The probe 404s on the deployed origin anyway;
+         * this is the belt that does not depend on that staying true.
+         *
+         * Reported and never thrown. An unreachable or unreadable directory is a missing mount and
+         * not a dead desktop — a reader's scratch folder must not be able to cost them a session —
+         * so the reason goes to `noteOut` where `/usr`'s and `/bench`'s refusals already go.
+         */
+        if (cfg.ephemeral !== true) {
+          try {
+            const host = await mountHost();
+            if (host) {
+              host.fs.setDev(mounts.add("/mnt/host",
+                { fs: host.fs, type: FS_HOST, flags: 0 }).dev);
+              hostReport = { ok: true, ...host.report };
+            }
+          } catch (error) {
+            hostReport = {
+              ok: false,
+              code: error.code || "EIO",
+              why: String(error.message || error),
+            };
+            noteOut(`/mnt/host not mounted: ${hostReport.code} ${hostReport.why}`);
           }
         }
 

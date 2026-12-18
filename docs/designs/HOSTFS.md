@@ -22,7 +22,7 @@ recovered byte for byte out of Firefox's OPFS store after a server was closed, i
 PDF, with the journal still carrying every rename. **Nothing was lost and nothing needed fixing
 about persistence.**
 
-What was missing is a BRIDGE TO THE HOST. The volume lives in the browser profile, so a reader's
+What was missing is a bridge to the host. The volume lives in the browser profile, so a reader's
 work is only reachable from the origin that wrote it — and is invisible to the working tree, to git
 and to every other program on the machine.
 

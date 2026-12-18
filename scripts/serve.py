@@ -348,7 +348,7 @@ class Handler(SimpleHTTPRequestHandler):
     #: `--host-dir <path>`: the one directory a host mount answers for, as an absolute real path, or
     #: None for a server that offers no mount. Off by default for `edit`'s reason, and the stakes
     #: are higher: edit mode can write only the `path:` rows of a manifest, while this writes
-    #: anything under the directory a reader named. The CHOICE IS THE SERVER'S AND NEVER THE PAGE'S
+    #: anything under the directory a reader named. The choice is the server's and never the page's
     #: — `docs/LEARNING-MODE.md` §6's rule that a mount must never take a caller-supplied path.
     host_dir = None
 
@@ -562,7 +562,7 @@ class Handler(SimpleHTTPRequestHandler):
         """
         from urllib.parse import urlparse
         path = urlparse(self.path).path
-        # THE FORGERY TEST IS BEFORE EITHER ROUTE AND COVERS BOTH. A host mount writes anything
+        # The forgery test is before either route and covers both. A host mount writes anything
         # under the served directory, so a rebound page reaching it is worse than reaching edit
         # mode, and a guard applied per route is one a new route forgets.
         if path.startswith(HOST_PREFIX):
@@ -651,7 +651,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---- the host directory mount -------------------------------------------------------------
     #
-    # EVERY PATH GOES THROUGH `_host_target`, AND THAT IS THE WHOLE SAFETY PROPERTY. Edit mode could
+    # Every path goes through `_host_target`, and that is the whole safety property. Edit mode could
     # rest on membership — no spelling of `..` is a `path:` row — and this cannot: a reader names a
     # directory and every file under it is writable. So containment is re-derived per request with
     # `realpath`, after decoding, rather than being inferred from the spelling of the request.
@@ -659,14 +659,20 @@ class Handler(SimpleHTTPRequestHandler):
     def _host_target(self, raw, *, must_exist=False):
         """The absolute path `raw` names under the served directory, or None if it must be refused.
 
-        `realpath` AND NOT A STRING TEST. `..`, a percent-encoded separator, an absolute path and a
-        SYMLINK INSIDE THE DIRECTORY POINTING OUT OF IT are all refused by the same comparison,
+        `realpath` AND NOT A string test. `..`, a percent-encoded separator, an absolute path and a
+        symlink inside the directory pointing out of it are all refused by the same comparison,
         because the question asked is where the path actually lands and not how it was written. A
         prefix test over the raw text answers the second question and is the one that gets this
         wrong.
         """
         from urllib.parse import unquote
-        root = self.host_dir
+        # Resolved here and not trusted from the caller. `main` normalises `--host-dir`, but a
+        # harness sets `Handler.host_dir` directly (`bench/m26-desktop/probe.py`'s own pattern) and
+        # `tempfile.mkdtemp` answers `/var/folders/...`, which is a symlink to `/private/var/...` on
+        # macOS. The comparison below is against a `realpath`, so an unnormalised root matches
+        # NOTHING: every path is refused, the listing comes back empty, and the mount looks present
+        # and empty rather than broken. Measured — `bench/hostfs/drive.py` failed exactly that way.
+        root = os.path.realpath(self.host_dir) if self.host_dir else None
         if not root:
             return None
         rel = unquote(raw).strip("/")
@@ -712,17 +718,17 @@ class Handler(SimpleHTTPRequestHandler):
     def _host_tree(self):
         """`GET /host/tree` — every file and directory under the root, read once at mount.
 
-        FLAT ROWS AND NOT A NESTED DOCUMENT: `ProviderTree` takes `{name, bytes, mode}` rows and
+        Flat rows and not A nested document: `ProviderTree` takes `{name, bytes, mode}` rows and
         derives its directories, so a nested shape would be built here and taken apart there.
 
-        A SYMLINK IS REPORTED AND NOT FOLLOWED. `os.walk` with `followlinks=False` cannot loop, and
+        A symlink is reported and not followed. `os.walk` with `followlinks=False` cannot loop, and
         a link pointing outside the root would otherwise be read as a file inside it — the same
         refusal `_host_target` makes, taken at listing time so the tree never holds the row.
         """
         import json
         if not self.host_dir:
             return False
-        root = self.host_dir
+        root = os.path.realpath(self.host_dir)
         rows = []
         truncated = False
         ceiling = read_ceiling_cached()
@@ -741,7 +747,7 @@ class Handler(SimpleHTTPRequestHandler):
                 except OSError:
                     continue
                 if st.st_size > ceiling:
-                    # NAMED RATHER THAN DROPPED. A file silently missing from the mount is a reader
+                    # Named rather than dropped. A file silently missing from the mount is a reader
                     # asking why their document is not there; `READ_CEILING` is the mount's own
                     # bound and the row says which file hit it.
                     truncated = True
@@ -769,7 +775,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _send_host_file(self, target):
         """One host file's bytes, honouring `Range`.
 
-        A 206 IS SENT WHERE ONE IS ASKED FOR, even though `local` declares `rangeOptional` and the
+        A 206 is sent where one is asked for, even though `local` declares `rangeOptional` and the
         mount would accept a 200: `probeProvider` reports `PROBE.SLICED` for that and `readRange`
         pays a whole transfer per read, so a mount of a large directory would silently cost its
         total size per object read. Answering the range is what keeps the cheap path cheap (347).
@@ -1100,7 +1106,7 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="Mount this host directory inside the OS at /mnt/host. The OS lists it, reads it, and "
         "writes files back to it, so a document authored in there lands on real disk under this "
-        "path. Off by default, and the directory is THIS PROCESS'S choice: a page cannot name one. "
+        "path. Off by default, and the directory is this process's choice: a page cannot name one. "
         "Anything under it is writable by the OS, so point it at a working directory and not at a "
         "home directory.",
     )
@@ -1187,14 +1193,14 @@ def main(argv: list[str] | None = None) -> int:
         review_port(label) if label else DEFAULT_PORT)
     Handler.edit = args.edit
     if args.host_dir:
-        # RESOLVED AND CHECKED AT STARTUP, not at the first request. A directory that does not
+        # Resolved and checked at startup, not at the first request. A directory that does not
         # exist, or a file passed where a directory was meant, is an error a reader can act on; met
         # at mount time it is an empty filesystem with no reason given.
         host_dir = os.path.realpath(os.path.expanduser(args.host_dir))
         if not os.path.isdir(host_dir):
             print(f"serve.py: --host-dir {args.host_dir} is not a directory", file=sys.stderr)
             return 2
-        # REFUSED AT OR ABOVE THE SERVED ROOT. The OS may write anything under the mount, so a root
+        # Refused at or above the served root. The OS may write anything under the mount, so a root
         # that contains the repository would let a page rewrite `src/libos/*` — which the next boot
         # evaluates — through a mount that carries none of edit mode's manifest allowlist.
         served = os.path.realpath(root)

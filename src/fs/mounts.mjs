@@ -16,8 +16,15 @@ export const FS_TMPFS = "tmpfs";
 export const FS_PROC = "proc";
 export const FS_DEV = "dev";
 export const FS_PROVIDER = "provider";
+/** A directory on the machine running the development server, mounted at `/mnt/host`.
+ *  Its own type and not `FS_PROVIDER`: a provider mount is read-only install media whose
+ *  manifest is curated, and this is a reader's own folder whose paths are derived, so a
+ *  gate that cannot tell them apart cannot say which one accepted a write. */
+export const FS_HOST = "host";
 
-export const FS_TYPES = Object.freeze([FS_OPFS, FS_TMPFS, FS_PROC, FS_DEV, FS_PROVIDER]);
+export const FS_TYPES = Object.freeze([
+  FS_OPFS, FS_TMPFS, FS_PROC, FS_DEV, FS_PROVIDER, FS_HOST,
+]);
 
 /** Device numbers start at 1, not 0: `encodeFilestat` writes `BigInt(st.dev || 0)`, so a zero
  *  means "nobody set it", and "every mount reports a distinct non-zero device" — the only thing

@@ -10,7 +10,7 @@
 
 import { FsError } from "../fs/vfs.mjs";
 import {
-  BUILD_MANIFEST, EDIT_PREFIX, NAME_MAX, parseBuildManifest, statusMeansNoManifest,
+  BUILD_MANIFEST, EDIT_PREFIX, HOST_PREFIX, NAME_MAX, parseBuildManifest, statusMeansNoManifest,
 } from "../abi.mjs";
 
 /**
@@ -855,4 +855,113 @@ export async function fetchBuildManifest(id, { fetchImpl = fetch } = {}) {
     manifest, url, why: BUILD.READ,
     detail: `${bytes.length} B naming ${Object.keys(manifest.files).length} file(s)`,
   };
+}
+
+/* `HOST_PREFIX` is `src/abi.mjs`'s, re-exported so this module stays the one import for everything
+ * about talking to an origin. Its home is the ABI because `scripts/serve.py` parses it too. */
+export { HOST_PREFIX };
+
+/**
+ * The URL one host file's bytes live at. Through `checkPath`, as every provider read is: a scheme,
+ * an authority, `%`, `\`, a query and every spelling of `..` are refused before a request is built,
+ * so the kernel cannot be steered off its own origin by a name it read out of a listing.
+ *
+ * The server re-derives containment with `realpath` regardless — a guard on this side bounds what
+ * is asked for and a guard on that side bounds what is served, and the second is the one that
+ * catches a symlink inside the directory pointing out of it.
+ */
+export function hostUrlFor(path) {
+  const bad = checkPath(path);
+  if (bad) throw new FsError("EINVAL", path, `a host path cannot contain ${bad}`);
+  const clean = String(path).replace(/^\/+/, "");
+  if (clean === "") throw new FsError("EINVAL", path, "a host path cannot be empty");
+  return `${HOST_PREFIX}f/${clean}`;
+}
+
+/**
+ * Ask the origin whether a host directory is offered. `null` when it is not, and that is the only
+ * other answer: a server without `--host-dir` 404s, which every existing tree and the deployed
+ * origin both do.
+ *
+ * Refuses a body it cannot read, for `probeEdit`'s reason: a host answering 200 with a fallback
+ * document for an unmatched path must not read as a capability.
+ */
+export async function probeHost({ fetchImpl = fetch } = {}) {
+  let res;
+  try {
+    res = await fetchImpl(HOST_PREFIX, { method: "GET", cache: "no-store" });
+  } catch {
+    return null;
+  }
+  if (!res || res.status !== 200) return null;
+  let doc;
+  try {
+    doc = await res.json();
+  } catch {
+    return null;
+  }
+  if (!doc || doc.host !== true || doc.prefix !== HOST_PREFIX) return null;
+  return Object.freeze({ prefix: doc.prefix, name: String(doc.name || "host") });
+}
+
+/** The directory's listing, read once at mount. `null` where it cannot be read or parsed. */
+export async function readHostTree({ fetchImpl = fetch } = {}) {
+  let res;
+  try {
+    res = await fetchImpl(`${HOST_PREFIX}tree`, { cache: "no-store" });
+  } catch {
+    return null;
+  }
+  if (!res || res.status !== 200) return null;
+  let doc;
+  try {
+    doc = await res.json();
+  } catch {
+    return null;
+  }
+  if (!doc || !Array.isArray(doc.files)) return null;
+  // Every row is checked HERE rather than trusted from the wire: a name with a `..` in it would
+  // otherwise become a tree key, and the tree is what later derives the write path from.
+  for (const row of doc.files) {
+    if (!row || typeof row.name !== "string" || checkPath(row.name)) return null;
+  }
+  return Object.freeze({
+    root: String(doc.root || "host"),
+    truncated: doc.truncated === true,
+    files: Object.freeze(doc.files.map((r) => Object.freeze({
+      name: r.name, size: Number(r.size) || 0, mtime: Number(r.mtime) || 0,
+    }))),
+  });
+}
+
+/**
+ * Write one host file's whole bytes back. `{ ok }` or `{ ok: false, why }`, which is the shape
+ * `ProviderTree.flush` reads — never a throw, so a refused save answers -EIO and leaves the row
+ * dirty for the next close rather than faulting the writer.
+ */
+export async function writeHostObject({ path, bytes, fetchImpl = fetch } = {}) {
+  if (bytes.length > READ_CEILING) {
+    return { ok: false, why: `${bytes.length} B is over READ_CEILING (${READ_CEILING} B)` };
+  }
+  let url;
+  try {
+    url = hostUrlFor(path);
+  } catch (error) {
+    return { ok: false, why: (error && error.message) || String(error) };
+  }
+  let res;
+  try {
+    res = await fetchImpl(url, {
+      method: "PUT",
+      // Sliced for `writeObject`'s reason: `bytes` is a view on the tree's own buffer and `fetch`
+      // may read the body after a later write has changed it.
+      body: bytes.slice(),
+      headers: { "Content-Type": "application/octet-stream" },
+      cache: "no-store",
+    });
+  } catch (error) {
+    return { ok: false, why: `PUT ${url} did not complete: ${(error && error.message) || error}` };
+  }
+  if (res.status !== 204) return { ok: false, why: `PUT ${url} answered ${res.status}` };
+  return { ok: true };
 }
