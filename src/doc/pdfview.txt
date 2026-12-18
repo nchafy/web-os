@@ -92,8 +92,8 @@ reader scrolling backwards expects to arrive.
 
 A page that fits the window has nothing to scroll, so the first press is the
 turn. A key that can move nothing at all -- Down on the last page, Up on the
-first -- draws nothing and says why on the band. It used to redraw the window,
-which read as a flash.
+first -- says why on the band, and a second press of it draws nothing at all.
+Every press used to redraw the window, which read as a flash.
 
 
 THE POINTER

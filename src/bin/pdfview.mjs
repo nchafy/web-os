@@ -90,12 +90,17 @@ function bindPalette(scheme, prefersDark = false) {
   /** The page's own paper. A document declares no background, so white paper inside the window's
    *  own paper is what tells a reader where the page's edges are. */
   PAPER = pal.PAPER;
-  /** WHAT THE SHEET SITS ON, and it must not be the sheet's own colour. `BODY_FILL` is the role's
-   *  own description — "the window body behind a program's canvas, and the canvas's own
-   *  ground" —
-   *  and it is what makes a page zoomed smaller than the viewport read as a sheet rather than as a
-   *  window that failed to fill. */
-  GROUND = pal.BODY_FILL;
+  /** WHAT THE SHEET SITS ON, AND IT MUST NOT BE THE SHEET'S OWN COLOUR -- which is why it is not
+   *  `BODY_FILL`, whose role description ("the canvas's own ground") reads like the right answer.
+   *  In `SCHEME_DARK` `BODY_FILL` and `PAPER` are the same 0x12161cff, byte for byte, so a page
+   *  zoomed to 50% was a sheet separated from its surround by nothing but the 1 px `RULE` border --
+   *  in exactly one scheme, which is the failure mode `src/abi.mjs`' key-set assertion exists for.
+   *  `PLATE` is a recessed surface in BOTH schemes -- which is what a page well is -- and it is the
+ *  tone the bar track already uses, so an EXPOSED stretch of track has no edge against the ground.
+ *  Taken knowingly: the thumb is `BAR_THUMB` and carries the reading on its own, a track is fully
+ *  covered by its thumb whenever there is nowhere to scroll, and `src/bin/editor.mjs` draws no
+ *  separating hairline either -- adding one here alone would make the two windows' bars differ. */
+  GROUND = pal.PLATE;
   INK = pal.INK;
   RULE = pal.RULE;
   /* The bars, in `src/bin/editor.mjs`'s own three roles, so the two windows' thumbs are one
@@ -268,6 +273,15 @@ export function statusLine(state) {
   const m = state.model;
   if (!m) return `${parts.join("  ")}  ${state.why || "nothing drawn"}`;
   const notes = [];
+  /* WHAT THE READER JUST ASKED FOR AND COULD NOT HAVE, FIRST.
+   *
+   * `state.why` was read only on the branch above -- the one with no model at all -- so on any
+   * page this program could draw, a refusal handed to this function was DISCARDED and the band
+   * reported the page's counts as though nothing had been asked. That is the whole of the
+   * live-looking-button defect: the key is live, the refusal exists, and the window is unchanged.
+   * It is first because it is the answer to the gesture, where everything after it is a standing
+   * description of the page. */
+  if (state.why) notes.push(state.why);
   /* Whether the letters on screen are the DOCUMENT'S, which is the first thing this band owes a
    * reader and the one it did not say.
    *
@@ -418,6 +432,10 @@ export function run(env) {
     box: null,
     rotate: 0,
     why: "",
+    /* WHAT THE READER JUST ASKED FOR AND COULD NOT HAVE, which is not `why`: that is what the
+     * PARSE could not do with this page and `loadPage` owns it. `turn` writes this and every
+     * gesture that works clears it. */
+    edge: "",
   };
   /** The colour scheme this process last read. DECLARED HERE AND NOT BESIDE `applyScheme`, which is
    *  where it is written: `viewKey` reads it, and a `let` below its first reader is the temporal
@@ -877,6 +895,17 @@ export function run(env) {
         account.draws += 1;
         return env.win.draw(made.fd, ops);
       });
+      /* NO STRIP LANDED, SO NOTHING OVERWROTE THE VIEWPORT. Removing the `DL_CLEAR` rests on the
+       * strips covering every pixel of the paper box, and `renderInk` returns 0 of them whenever
+       * `ensurePool` refuses a geometry or a `dataobj_set` fails -- in which case every run becomes
+       * a fallback and is drawn OVER whatever the last good frame left on the canvas. One fill of
+       * the paper box, pushed before those runs, is the floor the clear used to provide, and it
+       * costs nothing on the path that does land strips. */
+      if (ink.strips === 0) {
+        b.push([{
+          op: DL_FILL_RECT, a0: paper.x, a1: paper.y, a2: paper.w, a3: paper.h, a4: GROUND,
+        }]);
+      }
       account.strips = ink.strips;
       account.glyphs = ink.glyphs;
       account.glyphFallbacks = ink.fallbacks;
@@ -960,13 +989,13 @@ export function run(env) {
     }]);
     const words = statusLine({
       page: view.page, pages: doc.pageRefs.length, zoom: view.zoom, rotate: view.rotate,
-      model: view.model, why: view.why,
+      model: view.model, why: view.why || view.edge,
       fallbacks: account.glyphFallbacks, missing: account.glyphMissing, inkWhy: account.inkWhy,
     });
     b.push(encodeTextRun(words, {
       x: px(6), y: store.h - band + Math.round((band - px(BAND_PX_CSS)) / 2),
-      size: px(BAND_PX_CSS), rgba: view.why ? REFUSED : BAND_INK,
-      flags: view.why ? DLT_BOLD : 0,
+      size: px(BAND_PX_CSS), rgba: (view.why || view.edge) ? REFUSED : BAND_INK,
+      flags: (view.why || view.edge) ? DLT_BOLD : 0,
     }));
     b.flush();
     account.batches += b.batches;
@@ -1010,7 +1039,7 @@ export function run(env) {
    */
   const viewKey = () => [
     view.page, view.zoom, view.rotate, view.scroll.x, view.scroll.y,
-    store.w, store.h, store.scale, scheme, view.why,
+    store.w, store.h, store.scale, scheme, view.why, view.edge,
   ].join(",");
 
   /** Repaint only if `change` moved the picture. The return is whether it did, so a caller can tell
@@ -1043,28 +1072,45 @@ export function run(env) {
     view.scroll.y = Math.max(0, Math.min(max.y, view.scroll.y));
   };
 
-  /** A page turn at the edge of the document is refused and says so, rather than being a key that
-   *  silently does nothing — which is the live-looking-button defect `CLAUDE.md` names.
+  /**
+   * A page turn at the edge of the document is refused ON THE BAND, and not only on stderr.
    *
-   *  `land` is where the new page is scrolled to: `"top"` for a page turn, `"bottom"` for a scroll
-   *  that ran off the top of this one and continues up the previous page. A reader scrolling
-   *  backwards expects the previous page's FOOT, and landing them at its head would skip exactly
-   *  the part they were scrolling towards. */
+   * THE WINDOW IS THE ONLY PLACE A READER IS LOOKING. `env.std.warn` writes to fd 2, which for a
+   * viewer launched from a desktop icon is a pty with nobody reading it — so a refusal that went
+   * there alone left the window entirely unchanged, which is the live-looking-button defect
+   * `CLAUDE.md` names arriving in the change that cites it. `view.edge` is in `viewKey`, so
+   * setting it IS the repaint.
+   *
+   * IT IS A SEPARATE FIELD FROM `view.why` BECAUSE THEY ARE TWO CLAIMS. `view.why` is what the
+   * parse could not do with this page and is the page's own property, reset by `loadPage`; this is
+   * what the reader just asked for and could not have, and it is cleared by the next thing that
+   * works. A reader must be able to tell "this page is broken" from "there is no page after this
+   * one".
+   *
+   * `land` is where the new page is scrolled to: `"top"` for a page turn, `"bottom"` for a scroll
+   * that ran off the top of this one and continues up the previous page. A reader scrolling
+   * backwards expects the previous page's FOOT, and landing them at its head would skip exactly
+   * the part they were scrolling towards.
+   */
   const turn = (delta, land = "top") => {
     const want = view.page + delta;
     if (want < 0 || want >= doc.pageRefs.length) {
-      env.std.warn(env, `${NAME}: page ${view.page + 1} is the `
-        + `${delta < 0 ? "first" : "last"} page\n`);
-      return false;
+      const said = `page ${view.page + 1} is the ${delta < 0 ? "first" : "last"} page`;
+      /* ONCE PER REFUSAL AND NOT ONCE PER GESTURE. `scrollBy` reaches this, so a wheel held at the
+       * foot of a one-page document would otherwise write a line per notch into a pty written
+       * without bound (`www/shell.mjs`). The band carries the standing refusal; stderr carries the
+       * news. */
+      if (view.edge !== said) env.std.warn(env, `${NAME}: ${said}\n`);
+      return refresh(() => { view.edge = said; });
     }
-    const moved = refresh(() => {
+    return refresh(() => {
+      view.edge = "";
       loadPage(want);
       if (land === "bottom") {
         view.scroll.y = scrollMax().y;
         view.scroll.x = 0;
       }
     });
-    return moved;
   };
 
   /**
@@ -1089,6 +1135,7 @@ export function run(env) {
     if (dy > 0 && atBottom) return turn(1, "top");
     if (dy < 0 && atTop) return turn(-1, "bottom");
     return refresh(() => {
+      view.edge = "";
       view.scroll.x += Math.round(dx * paper.w);
       view.scroll.y += Math.round(dy * paper.h);
       clampScroll();
@@ -1099,6 +1146,7 @@ export function run(env) {
    *  where `scrollBy` is what a key and a wheel produce. No page crossing: a drag is a reader
    *  pointing at a position on THIS page's bar. */
   const scrollTo = (x, y) => refresh(() => {
+    view.edge = "";
     view.scroll.x = x;
     view.scroll.y = y;
     clampScroll();
@@ -1141,6 +1189,7 @@ export function run(env) {
    * second definition of where the page is drawn.
    */
   const zoomTo = (next, at = null) => refresh(() => {
+    view.edge = "";
     const paper = paperBox();
     const before = fitNow();
     const aim = at || { x: paper.w / 2, y: paper.h / 2 };
@@ -1312,7 +1361,16 @@ export function run(env) {
         }
         /* A PRESS ON THE PAGE GRABS IT. There is no selection and no caret here -- the glyphs are
          * drawn from outlines and this program holds no map from a pixel back to a character -- so
-         * a press on the page has nothing else to mean. */
+         * a press on the page has nothing else to mean.
+         *
+         * AND ONLY ON THE PAGE. `barAt` answers null for every point that is not in a gutter, which
+         * includes the STATUS BAND and the four-pixel insets, so a bare fall-through made the band
+         * a grab target: a press at the band's own y followed by a drag panned the document from
+         * chrome that draws no page. The view box is the one definition of where the page is and
+         * `viewBoxCss` already publishes it. */
+        const page = viewCss();
+        if (at.x < page.x || at.x >= page.x + page.w) continue;
+        if (at.y < page.y || at.y >= page.y + page.h) continue;
         pan = { x: at.x, y: at.y, x0: view.scroll.x, y0: view.scroll.y };
         continue;
       }

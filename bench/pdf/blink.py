@@ -258,9 +258,15 @@ def score(label, frames):
 def phase(page, url, band):
     boot(page, url)
     open_viewer(page)
+    # THE FIRST DOWN IS A REAL CHANGE AND IS SPENT BEFORE THE RECORDING STARTS. It is what puts
+    # `page 1 is the last page` on the status band, which a reader must see -- a refusal they
+    # cannot is the live-looking-button defect, so that press owes exactly one repaint. The subject
+    # here is the REPEATED press: the second and every one after it must cost nothing at all.
+    page.press("ArrowDown")
+    time.sleep(0.4)
     quiet = samples_during(page, lambda: page.press("ArrowDown"), PRESSES, band)
     live = samples_during(page, lambda: page.type_keys("+"), 3, band)
-    return {"quiet": score("Down (cannot move)", quiet),
+    return {"quiet": score("Down, repeated", quiet),
             "zoom": score("+ (must move)", live)}
 
 
@@ -330,15 +336,15 @@ def main(argv=None):
 
         if args.control:
             if got["quiet"]["batches"] <= 0:
-                bad.append("the shipped world drew nothing on a key that cannot move the page, "
-                           "so the control reached nothing")
+                bad.append("the shipped world drew nothing on a REPEATED key that cannot move the "
+                           "page, so the control reached nothing")
             if got["quiet"]["steady"]:
                 bad.append("the shipped world redrew the page %d time(s) and the reader saw no "
                            "change, so the clear needle reached nothing"
                            % got["quiet"]["batches"])
         else:
             if got["quiet"]["batches"] != 0:
-                bad.append("a key that cannot move the page drew %d batch(es)"
+                bad.append("a REPEATED key that cannot move the page drew %d batch(es)"
                            % got["quiet"]["batches"])
             if not got["quiet"]["steady"]:
                 bad.append("a key that cannot move the page moved the picture: ink %d..%d"

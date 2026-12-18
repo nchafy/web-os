@@ -47,10 +47,18 @@ export const THUMB_MIN = 18;
  * NOT `len - len * view / content`: a floored thumb shortens the travel, and a drag that converted
  * with the unfloored figure would reach the bottom of the file before the bottom of the track.
  *
- * `max` IS THE CALLER'S OWN CLAMP AND IS PASSED IN. The clamp has one definition per caller —
- * `clampScrollY` in `src/bin/editor.mjs`, `clampScroll` in `src/bin/pdfview.mjs` — and this must
- * not be a second: a bar that could scroll past where the wheel can is a bar that shows a reader
- * blank paper.
+ * `max` IS DERIVED HERE AS `contentLen - viewLen`, AND IT IS A SECOND DERIVATION OF THE CALLER'S
+ * CLAMP. This said it was passed in — carried verbatim out of `src/bin/editor.mjs`, where it was
+ * equally untrue — and the signature takes no such argument. Stated correctly because the cost is
+ * real: `src/bin/pdfview.mjs` clamps with `scrollMax`, which is `fit.h - paper.h` in SURFACE px,
+ * while this computes the same quantity in CSS px, so the two agree only up to `px()`'s rounding.
+ * A caller whose clamp is not exactly `content - view` would get a thumb that bottoms out at a
+ * scroll its own wheel cannot reach, and nothing would raise.
+ *
+ * Closing it means taking `max` as an argument and having both callers hand their clamp over. That
+ * is a signature change in two programs and is deliberately not bundled into the move that made
+ * this file; it is recorded as owed in `MILESTONES.md` rather than left as a comment that reads
+ * like the problem is solved.
  */
 export function barAxis(trackLen, contentLen, viewLen, offset) {
   const len = Math.max(0, trackLen);

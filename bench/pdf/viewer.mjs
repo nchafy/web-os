@@ -41,9 +41,9 @@ import {
   WEV_KEY, WEV_POINTER, WEV_WHEEL, WEV_CLIENT,
   WPTR_DOWN, WPTR_UP, WPTR_MOVE, WMOD_CTRL, WMOD_SHIFT,
   WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
-  DL_CLEAR, DL_BLIT, DL_FILL_RECT, DL_CLIP, DLC_RESET,
+  DL_CLEAR, DL_BLIT, DL_FILL_RECT, DL_CLIP, DLC_RESET, DL_TEXT,
   DOBJ_MAX_BYTES, BITMAP_HEADER, BMP_W, BMP_H,
-  packKeyBytes, dprFixed, blitFdOf, decodeBitmap,
+  packKeyBytes, dprFixed, blitFdOf, decodeBitmap, textOfOps,
   PALETTE, SCHEME_DEFAULT,
 } from "/src/abi.mjs";
 
@@ -261,6 +261,28 @@ const drewAt = (win, step) => win.drawnAt(step).length;
 /** Every op of every batch a step drew, flattened. */
 const opsAt = (win, step) => win.drawnAt(step).flatMap((b) => b);
 
+/** WHAT THE WINDOW SAYS, read out of the display list the program sent.
+ *
+ * `textOfOps(ops, i)` decodes ONE run whose HEAD is at `i` and answers null anywhere else, so the
+ * heads are found first -- it is the renderer's own decoder, which is what makes this the words a
+ * reader sees rather than a second rendering of them. Every batch of the step, because the band is
+ * pushed after a flush and so can land in any of them.
+ */
+const wordsOf = (ops) => {
+  const out = [];
+  for (let i = 0; i < ops.length; i += 1) {
+    if (ops[i] && ops[i].op === DL_TEXT) {
+      /* It answers `{text, records}` and not a string, so the field is named: joining the
+       * object yielded `[object Object]` for every run, which READS as a window that said
+       * something and matched no assertion. */
+      const said = textOfOps(ops, i);
+      if (said !== null) out.push(said.text);
+    }
+  }
+  return out.join(" ");
+};
+const wordsIn = (win, step) => win.drawnAt(step).map(wordsOf).join(" ");
+
 /* ---- the controls ----------------------------------------------------------------------------
  *
  * Each patches the SHIPPED `src/bin/pdfview.mjs` and declares the exact clause names it moves. A
@@ -275,7 +297,29 @@ const NO_CROSSING = [
   "",
 ];
 
+/* A WORLD WHERE NO STRIP LANDS. `stripPlan` refuses a geometry it cannot cut and a `dataobj_set`
+ * can fail, and `renderInk` then returns 0 strips with every run as a fallback -- drawn OVER
+ * whatever the last good frame left on the canvas, since removing the `DL_CLEAR` rests on the
+ * strips covering the viewport. The fill in that branch is the floor the clear used to provide,
+ * and this is the only way to reach it: in a healthy tree `ensurePool` always succeeds. */
+const NO_POOL = [
+  "  const ensurePool = (w, h) => {",
+  "  const ensurePool = (w, h) => {\n    if (w || h) return false;",
+];
+
 const CONTROLS = {
+  "no-strip-lands": {
+    why: "`ensurePool` refuses every geometry, so `renderInk` returns 0 strips and every run "
+      + "becomes a fallback. THE CLAUSE THIS MUST NOT MOVE IS THE COVERAGE ONE: with the paper "
+      + "box filled in that branch every row above the band is still written, and without the "
+      + "fill the old frame shows through under the fallback text. So the declaration is the "
+      + "assertion -- the strip clauses move and coverage holds, and the gate refuses the run if "
+      + "coverage moves too.",
+    needles: [NO_POOL],
+    moves: [
+      "...and the page itself arrives as more than one strip, so the cut is exercised",
+    ],
+  },
   "the-tree-as-it-shipped": {
     why: "BOTH halves of the blink removed, which is the world the reader reported and the only "
       + "one in which Down on their one-page document redraws it. TWO NEEDLES, and that is the "
@@ -284,25 +328,31 @@ const CONTROLS = {
       + "to where it already was, and `viewKey` refuses it; with the guard gone Down is a page "
       + "turn that `turn` refuses before `refresh` is reached. Only together is it a repaint.",
     needles: [REPAINT_ALWAYS, NO_CROSSING],
+    /* With the crossing gone `turn` is never reached from a scroll, so NOTHING says "last page" --
+     * on the band or on stderr -- and with the guard gone every press repaints regardless. The two
+     * halves move disjoint halves of this set, which is why it takes both. */
     moves: [
-      "Down on a one-page document at fit draws nothing",
+      "the first Down at the end of the document says so where a reader is looking",
+      "a second Down draws nothing, the refusal already standing",
       "Home on the only page draws nothing",
       "a key that cannot move anything is counted as quiet",
-      "...and the refusal is said rather than flashed",
+      "and stderr carries the news once, not once per press",
       "a grab that moved nothing moved the view by nothing",
       "Down at the foot of a page turns to the next one",
       "two Downs at fit walk forward two pages",
       "Up at the head of a page turns back and lands at its foot",
-      "Down at the end of the document refuses out loud and draws nothing",
+      "Down at the end of the document refuses on the band AND on stderr",
     ],
   },
   "repaint-always": {
-    why: "`refresh` repaints whether or not the picture moved. It does NOT move the one-page Down "
-      + "clause, and the narrowness is the point: that key is answered by `turn`'s refusal before "
-      + "`refresh` is reached, so the guard is what carries Home, End and a grab that moved "
-      + "nothing -- and `the-tree-as-it-shipped` is the world where both are gone.",
+    why: "`refresh` repaints whether or not the picture moved. IT DOES NOT MOVE THE FIRST DOWN, "
+      + "and the narrowness is the point: that press is a real change -- it is what puts the "
+      + "refusal on the band -- so the guard was never what stopped it. What the guard carries is "
+      + "the SECOND identical press, and Home, and a grab that moved nothing. "
+      + "`the-tree-as-it-shipped` is the world where both halves are gone.",
     needles: [REPAINT_ALWAYS],
     moves: [
+      "a second Down draws nothing, the refusal already standing",
       "Home on the only page draws nothing",
       "a key that cannot move anything is counted as quiet",
       "a grab that moved nothing moved the view by nothing",
@@ -323,15 +373,18 @@ const CONTROLS = {
   "scroll-stops-at-the-page": {
     why: "a scroll that runs off a page clamps instead of turning, which is a reader at the foot "
       + "of page 1 pressing Down and being answered with nothing. It moves the refusal MESSAGE "
-      + "too, and that is correct rather than over-reach: `turn` is what prints `is the last "
-      + "page`, so a world with no crossing has nothing to refuse and says nothing.",
+      + "too, and that is correct rather than over-reach: `turn` is the ONLY writer of `is the "
+      + "last page`, to the band and to stderr both, so a world with no crossing has nothing to "
+      + "refuse and a reader pressing Down at the foot of a page is told nothing anywhere.",
     needles: [NO_CROSSING],
     moves: [
-      "...and the refusal is said rather than flashed",
+      "the first Down at the end of the document says so where a reader is looking",
+      "a key that cannot move anything is counted as quiet",
+      "and stderr carries the news once, not once per press",
       "Down at the foot of a page turns to the next one",
       "two Downs at fit walk forward two pages",
       "Up at the head of a page turns back and lands at its foot",
-      "Down at the end of the document refuses out loud and draws nothing",
+      "Down at the end of the document refuses on the band AND on stderr",
     ],
   },
   "zoom-at-the-corner": {
@@ -400,12 +453,24 @@ function clauses(runUnderTest) {
    * THE READING IS PER STEP AND NOT A TOTAL. A total would be satisfied by a program that drew
    * nothing at all, which is the opposite defect and looks identical in one number. */
   {
-    const w = drive(RESUME, [[keysymEvent(WKEY_DOWN)], [keysymEvent(WKEY_HOME)]]);
-    check("Down on a one-page document at fit draws nothing", drewAt(w.win, 1), 0);
-    check("Home on the only page draws nothing", drewAt(w.win, 2), 0);
+    const w = drive(RESUME, [
+      [keysymEvent(WKEY_DOWN)], [keysymEvent(WKEY_DOWN)], [keysymEvent(WKEY_HOME)],
+    ]);
+    /* THE FIRST PRESS PAYS ONE REPAINT AND THE REST PAY NOTHING. A refusal a reader cannot see is
+     * the live-looking-button defect, so the band must change -- and `view.edge` is in `viewKey`,
+     * which makes that change the repaint. The SECOND identical press moves nothing, and that is
+     * the quiet claim the blink was about. */
+    checkThat("the first Down at the end of the document says so where a reader is looking",
+      drewAt(w.win, 1) >= 1 && wordsIn(w.win, 1).includes("is the last page"),
+      `${drewAt(w.win, 1)} batch(es): ${JSON.stringify(wordsIn(w.win, 1))}`);
+    check("a second Down draws nothing, the refusal already standing", drewAt(w.win, 2), 0);
+    check("Home on the only page draws nothing", drewAt(w.win, 3), 0);
     check("a key that cannot move anything is counted as quiet", w.account.quietKeys, 2);
-    checkThat("...and the refusal is said rather than flashed",
-      w.stderr.includes("is the last page"), JSON.stringify(w.stderr));
+    /* ONCE PER REFUSAL AND NOT ONCE PER GESTURE: a wheel held at the foot of a one-page document
+     * reaches `turn` per notch, and fd 2 for a desktop-launched viewer is a pty nobody reads and
+     * which is written without bound (`www/shell.mjs`). */
+    check("and stderr carries the news once, not once per press",
+      w.stderr.split("is the last page").length - 1, 1);
   }
 
   /* §3 THE CLEAR. `DL_CLEAR` is what blanked the window between the batches of one repaint, and
@@ -431,22 +496,37 @@ function clauses(runUnderTest) {
     const band = Math.round(M.BAND_H_CSS * DPR);
     const surfaceW = Math.round(WIN.w * DPR);
     const above = Math.round(WIN.h * DPR) - band;
-    const rows = new Uint8Array(above);
+    /* AN X-INTERVAL UNION PER ROW AND NOT A FLAG. The first form marked a row covered by any
+     * full-width fill, which is only the frame's top and bottom pieces -- the gutter is covered by
+     * NARROW side rects and the paper box by a rect narrower still, so a flag either ignored both
+     * or credited a row to a rect spanning a fraction of it. The union answers the question the
+     * clause asks: is every pixel of this row written by something. */
+    const spans = Array.from({ length: above }, () => []);
+    const mark = (y0, h, x0, wpx) => {
+      for (let y = Math.max(0, y0); y < Math.min(above, y0 + h); y += 1) {
+        spans[y].push([x0, x0 + wpx]);
+      }
+    };
     for (let i = 0; i < w.win.batches.length; i += 1) {
       for (const op of w.win.batches[i]) {
         if (op.op === DL_BLIT) {
           const bytes = w.win.blits[i].get(blitFdOf(op));
           if (!bytes) continue;
           const bmp = decodeBitmap(bytes);
-          const h = typeof bmp === "number" ? 0 : bmp.h;
-          for (let y = op.a1; y < Math.min(above, op.a1 + h); y += 1) rows[y] |= 1;
+          if (typeof bmp === "number") continue;
+          mark(op.a1, bmp.h, op.a0, bmp.w);
         }
-        if (op.op === DL_FILL_RECT && op.a4 === pal.BODY_FILL && op.a2 >= surfaceW) {
-          for (let y = op.a1; y < Math.min(above, op.a1 + op.a3); y += 1) rows[y] |= 2;
-        }
+        if (op.op === DL_FILL_RECT && op.a4 === pal.PLATE) mark(op.a1, op.a3, op.a0, op.a2);
       }
     }
-    const unwritten = [...rows].filter((v) => v === 0).length;
+    const unwritten = spans.filter((list) => {
+      let reached = 0;
+      for (const [a, b] of [...list].sort((x, y) => x[0] - y[0])) {
+        if (a > reached) break;
+        reached = Math.max(reached, b);
+      }
+      return reached < surfaceW;
+    }).length;
     check("every row above the status band is written by a blit or by the frame", unwritten, 0);
     checkThat("...and the page itself arrives as more than one strip, so the cut is exercised",
       w.data.sets >= 2, `dataobj_set calls: ${w.data.sets}`);
@@ -506,8 +586,10 @@ function clauses(runUnderTest) {
   }
   {
     const w = drive(RESUME, [[keysymEvent(WKEY_DOWN)]]);
-    check("Down at the end of the document refuses out loud and draws nothing",
-      [drewAt(w.win, 1), w.stderr.includes("is the last page")], [0, true]);
+    checkThat("Down at the end of the document refuses on the band AND on stderr",
+      wordsIn(w.win, 1).includes("is the last page")
+      && w.stderr.includes("is the last page"),
+      `${JSON.stringify(wordsIn(w.win, 1))} / ${JSON.stringify(w.stderr)}`);
   }
 
   /* §7 THE BARS. What a thumb SAYS is the reading, not whether one was drawn: a bar drawn at a
@@ -583,6 +665,23 @@ function clauses(runUnderTest) {
     ]);
     check("a right press on the page pans nothing",
       [w.account.pans, w.account.scroll.y - base.y], [0, 0]);
+  }
+  {
+    /* THE CHROME IS NOT A GRAB TARGET. `barAt` answers null for every point that is not in a
+     * gutter, so a bare fall-through claimed the STATUS BAND and the four-pixel insets as page.
+     * The aimed point is derived from the program's own published view box, so the clause is about
+     * where the page IS and not about a y this file chose. */
+    const zoomOnly = [[keyEvent("+")], [keyEvent("+")]];
+    const base = drive(RESUME, zoomOnly).account.scroll;
+    const page = M.viewBoxCss(WIN.w, WIN.h);
+    const inBand = Math.round(page.y + page.h + M.BAND_H_CSS / 2);
+    const w = drive(RESUME, [
+      ...zoomOnly, [press(200, inBand)], [moveTo(200, inBand - 60)],
+    ]);
+    checkThat("a press on the status band pans nothing",
+      w.account.pans === 0 && w.account.scroll.y === base.y,
+      `pressed y ${inBand} below a page ending at ${page.y + page.h}; `
+      + `pans ${w.account.pans}, scroll ${w.account.scroll.y} against ${base.y}`);
   }
 
   /* §9 ZOOM, AND WHERE IT LEAVES THE READER. The anchor is the whole subject: a zoom that moves
