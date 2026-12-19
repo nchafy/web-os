@@ -387,6 +387,24 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
             # satisfied by a `man` that printed one line and then failed.
             "tail": _doc_flat([line for line in text.splitlines() if line.strip()][-1]),
         })
+    # A SENTINEL SHARED BY TWO PAGES MAKES THIS CLAUSE ORDER-DEPENDENT, so it is refused here rather
+    # than measured. `_m15_type` waits for `tail` to appear in the terminal's accumulated text, and
+    # the text is never cleared between pages -- so if page B ends in the same line as page A, B's
+    # wait is satisfied by A's output and B is never actually read, while the page that happened to
+    # run FIRST times out and is the only one reported. Measured: four pages were given an identical
+    # closing sentence and two consecutive runs of this check reported {pdfview, paint} and then
+    # {pdfview}, with no tree change in between (constraint 471).
+    tails: Dict[str, List[str]] = {}
+    for doc in out:
+        tails.setdefault(doc["tail"], []).append(doc["repo"])
+    shared = {tail: paths for tail, paths in tails.items() if len(paths) > 1}
+    if shared:
+        detail = "; ".join("%s share %r" % (", ".join(sorted(paths)), tail[:60])
+                           for tail, paths in sorted(shared.items()))
+        raise Unmeasurable(
+            "two or more help pages end in the same line, and `tail` is the per-page sentinel "
+            "`_m15_type` waits for -- so one page's output satisfies another's wait and that page "
+            "is never read, making this clause depend on the order they are asked in: %s" % detail)
     return {"files": tuple(out), "onDisk": tuple(sorted(on_disk)),
             "programs": tuple(sorted(programs)), "dir": doc_dir}
 
