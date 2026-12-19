@@ -103,6 +103,8 @@ OPTIONS
   -p N            open at page N rather than page 1
   --text          write the text to stdout and exit, opening no window
   --no-rotate     ignore the page's own /Rotate, as a control over that path
+  -c MS           close after MS of nobody touching the window. Half an hour
+                  by default; a value of 0 or a non-number is refused
 
 With no FILE the one document this system ships is opened, because a start-menu
 row launches a program with no arguments and this ABI gives a viewer no way to
@@ -130,3 +132,14 @@ KEYS
 Rotation moves the positions and never the letterforms, there being no rotation
 in the display list, so a rotated page reads across its own rotation until r
 puts it back.
+
+
+HOW LONG IT STAYS OPEN
+
+The window closes itself after half an hour in which nothing reached it -- no
+key, no pointer, no resize. It is IDLE TIME and not the session, so a window you
+are using never reaches it however long you keep it. The deadline is there for
+the one case closing the window cannot cover: a program that has lost its own
+event loop would otherwise wait for ever without saying so.
+
+`-c MS` sets a different deadline for a pdfview window.

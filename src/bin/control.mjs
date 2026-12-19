@@ -28,6 +28,7 @@ import {
   SIGUSR1, SIG_HANDLE,
   SCHEME_DEFAULT, SCHEME_LIGHT, SCHEME_DARK, SCHEME_NO_PREFERENCE, SCHEME_NAME,
   paletteFor, advanceWidth,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 /** The PRIMARY button in a `WEV_POINTER`'s `c`, which carries the browser's `event.buttons` mask
@@ -157,7 +158,9 @@ function bindPalette(scheme, prefersDark = false) {
 /* ---- the program ------------------------------------------------------------------------------ */
 
 const POLL_MS = 120;
-const CEILING_MS_DEFAULT = 600000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it;
+ *  see `IDLE_CEILING_MS` for why it bounds idle time and why a reader must never reach it. */
+const CEILING_MS_DEFAULT = IDLE_CEILING_MS;
 
 const USAGE = [
   `usage: ${NAME} [--ceiling MS]`,

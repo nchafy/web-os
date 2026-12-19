@@ -2747,6 +2747,37 @@ export function formatSchemeText(scheme) {
  */
 export const IDLE_PATH = "/proc/idle";
 
+/**
+ * HOW LONG A WINDOWED PROGRAM MAY SIT IDLE BEFORE IT GIVES UP — ONE DEFAULT, NOT THIRTEEN.
+ *
+ * **A deadline here is a WATCHDOG and not a lifetime, and the suite already says so**: `scripts/
+ * check.py` asserts "and the program exits because its windows went, not at its ceiling", and
+ * constraint 118 puts it plainly — the ceiling is the error path, so *returning at all* is the
+ * failure. Every reader-facing windowed program answers `WEV_CLOSE` and `WEV_DESTROYED`, and
+ * `/usr/bin/kill` exists, so a reader already has two ways to end one. What the deadline catches is
+ * the third case neither reaches: a program that has lost its own window loop and would otherwise
+ * park in `poll` for ever, raising nothing, because a parked `poll` and a waiting program are the
+ * same reading from outside.
+ *
+ * **So a reader must never meet it, and for a long time they met it constantly** (constraint 471).
+ * It was thirteen separately chosen constants across `src/bin/` with six distinct values from 60 s
+ * up, most of them measured from the program's START rather than from its last wake — and
+ * `std.OPENS_FILES` spawns `img`, `pdfview` and `editor` with **no ceiling argument at all**, so a
+ * double-clicked picture got the program's own 300,000 ms and nothing reset it. Thirteen numbers are
+ * thirteen chances to pick one a reader can reach; this is one.
+ *
+ * **Thirty minutes, and the figure is `src/bin/term.mjs`' rather than new.** It is the one value in
+ * that set a reader demonstrably could not reach, having shipped on the relay since constraint 239
+ * without a report. A deliberately longer deadline is still expressible — `src/bin/desktop.mjs`
+ * keeps an hour, with its reason in its own docstring — and a FIXTURE keeps whatever its rig needs.
+ *
+ * **In `src/abi.mjs` for `PALETTE`'s reason, not for tidiness.** `PROGRAM_IMPORTS` is
+ * `["/src/abi.mjs"]`, so this is the only module every program may import; `src/libos/std.mjs`
+ * arrives as `env.std` at run time and cannot be read at module scope, which is what blocks
+ * `UNKNOWN_CELL` from being shared the same way. It is an integer and gives the module no behaviour.
+ */
+export const IDLE_CEILING_MS = 1800000;
+
 /** The bytes `/proc/idle` carries. `key:\tvalue`, which is `/proc/fsstat`'s own format, so a
  *  reader meets one shape across `/proc` and `cut -f2` works on either. */
 export function formatIdleText({ idleMs, inputs }) {

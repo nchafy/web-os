@@ -7999,24 +7999,47 @@ and
     reading of `X`, so a clause over an extracted pure predicate would assert its own copy of the
     bug's absence and pass over the program that shipped. The probe drives the real loop against the
     real clock for that reason.
-    **Five more programs have it and are NOT fixed here, named so none is mistaken for sound.**
-    The metric is
-
-        grep -cE 'now\(\) - t0 > (ceiling|CEILING_MS)' src/bin/*.mjs
-
-    and **the alternation is the whole point**: `paint`, `img` and `pdfview` compare against the
-    uppercase constant directly, so the obvious `grep -c 'now() - t0 > ceiling'` returns five files
-    and **misses three of the five this paragraph names**, while three of the five it does return are
-    the fixtures excused below. An auditor using the shorter pattern gets a clean bill on exactly the
-    unfixed ones. The fixed shape is `grep -l lastWake src/bin/*.mjs`, which is nine programs:
-    `control`, `debugfs`, `editor`, `inspect`, `strace`, `syscount`, `term`, `top` and `wchan` — so
-    the idle-measuring form is the MAJORITY here and the `t0` ones are the stragglers, which is the
-    reverse of how a first reading of this entry sounds. Still on `t0`:
-    `src/bin/desktop.mjs` (3,600,000 ms — **the whole shell**, and
-    `src/doc/desktop.txt` already describes it as "how long the process may sit idle", so the code
-    contradicts its own documentation), `src/bin/files.mjs` (300,000 ms), `src/bin/paint.mjs`
-    (120,000 ms), `src/bin/pdfview.mjs` and `src/bin/img.mjs`. `files` at five minutes is the one a
-    reader meets next and `paint` loses unsaved bytes the way the editor did.
-    `src/bin/winopen.mjs`, `src/bin/fbtest.mjs` and `src/bin/screensaver.mjs` are deliberately on
-    `t0`: the first two are fixtures with a frame budget rather than a reader, and the saver's is
-    opt-in (`ceiling > 0 &&`).
+    **All six were then fixed, and the audit became a gate rather than a grep.** This entry first
+    stated the audit as two `grep` commands, and **the stated pattern was wrong**: it named five
+    programs as still broken and its own metric returned only two of them, because `paint`, `img` and
+    `pdfview` compare against the uppercase constant where the others compare a lowercase variable.
+    An audit a reader runs by hand, with a pattern that can be wrong, is how the next one is missed —
+    so `scripts/check_ceilings.py` now asks the three questions over every program that calls
+    `win_create`, with the windowed set DERIVED and never listed. It caught two real misses in the
+    very change that introduced it: `files` had its test converted and its 300,000 ms default left
+    standing, and `doom`'s correct deadline was reported as absent because it hoists
+    `const now = performance.now()` and the pattern demanded the call. Its own mutant 3 then found a
+    third: the detector accepted `let lastWake = performance.now()` as the reset, so a program that
+    initialises the clock and never moves it again — `--control never-wakes`' world exactly — passed.
+    **One default, in `src/abi.mjs`.** `IDLE_CEILING_MS` is 1,800,000 ms, `term`'s figure and the one
+    value in the old set a reader demonstrably could not reach. Thirteen constants across `src/bin/`
+    and four more in `src/views/` with six distinct values were thirteen chances to pick a number a
+    reader meets; `desktop` keeps an hour with its reason in its own docstring, and that exemption is
+    DATA with a reason beside it, because an exemption without one cannot be told from an oversight —
+    which is how five of these survived.
+    **`std.OPENS_FILES` is deliberately left passing no ceiling.** That was the defect's delivery
+    route — a double-clicked `.png` took `img`'s own 300,000 ms — and the fix is the shared default
+    being long, not every association spelling a number. An argv that carried one would be the
+    thirteen constants again, one layer out.
+    **Three programs stay on `t0`, each excused in `EXEMPT` with what makes it correct.**
+    `src/bin/fbtest.mjs` answers neither `WEV_CLOSE` nor `WEV_DESTROYED`, so its ceiling is its ONLY
+    exit and an idle clock would make it unkillable — the honest fix there is close handling, not a
+    clock, and it is not done. `src/bin/winopen.mjs` is a fixture whose ceiling IS the measurement's
+    duration. `src/bin/screensaver.mjs`' deadline is opt-in and off by default, and the idle clock it
+    acts on is the kernel's `/proc/idle`, never its own (456).
+    **Two things in the harness came out of this change, and neither is about ceilings.**
+    `landing` was BROKEN at HEAD and had been measuring NOTHING: `src/doc/debugfs.txt` put three
+    table captions and twelve lines of prose at column 2, where `_DOC_KEY_ROW` requires a
+    `LABEL  gloss` row, so the check refused before testing anything — including its own
+    "every staged program is given the live ceiling" clause, which is the one that covers this entry.
+    The prose is at column 0 everywhere else on that page; de-indenting it let the check run, and it
+    passes at 27 expectations. **A check that cannot run is not a check, and this one could not run
+    while the thing it guards was being changed.**
+    **And the per-page sentinel was not unique, which made the clause order-dependent.**
+    `scripts/checks/landing.py` derives each help page's wait sentinel from its own LAST NON-BLANK
+    LINE and waits for it in the terminal's accumulated text, which is never cleared between pages —
+    so two pages ending in the same line means one page's output satisfies the other's wait and that
+    page is never read at all. Giving four pages an identical closing sentence made two consecutive
+    runs report `{pdfview, paint}` and then `{pdfview}` **with no tree change in between**, which is
+    the signature. `_landing_docs` now REFUSES a shared tail and names both pages, shown able to fire
+    and shown quiet on a clean tree; every page in `src/doc/` ends in a distinct line.

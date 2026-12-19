@@ -156,6 +156,7 @@ import {
   encodeTextRun, keyBytesOf, keysymOf, itemAt, wheelAt, pointerAt,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 const NAME = "editor";
@@ -176,7 +177,7 @@ const POLL_MS = 200;
  * reports with its counters attached. Thirty minutes of silence is `src/bin/term.mjs`' default and
  * is taken from it rather than chosen again.
  */
-const CEILING_MS = 1800000;
+const CEILING_MS = IDLE_CEILING_MS;
 
 /** The mode a saved file is created with. 0o644 is `std`'s own default for `open` and `touch`'s
  *  `DEFAULT_MODE`; a document is not executable. */

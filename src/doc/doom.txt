@@ -29,7 +29,10 @@ OPTIONS
   -m MAP       which map lump to walk, E1M1 by default; case does not matter
   -f MS        milliseconds between frames, 28 by default; 0 turns pacing off
   -s STRIPS    how many strips one frame is split into, 4 by default
-  -c MS        how long the process may live, 300000 by default
+  -c MS        close after MS of nobody touching the window, half an hour by
+               default. Idle time and not play time: a tic running and a
+               monster moving are not a reader, so what resets it is a key,
+               a pointer or a resize
   -n FRAMES    stop after this many frames; absent means run to the ceiling
   -k SKILL     0 to 4, Hurt Me Plenty by default, as the menu is
   -M SENS      mouse sensitivity, 0 to 47; see MOUSE above for why its default
