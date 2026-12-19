@@ -140,7 +140,7 @@ paper beside them.
 
 THE COLUMNS
 
-  Mount table, one row per mounted filesystem:
+Mount table, one row per mounted filesystem:
 
   DEVICE     the device number, which is what names a filesystem here
   FSTYPE     what kind of filesystem it is, not where it is mounted
@@ -153,7 +153,7 @@ THE COLUMNS
   BLOCKS     how many blocks it holds, of BLOCKSIZE bytes each
   FILES      how many inodes it holds
 
-  Directory entries, one row per inode and not per name:
+Directory entries, one row per inode and not per name:
 
   DEVICE     which filesystem this inode is on
   INODE      the inode number: the file itself, apart from its names
@@ -165,7 +165,7 @@ THE COLUMNS
   BYTES      the file's length in bytes, not in blocks
   NAMES      every path this walk found reaching the inode
 
-  Data blob map, one row per blob:
+Data blob map, one row per blob:
 
   INODE      the inode whose bytes this blob holds
   BLOB       the OPFS file the bytes are really stored in, named
@@ -173,21 +173,21 @@ THE COLUMNS
   BYTES      the file's length in bytes, not in blocks
   NAMES      every path this walk found reaching the inode
 
-  A head that names the same fact in two tables is the same word in both,
-  which is why DEVICE, INODE, BYTES and NAMES read alike wherever they
-  appear. A column offset is keyed by head, so two tabs sharing a head also
-  share what you did to it.
+A head that names the same fact in two tables is the same word in both,
+which is why DEVICE, INODE, BYTES and NAMES read alike wherever they
+appear. A column offset is keyed by head, so two tabs sharing a head also
+share what you did to it.
 
-  There is no JOURNAL column and no GEN column, and neither fact is gone.
-  Both were a word per row about something already on the screen. At most
-  one mount can be journalled, so read the volume named in the title row --
+There is no JOURNAL column and no GEN column, and neither fact is gone.
+Both were a word per row about something already on the screen. At most
+one mount can be journalled, so read the volume named in the title row --
   `debugfs  volume /` -- and find it in TARGET; that is the journalled one
-  and every other row is not. A blob's generation is the digits after the
-  dot in BLOB, which is where the filesystem itself keeps it.
+and every other row is not. A blob's generation is the digits after the
+dot in BLOB, which is where the filesystem itself keeps it.
 
-  BYTES was SIZE until it was asked, twice, whether SIZE was a count of
-  BLOCKSIZEs. It is not; it is bytes, so the head says bytes. BLOCKS is the
-  only column on any of these tables counted in blocks.
+BYTES was SIZE until it was asked, twice, whether SIZE was a count of
+BLOCKSIZEs. It is not; it is bytes, so the head says bytes. BLOCKS is the
+only column on any of these tables counted in blocks.
 
 
 FSTYPE AND TYPE ARE TWO FACTS AND NOT ONE
