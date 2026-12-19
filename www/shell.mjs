@@ -136,9 +136,9 @@ export const PROGRAMS = Object.freeze({
     url: "/src/bin/strace.mjs",
     argv: (ms) => ["strace", "-c", String(ms)],
   },
-  /** The control panel: one page, Appearance, which is a window over `color-scheme`. Staged by a
-   *  page that wants to drive the third switch; the shell reaches it from the desktop's own context
-   *  menu and the start menu without a row here. */
+  /** The control panel: two pages, Appearance and Screen saver, which are windows over
+   *  `color-scheme` and `screensaver`. Staged by a page that wants to drive the third switch; the
+   *  shell reaches it from the desktop's own context menu and the start menu without a row here. */
   control: {
     url: "/src/bin/control.mjs",
     argv: (ms) => ["control", "-c", String(ms)],

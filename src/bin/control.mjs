@@ -1,5 +1,5 @@
-// `control`: the control panel. ONE PAGE TODAY — Appearance — and it is a window over
-// `color-scheme`, not a second implementation of it.
+// `control`: the control panel. TWO PAGES — Appearance and Screen saver — and it is a window over
+// `color-scheme` and `screensaver`, not a second implementation of either.
 //
 // WHAT A CONTROL PANEL IS FOR HERE, given a terminal command and a tray switch already exist: it is
 // the only one of the three that can show a reader WHICH scheme is current and WHAT the third
@@ -8,14 +8,23 @@
 // the command. A radio list is the shape that answers "what are my options" and "which am I in" at
 // once, which is why Windows 7 has a Personalization page at all.
 //
-// IT SPAWNS `color-scheme` AND WRITES NOTHING. `std.writeScheme` has exactly one caller for one
-// reason: whoever writes the file must also signal every live process, and a second writer is a
-// second place for that pairing to come apart. So this program's whole effect is an argv — the same
-// argv a reader could type — and `--no-spawn` is the control that shows it.
+// IT SPAWNS AND WRITES NOTHING, WHICH IS NOW TRUE OF TWO SETTINGS. `std.writeScheme` and
+// `std.writeSaver` have exactly one caller each for one reason: whoever writes a setting file must
+// also signal every live process, and a second writer is a second place for that pairing to come
+// apart. So this program's whole effect is an argv — the same argv a reader could type — and
+// `--no-spawn` is the control that shows it.
 //
-// THERE IS NO SECOND PAGE AND NO PAGE LIST. `PAGES` is one row, and a tab strip over one tab is
-// chrome standing in for a decision nobody has made; the next page is a row here plus a strip, and
-// adding the strip now would be a parameter for a case that does not exist.
+// THE TAB STRIP EXISTS BECAUSE THERE IS A SECOND PAGE, AND NOT BEFORE. This file said "there is no
+// second page and no page list" and refused to build the strip, on the grounds that chrome over one
+// tab stands in for a decision nobody had made. The decision has now been made — the owner asked for
+// the screen saver's timings HERE — so the strip arrives with the page that needs it, which is the
+// order that rule was written to produce.
+//
+// A TIMING IS A NUMBER AND THE PANEL HAS NO NUMBER FIELD, so a saver row is a value a press steps
+// through a declared list. There is no text input, no slider and no spinner in this display list —
+// a radio mark is already two rectangles for want of a path op — and `win_menu` would put the
+// popup in the kernel for a two-item choice. Left and Right step the value, which is what a Windows
+// spinner's own arrows do; Enter and a press advance it, so the keyboard and the pointer agree.
 
 import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT,
@@ -24,9 +33,10 @@ import {
   EINTR, EHOSTGONE,
   WEV_KEY, WEV_POINTER, WEV_CLOSE, WEV_DESTROYED, WEV_CLIENT,
   WPTR_DOWN, WPTR_LEAVE, pointerAt,
-  WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, keysymOf, keyBytesOf,
+  WKEY_UP, WKEY_DOWN, WKEY_LEFT, WKEY_RIGHT, WKEY_HOME, WKEY_END, keysymOf, keyBytesOf,
   SIGUSR1, SIG_HANDLE,
   SCHEME_DEFAULT, SCHEME_LIGHT, SCHEME_DARK, SCHEME_NO_PREFERENCE, SCHEME_NAME,
+  SAVER_BLANK_AFTER_S, SAVER_WAKE_AFTER_S,
   paletteFor, advanceWidth,
   IDLE_CEILING_MS,
 } from "/src/abi.mjs";
@@ -42,6 +52,9 @@ const NAME = "control";
 /** The program every switch goes through. Named once; the argv is built from `SCHEME_NAME`, so
  *  there is no second spelling of a scheme word in this file. */
 const SCHEME_PROG = "color-scheme";
+/** And the program every timing goes through, which is the saver itself — it owns the setting, so it
+ *  is the one writer and the one broadcaster of it (`src/bin/screensaver.mjs`' header). */
+const SAVER_PROG = "screensaver";
 const BIN_DIR = "/usr/bin";
 
 /**
@@ -61,8 +74,55 @@ const CHOICES = Object.freeze([
   Object.freeze({ scheme: SCHEME_NO_PREFERENCE, title: "Automatic" }),
 ]);
 
-/** One page. See the header for why there is no strip over it. */
-const PAGES = Object.freeze([Object.freeze({ title: "Appearance", rows: CHOICES })]);
+/**
+ * THE SCREEN SAVER'S TWO TIMINGS, each with the steps a press walks through.
+ *
+ * THE STEPS ARE A LADDER AND NOT A RANGE, because a press has to reach a useful value in a few
+ * presses: `SAVER_BLANK_MAX_S` is a day, and a row that stepped by one second would need eighty-six
+ * thousand presses to cross it. The ladder is coarse where a reader stops caring — a minute matters
+ * between 20 s and 60 s and not between 10 min and 11 min.
+ *
+ * THE OWNER'S OWN DEFAULTS ARE ON BOTH LADDERS, asserted below rather than eyeballed: a default the
+ * ladder cannot express is a row that silently moves a reader's setting the first time they press
+ * it, which is the quietest way a settings page can be wrong.
+ *
+ * `set` IS THE FLAG THE SAVER TAKES, so the argv this page builds is spelled once. A second copy
+ * would be the row that writes the wrong field — the defect no reading of this file would show,
+ * since both fields are a plausible number of seconds.
+ */
+const SAVER_ROWS = Object.freeze([
+  Object.freeze({
+    key: "blankAfterS", title: "Blank after", set: "--set-blank",
+    steps: Object.freeze([10, 20, 30, 60, 120, 300, 600, 1800]),
+  }),
+  Object.freeze({
+    key: "wakeAfterS", title: "Wake after", set: "--set-wake",
+    steps: Object.freeze([0, 1, 2, 3, 5, 10]),
+  }),
+]);
+
+/**
+ * Two pages. `kind` is what a row DOES, and the strip's reason for existing is that there are now
+ * two answers to that — see the header.
+ *
+ * `kind` AND NOT A SECOND ARRAY OF HANDLERS. One page's row is a choice among alternatives and the
+ * other's is a value on a ladder, which are different enough that `choose` must branch; keying the
+ * branch on the page's own declared kind is what keeps the branch to one place.
+ *
+ * `slug` is what `--page` takes, and it is a SEPARATE field from `title` rather than the title
+ * lower-cased: "Screen saver" lower-cases to a two-word argument a reader has to quote, which is a
+ * shell trap in the one flag a harness and a reader both reach for.
+ */
+const PAGES = Object.freeze([
+  Object.freeze({ title: "Appearance", slug: "appearance", kind: "scheme", rows: CHOICES,
+    blurb: "Choose how windows and programs are coloured." }),
+  Object.freeze({ title: "Screen saver", slug: "saver", kind: "saver", rows: SAVER_ROWS,
+    blurb: "Choose when the screen blanks, and how soon a press brings it back." }),
+]);
+
+/** The widest page, which is what the window has to be tall enough for. Derived, so a row added to
+ *  either page moves the window rather than being drawn off the bottom of it. */
+const MAX_ROWS = Math.max(...PAGES.map((p) => p.rows.length));
 
 /* ---- the metrics, as one object so a driver outside the process can ask ---------------------- */
 
@@ -78,8 +138,87 @@ const FOOT_H = 22;
 /** The radio mark's box, square and left of the text. */
 const MARK = 14;
 
+/**
+ * A timing as the words a reader reads. `20 seconds`, `10 minutes`, and `immediately` for zero.
+ *
+ * MINUTES ABOVE A MINUTE, because `1800 seconds` is a number a reader has to divide and `30 minutes`
+ * is one they can act on. The threshold is exact division and not a rounding: `90` would read as
+ * `1 minute` under a rounding form, which is a row showing a value it does not hold.
+ *
+ * ZERO IS A WORD AND NOT `0 seconds`, which is the off switch saying what it does. A grace of zero
+ * means the first press wakes the screen, and "immediately" is that sentence. It is asked of the
+ * GRACE ROW ONLY and there is no branch for a blank-after of zero, because the codec forbids one:
+ * `SAVER_BLANK_MIN_S` is 1 and `formatSaverText`/`parseSaverText` both refuse 0, so no stored,
+ * hand-edited or stepped value reaches here. A `"never"` branch stood here for a state the ABI does
+ * not admit, which is a dead reading of a setting a reader might otherwise look for. Turning the
+ * saver off is not spelled as a timeout of zero and would be a separate decision; a critic found the
+ * branch claiming otherwise.
+ */
+function secondsLabel(seconds) {
+  if (seconds === 0) return "immediately";
+  if (seconds % 60 === 0) {
+    const m = seconds / 60;
+    return `${m} minute${m === 1 ? "" : "s"}`;
+  }
+  return `${seconds} second${seconds === 1 ? "" : "s"}`;
+}
+
+/* EVERY DEFAULT IS ON ITS OWN LADDER, ASSERTED AT MODULE LOAD rather than read off the page. A
+ * default the steps cannot express makes the first press on that row move a reader's setting to
+ * something they never chose — and the row would look perfectly correct until they pressed it, which
+ * is why this is a refusal to load and not a comment. `src/abi.mjs`' own `selfTest` is the
+ * precedent: a table that cannot be right is refused where it is declared. */
+for (const [row, want] of [[SAVER_ROWS[0], SAVER_BLANK_AFTER_S], [SAVER_ROWS[1],
+  SAVER_WAKE_AFTER_S]]) {
+  if (!row.steps.includes(want)) {
+    throw new Error(`${NAME}: "${row.title}" cannot show its own default of ${want} s; `
+      + `its steps are ${row.steps.join(", ")}`);
+  }
+}
+
+/** The tab strip's band, and the air under it before the first row. A tab's WIDTH is derived per
+ *  page from its own title (`tabBox`), so a longer page name widens its tab rather than being cut. */
+const TAB_H = 24;
+const TAB_GAP = 4;
+const TAB_PAD_X = 10;
+const STRIP_H = TAB_H + 10;
+
 const WIN_W = 420;
-const WIN_H = HEAD_H + ROW_H * CHOICES.length + FOOT_H + PAD * 2;
+/** Derived from the TALLEST page and not from `CHOICES`, which is the row that silently drew the
+ *  second page's last row past the bottom edge when a page had more rows than the first. */
+const WIN_H = HEAD_H + STRIP_H + ROW_H * MAX_ROWS + FOOT_H + PAD * 2;
+
+/**
+ * The tabs, as boxes. EQUAL WIDTHS, derived from the window and the number of pages.
+ *
+ * NOT MEASURED FROM THE TITLES, and the reason is a capability and not a preference: `advanceWidth`
+ * takes the advance TABLE as its first argument, and that table arrives by reading `ADVANCE_PATH` at
+ * run time — this program never reads it, and `CONTROL_METRICS` is frozen at module load, which is
+ * where the strip's geometry has to be for a driver outside the process to read it. A first draft
+ * called `advanceWidth(title, TEXT_PX)` here and the module refused to load: `Cannot destructure
+ * property 'size' of 'undefined'`, the signature being `(table, text, {size})`. The import was
+ * already in this file and already unused before that draft, which is how it looked available.
+ *
+ * Equal widths are also the right picture for two tabs: a strip of two differently-sized tabs reads
+ * as one selected and one cut off.
+ */
+function tabBoxes() {
+  const span = WIN_W - PAD * 2 - TAB_GAP * (PAGES.length - 1);
+  const each = Math.floor(span / PAGES.length);
+  return Object.freeze(PAGES.map((_, n) => Object.freeze({
+    x: PAD + n * (each + TAB_GAP), y: PAD + HEAD_H, w: each, h: TAB_H,
+  })));
+}
+const TABS = tabBoxes();
+
+/** Where a saver row's value begins. A COLUMN and not a right edge, for `tabBoxes`' reason — there
+ *  is no table here to measure a string against, so the value is left-aligned at a derived column
+ *  rather than right-aligned against a width nothing can compute. */
+const VALUE_X = PAD + Math.round((WIN_W - PAD * 2) * 0.55);
+
+/** Where the rows start, below the heading AND the strip. Named once: four call sites read it, and
+ *  a strip inserted without moving one of them draws a row under a tab. */
+const ROWS_TOP = PAD + HEAD_H + STRIP_H;
 
 /**
  * THE ROW GEOMETRY, EXPORTED, AND `rowAtPoint` IS `rowBox`' DECLARED INVERSE.
@@ -88,30 +227,49 @@ const WIN_H = HEAD_H + ROW_H * CHOICES.length + FOOT_H + PAD * 2;
  * between two rows selects nothing and answers -1, because there is no drop here to round to the
  * nearest anything. A press anywhere inside a row's band picks it, the mark included — the mark is
  * a drawing of the state and was never the target.
+ *
+ * `tabAtPoint` IS `tabBox`' INVERSE ON THE SAME TERMS, and it refuses the GAP between two tabs: a
+ * press there is a press on the strip's own ground and selects nothing, where rounding to the
+ * nearer tab would switch a page a reader did not aim at.
  */
 export const CONTROL_METRICS = Object.freeze({
   PAD, TEXT_PX, LEAD, ROW_H, HEAD_H, FOOT_H, MARK, WIN_W, WIN_H,
-  rowsTop: () => PAD + HEAD_H,
+  TAB_H, TAB_GAP, STRIP_H, MAX_ROWS, VALUE_X,
+  rowsTop: () => ROWS_TOP,
   rowBox: (n) => Object.freeze({
-    x: PAD, y: PAD + HEAD_H + n * ROW_H, w: WIN_W - PAD * 2, h: ROW_H,
+    x: PAD, y: ROWS_TOP + n * ROW_H, w: WIN_W - PAD * 2, h: ROW_H,
   }),
-  /** The row a point in SURFACE px is in, or -1. */
-  rowAtPoint: (x, y, count = CHOICES.length) => {
+  /** The row a point in SURFACE px is in, or -1. `count` defaults to the TALLEST page, so a caller
+   *  that does not say gets the widest hit area; a caller drawing a shorter page passes its own. */
+  rowAtPoint: (x, y, count = MAX_ROWS) => {
     if (x < PAD || x > WIN_W - PAD) return -1;
-    const top = PAD + HEAD_H;
-    if (y < top) return -1;
-    const n = Math.floor((y - top) / ROW_H);
+    if (y < ROWS_TOP) return -1;
+    const n = Math.floor((y - ROWS_TOP) / ROW_H);
     return n >= 0 && n < count ? n : -1;
   },
   /** The y a row's title sits at: CENTRED in the band rather than 4 px from its top, which is
    *  where it sat when a reason line held the rest. Derived from `ROW_H`, so the two cannot come
    *  apart. */
-  titleY: (n) => PAD + HEAD_H + n * ROW_H + Math.round((ROW_H - LEAD) / 2),
+  titleY: (n) => ROWS_TOP + n * ROW_H + Math.round((ROW_H - LEAD) / 2),
   markBox: (n) => Object.freeze({
     x: PAD + 6,
-    y: PAD + HEAD_H + n * ROW_H + Math.round((ROW_H - MARK) / 2),
+    y: ROWS_TOP + n * ROW_H + Math.round((ROW_H - MARK) / 2),
     w: MARK, h: MARK,
   }),
+  tabBox: (n) => TABS[n] || null,
+  /** The tab a point in SURFACE px is in, or -1. */
+  tabAtPoint: (x, y) => {
+    for (let n = 0; n < TABS.length; n += 1) {
+      const b = TABS[n];
+      if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) return n;
+    }
+    return -1;
+  },
+  /** The value a saver row shows, as the words a reader reads. Exported because a driver outside
+   *  the process has no other way to know what the row should say. */
+  saverLabel: secondsLabel,
+  saverRows: SAVER_ROWS.map((r) => r.title),
+  saverSteps: SAVER_ROWS.map((r) => r.steps),
   choices: CHOICES.map((c) => c.title),
   pages: PAGES.map((p) => p.title),
 });
@@ -163,16 +321,21 @@ const POLL_MS = 120;
 const CEILING_MS_DEFAULT = IDLE_CEILING_MS;
 
 const USAGE = [
-  `usage: ${NAME} [--ceiling MS]`,
+  `usage: ${NAME} [--page NAME] [--ceiling MS]`,
   "",
-  "  The control panel. One page: Appearance, which chooses the colour scheme.",
+  "  The control panel. Two pages: Appearance, which chooses the colour scheme, and",
+  "  Screen saver, which chooses when the screen blanks and how soon a press brings",
+  "  it back.",
   "",
-  "  up/down   move the cursor",
-  "  enter     choose the row under the cursor",
-  "  q         quit",
+  "  tab         the next page; shift is not read, so tab wraps",
+  "  left/right  step the value under the cursor, on a Screen saver row",
+  "  up/down     move the cursor",
+  "  enter       choose the row under the cursor, or step its value",
+  "  q           quit",
   "",
-  `  --no-spawn    choose nothing: the row is marked and \`${SCHEME_PROG}\` is never run.`,
-  "                The control — a reader sees the mark move and nothing else change.",
+  `  --page NAME   open on that page: ${PAGES.map((p) => p.slug).join(", ")}.`,
+  `  --no-spawn    choose nothing: \`${SCHEME_PROG}\` and \`${SAVER_PROG}\` are never run.`,
+  "                The control — a reader sees the cursor move and nothing else change.",
   "  --ceiling MS  give up after MS of nobody touching the window.",
 ].join("\n");
 
@@ -182,12 +345,27 @@ export function run(env) {
   const rest = [];
   let endOfOptions = false;
   const argv = (env.argv || []).slice(1).map(String);
+  let wantPage = 0;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (!endOfOptions) {
       if (arg === "--") { endOfOptions = true; rest.push(arg); continue; }
       if (arg === "--help") { std.say(env, `${USAGE}\n`); return { exit: 0, help: true }; }
       if (arg === "--no-spawn") { noSpawn = true; continue; }
+      if (arg === "--page") {
+        const want = String(argv[i + 1] || "").toLowerCase();
+        i += 1;
+        const at = PAGES.findIndex((p) => p.slug === want);
+        if (at < 0) {
+          return {
+            exit: std.complain(env, NAME, `--page ${want}`,
+              `is not one of ${PAGES.map((p) => p.slug).join(", ")}`,
+              std.EXIT_USAGE),
+          };
+        }
+        wantPage = at;
+        continue;
+      }
     }
     rest.push(arg);
   }
@@ -208,10 +386,19 @@ export function run(env) {
     chosen: [], launched: [], refusals: [],
     /** Which world this run is in, so a control that forgot its flag cannot read as a pass. */
     noSpawn,
+    /** The saver timings as the file says, and how many times a signal made this window re-read
+     *  them. `saverFromFile` separates "a reader chose this" from "nobody has chosen", which the
+     *  numbers alone cannot: the defaults are a perfectly plausible pair of values. */
+    blankAfterS: 0, wakeAfterS: 0, saverFromFile: false, saverWhy: "", saverReloads: 0,
+    /** Which page is open, and which rows have been stepped. A page nobody switched to is a page
+     *  whose rows a check never reached. */
+    page: 0, pages: PAGES.map((p) => p.title), pageSwitches: 0, stepped: [],
     cursor: 0, paints: 0, why: "",
   };
 
-  const schemePath = std.schemePathFor(std.sessionDir(env).dir);
+  const session = std.sessionDir(env);
+  const schemePath = std.schemePathFor(session.dir);
+  const saverPath = std.saverPathFor(session.dir);
   let scheme = SCHEME_DEFAULT;
   /** `prefersDark` is FALSE in every process and that is not a shortcut — `matchMedia` does not
    *  exist in a process realm (M6). The `Automatic` row's own reason says so on screen. */
@@ -228,6 +415,27 @@ export function run(env) {
     scheme = got.scheme;
     bindPalette(scheme, prefersDark);
     return true;
+  };
+
+  /**
+   * The saver's timings, and whether anything moved. The SAME shape as `applyScheme` and for the
+   * same reason: one signal arrives for either setting, so the handler asks both and repaints if
+   * either answers yes.
+   *
+   * READ AND NEVER CACHED PAST A SIGNAL, which is `readPins`' rule: it is a file a reader can change
+   * with `screensaver --set-blank`, with `editor`, or with `rm`, and a cached copy is the thing every
+   * one of those routes would have to remember to invalidate.
+   */
+  let timings = { ...std.SAVER_DEFAULTS };
+  const applyTimings = () => {
+    const got = std.readSaver(env, saverPath);
+    account.saverFromFile = got.fromFile;
+    account.saverWhy = got.why;
+    const moved = got.blankAfterS !== timings.blankAfterS || got.wakeAfterS !== timings.wakeAfterS;
+    timings = { blankAfterS: got.blankAfterS, wakeAfterS: got.wakeAfterS };
+    account.blankAfterS = timings.blankAfterS;
+    account.wakeAfterS = timings.wakeAfterS;
+    return moved;
   };
 
   const made = env.win.create({
@@ -252,6 +460,8 @@ export function run(env) {
   const px = (v) => Math.round(v * S);
 
   let cursor = 0;
+  /** Which page is open. `--page` sets the starting value; tab and the strip move it. */
+  let page = wantPage;
   let note = "";
   let noteOk = true;
   /** Which row the pointer is over, so a reader can see what a press will take. -1 for none. */
@@ -259,16 +469,21 @@ export function run(env) {
 
   const choiceAt = (n) => CHOICES[n] || null;
   const currentRow = () => CHOICES.findIndex((c) => c.scheme === scheme);
+  /** The open page, and how many rows it has. Read rather than held, so `cursor`'s clamp and the
+   *  hit test cannot be looking at different pages. */
+  const openPage = () => PAGES[page];
+  const rowCount = () => openPage().rows.length;
 
   const paint = () => {
     const ops = [{ op: DL_CLEAR, a0: PAPER }];
     const hair = Math.max(1, px(1));
     const chosen = currentRow();
+    const open = openPage();
 
-    ops.push(...encodeTextRun(PAGES[0].title, {
+    ops.push(...encodeTextRun(open.title, {
       x: px(PAD), y: px(PAD), size: px(TEXT_PX + 3), rgba: INK, flags: DLT_BOLD,
     }));
-    ops.push(...encodeTextRun("Choose how windows and programs are coloured.", {
+    ops.push(...encodeTextRun(open.blurb, {
       x: px(PAD), y: px(PAD + LEAD + 4), size: px(TEXT_PX), rgba: INK_DIM,
     }));
     ops.push({
@@ -276,9 +491,33 @@ export function run(env) {
       a2: px(WIN_W - PAD * 2), a3: hair, a4: RULE,
     });
 
-    CHOICES.forEach((choice, n) => {
+    /* THE STRIP. The open tab is drawn on the selection's own plate and the others on `PLATE`, so
+     * which page a reader is on is answered by the same ground a chosen row uses — one visual
+     * vocabulary, not a second one invented for the strip. */
+    PAGES.forEach((p, n) => {
+      const b = CONTROL_METRICS.tabBox(n);
+      const isOpen = n === page;
+      ops.push({
+        op: DL_FILL_RECT, a0: px(b.x), a1: px(b.y), a2: px(b.w), a3: px(b.h),
+        a4: isOpen ? SELECT_PLATE : PLATE,
+      });
+      ops.push({
+        op: DL_STROKE_RECT, a0: px(b.x), a1: px(b.y), a2: px(b.w), a3: px(b.h),
+        a4: isOpen ? INK : RULE, a5: hair,
+      });
+      ops.push(...encodeTextRun(p.title, {
+        x: px(b.x + TAB_PAD_X), y: px(b.y + Math.round((TAB_H - LEAD) / 2)),
+        size: px(TEXT_PX), rgba: isOpen ? INK : INK_DIM, flags: isOpen ? DLT_BOLD : 0,
+      }));
+    });
+
+    open.rows.forEach((row, n) => {
       const box = CONTROL_METRICS.rowBox(n);
-      const isChosen = n === chosen;
+      /* WHAT "CHOSEN" MEANS DEPENDS ON THE PAGE, and only the scheme page has such a thing: one of
+       * its rows IS the live state, where a saver row HOLDS a value and none of the two is more
+       * current than the other. So the selection plate is the scheme page's and the saver page draws
+       * its state as the value on the right instead. */
+      const isChosen = open.kind === "scheme" && n === chosen;
       const ground = isChosen ? SELECT_PLATE : (n === hover ? PLATE : PAPER);
       if (ground !== PAPER) {
         ops.push({
@@ -292,32 +531,50 @@ export function run(env) {
           a4: FOCUS_RING, a5: hair,
         });
       }
-      /* THE MARK IS A BOX AND A FILL AND NOT A GLYPH. There is no circle op and no path op in the
-       * display list, so a radio button is two rectangles — and a filled inner square under a
-       * stroked outer one reads as chosen at 13 px, which a dot drawn from four fills does not. */
       const mark = CONTROL_METRICS.markBox(n);
-      ops.push({
-        op: DL_STROKE_RECT, a0: px(mark.x), a1: px(mark.y), a2: px(mark.w), a3: px(mark.h),
-        a4: isChosen ? INK : INK_DIM, a5: hair,
-      });
-      if (isChosen) {
-        const in4 = 4;
+      if (open.kind === "scheme") {
+        /* THE MARK IS A BOX AND A FILL AND NOT A GLYPH. There is no circle op and no path op in the
+         * display list, so a radio button is two rectangles — and a filled inner square under a
+         * stroked outer one reads as chosen at 13 px, which a dot drawn from four fills does not. */
         ops.push({
-          op: DL_FILL_RECT, a0: px(mark.x + in4), a1: px(mark.y + in4),
-          a2: px(mark.w - in4 * 2), a3: px(mark.h - in4 * 2), a4: INK,
+          op: DL_STROKE_RECT, a0: px(mark.x), a1: px(mark.y), a2: px(mark.w), a3: px(mark.h),
+          a4: isChosen ? INK : INK_DIM, a5: hair,
         });
+        if (isChosen) {
+          const in4 = 4;
+          ops.push({
+            op: DL_FILL_RECT, a0: px(mark.x + in4), a1: px(mark.y + in4),
+            a2: px(mark.w - in4 * 2), a3: px(mark.h - in4 * 2), a4: INK,
+          });
+        }
       }
+      /* THE TITLE SITS WHERE THE MARK LEFT IT ON BOTH PAGES, so the two pages' rows line up when a
+       * reader switches between them. A saver row draws no mark and still indents past where one
+       * would be: a list that shifted sideways on a tab press reads as a different window. */
       const textX = mark.x + MARK + 8;
-      ops.push(...encodeTextRun(choice.title, {
+      ops.push(...encodeTextRun(row.title, {
         x: px(textX), y: px(CONTROL_METRICS.titleY(n)), size: px(TEXT_PX),
         rgba: INK, flags: DLT_BOLD,
       }));
+      if (open.kind === "saver") {
+        /* THE VALUE SITS IN ITS OWN COLUMN — see `VALUE_X`. `DLT_MONO` so the column reads as a
+         * column: the two rows' values are then on one grid, where a proportional face puts
+         * `immediately` and `20 seconds` on visibly different left edges at the same x. */
+        ops.push(...encodeTextRun(secondsLabel(timings[row.key]), {
+          x: px(VALUE_X), y: px(CONTROL_METRICS.titleY(n)), size: px(TEXT_PX),
+          rgba: INK, flags: DLT_MONO,
+        }));
+      }
     });
 
     /* THE FOOT SAYS WHAT HAPPENED AND WHERE THE SETTING LIVES — the second half being what makes
-     * this page honest about not owning the value: a reader can go and read the same file. */
+     * this page honest about not owning the value: a reader can go and read the same file. The path
+     * is the OPEN page's, because two pages now have two files and a foot naming the other one is a
+     * reader sent to the wrong place. */
+    const livePath = open.kind === "saver" ? saverPath : schemePath;
+    const liveFrom = open.kind === "saver" ? account.saverFromFile : account.schemeFromFile;
     const foot = note
-      || `${schemePath}${account.schemeFromFile ? "" : " (no file yet)"}`
+      || `${livePath}${liveFrom ? "" : " (no file yet)"}`
         + ` \u00b7 ${std.docPathFor(NAME)}`;
     ops.push(...encodeTextRun(foot, {
       x: px(PAD), y: px(WIN_H - FOOT_H - PAD + 4), size: px(TEXT_PX - 2),
@@ -328,9 +585,89 @@ export function run(env) {
     return env.win.draw(made.fd, ops);
   };
 
+  /**
+   * Step the saver row under `n` by `by` steps along its ladder, and spawn the write.
+   *
+   * THE LADDER WRAPS IN ONE DIRECTION AND CLAMPS IN NEITHER. Enter and a press both mean "+1", which
+   * has to reach every value from any starting point, so it wraps; Left and Right are a spinner and
+   * wrap too, because a spinner that stopped dead at an end would need a disabled state this display
+   * list cannot draw, and `CLAUDE.md`'s rule is that a live-looking control which silently does
+   * nothing is the defect.
+   *
+   * THE VALUE ON SCREEN IS NOT MOVED HERE, which is `choose`'s rule below and the whole reason this
+   * program spawns rather than writes: `screensaver --set-*` writes the file and signals every
+   * process including this one, so the row moves when the RE-READ moves it. A row that stepped
+   * optimistically would show a timing a refused write never stored.
+   */
+  const step = (n, by) => {
+    const row = SAVER_ROWS[n];
+    if (!row) return false;
+    const steps = row.steps;
+    const have = timings[row.key];
+    const wrap = (i) => steps[((i % steps.length) + steps.length) % steps.length];
+    const at = steps.indexOf(have);
+    /* A STORED VALUE OFF THE LADDER STEPS TO THE NEAREST RUNG IN THE DIRECTION PRESSED, AND THE
+     * DIRECTION IS WHY THERE ARE TWO INDICES. A reader who typed `screensaver --set-blank 45` holds
+     * a legal value this page cannot show; `indexOf` answers -1 for it, and stepping from -1 would
+     * jump them to the bottom of the ladder.
+     *
+     * `above` is the first rung STRICTLY greater, so Right lands on it and Left lands on the one
+     * before it -- from 45 that is 60 and 30, the two rungs either side. The form before this took
+     * `findIndex(s => s >= have)` for both directions and then added `by`, which is right going DOWN
+     * and skips a rung going UP: from 45 it answered 120, so the nearest rung above was unreachable
+     * in one press while the comment and `src/doc/control.txt` both claimed otherwise. The probe's
+     * clause asserted "a neighbouring rung, not the bottom" and passed over it. Found by a critic. */
+    const above = steps.findIndex((s) => s > have);
+    const hi = above >= 0 ? above : steps.length;
+    const next = at >= 0 ? wrap(at + by) : wrap(by > 0 ? hi : hi - 1);
+    account.stepped.push({ row: row.title, to: next });
+    if (noSpawn) {
+      note = `--no-spawn: ${SAVER_PROG} ${row.set} ${next} was not run`;
+      noteOk = false;
+      return true;
+    }
+    const path = `${BIN_DIR}/${SAVER_PROG}`;
+    const pid = env.proc.spawn(path, [SAVER_PROG, row.set, String(next), "--quiet"]);
+    if (pid < 0) {
+      account.refusals.push(`spawn ${path}: ${std.errnoName(pid)}`);
+      note = `${SAVER_PROG} ${row.set} ${next}: ${std.errnoName(pid)}`;
+      noteOk = false;
+      return true;
+    }
+    account.launched.push({ pid, set: row.set, to: next });
+    note = `${SAVER_PROG} ${row.set} ${next} -> pid ${pid}`;
+    noteOk = true;
+    return true;
+  };
+
+  /**
+   * Open page `n`, clamping the cursor into it and clearing what the last page was saying.
+   *
+   * THE CURSOR IS CLAMPED AND NOT CARRIED, because the pages are different heights: a cursor on the
+   * third Appearance row, carried onto a two-row Screen saver page, points at a row that is not
+   * drawn — and Enter on it would reach `SAVER_ROWS[2]`, which is `undefined`. The clamp is here
+   * rather than in the key handler so the strip and the keyboard cannot disagree about it.
+   *
+   * THE NOTE IS CLEARED, because it names an action on the page being left. A foot reading
+   * `color-scheme dark -> pid 14` under the Screen saver page is a reader told the wrong thing
+   * about the page in front of them.
+   */
+  const switchPage = (n) => {
+    if (n === page || !PAGES[n]) return false;
+    page = n;
+    account.page = page;
+    account.pageSwitches += 1;
+    cursor = Math.min(cursor, PAGES[n].rows.length - 1);
+    account.cursor = cursor;
+    note = "";
+    noteOk = true;
+    return true;
+  };
+
   /** Choose row `n`: run `color-scheme <word>`. The write, the signal and the re-read are all that
    *  program's; this returns only what to say about the attempt. */
   const choose = (n) => {
+    if (openPage().kind === "saver") return step(n, 1);
     const choice = choiceAt(n);
     if (!choice) return false;
     const word = SCHEME_NAME[choice.scheme];
@@ -367,12 +704,16 @@ export function run(env) {
    * entry and would stay on the old scheme until something else woke it. */
   env.proc.sigaction(SIGUSR1, SIG_HANDLE);
   applyScheme();
+  applyTimings();
   bindPalette(scheme, prefersDark);
-  cursor = Math.max(0, currentRow());
+  /* THE CURSOR STARTS ON THE LIVE ROW, which on the scheme page is the chosen one and on a saver
+   * page is the first — a saver page has no "current" row, every row holding a value of its own. */
+  cursor = openPage().kind === "scheme" ? Math.max(0, currentRow()) : 0;
   account.cursor = cursor;
+  account.page = page;
   paint();
   std.say(env, `${NAME}: win ${made.win} on fd ${made.fd}, scheme ${account.scheme}, `
-    + `${schemePath}\n`);
+    + `blank-after ${account.blankAfterS}s, wake-after ${account.wakeAfterS}s\n`);
 
   let lastWake = performance.now();
   for (;;) {
@@ -386,7 +727,16 @@ export function run(env) {
     const got = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
     if (typeof got === "number") {
       if (got === -EINTR) {
-        if (applyScheme()) { account.schemeReloads += 1; paint(); }
+        /* BOTH SETTINGS ARE ASKED AND THE `||` MUST NOT SHORT-CIRCUIT THE SECOND. One signal arrives
+         * for either file, so a handler that stopped at the first mover would leave the other page
+         * showing a stale value — and `applyScheme() || applyTimings()` is exactly that bug, since
+         * `||` skips its right side when the left answers true. Both are called, then the counts are
+         * taken. */
+        const schemeMoved = applyScheme();
+        const timingsMoved = applyTimings();
+        if (schemeMoved) account.schemeReloads += 1;
+        if (timingsMoved) account.saverReloads += 1;
+        if (schemeMoved || timingsMoved) paint();
         continue;
       }
       account.why = `poll: ${std.errnoName(got)}`;
@@ -423,7 +773,15 @@ export function run(env) {
       if (ev.type === WEV_KEY) {
         const sym = keysymOf(ev);
         if (sym) {
-          const last = CHOICES.length - 1;
+          /* LEFT AND RIGHT ARE A SPINNER ON A SAVER ROW AND NOTHING ON A SCHEME ROW, which is the
+           * live-looking-control rule read the other way: a scheme row holds no value, so there is
+           * nothing for an arrow to step and the panel must not invent one. They are deliberately
+           * NOT the page switch — a reader stepping a timing would change page by overshooting. */
+          if ((sym === WKEY_LEFT || sym === WKEY_RIGHT) && openPage().kind === "saver") {
+            if (step(cursor, sym === WKEY_RIGHT ? 1 : -1)) paint();
+            continue;
+          }
+          const last = rowCount() - 1;
           let to = cursor;
           if (sym === WKEY_DOWN) to = Math.min(last, cursor + 1);
           else if (sym === WKEY_UP) to = Math.max(0, cursor - 1);
@@ -434,6 +792,13 @@ export function run(env) {
         }
         const text = new TextDecoder().decode(keyBytesOf(ev));
         if (text === "q") { account.why = "the reader asked to quit"; done = true; break; }
+        /* TAB IS A BYTE AND NOT A KEYSYM, the same ABI split Enter is on: `bytesForKey` spells it 9,
+         * so a keysym row for it would take the key from every program that reads bytes (299).
+         *
+         * IT WRAPS AND DOES NOT PAIR WITH SHIFT. The ABI delivers no modifier for a TAB a program
+         * reads as a byte, so Shift+Tab is the same byte — a back-tab would be a binding that
+         * silently does what Tab does. With two pages, wrapping forward reaches both. */
+        if (text === "\t") { switchPage((page + 1) % PAGES.length); paint(); continue; }
         // ENTER IS A BYTE AND NOT A KEYSYM, which is the ABI's own split: `bytesForKey` spells it
         // 10, so a keysym row for it would take the key from every program that reads bytes (299).
         if (text === "\n" || text === " ") { if (choose(cursor)) paint(); }
@@ -455,14 +820,25 @@ export function run(env) {
          * `CONTROL_METRICS` is CSS px, and the sign extension and the division are both required —
          * a program doing one without the other gets four billion CSS pixels (`src/libos/std.mjs`). */
         const at = std.cssPointAt(ev, S);
-        const n = CONTROL_METRICS.rowAtPoint(at.x, at.y);
+        /* THE ROW COUNT IS THE OPEN PAGE'S AND NOT THE DEFAULT. `rowAtPoint` defaults to the tallest
+         * page, so a press in the band where the Appearance page's third row would be — on the
+         * two-row Screen saver page — answers 2, and `choose(2)` reaches a row that is not drawn. */
+        const n = CONTROL_METRICS.rowAtPoint(at.x, at.y, rowCount());
+        const tab = CONTROL_METRICS.tabAtPoint(at.x, at.y);
         const p = pointerAt(ev);
         if (ev.mods & WPTR_DOWN) {
-          if ((p.buttons & BTN_LEFT) && n >= 0) {
-            cursor = n;
-            account.cursor = cursor;
-            choose(n);
-            paint();
+          if (p.buttons & BTN_LEFT) {
+            /* THE TAB IS TESTED FIRST AND THE TWO BANDS DO NOT OVERLAP, so the order is a statement
+             * about intent rather than a tie-break: the strip sits above `ROWS_TOP` and
+             * `rowAtPoint` refuses everything above it. Testing the row first would read the same
+             * on this geometry and would silently become wrong if the strip ever moved under it. */
+            if (tab >= 0) { if (switchPage(tab)) paint(); continue; }
+            if (n >= 0) {
+              cursor = n;
+              account.cursor = cursor;
+              choose(n);
+              paint();
+            }
           }
           continue;
         }

@@ -2744,6 +2744,15 @@ export function formatSchemeText(scheme) {
  * large number. `inputs` is monotonic and never reset, so `inputs: 0` is the second case stated
  * rather than inferred. Constraints 353 and 354's rule about an absent key never being drawn as a
  * zero, applied to a clock.
+ *
+ * THREE NOW, AND THE THIRD IS A KIND AND NOT A SECOND CLOCK. `inputs` counts every record a reader
+ * produced, a moving pointer included; `keys` counts only the ones Linux's input subsystem calls
+ * `EV_KEY` — a key going down and a mouse button going down, which `input-event-codes.h` spells in
+ * ONE space, `KEY_*` and `BTN_*` sharing a type. The saver needs the distinction and cannot derive
+ * it: `inputs` moving says a reader did something and not WHAT, so a saver dismissed by `inputs` is
+ * dismissed by a mouse nudged on a desk. Two counts and never a kind field, because a count is
+ * monotonic and a reader asking "has one happened since?" compares two readings of it with no
+ * threshold to sit near — `#readerMoved`'s own rule, one level up (constraint 472).
  */
 export const IDLE_PATH = "/proc/idle";
 
@@ -2780,17 +2789,20 @@ export const IDLE_CEILING_MS = 1800000;
 
 /** The bytes `/proc/idle` carries. `key:\tvalue`, which is `/proc/fsstat`'s own format, so a
  *  reader meets one shape across `/proc` and `cut -f2` works on either. */
-export function formatIdleText({ idleMs, inputs }) {
-  return `idlems:\t${Math.max(0, Math.round(idleMs))}\ninputs:\t${Math.max(0, inputs | 0)}\n`;
+export function formatIdleText({ idleMs, inputs, keys }) {
+  return `idlems:\t${Math.max(0, Math.round(idleMs))}\ninputs:\t${Math.max(0, inputs | 0)}\n`
+    + `keys:\t${Math.max(0, keys | 0)}\n`;
 }
 
 /**
- * `formatIdleText`'s declared inverse. `{idleMs, inputs, why}`, with `why` non-empty for bytes that
- * are not this file.
+ * `formatIdleText`'s declared inverse. `{idleMs, inputs, keys, why}`, with `why` non-empty for bytes
+ * that are not this file.
  *
  * A MISSING KEY IS A REFUSAL AND NOT A ZERO. A reader that defaulted `idlems` to 0 would hold a
  * desktop awake for ever over a file it failed to parse, which is the quietest way this feature can
- * fail — the screen simply never blanks and nothing anywhere says why.
+ * fail — the screen simply never blanks and nothing anywhere says why. `keys` is refused on the same
+ * terms and for the sharper version of it: a reader that defaulted `keys` to 0 would see the count
+ * never move and hold a BLANKED screen over a reader hammering the keyboard.
  */
 export function parseIdleText(text) {
   const fields = new Map();
@@ -2799,8 +2811,8 @@ export function parseIdleText(text) {
     if (at < 0) continue;
     fields.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
   }
-  const out = { idleMs: 0, inputs: 0, why: "" };
-  for (const [key, into] of [["idlems", "idleMs"], ["inputs", "inputs"]]) {
+  const out = { idleMs: 0, inputs: 0, keys: 0, why: "" };
+  for (const [key, into] of [["idlems", "idleMs"], ["inputs", "inputs"], ["keys", "keys"]]) {
     const raw = fields.get(key);
     if (raw === undefined) return { ...out, why: `${IDLE_PATH}: no ${key} field` };
     if (!/^(0|[1-9][0-9]*)$/.test(raw)) {
@@ -2808,6 +2820,128 @@ export function parseIdleText(text) {
     }
     out[into] = Number(raw);
   }
+  return out;
+}
+
+/* ---- the screen saver's timings, as a setting ------------------------------------------------
+ *
+ * WHY A SECOND SETTING FILE AND NOT A SECOND KEY IN THE FIRST. `color-scheme` is freedesktop's own
+ * key in its own namespace (`org.freedesktop.appearance`); a blanking timeout is `org.gnome.desktop
+ * .session`'s `idle-delay` in another. One file per setting is what a `$XDG_CONFIG_HOME` holds, and
+ * a reader editing a timeout by hand must not be able to lose their colour scheme to a typo.
+ *
+ * THE UNIT IS SECONDS, which is `xset(1)`'s — `xset s 600` — and not this program's milliseconds.
+ * The file is a reader's to edit, and a reader who means twenty seconds writes 20. The codec is
+ * therefore a codec over WHOLE SECONDS and the conversion is the program's: a record in ms would not
+ * round-trip, so the declared inverse below would be a claim no test could hold.
+ */
+
+/** Where the timings live, under `$XDG_CONFIG_HOME`. Named for the program that owns them, which is
+ *  `SCHEME_LEAF`'s rule — that leaf is `color-scheme` because `color-scheme` is the one writer. */
+export const SAVER_LEAF = "screensaver";
+export const SAVER_MODE = 0o644;
+export const SAVER_MAX = 256;
+
+/**
+ * HOW LONG A DESKTOP WAITS, by default, in seconds. TWENTY, by instruction.
+ *
+ * X11's own default is `s 600` and this is deliberately not it. Ten minutes of stillness is a figure
+ * for a workstation nobody is near; this is a browser tab a reader comes back to, and the owner asked
+ * for twenty seconds. It is a PREFERENCE and so it is a default and not a constant — `screensaver`
+ * takes `-t`, the file overrides this, and the control panel writes the file.
+ */
+export const SAVER_BLANK_AFTER_S = 20;
+
+/**
+ * HOW LONG THE SAVER IGNORES A READER AFTER IT BLANKS, in seconds. ONE, by instruction.
+ *
+ * IT IS A GRACE AND NOT A FADE. The saver comes up, and for this long a press does not take it down;
+ * a press after it does. What it buys is the blanking itself: a full-screen window arriving under a
+ * reader's hand is an event stream the saver did not ask for, and `#readerMoved` in
+ * `src/kernel/wins.mjs` closes only the stationary-pointer half of that (constraint 457). A trailing
+ * key RELEASE from the very keystroke that was the reader's last — or a pointer leaving the window
+ * the saver covered — is the other half, and it arrives milliseconds after the blank.
+ *
+ * ZERO IS LEGAL AND MEANS NO GRACE, which is the off switch a knob owes (`CLAUDE.md`, one knob one
+ * behaviour). It is not the default because the measured hazard above is real at 0.
+ */
+export const SAVER_WAKE_AFTER_S = 1;
+
+/** The bounds a hand-edited file is held to, in seconds. The blank floor is 1 — `screensaver -t`'s
+ *  own floor, a timeout of 0 meaning a desktop that is never usable — and the ceiling is a day,
+ *  past which a number is a typo rather than a preference. The wake grace floors at 0 (no grace)
+ *  and is ceilinged well under the blank floor's companion: a grace longer than a reader will hold
+ *  a key down is a saver nothing can dismiss. */
+export const SAVER_BLANK_MIN_S = 1;
+export const SAVER_BLANK_MAX_S = 86400;
+export const SAVER_WAKE_MIN_S = 0;
+export const SAVER_WAKE_MAX_S = 60;
+
+/** The defaults, as the record both halves of the codec speak. Frozen: a caller that mutated what
+ *  `parseSaverText` answered for an absent file would edit every later caller's default. */
+export const SAVER_DEFAULTS = Object.freeze({
+  blankAfterS: SAVER_BLANK_AFTER_S, wakeAfterS: SAVER_WAKE_AFTER_S,
+});
+
+/** The keys, in the order a reader reads them: when it goes, then when it comes back. */
+const SAVER_FIELDS = Object.freeze([
+  Object.freeze({ key: "blank-after", into: "blankAfterS",
+    min: SAVER_BLANK_MIN_S, max: SAVER_BLANK_MAX_S }),
+  Object.freeze({ key: "wake-after", into: "wakeAfterS",
+    min: SAVER_WAKE_MIN_S, max: SAVER_WAKE_MAX_S }),
+]);
+
+/** The bytes a pair of timings is stored as, `formatIdleText`'s shape over a reader's file. `null`
+ *  for a record outside the bounds, so a writer cannot store what the parser would refuse. */
+export function formatSaverText({ blankAfterS, wakeAfterS }) {
+  const rec = { blankAfterS, wakeAfterS };
+  for (const f of SAVER_FIELDS) {
+    const v = rec[f.into];
+    if (!Number.isInteger(v) || v < f.min || v > f.max) return null;
+  }
+  return `${SAVER_FIELDS[0].key}:\t${blankAfterS}\n${SAVER_FIELDS[1].key}:\t${wakeAfterS}\n`;
+}
+
+/**
+ * `formatSaverText`'s declared inverse. `{blankAfterS, wakeAfterS, fromFile, why}`.
+ *
+ * A BAD FIELD FALLS BACK TO ITS OWN DEFAULT AND SAYS SO, and the other field is still taken. This is
+ * the opposite polarity to `parseIdleText` one block up, and the difference is who wrote the bytes:
+ * `/proc/idle` is the KERNEL's and a field it cannot render is a defect, while this is a reader's
+ * file and a typo in one line must not cost them the other. `parseSchemeText` is the precedent —
+ * it reports the word verbatim and leaves the reader a working desktop.
+ *
+ * `fromFile` is false when NOTHING was taken, so a caller can tell "nobody has chosen" from "both
+ * lines were refused" by reading `why` beside it.
+ */
+export function parseSaverText(text, label = SAVER_LEAF) {
+  const fields = new Map();
+  for (const line of String(text).split("\n")) {
+    const bare = line.split("#")[0];
+    const at = bare.indexOf(":");
+    if (at < 0) continue;
+    fields.set(bare.slice(0, at).trim().toLowerCase(), bare.slice(at + 1).trim());
+  }
+  const out = { ...SAVER_DEFAULTS, fromFile: false, why: "" };
+  const whys = [];
+  let took = 0;
+  for (const f of SAVER_FIELDS) {
+    const raw = fields.get(f.key);
+    if (raw === undefined) continue;
+    if (!/^(0|[1-9][0-9]*)$/.test(raw)) {
+      whys.push(`${label}: ${f.key} is ${JSON.stringify(raw.slice(0, 24))}`);
+      continue;
+    }
+    const v = Number(raw);
+    if (v < f.min || v > f.max) {
+      whys.push(`${label}: ${f.key} is ${v}, outside ${f.min}..${f.max}`);
+      continue;
+    }
+    out[f.into] = v;
+    took += 1;
+  }
+  out.fromFile = took > 0;
+  out.why = whys.join("; ");
   return out;
 }
 
@@ -4031,15 +4165,69 @@ export function selfTest() {
    * program reads it and neither can see the other's half. A refusal is asserted too: a parser that
    * answered `{idleMs: 0}` for bytes it could not read would hold a desktop awake for ever and
    * nothing anywhere would say why — the screen simply never blanks. */
-  for (const pair of [{ idleMs: 0, inputs: 0 }, { idleMs: 300000, inputs: 41 }]) {
+  for (const pair of [
+    { idleMs: 0, inputs: 0, keys: 0 },
+    { idleMs: 300000, inputs: 41, keys: 7 },
+    /* `keys` BELOW `inputs` AND NOT EQUAL TO IT in the pair above, because the two counts are a
+     * subset relation and a codec tested only where they agree would pass while writing one field
+     * into both. The saver compares readings of `keys` alone, so a swap is a saver dismissed by a
+     * mouse moved across a desk — the defect this field exists to remove, arriving inside it. */
+    { idleMs: 1, inputs: 2, keys: 1 },
+  ]) {
     const back = parseIdleText(formatIdleText(pair));
-    if (back.why || back.idleMs !== pair.idleMs || back.inputs !== pair.inputs) {
+    if (back.why || back.idleMs !== pair.idleMs || back.inputs !== pair.inputs
+        || back.keys !== pair.keys) {
       fail(`${IDLE_PATH}'s codec is not its own inverse at `
-        + `${pair.idleMs}/${pair.inputs}: ${JSON.stringify(back)}`);
+        + `${pair.idleMs}/${pair.inputs}/${pair.keys}: ${JSON.stringify(back)}`);
     }
   }
-  for (const bad of ["", "idlems:\t5\n", "idlems:\t-1\ninputs:\t0\n", "idlems:\tx\ninputs:\t0\n"]) {
+  for (const bad of ["", "idlems:\t5\n", "idlems:\t-1\ninputs:\t0\nkeys:\t0\n",
+    "idlems:\tx\ninputs:\t0\nkeys:\t0\n", "idlems:\t5\ninputs:\t0\n"]) {
     if (!parseIdleText(bad).why) fail(`${IDLE_PATH}'s parser accepted ${JSON.stringify(bad)}`);
+  }
+
+  /* THE SAVER'S TIMINGS, THE SAME WAY AND WITH THE OPPOSITE POLARITY ASSERTED. The round trip is a
+   * codec claim; the two clauses after it are the POLARITY claim, which is the one a reader meets —
+   * an absent file leaves the stated defaults and says nothing, and a file with one bad line keeps
+   * the other line. A parser that refused the whole file over one typo would answer a reader's
+   * mistyped `wake-after` by silently restoring a ten-minute blank. */
+  for (const rec of [
+    SAVER_DEFAULTS,
+    { blankAfterS: SAVER_BLANK_MIN_S, wakeAfterS: SAVER_WAKE_MIN_S },
+    { blankAfterS: SAVER_BLANK_MAX_S, wakeAfterS: SAVER_WAKE_MAX_S },
+  ]) {
+    const text = formatSaverText(rec);
+    if (text === null) fail(`${SAVER_LEAF}'s formatter refused ${JSON.stringify(rec)}`);
+    const back = parseSaverText(text);
+    if (back.why || !back.fromFile || back.blankAfterS !== rec.blankAfterS
+        || back.wakeAfterS !== rec.wakeAfterS) {
+      fail(`${SAVER_LEAF}'s codec is not its own inverse at `
+        + `${rec.blankAfterS}/${rec.wakeAfterS}: ${JSON.stringify(back)}`);
+    }
+  }
+  for (const bad of [
+    { blankAfterS: 0, wakeAfterS: 1 },
+    { blankAfterS: 20, wakeAfterS: -1 },
+    { blankAfterS: 20.5, wakeAfterS: 1 },
+    { blankAfterS: SAVER_BLANK_MAX_S + 1, wakeAfterS: 1 },
+  ]) {
+    if (formatSaverText(bad) !== null) {
+      fail(`${SAVER_LEAF}'s formatter stored ${JSON.stringify(bad)}, which its parser refuses`);
+    }
+  }
+  {
+    const absent = parseSaverText("# nothing chosen\n");
+    if (absent.why || absent.fromFile
+        || absent.blankAfterS !== SAVER_BLANK_AFTER_S || absent.wakeAfterS !== SAVER_WAKE_AFTER_S) {
+      fail(`${SAVER_LEAF}'s parser does not leave an unset file on the defaults: `
+        + JSON.stringify(absent));
+    }
+    const half = parseSaverText("blank-after:\t45\nwake-after:\tsoon\n");
+    if (!half.why || !half.fromFile
+        || half.blankAfterS !== 45 || half.wakeAfterS !== SAVER_WAKE_AFTER_S) {
+      fail(`${SAVER_LEAF}'s parser does not keep the good line beside a bad one: `
+        + JSON.stringify(half));
+    }
   }
 
   /* THE ITEM RECORD. The header is contiguous and filling, every `WITEM_*` flag is a single bit

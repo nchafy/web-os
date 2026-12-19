@@ -1,9 +1,11 @@
-control -- the control panel. One page: Appearance.
+control -- the control panel. Two pages: Appearance and Screen saver.
 
-A window over `color-scheme`. It writes nothing itself: choosing a row spawns
-/usr/bin/color-scheme with the word you chose, which is the same thing you could
-type at a prompt. There is one writer of this setting and one broadcaster of it,
-and a second of either is how the two come apart.
+A window over `color-scheme` and `screensaver`. It writes nothing itself:
+choosing a row spawns the owning program with the value you chose, which is the
+same thing you could type at a prompt. Each setting has one writer and one
+broadcaster, and a second of either is how the two come apart.
+
+Tab moves between the pages, and so does a press on a tab.
 
 
 WHY IT EXISTS BESIDE THE OTHER TWO SWITCHES
@@ -48,33 +50,72 @@ thing about the three rows that is not obvious from their names -- which is why
 it is here. The rows themselves carry a title and nothing else.
 
 
+THE SCREEN SAVER PAGE
+
+Two rows, and neither is a choice between named alternatives -- each is a NUMBER
+of seconds.
+
+  Blank after   how long the desktop sits untouched before the screen blanks.
+  Wake after    how long after blanking a press is ignored for, so the gesture
+                that was still finishing when the screen went dark does not
+                bring it straight back.
+
+A press on a row, or Right, steps that number to the next value along a short
+ladder and wraps at the end; Left steps it back. There is no text field, no
+slider and no spinner, because the display list has no op for one -- it has
+rectangles, text runs and images. A ladder of sensible values is what a press
+can express, and it is what Windows 7's own Screen Saver settings offered: a
+dropdown of minutes, not a free number.
+
+The values are seconds below a minute and minutes above it -- `20 seconds`,
+`5 minutes` -- and a figure that is not a whole number of minutes stays in
+seconds. A `Wake after` of zero reads `immediately`.
+
+If the file holds a value that is not on the ladder, it is shown as it is and
+the first step moves to the rung either side of it -- right to the first rung
+above, left to the first below -- rather than to the start of the ladder.
+
+`man screensaver` describes what each of the two timings does and what counts as
+a press. The ladders are in this program; the defaults and the bounds are the
+saver's.
+
+
 WHAT A CHOICE DOES
 
-The mark does not move when you press a row. `color-scheme` writes the file and
-then signals every live process, including this one; the signal interrupts this
-window's poll, it re-reads the file, and the mark moves because the file moved.
-A panel that marked the row optimistically would show a choice a refused write
-never made.
+The mark does not move when you press a row, and neither does a number. The
+owning program writes the file and then signals every live process, including
+this one; the signal interrupts this window's poll, it re-reads the file, and
+what is drawn moves because the file moved. A panel that marked the row
+optimistically would show a choice a refused write never made.
 
 The foot line says what happened: the pid that was started, or the errno that
-refused it.
+refused it. It also names the file the OPEN page's setting lives in, which is
+not the same file on both pages.
 
 
 KEYS
 
-  up, down    move the cursor
-  home, end   the first and last row
-  enter       choose the row under the cursor
-  space       the same
-  q           quit
+  up, down     move the cursor
+  home, end    the first and last row
+  enter        choose the row under the cursor
+  space        the same
+  tab          the next page, wrapping
+  right        step this row's number up, on the Screen saver page
+  left         step it down
+  q            quit
 
 A left press anywhere in a row's band chooses it -- the mark is a drawing of the
-state and was never the target.
+state and was never the target. A press on a tab opens that page.
+
+Left and right do nothing on the Appearance page, where a row is a choice and
+not a number. The cursor is clamped into the page you open, so moving to the
+second page from the third row does not leave it pointing at a row nobody drew.
 
 
 OPTIONS
 
-  --no-spawn    choose nothing: color-scheme is never run. The control -- the
+  --page NAME   open on that page: `appearance` or `saver`. Default appearance.
+  --no-spawn    choose nothing: neither program is ever run. The control -- the
                 cursor moves, the foot says so, and nothing else changes.
   --ceiling MS  give up after MS of nobody touching the window.
   --help        this, in short.
