@@ -141,11 +141,20 @@ const held = (elapsed) => typeof elapsed === 'number' && elapsed >= 0
 /** The argv the saver is spawned with. ONE BUILDER, so a control cannot reach the program by one
  *  route and miss it by another (m32's `argvFor` reason). */
 const argvFor = () => {
-  const argv = [NAME, '-c', String(CEILING_MS), '-s', String(SEED)]
-  /* `-n` IS WHAT MAKES THIS PAGE POSSIBLE AT ALL. The default timeout is X11's 600 s, and a harness
-   * that sat still for ten minutes is a harness nobody runs — `-n` is the program's own Preview
-   * flag and it changes when the saver STARTS and nothing about how it ends, which is why the
-   * dismissal clause below is still a measurement of the real path. */
+  /* `-w 0` TURNS THE WAKE GRACE OFF, AND THIS PAGE IS NOT ITS GATE. The default is one second
+   * during which a press is forgiven rather than queued (constraint 471), and `dismiss()` below
+   * presses as soon as two batches have been drawn — about 125 ms after `blankedAt` plus one
+   * `readIdle` spawn. Measured, the spawn is slow enough that the press lands outside the grace and
+   * the clause passes; it passed in four consecutive runs. But a clause that holds on the margin of
+   * a timing nobody is asserting is a flake with a mechanism, which is `CLAUDE.md`'s own warning
+   * about reading the quiet end of a load curve as evidence. The grace's gate is
+   * `bench/m38-screensaver/timings.mjs`, which drives both its edges over an injected clock. */
+  const argv = [NAME, '-c', String(CEILING_MS), '-s', String(SEED), '-w', '0']
+  /* `-n` IS WHAT MAKES THIS PAGE POSSIBLE AT ALL. The default timeout is twenty seconds and was
+   * X11's 600 s when this page was written; either way a harness that sits still waiting for it is
+   * a harness nobody runs — `-n` is the program's own Preview flag and it changes when the saver
+   * STARTS and nothing about how it ends, which is why the dismissal clause below is still a
+   * measurement of the real path. */
   if (!CFG.nowait) argv.push('-n')
   /* The Control Is A Flag The Program Does NOT Have. It needs the program to produce no window while
    * still having RUN as a process, and a program that refuses its own argv does exactly that: the
@@ -536,9 +545,11 @@ async function runLive() {
     programs: [],
     help: [...DESKTOP_HELP,
       '  This page is about the screen saver, which is an ordinary process:',
-      '    screensaver -t 20      blank after twenty seconds of not touching anything',
+      '    screensaver            blank after twenty seconds of not touching anything',
       '    screensaver -n         blank at once, which is Windows 7\'s Preview',
-      '    cat /proc/idle         the count it reads, which the KERNEL keeps'],
+      '    screensaver --timings  the two timings, and where each came from',
+      '    control --page saver   change them in the Control Panel',
+      '    cat /proc/idle         the counts it reads, which the KERNEL keeps'],
   })
   M.state = 'done'
   M.verdict = 'live'

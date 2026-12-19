@@ -7962,3 +7962,38 @@ and
     `--control no-host-dir` leaves the desktop up, the mount absent and the disk untouched. The
     published bundle answers 404 to `/host/`, `/host/tree` and a `PUT`, asserted standing by
     `noHostMountIsPublished` in `bench/m30-endpoint/probe.py`.
+
+471. **A screen saver dismissed by "a reader did something" is dismissed by a mouse nudged on a
+    desk, so the kernel publishes WHAT they did and not only THAT they did.** `/proc/idle` carried
+    `idlems` and `inputs`; `inputs` counts every record `WinMgr.feed` believed, a real pointer
+    movement included, and `src/bin/screensaver.mjs` compared two readings of it to decide a reader
+    had come back. The third field `keys` is the `EV_KEY`-class subset — a key going DOWN and a
+    mouse button going DOWN — and the saver compares readings of that instead. **The kind is
+    Linux's and not invented:** `input-event-codes.h` gives a key and a mouse button one event
+    type, `EV_KEY`, with `KEY_*` and `BTN_LEFT` as codes inside it, so "a key press or a mouse
+    button press" is one question there and is one question here; a wheel is `EV_REL`'s
+    `REL_WHEEL` and is excluded, being reachable without a hand on anything. **A release is
+    `EV_KEY` too, with value 0, and is excluded for a measured reason** — the release of the
+    keystroke that was a reader's LAST act arrives at the kernel some tens of milliseconds after
+    the blank it provoked (the `-n` case in that program's `blank`), so counting it makes the saver
+    dismiss itself. **The two counts are a subset relation and the predicate is `#readerPressed` in
+    `src/kernel/wins.mjs`, beside `#readerMoved` and not merged with it:** whether a PERSON is
+    there and whether they have just ARRIVED are different questions over one record, and
+    `#readerMoved` deliberately lets a suppressed key and an unwanted release through (constraint
+    460).
+    **And the saver ignores a reader for one second after blanking, which is a second guard and not
+    the same guard.** `SAVER_WAKE_AFTER_S` in `src/abi.mjs`; the blank is itself an event, and
+    `#readerMoved` closes only the stationary-pointer half of what a full-screen window arriving
+    under a hand provokes (constraint 457). A press inside the grace is FORGOTTEN and not queued —
+    the mark is re-read for as long as the grace lasts — because a queued press makes the grace a
+    DELAY, and a saver that comes down one second after a key reads as slow where one that waits
+    reads as patient. Zero is legal and means no grace.
+    **Measured.** `bench/m38-screensaver/timings.mjs` drives the real `run()` under plain Node with
+    an injected `performance.now`, so both edges of the grace and a twenty-second timeout are
+    reachable in microseconds; `--control wake-on-any-input` is the tree before `keys` existed and
+    a mouse moved across a blanked screen takes it down there, `--control no-wake-grace` and
+    `--control grace-queues-the-press` are the two halves of the grace, each declaring the clause
+    subset it moves. The kernel half is `bench/m38-screensaver/probe.mjs`, where
+    `--control every-input-is-a-press` and `--control a-move-is-a-press` break the predicate's two
+    branches separately — **neither half alone is caught by an inequality over the counts**, which
+    is how the first version of that clause came to hold under both controls aimed at it.
