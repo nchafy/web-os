@@ -1209,6 +1209,12 @@ python3 bench/boot-screen/probe.py --prove-failure   # ...four worlds, each patc
                                      # a verdict that says the kernel cannot boot. Every needle's
                                      # count is asserted first, so a control cannot pass having
                                      # reached nothing
+python3 bench/boot-screen/firefox-boot-screen.py   # the same screen in the OTHER engine, which is
+                                     # where a layout built from `min(192px, 28vh)`, a `vh` reserve
+                                     # and a sibling combinator can disagree. Firefox reads the same
+                                     # gaps Chrome does — 110 px at 1280x800 and 4 px at 740x360 —
+                                     # and reaches the same desktop. The controls stay in `probe.py`:
+                                     # a control is about the rule, an engine about the rendering
 
 scripts/check_links.py               # every path reference in the 17 authored docs resolves, AND
                                      # every `path:NNN` anchor is verified two ways: against the
