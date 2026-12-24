@@ -5,6 +5,13 @@ The subject is the product URL (constraint 283). `www/index.html` reads no query
 control here is served as a patched copy of one source file, which is `bench/m26-dragname/`'s
 mechanism and `bench/m26-desktop/serve_repo`'s server.
 
+Two routes reach a rename and they fail in different places, which is the reason this probe drives
+both. F2 needs a selected icon, and the press that selects one also puts the keyboard on the
+desktop's canvas — so the keys were never in question there. The context menu is the route a reader
+takes, and it ENDS by destroying the element that holds the keyboard: `closePopup` empties the
+popup, the focused `.shell-row` stops existing, and `document.activeElement` is `<body>`. The
+field opened, drew correctly, and took nothing (constraint 472).
+
 The gestures were already there and the drawing was not, which is what this probe was written to
 separate. Measured on the bare URL at 1400x980 / dpr 2 before the change: F2 over a selected desktop
 icon did open the edit, typing did reach the draft, Enter did move the inode, and `ls ~/Desktop`
@@ -43,7 +50,22 @@ What each control moves, declared here and scored by the run (`docs/PRACTICES.md
                                the x axis and a cell off the left edge has a negative x — clamped to
                                the surface, the box is pinned at the edge over a different file's
                                name and still takes keys. MOVES `theScrolledAwayFieldIsGone` ALONE.
-  --prove-failure              all four, ONE AT A TIME; the run must report each one's own subset.
+  --control no-hand-back       the popup closing without handing the keyboard back: the tree as a
+                               reader met it. `closePopup` empties the popup element, so the focused
+                               `.shell-row` button stops existing and `document.activeElement`
+                               becomes `<body>` — which is no window. The field opens and draws
+                               correctly and takes nothing, and Enter never reaches the program
+                               either. MOVES `theMenuFieldTakesKeys`,
+                               `theKeyboardCameBackAfterAChoice` and
+                               `theFilesystemHoldsTheMenuName`. HOLDS `theMenuRowOpenedAField` —
+                               the drawing was never the broken half on this route, which is why
+                               the F2 clauses above could all be green while the gesture a reader
+                               actually makes did nothing. And HOLDS
+                               `aDismissalLeavesTheKeyboardAlone`, which is the reading that located
+                               the defect: the popup focuses nothing when it OPENS, so Esc costs a
+                               reader nothing and only a row's own click moves the keyboard onto a
+                               button `closePopup` then destroys.
+  --prove-failure              all five, ONE AT A TIME; the run must report each one's own subset.
 
 The field is read off the desktop's own canvas and never off a screenshot. `Surface` is the one
 renderer of a display list (M8) and it records every run and every rect it drew, so sampling those
@@ -74,6 +96,13 @@ import probe as m26  # noqa: E402
 #: cell would pass under `--control field-in-the-cell` and the control would verify nothing.
 FIXTURE = "probe-rename.txt"
 RENAMED = "renamed-by-the-reader.txt"
+#: What the SECOND route renames it to, the menu phase running over the file the F2 phase left. A
+#: second fixture would be a second thing to clean up and would say nothing the suffix does not.
+MENU_SUFFIX = "-again"
+MENU_RENAMED = f"{RENAMED}{MENU_SUFFIX}"
+#: The label the row carries, which is `rowMenuFor`'s and not this file's invention. Asserted as
+#: present before it is clicked, so a renamed verb fails as a missing row rather than as a dead key.
+MENU_LABEL = "Rename"
 
 #: The second phase's world: a viewport small enough that the desktop's icons overflow it, and
 #: enough filler files to make them. Sized from the program's own `scrollMaxFor` over
@@ -130,6 +159,15 @@ PATCHES: dict[str, tuple[tuple[str, str, str], ...]] = {
             "clientW - PAD - w);",
         ),
     ),
+    # The popup closing without handing the keyboard back: the tree as a reader met it. The call and
+    # not the hook, because deleting `onClosed`'s definition in `openContextMenu` would leave
+    # `closePopup` testing a property nothing sets — which is the same world reached by a weaker
+    # edit, and an edit that cannot tell the two apart cannot say which half is load-bearing.
+    "no-hand-back": ((
+        "src/wm/taskbar.mjs",
+        '    if (was && typeof was.onClosed === "function") was.onClosed();',
+        "",
+    ),),
 }
 
 #: Which clauses each control MUST move. Scored by the run, never trusted from the docstring.
@@ -150,6 +188,15 @@ MOVES: dict[str, set[str]] = {
                       "theFieldShowsACaret"},
     "no-caret": {"theFieldShowsACaret"},
     "field-ignores-the-viewport": {"theScrolledAwayFieldIsGone"},
+    # Three, and the two it does NOT move are the informative half. `theMenuRowOpenedAField` holds
+    # because the field opens, draws its plate and its caret, and is the same picture in both
+    # worlds — the drawing was never this route's defect. `aDismissalLeavesTheKeyboardAlone` holds
+    # because the popup focuses nothing when it opens, so Esc costs nothing and only a row's own
+    # click moves the keyboard; that is the measurement that said where to look. Enter is a key
+    # too, so the filesystem clause goes red with the typing: a route whose keys reach nothing
+    # cannot commit.
+    "no-hand-back": {"theMenuFieldTakesKeys", "theKeyboardCameBackAfterAChoice",
+                     "theFilesystemHoldsTheMenuName"},
 }
 
 #: The open field as the desktop's surface recorded it: the mono run, the plate behind it, the
@@ -244,6 +291,60 @@ def wait_for_icon(page, name: str, want: float = 30.0) -> list[str]:
 
 def read_field(page, draft: str) -> dict:
     return page.evaluate(RUNS.replace("$DRAFT", json.dumps(draft)), await_promise=True) or {}
+
+
+#: Where the keyboard is, and whether that is the desktop's own canvas.
+#:
+#: Identity against `entry.surface.el` and never the tag name: several windows are surfaced, so
+#: `activeElement.tagName === 'CANVAS'` is satisfied by the keyboard sitting on some other window —
+#: which is a different defect wearing the same reading. The role comes from the kernel's own
+#: `win-create` (`WROLE_DESKTOP`), so the window is found by what it IS rather than by its title.
+FOCUS = r"""(async () => {
+  const { WROLE_DESKTOP } = await import('/src/abi.mjs');
+  const host = globalThis.INDEX && globalThis.INDEX.host;
+  if (!host) return { error: 'no host' };
+  let desk = null;
+  for (const e of host.frames.values()) if ((e.role | 0) === WROLE_DESKTOP) desk = e;
+  if (!desk) return { error: 'no desktop window' };
+  const el = document.activeElement;
+  return {
+    tag: el ? el.tagName : null,
+    cls: el ? String(el.className || '') : '',
+    onTheDesktop: !!(desk.surface && el === desk.surface.el),
+    handBacks: host.stats.handBacks | 0,
+  };
+})()"""
+
+
+def read_focus(page) -> dict:
+    return page.evaluate(FOCUS, await_promise=True) or {}
+
+
+def menu_rows(page) -> list[str]:
+    """The labels of the open popup, as a reader sees them."""
+    return page.evaluate(
+        "[...document.querySelectorAll('.shell-popup .shell-row')].map(e => e.textContent.trim())"
+    ) or []
+
+
+def menu_row_box(page, label: str) -> dict | None:
+    """Where a popup row is drawn, so the click lands on the row and not on a point this file
+    computed. A row is a real `<button>`, so its own rectangle is the address."""
+    return page.evaluate(
+        "(() => { const r = [...document.querySelectorAll('.shell-popup .shell-row')]"
+        f".find(e => e.textContent.trim() === {json.dumps(label)});"
+        "  if (!r) return null;"
+        "  const b = r.getBoundingClientRect();"
+        "  return {x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2)}; })()")
+
+
+def right_press(page, x: int, y: int) -> None:
+    """A real right press: down and up, both buttons words spelled. `WinHost` reads the first and a
+    real mouse delivers both for one gesture (constraint 279)."""
+    page.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y,
+              button="right", clickCount=1, buttons=2)
+    page.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y,
+              button="right", clickCount=1, buttons=0)
 
 
 def run(headed: bool, names: tuple[str, ...]) -> dict:
@@ -351,6 +452,126 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["clauses"]["theFilesystemHoldsTheNewName"] = (
                 RENAMED in out["readings"]["ls"] and FIXTURE not in out["readings"]["ls"])
 
+            # ---- and the other route: right-click, Rename, and type -------------------------
+            # The route a reader takes, over the file the phase above just renamed. It is driven
+            # second and not first because the keyboard is the subject: `focus_prompt` has just put
+            # the keyboard in the terminal, so the right press below is what gives the desktop its
+            # window focus back, exactly as a reader's hand does.
+            aim2 = page.evaluate(f"globalThis.INDEX.deskAimAt({json.dumps(RENAMED)})") or {}
+            if aim2.get("error"):
+                out["fatal"] = f"no aim for the renamed icon: {aim2['error']}"
+                return out
+
+            # The dismissal first, which costs a reader the keyboard just as a choice does. Esc is
+            # handled by the shell's own listener on the desktop element, so it closes the popup
+            # whatever has focus inside it.
+            right_press(page, aim2["at"]["x"], aim2["at"]["y"])
+            m26.settle(page, 400)
+            out["readings"]["menuRows"] = menu_rows(page)
+            page.press("Escape")
+            m26.settle(page, 400)
+            after_dismiss = read_focus(page)
+            out["readings"]["afterDismiss"] = after_dismiss
+
+            # Then the choice. The row is found by its label and clicked where it is drawn.
+            right_press(page, aim2["at"]["x"], aim2["at"]["y"])
+            m26.settle(page, 400)
+            box = menu_row_box(page, MENU_LABEL)
+            out["readings"]["menuRowBox"] = box
+            if not box:
+                out["fatal"] = (f"no {MENU_LABEL!r} row in the icon's menu: "
+                                f"{menu_rows(page)}")
+                return out
+            m26.click(page, box["x"], box["y"])
+            m26.settle(page, 500)
+            menu_opened = read_field(page, RENAMED)
+            after_choice = read_focus(page)
+            out["readings"]["menuOpened"] = menu_opened
+            out["readings"]["afterChoice"] = after_choice
+
+            page.type_keys(MENU_SUFFIX)
+            m26.settle(page, 400)
+            menu_field = read_field(page, MENU_RENAMED)
+            out["readings"]["menuField"] = menu_field
+            page.press("Enter")
+            m26.settle(page, 700)
+            out["readings"]["menuLabels"] = wait_for_icon(page, MENU_RENAMED, 10.0)
+
+            # The phase ends with no edit open, and BEFORE the prompt is taken back.
+            #
+            # A world whose keys reach nothing leaves this rename open — Enter did not arrive
+            # either — and a press while an edit is open is spent cancelling it, so the next phase's
+            # click would select nothing and its F2 would open a field on another row. The scroll
+            # clauses then go red for a defect two phases away: measured, `no-hand-back` moved
+            # `theFirstLaneScrolledOffTheScreen` before this click existed.
+            #
+            # A press on empty paper and not Esc, because Esc is a key and the broken world is the
+            # one where keys do not arrive. The cell comes from `deskFreeCells`, which is the grid
+            # the program laid out — a point this file worked out from a pitch would be a second
+            # copy of that arithmetic (constraint 320).
+            #
+            # And it goes HERE rather than after the `ls`, which cost a run: the click moves the
+            # keyboard onto the desktop, so every later `typed` was aimed at the wallpaper. The
+            # next phase's fillers were never created, nothing overflowed, nothing scrolled, and
+            # all five controls reported the two scroll clauses as theirs.
+            free = page.evaluate("globalThis.INDEX.deskFreeCells()") or {}
+            paper = (free.get("cells") or [])[-1] if free.get("cells") else None
+            out["readings"]["paper"] = paper
+            if paper:
+                m26.click(page, paper["at"]["x"], paper["at"]["y"])
+                m26.settle(page, 300)
+
+            m26.focus_prompt(page)
+            out["readings"]["menuLs"] = " ".join((m26.typed(page, "ls ~/Desktop") or "").split())
+
+            # The menu carried the verb at all, asserted before anything is clicked: a renamed row
+            # would otherwise read as a dead keyboard.
+            out["clauses"]["theIconsMenuOffersRename"] = MENU_LABEL in out["readings"]["menuRows"]
+            # The row opened a field. It HOLDS in the broken world and is here to say so — the
+            # drawing was never this route's defect, and a probe that reported only the typing
+            # would leave a reader unable to tell a dead keyboard from a field that never opened.
+            out["clauses"]["theMenuRowOpenedAField"] = bool(
+                not menu_opened.get("error") and menu_opened.get("plate")
+                and menu_opened.get("outlined"))
+            # And it takes keys, which is the defect: `closePopup` empties the popup element, the
+            # focused `.shell-row` stops existing, and the keyboard lands on `<body>`.
+            #
+            # What CHANGED, and not what the run says, which took two tries to get right. An
+            # equality against the whole name reported a dead keyboard over a field that had taken
+            # every key, because `field-in-the-cell` narrows the box and `tailTo` then clips the
+            # front legitimately. Asserting the typed suffix survived the clip was the same mistake
+            # one step smaller: that box holds eight characters, so `...again` is what a correct
+            # field draws and the hyphen is gone with the rest of the front.
+            #
+            # So the reading is the pair — the field is found carrying THIS draft, and it is not
+            # what it was drawing before the keys. Both halves are needed: a world whose keys reach
+            # nothing leaves the field drawing the OLD name, where `read_field` matches no run at
+            # all and an "it changed" test alone would pass on the empty string.
+            opened_text = (menu_opened.get("run") or {}).get("text") or ""
+            menu_text = (menu_field.get("run") or {}).get("text") or ""
+            out["readings"]["menuText"] = {"before": opened_text, "after": menu_text}
+            out["clauses"]["theMenuFieldTakesKeys"] = bool(
+                menu_text and menu_text != opened_text)
+            # The mechanism, read where it is decided rather than inferred from the draft: the
+            # keyboard is back on the desktop's own canvas, on both paths out of the popup.
+            out["clauses"]["theKeyboardCameBackAfterAChoice"] = bool(
+                after_choice.get("onTheDesktop"))
+            # And a dismissal leaves it where it was, which NO control here moves — measured, and
+            # the measurement is what located the defect. `openContextMenu` focuses nothing when it
+            # opens (the start menu's `first.focus()` has no counterpart), so while a menu is up the
+            # keyboard is still on the window the press came from and Esc takes nothing away. With
+            # the hand-back deleted this still reads `onTheDesktop`, at `handBacks: 0` and with the
+            # canvas not replaced — so the keyboard is lost by CLICKING a row and by nothing else.
+            # Kept as a standing assertion because it is what a reader needs either way, and named
+            # for what it measures rather than for the repair.
+            out["clauses"]["aDismissalLeavesTheKeyboardAlone"] = bool(
+                after_dismiss.get("onTheDesktop"))
+            # And Enter reached the program, so the rename landed. A second process asking the
+            # kernel, as above — the desktop's own list is drawn from a `readdir` it took itself.
+            out["clauses"]["theFilesystemHoldsTheMenuName"] = (
+                MENU_RENAMED in out["readings"]["menuLs"])
+
+
             # ---- and the field does not outlive its row's place on screen --------------------
             # A scroll does not cancel a rename, so the field has to go when its own cell leaves the
             # viewport. The desktop flows in columns, so `scroll` is the x axis and a vertical wheel
@@ -416,7 +637,10 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             m26.settle(page, 800)
             m26.focus_prompt(page)
             out["readings"]["cleanup"] = " ".join(
-                (m26.typed(page, f"rm ~/Desktop/{RENAMED} {fillers}") or "").split())
+                # Both names, because a control that stops the keys reaching the field leaves the
+                # menu phase's rename uncommitted and the file under the previous one.
+                (m26.typed(page, f"rm ~/Desktop/{RENAMED} ~/Desktop/{MENU_RENAMED} {fillers}")
+                 or "").split())
     finally:
         httpd.shutdown()
     return out

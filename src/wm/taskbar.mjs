@@ -765,6 +765,12 @@ export class Taskbar {
     this.popup.textContent = "";
     this.popup.dataset.popup = "0";
     if (was && typeof was.onDismiss === "function") was.onDismiss();
+    /* And then whatever the opener wants done once the popup is gone, which for a process's context
+     * menu is the keyboard going back to the window that raised it (`WinHost.focusWindow`, 472).
+     * `onDismiss` cannot carry it: the row's own `onClick` sets `answered` before closing, so the
+     * click path — the one a reader actually takes to reach Rename — skips that hook
+     * entirely. A per-open hook and not a test on `was.kind` here: the opener is what knows. */
+    if (was && typeof was.onClosed === "function") was.onClosed();
   }
 
   /** Put the popup above a button, kept inside the desktop. A menu that opened off the edge of the
@@ -1171,6 +1177,17 @@ export class Taskbar {
         this.stats.contextDismissals += 1;
         this.host.activateItem(entry.id, -1, WITEM_CONTEXT);
       },
+      /* The keyboard goes back to the window whose menu this was, on every path out of the popup
+       * (472).
+       *
+       * Only the click path loses it, measured: this method focuses nothing when it opens — the
+       * start menu's `first.focus()` has no counterpart here — so while a menu is up the keyboard
+       * is still on the window the press came from, and Esc takes nothing away. It is a row's own
+       * `onClick` that puts the keyboard on a `<button>`, and `closePopup` that then destroys it.
+       * So this hook is load-bearing on one path and idempotent on the other, which is why it is
+       * here rather than in `onClick`: one call that cannot be forgotten beats a second call site
+       * that has to stay in step with however the popup comes down next. */
+      onClosed: () => { this.host.focusWindow(entry.id); },
     };
     rows.forEach((row, index) => {
       if (row.flags & WITEM_SEPARATOR) {

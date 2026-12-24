@@ -8004,3 +8004,37 @@ and
     absent after — because the first spelling asserted `scrollMaxFor`'s computed figure, which
     answers 242 over a desktop no wheel ever moved. Constraint 355 is the renderer-side defect this
     works around and does not close.
+
+472. **The shell's popup destroys the element holding the keyboard, so every verb a context menu
+    runs lands in a window that can no longer be typed into.** `WinHost.focusWindow` is the one
+    route back, and `openContextMenu`'s `onClosed` hook the one caller.
+    **The gesture a reader makes was the broken one.** F2 over a selected desktop icon renamed a
+    file end to end; right-click then Rename opened the same field and it took no keys at all.
+    The difference is which element has focus: the press that selects an icon focuses the
+    desktop's canvas, and a row's own click focuses a `<button>` that `closePopup` then removes
+    when it empties the popup element — leaving `document.activeElement` as `<body>`, which is
+    no window. Measured on the bare URL at 1400x980 / dpr 2: `CANVAS.surface` after the right
+    press, `BODY.live` after the Rename row, and typing changed nothing the desktop drew.
+    **Only the click path loses it, and that is the reading that located the defect.**
+    `openContextMenu` focuses nothing when it opens — the start menu's `first.focus()` has no
+    counterpart there — so while a menu is up the keyboard is still on the window the press came
+    from and Esc takes nothing away. Measured in the unrepaired world with the hand-back
+    deleted: after Esc the keyboard is still the desktop's own canvas, at `handBacks: 0` and
+    with the surface not replaced, which rules out a repaint restoring it incidentally. So the
+    hook is load-bearing on one path and idempotent on the other.
+    **The hook and not the row's `onClick`.** A dismissal and a choice are two ways out of one
+    popup, and a hand-back written into the click alone is a second call site that has to stay
+    in step with however the popup comes down next. `onClosed` runs at the end of `closePopup`
+    for every path, and the opener is what decides what it means — a test on `was.kind` inside
+    `closePopup` would put the knowledge in the wrong half. It cannot be `onDismiss`: a row sets
+    `answered` before closing, so the click path skips that hook entirely.
+    **The natural element is `entry.surface` and never the role**, which is `#clientPointAt`'s
+    rule: a `WROLE_DESKTOP` window is surfaced, so the canvas is right for it and the terminal's
+    `pre` for a text window, and those are the same two `#create` and `#surface` already pass.
+    **Measured.** `bench/desktop-rename/probe.py` drives both routes — F2 and the menu — on one
+    load, and reads where the keyboard is by identity against the desktop entry's own
+    `surface.el`, never by tag name: several windows are surfaced, so `activeElement.tagName ===
+    'CANVAS'` is satisfied by the keyboard sitting on the wrong one. 16 clauses green;
+    `--control no-hand-back` moves three and holds two, and the two it holds carry the argument
+    — the field still opens and draws correctly, and a dismissal still costs nothing. Constraint
+    471 is the drawing defect on the same field, found first and on the other route.
