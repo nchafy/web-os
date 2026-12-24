@@ -28,17 +28,23 @@ them. It is the one case where the shapes are not the document's, and it is the
 document's choice rather than this program's limit.
 
 
-WHAT IS COUNTED INSTEAD
+WHAT IS COUNTED INSTEAD, AND WHERE TO FIND IT
 
-Everything else, and the count is on the status band rather than in this file.
-A curve, a diagonal, a shading, an image and a non-rectangular clip each have
-their own counter, and the band names each one that is not zero. A page with
-nothing missing says so too: it reports how many runs it drew.
+Everything else, and the counts are in PROPERTIES rather than in this file or on
+the status band. Press i. A curve, a diagonal, a shading, an image and a
+non-rectangular clip each have their own counter, and the panel names each one
+that is not zero. A page with nothing missing says so too.
+
+The band itself carries only what a reader needs to use the window -- which page
+of how many, the zoom, the rotation -- and the answer to the key just pressed.
+It used to carry every count, and a reader met `31 substituted` on their own
+resume with no way to find out what it referred to; on that page it referred to
+nothing that was wrong.
 
 The rule is that a reader is never left believing they have read a page they
-have only half seen. An image is drawn as its own outline with its pixel size
-in the middle, so the space it occupies is visible even though its content is
-not.
+have only half seen, and it is now served by a panel they have to open. An image
+is drawn as its own outline with its pixel size in the middle, so the space it
+occupies is visible even though its content is not -- that part needs no panel.
 
 
 A BAR IS A FONT WITH NO MAP
@@ -62,9 +68,22 @@ is flattened to within a seventh of a pixel of its true path. A composite
 TrueType glyph is placed by its offset and any scale or rotation on the
 component is ignored.
 
-The ASCII fold applies to what `--text` writes and to a run with no outline. It
-does not apply to a drawn glyph: a letter filled from its own outline is that
-letter, whatever character it stands for.
+A character outside printable ASCII is drawn in a substitute face without a
+measured width, and the band counts those. It happens only where a run already
+had no outline to draw from, since a glyph filled from its own outline is that
+glyph whatever character it stands for. The shell's typeface either has the
+character or draws a box, and this program cannot ask which, so the count is
+what stands between a reader and a box with nothing said about it.
+
+There used to be an ASCII fold here: a table turning the document's quotation
+marks, dashes and bullets into ASCII stand-ins, because the advance table prices
+printable ASCII and nothing else. Nothing on this path reads that table -- a PDF
+gives every run its own position -- so the fold replaced characters for a rule
+it was not subject to, and a resume's nested bullets arrived as the letter o.
+The one character this program still substitutes is the replacement character,
+for a code the document's own encoding NAMES and no table resolves; the band
+counts those separately, because the file saying what a character is not is a
+different fact from this system being unable to draw it.
 
 
 WHAT IT REFUSES, AND SAYS SO
@@ -80,6 +99,39 @@ than half read.
 
 A drop. A PDF has no data-object format in this ABI, so a drag can never carry
 one. Open a document from the file manager or at a prompt.
+
+
+A SCROLL THAT REACHES THE EDGE TURNS THE PAGE
+
+A document is a stack of pages here and not one continuous strip, so the foot
+of a page is the end of what there is to scroll. Rather than stopping dead,
+Down and a wheel at the foot turn to the next page and land at its head, and Up
+at the head turns back and lands at the previous page's foot -- which is where a
+reader scrolling backwards expects to arrive.
+
+A page that fits the window has nothing to scroll, so the first press is the
+turn. A key that can move nothing at all -- Down on the last page, Up on the
+first -- says why on the band, and a second press of it draws nothing at all.
+Every press used to redraw the window, which read as a flash.
+
+
+THE POINTER
+
+  drag the page           move it under the hand
+  drag a thumb            scroll that axis
+  press the track         a viewport towards the press
+  wheel                   scroll down the page
+  shift and a wheel       scroll across it
+  ctrl and a wheel        zoom about the pointer
+
+The bars are along the right edge and the foot. A thumb is as long a fraction
+of its track as the view is of the page, so a bar states how much of the page
+is on screen as well as where in it the reader is. A page that fits the window
+fills both tracks, which is a bar saying there is nothing to scroll.
+
+There is no selection and no caret: the letters are filled from outlines and
+this program holds no map from a pixel back to a character, so a press on the
+page has nothing to mean but a grab.
 
 
 WHEN THE CROSS-REFERENCE TABLE IS WRONG
@@ -121,9 +173,11 @@ KEYS
   End             the last page
   Page Down       the next page
   Page Up         the previous page
-  arrows          scroll, by a fraction of the view
-  +               zoom in one step
-  -               zoom out one step
+  i               properties: what the document is, and what of it was not drawn
+  Escape          close the properties panel
+  arrows          scroll by a fraction of the view, and turn at the edge
+  +               zoom in one step, about the middle of the view
+  -               zoom out one step, about the middle of the view
   0               back to fitting the window
   r               turn the page a quarter, which the glyphs do not follow
   t               write this page's text to stdout
