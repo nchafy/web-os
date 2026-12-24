@@ -136,6 +136,8 @@ OPTIONS
   --text          write the document's words to stdout and exit, no window
   --outline       write its headings to stdout and exit, one per level of indent
   --links         write every destination it points at to stdout, and exit
+  -c MS           close after MS of nobody touching the window. Half an hour
+                  by default; a value of 0 or a non-number is refused
 
 
 KEYS

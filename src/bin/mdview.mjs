@@ -62,6 +62,7 @@ import {
   ADVANCE_PATH, decodeAdvances,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 import { Batcher } from "/src/views/batch.mjs";
 import {
@@ -72,7 +73,9 @@ import {
 const NAME = "mdview";
 
 const POLL_MS = 200;
-const CEILING_MS = 300000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it; see
+ *  `IDLE_CEILING_MS` for why a reader must never reach one. */
+const CEILING_MS = IDLE_CEILING_MS;
 
 /** Where `/usr/bin` is, for the one spawn this program makes. `src/bin/files.mjs` spells it the
  *  same way and for the same reason: `env.proc.spawn` takes a path and `std` publishes no
@@ -211,9 +214,22 @@ export function run(env) {
     }
     rest.push(arg);
   }
-  const { flags, operands, bad, why: badWhy } = env.std.getopt(rest, "f:");
+  const { flags, operands, bad, why: badWhy } = env.std.getopt(rest, "c:f:");
   if (bad) {
     return { exit: env.std.complain(env, NAME, bad, badWhy, env.std.EXIT_USAGE), program: NAME };
+  }
+  /* The watchdog's own override, `src/bin/pdfview.mjs`'s block verbatim: `-c` and a value
+   * `std.wholeNumber` refuses is a usage complaint, never a silent default (constraint 173). It is
+   * also the only way the deadline is reachable from outside at all -- half an hour outlasts every
+   * check in this repo, so a watchdog with no argv knob is one nothing can exercise. */
+  let ceiling = CEILING_MS;
+  if (flags.c !== undefined) {
+    const ms = env.std.wholeNumber(flags.c);
+    if (ms === null || ms === 0) {
+      return { exit: env.std.complain(env, NAME, null, `bad ceiling: ${flags.c}`,
+        env.std.EXIT_USAGE), program: NAME };
+    }
+    ceiling = ms;
   }
 
   /**
@@ -606,9 +622,16 @@ export function run(env) {
   env.proc.sigaction(SIGUSR1, SIG_HANDLE);
   applyScheme();
 
+  /* The clock the watchdog is measured against, set after setup and not at `t0`: reading the file,
+   * laying the document out and opening the window are this program starting and not this program
+   * idling, and none of it produces a wake (constraints 239, 471). `t0` stays and is the whole
+   * lifetime, which `account.ms` reports and is a different reading. */
+  let lastWake = performance.now();
+
   for (;;) {
-    if (performance.now() - t0 > CEILING_MS) {
-      account.why = `ceiling ${CEILING_MS} ms reached`;
+    // Since the last wake, not since the start: see `lastWake` above.
+    if (performance.now() - lastWake > ceiling) {
+      account.why = `idle for ${ceiling} ms with the window still open`;
       break;
     }
     const r = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
@@ -620,6 +643,11 @@ export function run(env) {
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }
+    /* The wake, and `nready` is the kernel's own count (`src/libos/syscall.mjs`) rather than a
+     * second reading of `revents` below. A timeout that expired with nothing ready leaves the clock
+     * alone, which is what keeps the deadline reachable; a -EINTR is another process's signal and
+     * not a reader, so it is not a wake either. */
+    if (r.nready > 0) lastWake = performance.now();
     const rev = r.fds[0].revents;
     if (rev & (POLLHUP | POLLERR | POLLNVAL)) {
       account.why = "the window hung up";

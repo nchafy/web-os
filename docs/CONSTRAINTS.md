@@ -8011,6 +8011,19 @@ and
     `const now = performance.now()` and the pattern demanded the call. Its own mutant 3 then found a
     third: the detector accepted `let lastWake = performance.now()` as the reset, so a program that
     initialises the clock and never moves it again — `--control never-wakes`' world exactly — passed.
+    **And it caught a seventh program, written after all six fixes.** `src/bin/mdview.mjs` arrived
+    with `performance.now() - t0 > CEILING_MS` and a `CEILING_MS` of 300,000 written in the file —
+    both defects, in the one program whose whole purpose is a reader staying in a document, where
+    five minutes is a short article. Nothing about the six fixes reached the program that came
+    next, which is the argument for the gate and against the paragraph: a sweep covers the files
+    that exist when it runs. `bench/mdview-ceiling/probe.mjs` is `editor-ceiling`'s rig transcribed
+    onto the viewer and scores both edges plus the override's own refusals, with
+    `--control from-the-start`, `--control never-wakes` and `--control no-override`.
+    Its own `--control own-number` was written and then deleted: every arm drives through `-c`, so
+    the default is never consulted, and half an hour against five minutes is unreachable inside a
+    probe either way — the control reported a clause attached to nothing, which is the one thing a
+    control is for. The shared default stays `check_ceilings.py`'s question, where the `img` mutant
+    proves that clause can fail.
     **One default, in `src/abi.mjs`.** `IDLE_CEILING_MS` is 1,800,000 ms, `term`'s figure and the one
     value in the old set a reader demonstrably could not reach. Thirteen constants across `src/bin/`
     and four more in `src/views/` with six distinct values were thirteen chances to pick a number a
