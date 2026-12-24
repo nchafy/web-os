@@ -7,11 +7,13 @@ re-derives it and compares bytes, which is the drift gate.
   source   src/share/freedoom/freedoom1.wad
            sha256 7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d
            3163 lumps, 27.46 MB
-  derived  1503 lumps, 7.17 MiB
-           sha256 239d45994247dfbb1d47618f6d4cc013eaa91a29b88eee83ddf0d019d89456b3
+  derived  1567 lumps, 7.27 MiB
+           sha256 3ae02213b32d6240d07062b3f67bb81613005e0232e7a02411f9e0ee67e96797
 
-What was kept. Episode 1, E1M1 through E1M9, which is the nine maps of
-Knee-Deep in the Dead; PLAYPAL, COLORMAP, PNAMES, TEXTURE1 and TEXTURE2
+What was kept. Episode 1, E1M1 through E1M9 -- Freedoom's own nine maps, which
+are not Knee-Deep in the Dead and do not share its level names: E1M1 is Outer
+Prison where id's is Hangar, and the names live in the full IWAD's DEHACKED lump,
+which is not kept; PLAYPAL, COLORMAP, PNAMES, TEXTURE1 and TEXTURE2
 verbatim; the 343 wall textures those maps name and the 427 patches those
 textures are composed of; the 145 flats; and the sprites for every thing the
 maps place, plus the weapon, muzzle-flash, puff, blood and projectile frames a
@@ -20,9 +22,31 @@ player carries rather than finds.
 The interface too: the 177 ST* lumps, which are the status bar, its two digit
 fonts, the face and -- because hu_font is spelled STCFN033 to STCFN095 -- every
 glyph the menu and the message line write with; and seven M_* lumps, which are
-the menu's title, its two cursor frames and its slider. The ST* sweep is by
-prefix and the M_* one is a list, and scripts/trimwad.mjs says why each is the
-shape it is.
+the menu's title, its two cursor frames and its slider; and 64 WI* lumps, which
+are the intermission -- the WIMAP0 background, the nine WILV0* level-name
+patches, the ten WINUM* digits and the row labels. The ST* sweep is by prefix,
+the M_* one is a list, and the WI* set follows wi_stuff.c's own division between
+the two: WIMAP%d, WILV%d%d, WIURH%d, WINUM%d and WIA%d%.2d%.2d are sprintf and
+are derived, and only the literal table is written out. scripts/trimwad.mjs says
+why each is the shape it is.
+
+33 of those 64 draw NOTHING, and the figure is printed by the trimmer on every
+run rather than left here to be believed. Freedoom ships WISPLAT, both WIURH
+pointer frames and all thirty WIA0* animation frames as 1x1 patches with no
+opaque pixel -- 13 bytes each, 429 bytes in total -- because its world map is one
+static picture. So the intermission's second page carries no splat on the level
+just finished and no blinking pointer on the next one; what names the next level
+there is the ENTERING heading and the WILV0* patch under it, which is why that
+page is not blank. They are carried anyway, at 429 bytes, because the engine
+looks each up by name and a reader who points -w at id's own IWAD gets the marks
+and the animation with no code change. A refusal would reject the data this
+product ships; the honest form is to count them and say so.
+
+What the WI* set leaves behind is 227.0 KiB of the 335.6 KiB a blanket WI prefix
+would take, and all of it is art for something not in this file: WIMAP1, WIMAP2
+and WILV10 upward are episodes two and three, and WIP1-WIP4, WIBP1-WIBP4,
+WIFRGS, WIKILRS, WIVCTMS, WIMSTAR, WIOSTF, WIOSTS and WIMSTT are the deathmatch
+and co-op tables, which one player and no net game cannot reach.
 
 PNAMES, TEXTURE1 and TEXTURE2 are kept whole on purpose. TEXTURE1 addresses a
 patch by its index into PNAMES, so dropping an unused name renumbers every
@@ -31,7 +55,10 @@ recipe that follows it.
 Why not the whole IWAD. /usr is an eager provider mount: every object is fetched
 before the desktop paints, and the mount is the boot gate. The rest of /usr is
 1.62 MB, so shipping 27.46 MB of game data would make the operating system a
-rounding error beside it.
+rounding error beside it. The intermission's 108.6 KiB is spent against that
+same boot gate, and it is spent because a level that cannot be reported finished
+cannot be finished: the exit switch was pressable, silent and one-shot, and
+nothing read the flag it set.
 
 Measured equivalence. Over 72 frames -- nine maps from their own starts at eight
 headings each -- the derived WAD and the full one produce identical figures:

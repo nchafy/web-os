@@ -2006,10 +2006,19 @@ export const PICKUPS = Object.freeze({
   // Armour. A class is not a quantity: it decides how much damage the armour absorbs.
   2018: { give: "armor", n: 100, cls: 1, say: "Picked up the armor." },
   2019: { give: "armor", n: 200, cls: 2, say: "Picked up the MegaArmor!" },
-  // The two bonuses, which are the only pickups that pass 100 without a sphere.
-  2014: { give: "health", n: 1, max: 200, say: "Picked up a health bonus." },
-  2015: { give: "armor", n: 1, max: 200, cls: 1, bonus: true, say: "Picked up an armor bonus." },
-  2013: { give: "health", n: 100, max: 200, say: "Supercharge!" },
+  /* The two bonuses, which are the only pickups that pass 100 without a sphere.
+   *
+   * `countItem` is `MF_COUNTITEM` and it is on NINE rows of this table and no others: the two
+   * bonuses, the soulsphere, and the six powerups below. It is the intermission's ITEMS
+   * denominator (§18) and it is nothing like "a thing a player can collect" -- ammunition, a
+   * weapon, a medikit and a key are every one of them collectable and none of them counts. Taken
+   * from `info.c`'s own flag words rather than inferred from what a row gives, because the set is
+   * not derivable: 2013 and 2011 are both `give: "health"` and only one of them is an item. A
+   * denominator guessed wider reports 14% on a level a reader has emptied. */
+  2014: { give: "health", n: 1, max: 200, countItem: true, say: "Picked up a health bonus." },
+  2015: { give: "armor", n: 1, max: 200, cls: 1, bonus: true, countItem: true,
+          say: "Picked up an armor bonus." },
+  2013: { give: "health", n: 100, max: 200, countItem: true, say: "Supercharge!" },
   2011: { give: "health", n: 10, say: "Picked up a stimpack." },
   2012: { give: "health", n: 25, say: "Picked up a medikit." },
   // Keys. Two sets of three, and a door asks for a colour rather than for which set.
@@ -2042,12 +2051,14 @@ export const PICKUPS = Object.freeze({
    * `powers.ironfeet` and the row said `suit`: nothing wrote the key the sector code asks for, so
    * the radiation suit was collected, counted, and leaked on every nukage floor in the game (419).
    * One name, in one spelling, on both sides. */
-  2022: { give: "power", kind: "invulnerability", say: "Invulnerability!" },
-  2023: { give: "power", kind: "strength", say: "Berserk!" },
-  2024: { give: "power", kind: "invisibility", say: "Partial Invisibility" },
-  2025: { give: "power", kind: "ironfeet", say: "Radiation Shielding Suit" },
-  2026: { give: "power", kind: "allmap", say: "Computer Area Map" },
-  2045: { give: "power", kind: "infrared", say: "Light Amplification Visor" },
+  /* Every one of the six carries `MF_COUNTITEM`; see the bonuses above for why the flag is
+   * transcribed per row rather than derived from `give: "power"`. */
+  2022: { give: "power", kind: "invulnerability", countItem: true, say: "Invulnerability!" },
+  2023: { give: "power", kind: "strength", countItem: true, say: "Berserk!" },
+  2024: { give: "power", kind: "invisibility", countItem: true, say: "Partial Invisibility" },
+  2025: { give: "power", kind: "ironfeet", countItem: true, say: "Radiation Shielding Suit" },
+  2026: { give: "power", kind: "allmap", countItem: true, say: "Computer Area Map" },
+  2045: { give: "power", kind: "infrared", countItem: true, say: "Light Amplification Visor" },
 });
 
 /** A player's ceiling for one ammo kind, which a backpack doubles. `p_inter.c`'s `maxammo`. */
@@ -2282,7 +2293,11 @@ export function touchThings(level, player, drops = []) {
     const r = collect(player, PICKUPS[th.type], th.dropped === true);
     if (!r.took) { got.push({ index: i, type: th.type, refused: true }); continue; }
     th.taken = true;
+    /* `player->itemcount++`, carried on the row the caller already has rather than left for the
+     * caller to look `PICKUPS` up again -- the table is resolved two lines above and a second
+     * lookup at the call site is a second place that decides what an item is (§18). */
     got.push({ index: i, type: th.type, say: r.say, inert: r.inert === true,
+      countItem: PICKUPS[th.type].countItem === true,
       dropped: th.dropped === true });
   }
   return got;
@@ -3145,6 +3160,11 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
      * clears the sector's own special, so the count and the thing counted are one level's state
      * (413). */
     secrets: 0,
+    /* `player->itemcount`. Beside `secrets` and for its reason: both are one LEVEL's tally and both
+     * are denominators the intermission reads (§18), so a restart must reset them together. It is
+     * on the world and not in `stats` because `stats` is banked across a restart at exit and this
+     * must not be -- a second level's items are not the first's. */
+    itemsTaken: 0,
     /* `totalsecret`, counted by the same pass that clears the light specials, so the denominator
      * and the thing counted come from one walk of the sector table. */
     totalSecrets: spawnSectorSpecials(level).totalSecrets,
@@ -4204,9 +4224,23 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
     return { fired: false, why: "locked", key: row.key };
   }
 
+  /* `P_UseSpecialLine` case 11 is TWO statements -- `P_ChangeSwitchTexture(line, 0)` and then
+   * `G_ExitLevel()` -- and this branch had only the second, which is 473.
+   *
+   * `pressSwitch` is below every other verb's call site and this one returns before reaching any of
+   * them, so the exit was the one switch in the game that did not look pressed. It is worse than a
+   * missing picture because the row is `once`: the line is spent by the statement above, so the
+   * press is consumed, the texture does not move, and a second press answers `spent` for ever. A
+   * reader gets a wall that reads as scenery and no way to learn otherwise -- `src/doc/doom.txt`
+   * calls this the live-looking control, and this is one with the lever filed off.
+   *
+   * It is correct for 52 and 124 too without a test here: those are `TRIG.WALK`, `pressSwitch`
+   * returns null for anything that is not USE or SHOOT, and `P_CrossSpecialLine`'s own case 52
+   * likewise changes no texture. */
   if (row.verb === "exit") {
     world.exitRequested = row.secret ? "secret" : "normal";
     world.spent.add(lineIndex);
+    pressSwitch(world, lineIndex, row);
     return { fired: true, verb: "exit" };
   }
 
@@ -9642,6 +9676,413 @@ export function retargetRenderer(r, level) {
 
 const round = (x, p) => Math.round(x * 10 ** p) / 10 ** p;
 
+/* ---- §18 the intermission ---------------------------------------------------------------------
+ *
+ * `wi_stuff.c`: the screen between one level and the next, and the only place this program ever
+ * tells a reader they FINISHED something.
+ *
+ * WHY IT EXISTS AT ALL, which is 473 and is the shape worth keeping. `world.exitRequested` was
+ * written by `fireLine`'s exit verb and by §13's finale floor, and READ BY NOTHING -- three
+ * mentions in the whole repository, all writes. So the switch at the end of every map set a flag
+ * into a field no code consulted: the level could not be completed, at any skill, on any map, and
+ * the engine raised nothing because a flag nobody reads is not an error. A reader walked to E1M1's
+ * exit, pressed it, and stood in front of a wall that had just consumed its own one-shot. Giving
+ * the flag ONE reader is the whole of the fix; everything else here is what the reader then needs
+ * to see.
+ *
+ * WHAT IS NOT HERE. `WI_initDeathmatchStats`, `WI_initNetgameStats` and every `WIP*`/`WIBP*`
+ * player-name patch: there is one player and no net game, so `scripts/trimwad.mjs` does not carry
+ * that artwork and this does not carry the code that would draw it. The three-episode `WIMAP`
+ * animations likewise reduce to episode one's, that being the only episode in the file.
+ *
+ * THE STATE MACHINE IS VANILLA'S AND THE PAUSES ARE LOAD-BEARING. `WI_updateStats` steps through
+ * `sp_state` 2, 4, 6, 8 and 10, counting one figure up per step and holding `cnt_pause` between
+ * them, and a port that filled every number in at once would show a finished page the instant the
+ * level ended. The counting IS the feedback, which is why `accelerateStage` exists: a reader who
+ * does not want to watch it presses a key and every figure jumps to its final value, exactly as
+ * `WI_Ticker`'s own `acceleratestage` does.
+ */
+
+/**
+ * Episode one's par times in seconds, from `g_game.c`'s `pars[1][10]`.
+ *
+ * Transcribed, not derived: a par time is a designer's figure and there is nothing in a map to
+ * compute it from. Index 0 of the original is a placeholder, because vanilla indexes by map NUMBER
+ * where this indexes by map INDEX -- so E1M1's 30 is at `[0]` here and at `pars[1][1]` there.
+ */
+export const PAR_TIMES = Object.freeze([30, 75, 120, 90, 90, 165, 180, 180, 165]);
+
+/** `wi_stuff.c`'s own screen geometry, every figure a literal there. */
+export const SP_STATSX = 50;
+export const SP_STATSY = 50;
+export const SP_TIMEX = 16;
+export const SP_TIMEY = H - 32;
+export const WI_TITLEY = 2;
+export const WI_SPACINGY = 33;
+
+/** `WI_Ticker`'s pause between one counted figure and the next, and the step each takes per tic. */
+export const WI_PAUSE_TICS = TICRATE;
+export const WI_COUNT_STEP = 2;
+export const WI_TIME_STEP = 3;
+
+/**
+ * Where episode one's "you are here" pointer sits for each map, from `lnodes[0]`.
+ *
+ * These are positions on `WIMAP0` and are not recoverable from anything else -- the background is
+ * a picture, so the only record of where level 3 is on it is this table.
+ */
+export const LEVEL_NODES = Object.freeze([
+  Object.freeze({ x: 185, y: 164 }), Object.freeze({ x: 148, y: 143 }),
+  Object.freeze({ x: 69, y: 122 }), Object.freeze({ x: 209, y: 102 }),
+  Object.freeze({ x: 116, y: 89 }), Object.freeze({ x: 166, y: 55 }),
+  Object.freeze({ x: 71, y: 56 }), Object.freeze({ x: 135, y: 29 }),
+  Object.freeze({ x: 71, y: 24 }),
+]);
+
+/**
+ * Episode one's ten background animations, from `epsd0animinfo`.
+ *
+ * Every row is `ANIM_ALWAYS` with three frames and a period of `TICRATE/3`, so the shape is a
+ * rectangle and `scripts/trimwad.mjs` derives the lump names from it rather than listing them. The
+ * POSITIONS are the part that cannot be derived, exactly as `LEVEL_NODES` cannot.
+ */
+export const WI_ANIM_PERIOD = Math.floor(TICRATE / 3);
+export const WI_ANIM_FRAMES = 3;
+export const WI_ANIMS = Object.freeze([
+  Object.freeze({ x: 224, y: 104 }), Object.freeze({ x: 184, y: 160 }),
+  Object.freeze({ x: 112, y: 136 }), Object.freeze({ x: 72, y: 112 }),
+  Object.freeze({ x: 88, y: 96 }), Object.freeze({ x: 64, y: 48 }),
+  Object.freeze({ x: 192, y: 40 }), Object.freeze({ x: 136, y: 16 }),
+  Object.freeze({ x: 80, y: 16 }), Object.freeze({ x: 64, y: 24 }),
+]);
+
+/** Which map index a lump name is, or -1. `E1M3` is index 2; anything else has no node and no par. */
+export function mapIndexOf(name) {
+  const m = /^E1M([1-9])$/.exec(String(name).toUpperCase());
+  return m ? Number(m[1]) - 1 : -1;
+}
+
+/** The lump name of a map index, the inverse of `mapIndexOf` over 0..8. */
+export function mapNameOf(index) {
+  return index >= 0 && index < PAR_TIMES.length ? `E1M${index + 1}` : null;
+}
+
+/**
+ * How many of this level's things count towards KILLS and ITEMS.
+ *
+ * `P_SpawnMapThing` counts `MF_COUNTKILL` into `totalkills` and `MF_COUNTITEM` into `totalitems`
+ * AS IT SPAWNS, so the denominators are properties of the spawn and not of the map file: a thing
+ * the skill filtered out was never spawned and is not in either total. That is why the kills figure
+ * is read off `world.mobjs` -- the list `spawnMobjs` actually built at this skill -- and not off
+ * `level.things`, which would count the monsters an easy skill leaves out and report a level
+ * emptied of every monster present as 60%.
+ *
+ * Items have no such list, every count-item being a `level.things` entry `touchThings` walks, so
+ * the `absent` flag that filtering sets is tested here directly. The two halves read from two
+ * places because the engine keeps them in two places, and a single pass over `level.things` for
+ * both would get the kills wrong.
+ */
+export function levelTotals(world, level) {
+  let items = 0;
+  for (const th of level.things) {
+    if (th.absent) continue;
+    const row = PICKUPS[th.type];
+    if (row && row.countItem) items += 1;
+  }
+  return { kills: world.mobjs.length, items, secrets: world.totalSecrets };
+}
+
+/** A percentage, floored, with a zero denominator reading 100 as `WI_drawStats` does. */
+function percent(have, total) {
+  return total <= 0 ? 100 : Math.floor((have * 100) / total);
+}
+
+/**
+ * `WI_Start` / `WI_initStats`: the screen's whole state, built when the level ends.
+ *
+ * `last` and `next` are map INDICES and `next` may be past the end of the episode -- E1M8's exit
+ * has nowhere to go, and `mapNameOf` answers null there, which is what `finale` means. The counters
+ * all start at -1 and not at 0, because `WI_updateStats` tests `cnt_kills < 0` to mean "this figure
+ * has not begun counting" and a 0 would be indistinguishable from a level with nothing killed.
+ */
+export function startIntermission(world, level, mapName, levelTics, secret = false) {
+  const last = mapIndexOf(mapName);
+  const totals = levelTotals(world, level);
+  /* A secret exit goes to E1M9 and its exit comes back to the map AFTER the one that took it, which
+   * is `G_DoCompleted`'s own wminfo.next arithmetic. E1M9's own exit returns to E1M4, vanilla
+   * hard-coding that return per episode. */
+  const next = secret ? 8 : (last === 8 ? 3 : last + 1);
+  return {
+    last,
+    next,
+    secret,
+    kills: world.stats.killed || 0,
+    items: world.itemsTaken || 0,
+    secrets: world.secrets || 0,
+    totals,
+    time: Math.floor(levelTics / TICRATE),
+    par: last >= 0 ? PAR_TIMES[last] : 0,
+    // `cnt_*`, every one of them below zero until its own step begins.
+    cntKills: -1, cntItems: -1, cntSecret: -1, cntTime: -1, cntPar: -1,
+    spState: 1,
+    pause: WI_PAUSE_TICS,
+    accelerate: false,
+    tics: 0,
+    bcnt: 0,
+    // `ShowNextLoc`, which is the second page: the map with the pointer on the next level.
+    showNextLoc: false,
+    done: false,
+  };
+}
+
+/** `WI_Ticker`'s accelerate: the reader pressed something, so every figure jumps to its end. */
+export function accelerateIntermission(wi) {
+  if (!wi || wi.done) return false;
+  wi.accelerate = true;
+  return true;
+}
+
+/**
+ * `WI_updateStats`, one tic.
+ *
+ * The five figures count up in order with a pause between each, and `accelerate` short-circuits the
+ * lot. `spState` is vanilla's odd/even ladder: an odd state is a pause and the even one above it is
+ * the figure counting, which is why the increments are by two.
+ */
+export function tickIntermission(wi) {
+  if (!wi || wi.done) return wi;
+  wi.tics += 1;
+  wi.bcnt += 1;
+
+  if (wi.showNextLoc) {
+    /* `WI_updateShowNextLoc`: hold the map up for a while, then end. A press ends it early, which
+     * is the same `accelerate` the counting page uses. */
+    if (wi.accelerate || wi.tics > WI_PAUSE_TICS * 2) wi.done = true;
+    return wi;
+  }
+
+  const target = {
+    kills: percent(wi.kills, wi.totals.kills),
+    items: percent(wi.items, wi.totals.items),
+    secret: percent(wi.secrets, wi.totals.secrets),
+  };
+
+  if (wi.accelerate && wi.spState !== 10) {
+    // Every figure to its final value at once, and straight to the last pause.
+    wi.cntKills = target.kills;
+    wi.cntItems = target.items;
+    wi.cntSecret = target.secret;
+    wi.cntTime = wi.time;
+    wi.cntPar = wi.par;
+    wi.spState = 10;
+    wi.accelerate = false;
+    return wi;
+  }
+
+  if (wi.spState === 2) {
+    if (wi.cntKills < 0) wi.cntKills = 0;
+    wi.cntKills += WI_COUNT_STEP;
+    if (wi.cntKills >= target.kills) { wi.cntKills = target.kills; wi.spState += 1; }
+  } else if (wi.spState === 4) {
+    if (wi.cntItems < 0) wi.cntItems = 0;
+    wi.cntItems += WI_COUNT_STEP;
+    if (wi.cntItems >= target.items) { wi.cntItems = target.items; wi.spState += 1; }
+  } else if (wi.spState === 6) {
+    if (wi.cntSecret < 0) wi.cntSecret = 0;
+    wi.cntSecret += WI_COUNT_STEP;
+    if (wi.cntSecret >= target.secret) { wi.cntSecret = target.secret; wi.spState += 1; }
+  } else if (wi.spState === 8) {
+    if (wi.cntTime < 0) { wi.cntTime = 0; wi.cntPar = 0; }
+    wi.cntTime += WI_TIME_STEP;
+    wi.cntPar += WI_TIME_STEP;
+    if (wi.cntTime >= wi.time) wi.cntTime = wi.time;
+    if (wi.cntPar >= wi.par) wi.cntPar = wi.par;
+    if (wi.cntTime >= wi.time && wi.cntPar >= wi.par) wi.spState += 1;
+  } else if (wi.spState === 10) {
+    /* The last pause. Vanilla leaves `StatCount` only on a press, so the finished page waits
+     * indefinitely: a reader who looked away does not lose the figures. */
+    if (wi.accelerate) {
+      wi.accelerate = false;
+      if (mapNameOf(wi.next) === null) wi.done = true;
+      else { wi.showNextLoc = true; wi.tics = 0; }
+    }
+  } else {
+    // An odd state is a pause; when it runs out the figure above it starts counting.
+    wi.pause -= 1;
+    if (wi.pause <= 0) { wi.spState += 1; wi.pause = WI_PAUSE_TICS; }
+  }
+  return wi;
+}
+
+/** `WI_drawPercent`: the number right-aligned to end at `x`, then the percent sign at `x`. */
+function drawPercent(r, x, y, value) {
+  if (value < 0) return 0;
+  let drawn = blitPatch(r, uiPatch(r, "WIPCNT"), x, y);
+  drawn += drawNumber(r, value, x, y, "WINUM");
+  return drawn;
+}
+
+/**
+ * `WI_drawTime`: hours, minutes and seconds, right-aligned to end at `x`.
+ *
+ * Vanilla's own shape, including the two details a rewrite loses. A time over an hour is not drawn
+ * as a number at all -- it draws `WISUCKS`, which is the joke and is also why that lump is carried.
+ * And the colon is only drawn between fields that exist, so 0:42 has one and 42 seconds alone
+ * would not; the original always has at least minutes, so the loop runs from the seconds up.
+ */
+function drawTime(r, x, y, t) {
+  if (t < 0) return 0;
+  if (t > 61 * 59) return blitPatch(r, uiPatch(r, "WISUCKS"), x - 48, y);
+  let drawn = 0;
+  let at = x;
+  let div = 1;
+  do {
+    const n = Math.floor(t / div) % 60;
+    /* `WI_drawNum(x, y, n, 2)` -- TWO DIGITS, zero-padded, which is not `drawNumber`'s behaviour
+     * and is the whole reason this does not call it. A minutes field drawn unpadded renders 1:05
+     * as "1:5", and the advance arithmetic below depends on the width being fixed: the next field
+     * starts two digits left of this one whatever this one's value is. */
+    drawn += drawPaddedNumber(r, n, at, y, 2);
+    const num = uiPatch(r, "WINUM0");
+    at -= num ? num.w * 2 : 0;
+    div *= 60;
+    // The colon only goes between fields that both exist, which is why it is tested after the step.
+    if (Math.floor(t / div) > 0) {
+      const colon = uiPatch(r, "WICOLON");
+      if (colon) { at -= colon.w; drawn += blitPatch(r, colon, at, y); }
+    }
+  } while (Math.floor(t / div) > 0);
+  return drawn;
+}
+
+/** `WI_drawNum` with a digit count: right-aligned to end at `x`, zero-padded to `digits`. */
+function drawPaddedNumber(r, value, x, y, digits) {
+  const text = String(Math.max(0, value | 0)).padStart(digits, "0");
+  let at = x;
+  let drawn = 0;
+  for (let i = text.length - 1; i >= 0; i -= 1) {
+    const glyph = uiPatch(r, `WINUM${text[i]}`);
+    if (!glyph) break;
+    at -= glyph.w;
+    drawn += blitPatch(r, glyph, at, y);
+  }
+  return drawn;
+}
+
+/** `WI_drawLF`: the finished level's name, and "finished" under it. */
+function drawLevelFinished(r, wi) {
+  let drawn = 0;
+  let y = WI_TITLEY;
+  const name = wi.last >= 0 ? uiPatch(r, `WILV0${wi.last}`) : null;
+  if (name) {
+    drawn += blitPatch(r, name, Math.floor((W - name.w) / 2), y);
+    y += Math.floor((5 * name.h) / 4);
+  }
+  const fin = uiPatch(r, "WIF");
+  if (fin) drawn += blitPatch(r, fin, Math.floor((W - fin.w) / 2), y);
+  return drawn;
+}
+
+/** `WI_drawEL`: "entering", and the next level's name under it. */
+function drawEnteringLevel(r, wi) {
+  let drawn = 0;
+  let y = WI_TITLEY;
+  const ent = uiPatch(r, "WIENTER");
+  if (ent) {
+    drawn += blitPatch(r, ent, Math.floor((W - ent.w) / 2), y);
+    y += Math.floor((5 * ent.h) / 4);
+  }
+  const name = uiPatch(r, `WILV0${wi.next}`);
+  if (name) drawn += blitPatch(r, name, Math.floor((W - name.w) / 2), y);
+  return drawn;
+}
+
+/** `WI_drawOnLnode`: a patch centred on a level's node, used for the splat and the pointer. */
+function drawOnLevelNode(r, index, patch) {
+  if (!patch || index < 0 || index >= LEVEL_NODES.length) return 0;
+  const n = LEVEL_NODES[index];
+  return blitPatch(r, patch, n.x, n.y);
+}
+
+/**
+ * `WI_drawAnimatedBack` plus `WI_drawShowNextLoc`'s splats and pointer.
+ *
+ * The pointer BLINKS, and the blink is not decoration: it is the one thing separating the level a
+ * reader has just left from the one they are going to, both of which carry a mark on the same map.
+ *
+ * NONE OF IT DRAWS ON THE SHIPPED WAD, and that is the data and not this function. Freedoom's
+ * `WISPLAT`, `WIURH0`, `WIURH1` and all thirty `WIA0*` frames are 1x1 patches with zero opaque
+ * pixels -- its world map is one static picture -- so every `blitPatch` here writes nothing and
+ * `drawIntermission`'s pixel count is `WIMAP0`'s alone. `scripts/trimwad.mjs` counts them and says
+ * so on every run, and `src/share/doom/PROVENANCE.txt` carries the figure.
+ *
+ * It is written out in full rather than stubbed for two reasons. A reader who points `-w` at id's
+ * own IWAD gets the marks and the animation with no code change; and a clause asserting "the next
+ * level is pointed at" over this WAD would be asserting zero and would pass over a function that
+ * had been deleted. What the second page actually tells a reader on this data is the `WIENTER`
+ * heading and the level name under it, which is `drawEnteringLevel` and is not empty.
+ */
+function drawWorldMap(r, wi) {
+  let drawn = 0;
+  const frame = Math.floor(wi.bcnt / WI_ANIM_PERIOD) % WI_ANIM_FRAMES;
+  for (let a = 0; a < WI_ANIMS.length; a += 1) {
+    const nm = `WIA0${String(a).padStart(2, "0")}${String(frame).padStart(2, "0")}`;
+    const p = uiPatch(r, nm);
+    if (p) drawn += blitPatch(r, p, WI_ANIMS[a].x, WI_ANIMS[a].y);
+  }
+  if (!wi.showNextLoc) return drawn;
+  // Every level up to and including the one just finished wears a splat.
+  const splat = uiPatch(r, "WISPLAT");
+  for (let i = 0; i <= wi.last; i += 1) drawn += drawOnLevelNode(r, i, splat);
+  /* `WI_drawShowNextLoc`'s own blink: the pointer is up for half of each `TICRATE`-long cycle. A
+   * steady pointer is the defect this hides -- two marked levels and nothing saying which is next. */
+  if ((wi.bcnt % TICRATE) < Math.floor(TICRATE / 2)) {
+    drawn += drawOnLevelNode(r, wi.next, uiPatch(r, "WIURH0"));
+  }
+  return drawn;
+}
+
+/**
+ * `WI_Drawer`: the whole screen, over `WIMAP0` and never over the view.
+ *
+ * `D_Display` draws `WI_Drawer()` INSTEAD of `R_RenderPlayerView` -- the intermission is a
+ * gamestate and not an overlay -- so this fills the frame itself. The background is blitted rather
+ * than the frame being cleared, `WIMAP0` being a full 320x200 patch; a port that cleared first and
+ * blitted second would pay for every pixel twice.
+ */
+export function drawIntermission(r, wi) {
+  if (!wi) return 0;
+  let drawn = 0;
+  const back = uiPatch(r, "WIMAP0");
+  if (back) drawn += blitPatch(r, back, 0, 0);
+  drawn += drawWorldMap(r, wi);
+
+  if (wi.showNextLoc) {
+    drawn += drawEnteringLevel(r, wi);
+    return drawn;
+  }
+
+  drawn += drawLevelFinished(r, wi);
+
+  const kills = uiPatch(r, "WIOSTK");
+  const items = uiPatch(r, "WIOSTI");
+  const scrt = uiPatch(r, "WISCRT2");
+  if (kills) drawn += blitPatch(r, kills, SP_STATSX, SP_STATSY);
+  drawn += drawPercent(r, W - SP_STATSX, SP_STATSY, wi.cntKills);
+  if (items) drawn += blitPatch(r, items, SP_STATSX, SP_STATSY + WI_SPACINGY);
+  drawn += drawPercent(r, W - SP_STATSX, SP_STATSY + WI_SPACINGY, wi.cntItems);
+  if (scrt) drawn += blitPatch(r, scrt, SP_STATSX, SP_STATSY + 2 * WI_SPACINGY);
+  drawn += drawPercent(r, W - SP_STATSX, SP_STATSY + 2 * WI_SPACINGY, wi.cntSecret);
+
+  const time = uiPatch(r, "WITIME");
+  const par = uiPatch(r, "WIPAR");
+  if (time) drawn += blitPatch(r, time, SP_TIMEX, SP_TIMEY);
+  drawn += drawTime(r, HALF_W - SP_TIMEX, SP_TIMEY, wi.cntTime);
+  if (par) drawn += blitPatch(r, par, HALF_W + SP_TIMEX, SP_TIMEY);
+  drawn += drawTime(r, W - SP_TIMEX, SP_TIMEY, wi.cntPar);
+  return drawn;
+}
+
 export async function run(env) {
   const std = env.std;
   const got = std.getopt((env.argv || []).slice(1), "w:m:f:s:c:n:k:M:");
@@ -9653,7 +10094,10 @@ export async function run(env) {
   }
 
   const wadPath = got.flags.w === undefined ? WAD_PATH : got.flags.w;
-  const mapName = got.flags.m === undefined ? "E1M1" : String(got.flags.m).toUpperCase();
+  /* `let`, because §18's intermission advances to the next map: finishing E1M1 makes E1M2 the map
+   * this run is on, so the name is state and not an argument once the exit has been pressed. The
+   * one `-m` the reader gave is where the run STARTS. */
+  let mapName = got.flags.m === undefined ? "E1M1" : String(got.flags.m).toUpperCase();
   const interval = got.flags.f === undefined
     ? INTERVAL_MS_DEFAULT : std.wholeNumber(got.flags.f);
   if (interval === null || interval < 0) {
@@ -9716,6 +10160,15 @@ export async function run(env) {
      * separates a paused game from a stopped one: a paused frame is still drawn, so `frames` goes
      * on rising and `tics` does not. */
     menuOpens: 0, menuKeys: 0, menuPixels: 0, pausedFrames: 0, rebinds: 0, restarts: 0,
+    /* §18's own counters (473). `levelsFinished` is the figure that separates a level COMPLETED
+     * from a level merely played, and before the intermission existed it could only ever have been
+     * zero -- the exit switch set a flag nothing read. `intermissionFrames` against
+     * `intermissionPixels` is the pair that tells a drawn screen from a state nobody drew: a
+     * missing `WIMAP0` leaves the frame showing the last view with the counters over it, which
+     * reads as a deliberate overlay rather than as absent artwork. `intermissionKeys` is what says
+     * the accelerate is reachable at all. */
+    levelsFinished: 0, secretExits: 0,
+    intermissionFrames: 0, intermissionPixels: 0, intermissionKeys: 0,
     configRead: cfg.fromFile ? 1 : 0, configWrote: 0, configWhy: cfg.why,
     bytes: 0, lumps: 0, lines: 0, sectors: 0, things: 0, subsectors: 0, nodes: 0,
     frames: 0, ms: 0, fps: 0, meanMs: 0, p95Ms: 0, maxMs: 0,
@@ -9902,6 +10355,12 @@ export async function run(env) {
   const menuCtx = { binds, settings };
   let paused = false;
 
+  /* `gamestate`, as the two states this program has: null is `GS_LEVEL` and an object is
+   * `GS_INTERMISSION`. A state and not a flag beside `paused`, because the intermission draws
+   * INSTEAD of the view rather than over it -- `D_Display` branches on `gamestate` and calls either
+   * `R_RenderPlayerView` or `WI_Drawer`, never both (§18). */
+  let wi = null;
+
   /** Every hold dropped, which `M_StartControlPanel` must do here and does not in vanilla. §17
    *  carries why: the menu swallows the RELEASE of whatever was held when Escape arrived, and
    *  `down` is cleared by nothing else, so the direction would stay held for the rest of the
@@ -9941,14 +10400,19 @@ export async function run(env) {
     for (const k of Object.keys(banked)) banked[k] += world.stats[k] || 0;
   };
 
-  const restartAt = (want) => {
+  /* `want` is the skill and `toMap` the map, defaulting to the one being played -- which is what
+   * makes this ONE setup path for both callers. §17's New Game restarts the current map at a chosen
+   * skill; §18's intermission starts the next map at the current one. `P_SetupLevel` is the same
+   * call in vanilla for both, and writing the second as its own copy would be two places that know
+   * how to install a level, differing only in which two lines they forgot. */
+  const restartAt = (want, toMap = mapName) => {
     let built = null;
     try {
-      const lvl = readLevel(wad, mapName);
+      const lvl = readLevel(wad, toMap);
       const wrld = makeWorld(lvl, want);
       const who = spawnPlayer(lvl);
       wrld.player = who;
-      if (who.sector < 0) return `${mapName}: the player start is outside every sector`;
+      if (who.sector < 0) return `${toMap}: the player start is outside every sector`;
       built = { lvl, wrld, who };
     } catch (e) {
       return String(e && e.message ? e.message : e);
@@ -9956,6 +10420,8 @@ export async function run(env) {
     bank();
     skill = want;
     account.skill = want;
+    mapName = toMap;
+    account.map = toMap;
     level = built.lvl;
     world = built.wrld;
     player = built.who;
@@ -10022,7 +10488,11 @@ export async function run(env) {
                * means: a gate that only skipped the TURN would leave the button firing, and a
                * reader who turned the mouse off because it fired by accident would see it go on
                * firing. Counted first, so `pointers` still says the events arrived. */
-              if (menu.active || !settings.mouse) {
+              /* `wi` is here for `menu.active`'s reason exactly: 454 found that a mouse moved over
+               * a paused game turns a view the world has stopped under, and a mouse moved over the
+               * intermission would turn a view that is not being drawn at all -- then deliver the
+               * whole accumulated travel as one turn on the next level's first frame. */
+              if (wi || menu.active || !settings.mouse) {
                 lastPointer = null;
                 player.mouseFire = 0;
                 continue;
@@ -10046,6 +10516,28 @@ export async function run(env) {
             }
             if (ev.type !== WEV_KEY) continue;
             account.keys += 1;
+            /**
+             * `WI_checkForAccelerate`, and it is asked BEFORE the menu for `M_Responder`'s own
+             * reason one state over.
+             *
+             * Vanilla's `WI_Responder` is a `return false` stub: the accelerate is not an event at
+             * all, it is `players[i].cmd.buttons & (BT_ATTACK|BT_USE)` polled once a tic. This
+             * program has no ticcmd, so the press IS the signal -- but it must be TAKEN, exactly as
+             * a key the menu took is taken, or Escape would open the pause menu over the
+             * intermission and `w` would walk a player who is not in a level.
+             *
+             * A RELEASE IS NOT A PRESS. Without that test the release of the very key that pressed
+             * the exit switch arrives one frame into the intermission and skips the counting the
+             * screen exists to show -- the reader presses `e` at the switch and the figures are
+             * already final before the first frame is seen.
+             */
+            if (wi) {
+              if ((ev.mods >>> 0 & WMOD_RELEASE) === 0) {
+                accelerateIntermission(wi);
+                account.intermissionKeys += 1;
+              }
+              continue;
+            }
             /* `D_ProcessEvents`: `if (M_Responder(ev)) continue;` -- the menu is asked FIRST and a
              * key it took never reaches the game. Without the `continue` Escape opens the menu and
              * every letter both moves the cursor and does whatever it is bound to. */
@@ -10098,7 +10590,48 @@ export async function run(env) {
     /* Where the eye is, which is the one thing the gate's two sides must BOTH leave set: a paused
      * frame is still rendered, from the `viewz` the last live tic computed. */
     let eye = player.viewz;
-    if (paused) {
+    /**
+     * `G_Ticker`'s `gameaction` pass, and THE ONE READER OF `world.exitRequested` (473).
+     *
+     * Before this existed the field was written by `fireLine`'s exit verb and by §13's finale floor
+     * and consulted nowhere, so pressing the exit switch set a string into a property and the level
+     * went on for ever. `G_ExitLevel` sets `gameaction = ga_completed` and `G_DoCompleted` calls
+     * `WI_Start`; this is that pair, with the flag standing in for the action.
+     *
+     * BEFORE `P_Ticker` and not after, which is vanilla's order and matters for one reason: the tic
+     * that pressed the switch has already run, so running another would let a monster kill the
+     * player on the frame they finished the level.
+     *
+     * The holds are dropped for §17's reason one state over -- the key that was held when the level
+     * ended gets no release while the intermission owns the keyboard, and `down` is cleared by
+     * nothing else, so without this a reader arrives in the next level already walking.
+     */
+    if (wi === null && world.exitRequested) {
+      wi = startIntermission(world, level, mapName, world.tics,
+                             world.exitRequested === "secret");
+      account.levelsFinished += 1;
+      account.secretExits += wi.secret ? 1 : 0;
+      dropHolds();
+      paused = false;
+    }
+    if (wi) {
+      tickIntermission(wi);
+      account.intermissionFrames += 1;
+      if (wi.done) {
+        /* `WI_End` then `G_WorldDone`. A next map that is not in the WAD ends the run rather than
+         * tearing the level down for one that will not load -- `restartAt` builds whole and swaps
+         * in, so its refusal is reported and the finished level stays up. */
+        const to = mapNameOf(wi.next);
+        if (to === null) {
+          account.why = `finished ${mapName}, which is the last map of the episode`;
+          wi = null;
+          break;
+        }
+        const why = restartAt(skill, to);
+        if (why) { account.why = why; wi = null; break; }
+        wi = null;
+      }
+    } else if (paused) {
       account.pausedFrames += 1;
       tickMenu(menu);
     } else {
@@ -10133,6 +10666,9 @@ export async function run(env) {
       if (got.refused) { account.pickupsRefused += 1; continue; }
       account.pickups += 1;
       if (got.inert) account.powerups += 1;
+      // `player->itemcount++`, which is the intermission's ITEMS numerator and is a strict subset
+      // of `pickups` -- a clip is a pickup and is not an item (§18).
+      if (got.countItem) world.itemsTaken += 1;
       tell(got.say);
     }
     if (live > account.thinkersPeak) account.thinkersPeak = live;
@@ -10187,7 +10723,12 @@ export async function run(env) {
     }
 
     const a = performance.now();
-    const st = renderFrame(r, {
+    /* `D_Display`'s branch: `GS_INTERMISSION` draws `WI_Drawer()` and no view, no status bar and
+     * no gun. The bar is inside `renderFrame`, so skipping the view skips it, which is what vanilla
+     * does -- the intermission is a full-screen picture and a bar across its foot would be the
+     * player's health reported about a level they have left. */
+    if (wi) account.intermissionPixels += drawIntermission(r, wi);
+    const st = wi ? null : renderFrame(r, {
       x: player.x, y: player.y, angle: player.angle,
       z: eye,
       // The gun is drawn from the player, so the view carries it rather than the renderer
@@ -10202,20 +10743,26 @@ export async function run(env) {
       // What dead monsters left on the floor, drawn beside the level's own things (430).
       drops: world.drops,
     });
-    account.segs += st.segs;
-    account.subsDrawn += st.subsectors;
-    account.planes += st.planes;
-    account.wallPixels += st.wallPixels;
-    account.planePixels += st.planePixels;
-    account.spritePixels += st.spritePixels;
-    account.sprites += st.sprites;
-    account.missingFlats += st.missingFlats;
-    account.planeSpanClobbers += st.planeSpanClobbers;
-    /* `D_Display`'s own order: the view, then the status bar, then `M_Drawer`. It goes into the
-     * palette-indexed frame and not into the display list beside `hudOps`, because the menu IS
-     * Doom's own artwork and its own font -- drawing it with the shell's text ops would be a
-     * second renderer for the one interface `blitPatch` already draws. */
-    account.menuPixels += drawMenu(r, menu, menuCtx);
+    if (st) {
+      account.segs += st.segs;
+      account.subsDrawn += st.subsectors;
+      account.planes += st.planes;
+      account.wallPixels += st.wallPixels;
+      account.planePixels += st.planePixels;
+      account.spritePixels += st.spritePixels;
+      account.sprites += st.sprites;
+      account.missingFlats += st.missingFlats;
+      account.planeSpanClobbers += st.planeSpanClobbers;
+      /* `D_Display`'s own order: the view, then the status bar, then `M_Drawer`. It goes into the
+       * palette-indexed frame and not into the display list beside `hudOps`, because the menu IS
+       * Doom's own artwork and its own font -- drawing it with the shell's text ops would be a
+       * second renderer for the one interface `blitPatch` already draws.
+       *
+       * Inside the `st` branch because the menu cannot be open during the intermission: `wi` clears
+       * `paused` when it starts, and the responder below sends every key to `accelerateIntermission`
+       * instead. A `drawMenu` out here would be drawing a page nothing can have opened. */
+      account.menuPixels += drawMenu(r, menu, menuCtx);
+    }
     frameToStrips(r, pal, bufs, shape);
     const b = performance.now();
 
@@ -10237,7 +10784,10 @@ export async function run(env) {
     /* A death notice does not time out, because it is a state and not an event: a message that
      * expired would leave a dead player with a frozen view and nothing saying why. */
     const fresh = messageUp(player, said, saidForced, account.tics, saidAt, settings.messages);
-    const dr = env.win.draw(made.fd, ops.concat(hudOps(player, fresh)));
+    /* The status LINE goes with the status BAR: during the intermission there is no player state on
+     * screen, so the display list is the four blits and nothing else. A pickup message left up here
+     * would be about a level the reader has finished. */
+    const dr = env.win.draw(made.fd, wi ? ops : ops.concat(hudOps(player, fresh)));
     if (dr < 0) {
       account.refusals += 1;
       account.why = `win_draw: ${std.errnoName(dr)}`;

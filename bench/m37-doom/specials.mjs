@@ -911,6 +911,7 @@ function readingsOf(mod) {
   {
     let carrying = 0, changed = 0, pairedBack = 0, repeatCarrying = 0, resetAfterTime = 0;
     let earlyReset = 0;
+    let exitArt = 0, exitChanged = 0;
     for (let m = 1; m <= 9; m += 1) {
       const lv = mod.readLevel(wad, `E1M${m}`);
       for (let li = 0; li < lv.lines.length; li += 1) {
@@ -921,6 +922,9 @@ function readingsOf(mod) {
         const slots = [side.upper, side.middle, side.lower];
         if (!slots.some((t) => mod.SWITCH_OF.has(t))) continue;
         carrying += 1;
+        // The exit's own subset, counted apart so the census cannot pass on other switches (473).
+        const isExit = row.verb === "exit";
+        if (isExit) exitArt += 1;
         const w = mod.makeWorld(lv);
         w.player = mod.spawnPlayer(lv);
         const was = slots.join("|");
@@ -928,6 +932,7 @@ function readingsOf(mod) {
         const now = [side.upper, side.middle, side.lower].join("|");
         if (now === was) continue;
         changed += 1;
+        if (isExit) exitChanged += 1;
         /* The new texture must be the PARTNER and not merely different: a swap that wrote any
          * other name would still move a "changed" count. */
         const i = slots.findIndex((t) => mod.SWITCH_OF.has(t));
@@ -946,6 +951,8 @@ function readingsOf(mod) {
     out.switchesCarryingArt = carrying;
     out.switchesChanged = changed;
     out.switchesChangedToTheirPartner = pairedBack;
+    out.exitSwitchesArt = exitArt;
+    out.exitSwitchesChanged = exitChanged;
     out.repeatableSwitchesCarryingArt = repeatCarrying;
     out.repeatableSwitchesReset = resetAfterTime;
     out.repeatableSwitchesResetEarly = earlyReset;
@@ -2019,11 +2026,29 @@ ok("...and every step arrives, at build8's quarter speed and not at a floor's",
  *
  * `switchesChangedToTheirPartner` is the reading that means anything: writing any other name moves
  * a "changed" count just as well. */
+/* The figure went 52 to 62 when the EXIT switch started looking pressed (473).
+ *
+ * `P_UseSpecialLine` case 11 is `P_ChangeSwitchTexture(line, 0)` and then `G_ExitLevel()`, and this
+ * port had only the second -- the exit branch returns before every `pressSwitch` call site, so the
+ * one switch at the end of every map was the one switch in the game that did not move. Ten lines,
+ * measured and not nine: nine carry `SW1*` art, and E1M7's line 1436 is an exit the mapper placed
+ * already showing `SW2PIPE`. `SWITCH_OF` is built from `SWITCH_PAIRS` BOTH ways, so that one
+ * changes to `SW1PIPE` -- it un-presses, which is vanilla's behaviour over a mapper's own choice
+ * and not a defect. E1M8 contributes nothing: its exit is §13's finale floor and carries no line.
+ *
+ * `switchesChangedToTheirPartner` is the reading that means anything: writing any other name moves
+ * a "changed" count just as well. */
 ok("a pressed switch shows its partner texture, on its own front side",
-  BASE.switchesCarryingArt === 63 && BASE.switchesChanged === 52
+  BASE.switchesCarryingArt === 63 && BASE.switchesChanged === 62
   && BASE.switchesChangedToTheirPartner === BASE.switchesChanged,
   { carryingArt: BASE.switchesCarryingArt, changed: BASE.switchesChanged,
     toTheirPartner: BASE.switchesChangedToTheirPartner });
+/* THE EXIT SPECIFICALLY, because the census above is satisfied by 62 of 63 lines whatever they are.
+ * Every exit line in the episode that carries switch art must change, and `exitSwitchesArt` being
+ * equal to `exitSwitchesChanged` is what separates "the fix landed" from "ten other switches did". */
+ok("...and the exit switch is one of them, on every exit in the episode that carries art",
+  BASE.exitSwitchesArt === 10 && BASE.exitSwitchesChanged === BASE.exitSwitchesArt,
+  { carryingArt: BASE.exitSwitchesArt, changed: BASE.exitSwitchesChanged });
 /* BOTH EDGES, as a threshold on a continuous input gets: one tic short of `BUTTONTIME` all 15 are
  * still pressed, and one tic past it all 15 have sprung back. A clause on the late edge alone
  * passes over a button that expires immediately. */
@@ -2712,6 +2737,26 @@ const BREAKS = {
     mustMove: ["onceSecond"],
     mustHold: ["doorPeak", "liftBottom", "lockedRefused", "selfDoorsCorrect",
       "teleportsFired", "w1TeleportSpentOnFailure"],
+  },
+  /* The exit switch as it shipped: it fires, it spends itself, and it does not move (473).
+   *
+   * A SEPARATE control from `never-spent`, and the pair is the point: that one makes a one-shot
+   * fire for ever, this one makes the one-shot consume itself with no mark on the wall. Both leave
+   * a reader pressing a wall that does nothing, and only `exitSwitchesChanged` tells them apart.
+   *
+   * `exitSwitchesArt` MUST HOLD at 10, which is the clause this control exists to make honest: the
+   * census counts lines that CARRY switch art, and removing the texture change cannot remove the
+   * art. A control that moved both numbers would be consistent with the function having been
+   * deleted. */
+  "exit-switch-never-presses": {
+    why: "the exit's `P_ChangeSwitchTexture` removed, which is the world that shipped: the switch "
+      + "at the end of every map fires, marks itself spent, and never shows a pressed texture, so "
+      + "a reader presses it once, sees nothing, and can never press it again (473)",
+    find: "    pressSwitch(world, lineIndex, row);\n    return { fired: true, verb: \"exit\" };",
+    with: "    return { fired: true, verb: \"exit\" };",
+    mustMove: ["switchesChanged", "switchesChangedToTheirPartner", "exitSwitchesChanged"],
+    mustHold: ["switchesCarryingArt", "exitSwitchesArt", "onceSecond", "doorPeak", "liftBottom",
+      "lockedRefused"],
   },
   "no-lock": {
     why: "the key check removed, so every locked door opens to an empty-handed player",

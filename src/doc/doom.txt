@@ -26,7 +26,9 @@ SYNOPSIS
 OPTIONS
 
   -w WAD       which WAD to read, /usr/share/doom/doom1.wad by default
-  -m MAP       which map lump to walk, E1M1 by default; case does not matter
+  -m MAP       which map lump to START on, E1M1 by default; case does not
+               matter. Finishing a level moves on to the next one, so this is
+               where the run begins and not the only map it plays
   -f MS        milliseconds between frames, 28 by default; 0 turns pacing off
   -s STRIPS    how many strips one frame is split into, 4 by default
   -c MS        close after MS of nobody touching the window, half an hour by
@@ -285,6 +287,29 @@ be stepped out of, and it hits a monster standing in the way.
 The status bar is a line of text over the bottom of the view, not Doom's
 32-pixel strip of artwork with its digit font and its face.
 
+A level can be FINISHED. Pressing the exit switch ends it, and the screen
+between two levels is `wi_stuff.c`'s own: the level's name over FINISHED, then
+KILLS, ITEMS and SECRET counting up as percentages, then the time beside the
+episode's par. A key fills every figure in at once for a reader who does not
+want to watch; the next key shows the world map with the next level named, and
+the one after it starts that level. E1M1 goes to E1M2 without the program
+exiting, and E1M9's exit returns to E1M4, which is the original's own routing.
+
+  Until this was built the exit switch SET A FLAG NOTHING READ. The press fired,
+  the line marked itself spent, and the level went on for ever -- so the switch
+  could be pressed once, did nothing visible, and then refused every later
+  press. It was the live-looking control this file names as the defect, in the
+  one place it cost a reader the whole game. The switch also did not change its
+  own texture, which is why it read as scenery.
+
+Two marks on the world map are absent and the data is why: Freedoom ships the
+splat, both pointer frames and all thirty animation frames as 1x1 patches with
+no opaque pixel, its map being one static picture. So nothing marks the level
+just finished and nothing blinks over the next one; what names the next level is
+the ENTERING heading and the level-name patch under it. Point `-w` at id's own
+IWAD and the marks appear, the code reaching for them either way.
+`src/share/doom/PROVENANCE.txt` carries the count.
+
 There is no automap. `tab` carried an `automap` row for the whole of M37 and
 no code path ever answered it: the press fell through every branch and was
 swallowed, while this file said it showed one. The row is gone rather than left
@@ -314,7 +339,12 @@ Transcribed, with the function that owns each:
                          200, refused on P_Random() < dist
   P_GunShot              the angle error, and 5*(P_Random()%3+1) a bullet
   p_enemy.c attacks      every monster's roll, sides and multiplier
-  P_TouchSpecialThing    what each pickup gives, and what it refuses
+  P_TouchSpecialThing    what each pickup gives, what it refuses, and the nine
+                         rows carrying MF_COUNTITEM
+  wi_stuff.c             the intermission: its geometry, its sp_state ladder,
+                         the counters' step and pause, the world map's nodes and
+                         animation table
+  g_game.c pars[1]       episode one's nine par times, in seconds
   P_DamageMobj           painchance as a byte, armour by class
   P_DeathThink           the eye sinking a unit a tic to 6
   P_Move                 eight directions, and no sliding for a monster
