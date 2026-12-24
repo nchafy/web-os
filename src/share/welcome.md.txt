@@ -1,0 +1,77 @@
+# web-os
+
+A browser-hosted operating system: a Windows 7 surface over a Linux-shaped
+runtime. Processes with pids, a syscall ABI, a POSIX-ish filesystem, a real
+shell.
+
+This file is the document `mdview` opens, and it is one of this tree's own
+documents rather than a sample written to be opened. Every construct below is
+here because the viewer renders it, so what is on screen is also the proof that
+it does.
+
+## The one invariant
+
+A process reaches the system **only** through the syscall channel. Not by
+convention -- by construction. Every change is measured against whether it
+preserves that boundary.
+
+## Reading this, and changing it
+
+| Verb | Where it is | What it opens |
+|:-----|:------------|:--------------|
+| Open | a double-click | this viewer |
+| Edit | the secondary button, or `e` | the text editor |
+| Reload | the secondary button, or `r` | this file again, from disk |
+
+A document is a thing to be read and a file is a thing to be changed. This file
+lives under `/usr`, which is mounted read-only, so the editor will open it and
+refuse to save over it by name. Copy it somewhere writable first:
+
+```sh
+cp /usr/share/welcome.md ~/welcome.md
+mdview ~/welcome.md
+```
+
+## What a process holds
+
+1. A process table entry, with its pid and its parent.
+2. A file descriptor table, and nothing resolved from a path.
+3. One syscall channel into the kernel worker.
+
+* No ambient globals. `fetch`, `Worker` and `indexedDB` are stripped before a
+  program's first line runs.
+* No second route to the filesystem.
+  * Not even for the shell.
+  * Not even for the desktop, which is a process like any other.
+
+## What this viewer will not pretend
+
+> Italic is parsed and drawn upright, because the display list carries a family
+> and an alignment and has no italic among them. The status band says so rather
+> than quietly drawing it bold.
+
+An image is named and not decoded: ![the logo](logo.png) stands where the
+picture would be. Open the file itself to see it.
+
+~~Strikethrough~~ is drawn, because a line through a run is a rectangle at a
+measured width, and every run here is measured.
+
+A raw HTML tag is dropped and the words it wrapped are kept: <b>this phrase</b>
+arrives as prose, since there is no engine here to honour the tag. Entities
+decode, so `&amp;` reads as &amp; in a sentence and stays five characters inside
+backticks.
+
+## Reference links and footnotes
+
+A [reference link][refs] is resolved against a definition that may sit anywhere
+in the file, including below the paragraph citing it[^pass].
+
+[refs]: http://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html
+
+[^pass]: Which is why the definitions are gathered in a pass of their own.
+
+---
+
+The rest is in `man mdview`. The shell this surface imitates follows the
+freedesktop specifications, whose desktop-entry keys are at
+<http://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>.

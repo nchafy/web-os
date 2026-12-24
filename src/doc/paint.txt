@@ -18,6 +18,8 @@ OPTIONS
   -w PX        pin the surface to that many device pixels wide
   -h PX        pin it that many high
   -R           re-surface without replaying the drawing, as a control
+  -c MS        close after MS of nobody touching the window. Half an hour by
+               default; a value of 0 or a non-number is refused
 
 
 KEYS
@@ -59,3 +61,14 @@ WHAT THE TEST PATTERN IS FOR
 the canvas. A window manager cannot be checked by screenshot alone: an inert
 frame and a working one are the same picture, so the pattern exists to be
 compared against the display list that produced it.
+
+
+HOW LONG IT STAYS OPEN
+
+The window closes itself after half an hour in which nothing reached it -- no
+key, no pointer, no resize. It is IDLE TIME and not the session, so a window you
+are using never reaches it however long you keep it. The deadline is there for
+the one case closing the window cannot cover: a program that has lost its own
+event loop would otherwise wait for ever without saying so.
+
+`-c MS` sets a different deadline for a paint window.

@@ -153,18 +153,27 @@ const SKEL_LINKS = Object.freeze([
  */
 const OPENS_OWN_WINDOW = new Set([
   "term", "winopen", "files", "img", "paint", "editor", "top", "strace",
-  "doom", "syscount", "debugfs", "wchan", "inspect", "pdfview", CONTROL_PROG, NAME,
+  "doom", "syscount", "debugfs", "wchan", "inspect", "pdfview", "mdview",
+  CONTROL_PROG, NAME,
 ]);
 
-/** Programs the menu does not list even though they draw a window. ONE ENTRY AND A REASON: a second
- *  `desktop` is refused by the kernel with -EBUSY (there is one desktop, and `WinMgr.setRole`
- *  enforces it), so a row for it would be a row that always fails.
+/** Programs the menu does not list even though they draw a window. TWO ENTRIES AND A REASON EACH,
+ *  and in both cases the reason is that the row could not do anything:
+ *
+ *  - a second `desktop` is refused by the kernel with -EBUSY (there is one desktop, and
+ *    `WinMgr.setRole` enforces it), so a row for it would be a row that always fails.
+ *  - `mdview` NEEDS A DOCUMENT. A menu row launches a program with argv `[name]` and nothing else,
+ *    and this ABI gives a viewer no way to be handed a file afterwards, so the row would open a
+ *    window that says `usage:` and exits. `src/bin/pdfview.mjs` answers the same problem the other
+ *    way — it ships one sample document and keeps its row — and that choice is available only to a
+ *    viewer of a format this tree HAS a sample of. A reader reaches `mdview` by opening a `.md`,
+ *    which is what the association is for (`OPENS_FILES` in `src/libos/std.mjs`).
  *
  *  It is the spec's `NoDisplay` — *"this application exists, but don't display it in the menus"*
  *  (<http://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>) — and so it
  *  subtracts from `OPENS_OWN_WINDOW` rather than from `/usr/bin`. A program that owns no window is
  *  not hidden, it simply has no entry to display; that test is `OPENS_OWN_WINDOW`'s. */
-const HIDDEN_FROM_MENU = new Set([NAME]);
+const HIDDEN_FROM_MENU = new Set([NAME, "mdview"]);
 
 /**
  * WHERE THE TASKBAR'S PIN LIST LIVES: a file in the session's own tree, beside `Desktop`.
@@ -1092,9 +1101,15 @@ export function run(env) {
     + `${account.pins.length} pinned from ${pinsFrom}\n`);
   env.std.say(env, "double-click an icon, or use the start menu. Ctrl-C here ends the session.\n");
 
+  /* THE CLOCK THE WATCHDOG IS MEASURED AGAINST, set AFTER setup and not at `t0`: everything above
+   * is this program STARTING and not this program idling, and none of it produces a wake
+   * (constraints 239, 471). `t0` stays and is the whole lifetime, a different reading. */
+  let lastWake = performance.now();
+
   for (;;) {
-    if (performance.now() - t0 > ceiling) {
-      account.why = `ceiling ${ceiling} ms reached`;
+    // SINCE THE LAST WAKE, not since the start: see `lastWake` above.
+    if (performance.now() - lastWake > ceiling) {
+      account.why = `idle for ${ceiling} ms with the shell still up`;
       break;
     }
     /* NOT WRAPPED IN `unInterrupted`, AND THAT IS THE WHOLE OF HOW THIS PROCESS HEARS ABOUT A
@@ -1114,6 +1129,11 @@ export function run(env) {
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }
+    /* THE WAKE. `nready` is the kernel's own count (`src/libos/syscall.mjs`), so this is not a
+     * second definition of readiness derived from `revents` below. A timeout that expired with
+     * nothing ready leaves it alone, which is what keeps the deadline reachable at all. A -EINTR is
+     * NOT a wake: the signal is another process's, not a reader's. */
+    if (r.nready > 0) lastWake = performance.now();
     const rev = r.fds[0].revents;
     if (rev & (POLLHUP | POLLERR | POLLNVAL)) {
       account.why = "the window hung up";

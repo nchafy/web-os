@@ -29,7 +29,7 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP,
-  DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_CLIP, DLC_RESET, DL_MAX_OPS,
+  DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_CENTER,
   BITMAP_HEADER, DOBJ_BITMAP,
   encodeBitmap, encodeBlit, stripPlan,
@@ -40,10 +40,12 @@ import {
   paletteFor, SCHEME_DEFAULT,
   ADV_CP_MIN, ADV_CP_MAX,
   SIGUSR1, SIG_HANDLE,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 import {
   parseDocument, readPage, fitPage, layoutPage, textLines, droppedTotal, PDF_MAX_BYTES,
 } from "/src/views/pdf.mjs";
+import { Batcher } from "/src/views/batch.mjs";
 import { Path, coverage, compose, fillRect } from "/src/views/raster.mjs";
 import { openProgram, outlineFor } from "/src/views/typeface.mjs";
 import { BAR_W, barAxis, offsetFor, barBoxes, barAt } from "/src/views/scrollbar.mjs";
@@ -51,7 +53,9 @@ import { BAR_W, barAxis, offsetFor, barBoxes, barAt } from "/src/views/scrollbar
 const NAME = "pdfview";
 
 const POLL_MS = 200;
-const CEILING_MS = 300000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c`
+ *  overrides it; see `IDLE_CEILING_MS` for why a reader must never reach it. */
+const CEILING_MS = IDLE_CEILING_MS;
 
 /** The first surface request, in device pixels, for `src/bin/img.mjs`'s stated reason: a
  *  process has no device-pixel ratio until its first `WEV_CLIENT`, so the first frame is drawn
@@ -142,67 +146,6 @@ function bindPalette(scheme, prefersDark = false) {
   IMAGE_EDGE = pal.BAND_IMAGE;
 }
 bindPalette(SCHEME_DEFAULT);
-
-/**
- * A display list, cut into batches the kernel will accept.
- *
- * `win_draw` refuses an oversize batch WHOLE (constraint from `DL_MAX_OPS`, and the measured case
- * is in `CLAUDE.md`: a sibling session shipped a blank window by pricing a row at 2 ops where it
- * emitted 4), and a page of a real document is thousands of ops. So the ops are counted as they
- * are built and flushed at the ceiling.
- *
- * The clip is re-emitted at the top of every batch, which is not an optimisation to skip:
- * `Surface.replay` resets the clip at the start of each batch (`src/wm/surface.mjs`, and
- * `bench/m17-wheel/probe.mjs` proves the reset exists), so a clip set in batch 1 does not hold for
- * batch 2 and the page would draw over its own status band.
- *
- * `DL_CLEAR` may only be in the FIRST batch. A clear in a later one erases everything already
- * drawn, which is a page that renders its last two thousand ops and nothing before them.
- */
-class Batcher {
-  constructor(draw, headOps) {
-    this.draw = draw;
-    /** Ops re-emitted at the top of every batch — the clip, and nothing else. */
-    this.headOps = headOps;
-    this.ops = [];
-    this.count = 0;
-    this.batches = 0;
-    this.refused = 0;
-    this.lastErrno = 0;
-  }
-
-  /**
-   * Add `ops`, flushing first if they would not fit.
-   *
-   * The cost is `ops.length` and there is no second figure, which is the whole of how this avoids
-   * the mis-pricing `CLAUDE.md` records: a sibling session shipped a blank window by estimating a
-   * row at 2 ops where it emitted 4, and the kernel refuses an oversize batch WHOLE. A text run
-   * is a header plus one record per 24 bytes, so its cost is not 1 -- every caller here therefore
-   * calls `encodeTextRun` first and hands the array over, and the array's own length is the price.
-   * An `n` parameter computed from the string would be a second definition of a number the
-   * emitter has already produced, and two definitions of one number are what come apart.
-   */
-  push(ops) {
-    const n = ops.length;
-    if (this.count + n > DL_MAX_OPS - this.headOps.length) this.flush();
-    for (const op of ops) this.ops.push(op);
-    this.count += n;
-  }
-
-  flush() {
-    if (this.ops.length === 0) return;
-    const batch = this.batches === 0 ? this.ops : [...this.headOps, ...this.ops];
-    const r = this.draw(batch);
-    this.batches += 1;
-    this.ops = [];
-    this.count = 0;
-    if (r < 0) {
-      this.refused += 1;
-      this.lastErrno = r;
-    }
-    return r;
-  }
-}
 
 /**
  * The status band's sentence, derived from the model rather than written per state.
@@ -440,9 +383,22 @@ export function run(env) {
     }
     rest.push(arg);
   }
-  const { flags, operands, bad, why: badWhy } = env.std.getopt(rest, "f:p:");
+  const { flags, operands, bad, why: badWhy } = env.std.getopt(rest, "c:f:p:");
   if (bad) {
     return { exit: env.std.complain(env, NAME, bad, badWhy, env.std.EXIT_USAGE), program: NAME };
+  }
+  /* THE WATCHDOG'S OWN OVERRIDE, `src/bin/top.mjs`'s block verbatim: `-c` and a value
+   * `std.wholeNumber` refuses is a usage complaint, never a silent default (constraint 173). It did
+   * not exist here at all, so the deadline was unreachable from argv and `std.OPENS_FILES` had no
+   * way to ask for a longer one (constraint 471). */
+  let ceiling = CEILING_MS;
+  if (flags.c !== undefined) {
+    const ms = env.std.wholeNumber(flags.c);
+    if (ms === null || ms === 0) {
+      return { exit: env.std.complain(env, NAME, null, `bad ceiling: ${flags.c}`,
+        env.std.EXIT_USAGE), program: NAME };
+    }
+    ceiling = ms;
   }
   /**
    * The document, and what no operand means.
@@ -1456,9 +1412,15 @@ export function run(env) {
   env.proc.sigaction(SIGUSR1, SIG_HANDLE);
   applyScheme();
 
+  /* THE CLOCK THE WATCHDOG IS MEASURED AGAINST, set AFTER setup and not at `t0`: everything above
+   * is this program STARTING and not this program idling, and none of it produces a wake
+   * (constraints 239, 471). `t0` stays and is the whole lifetime, which is a different reading. */
+  let lastWake = performance.now();
+
   for (;;) {
-    if (performance.now() - t0 > CEILING_MS) {
-      account.why = `ceiling ${CEILING_MS} ms reached`;
+    // SINCE THE LAST WAKE, not since the start: see `lastWake` above.
+    if (performance.now() - lastWake > ceiling) {
+      account.why = `idle for ${ceiling} ms with the window still open`;
       break;
     }
     const r = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
@@ -1470,6 +1432,11 @@ export function run(env) {
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }
+    /* THE WAKE. `nready` is the kernel's own count (`src/libos/syscall.mjs`), so this is not a
+     * second definition of readiness derived from `revents` below. A timeout that expired with
+     * nothing ready leaves it alone, which is what keeps the deadline reachable at all. A -EINTR is
+     * NOT a wake: the signal is another process's, not a reader's. */
+    if (r.nready > 0) lastWake = performance.now();
     const rev = r.fds[0].revents;
     if (rev & (POLLHUP | POLLERR | POLLNVAL)) {
       account.why = "the window hung up";

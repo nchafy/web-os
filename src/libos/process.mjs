@@ -50,6 +50,8 @@ import "../views/pdf.mjs";
 import "../views/raster.mjs";
 import "../views/typeface.mjs";
 import "../views/scrollbar.mjs";
+import "../views/markdown.mjs";
+import "../views/batch.mjs";
 
 /** The file API, as one object on `env.fs`. Grouped rather than spread across nineteen more keys
  *  because constraint 15's seam is asserted by ENUMERATING what a program was handed: every value

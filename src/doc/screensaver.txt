@@ -3,12 +3,17 @@ screensaver -- blank the screen when nobody is there, and draw Mystify on it.
 An ordinary process. It holds no privilege, asks for no capability `winopen`
 does not, and the kernel knows nothing about screen savers.
 
-Ten minutes is a long time to sit still to find out whether this works, so:
-
-  screensaver -t 20 &
+  screensaver &
 
 and then do not touch anything for twenty seconds. Or `screensaver -n` to see
 it at once, which is Windows 7's Preview button.
+
+Twenty seconds is this system's default and not X11's, which is 600
+(`xset s 600`, xset(1)). It is short on purpose: a reader who has to sit still
+for ten minutes to find out whether a screen saver works will never find out.
+Both timings are a reader's preference, so both are settings -- `--timings`
+prints them, Control Panel's Screen saver page changes them, and the OPTIONS
+block below is the same two numbers as flags.
 
 
 WHERE THE IDLE TIME COMES FROM
@@ -30,11 +35,20 @@ this program reads:
   $ cat /proc/idle
   idlems:   4821
   inputs:   137
+  keys:     82
 
-Two fields, and the second is what makes the first readable. A large `idlems`
+Three fields, and the second is what makes the first readable. A large `idlems`
 means either "they stopped a while ago" or "nobody has touched this since the
 kernel came up", and only `inputs: 0` says which. The timeout is NOT in that
 file: when to blank is a reader's preference and lives here, in the program.
+
+`keys` is the subset of `inputs` that were PRESSES -- a key going down or a
+pointer button going down. It exists because blanking and waking ask different
+questions of the same events. Anything a person does should stop the screen
+going dark; only a deliberate press should bring it back, or a cat on the desk
+and a bumped table would. The split is Linux's own, which puts a key and a mouse
+button on one event type (EV_KEY, with KEY_* and BTN_* codes in
+input-event-codes.h) and a wheel on another (EV_REL/REL_WHEEL).
 
 
 WHAT COUNTS AS A READER, AND WHAT DOES NOT
@@ -58,13 +72,20 @@ A key suppressed by a modal DOES count. Someone typing into a window that
 happens to sit behind a save dialog is someone. Whether a program may act on an
 event and whether a person is there are different questions over one record.
 
+Of those, two are PRESSES and count in `keys` as well: a key going down, and a
+pointer record with the button down. A key RELEASE is not one -- it is the tail
+of a press already counted, and counting it would wake the screen off the key
+that put it to sleep. A wheel notch is not one either: it is a device a sleeve
+can roll.
+
 AND A GESTURE ON THE SHELL'S OWN CHROME DOES NOT COUNT, WHICH IS A LIMITATION.
 The kernel sees what is routed to a WINDOW. Dragging a caption, pulling a resize
-grip, pressing a taskbar button and opening the start menu are all page-side from
-end to end, and reach the kernel as win-raise, win-geom or win-show rather than
-as input -- so none of them is counted. Spend the whole timeout dragging one
-window by its title bar and the screen blanks under your hand. At the 600 s
-default that takes ten minutes of dragging; at -t 20 it does not.
+grip, pressing a taskbar button and opening the start menu are all page-side
+from end to end, and reach the kernel as win-raise, win-geom or win-show
+rather than as input -- so none is counted. Spend the whole timeout dragging one
+window by its title bar and the screen blanks under your hand. At a twenty
+second default that is a real thing a reader can do, which is the one way the
+short default is worse than X11's.
 
 X11 has no such hole, because an X server really does see every event on the
 display. Closing it here is a decision about which page messages count as a
@@ -76,12 +97,26 @@ MILESTONES.md rather than guessed at.
 
 WHAT DISMISSES IT
 
-/proc/idle falling, and not an event this window saw.
+The press count rising, and not an event this window saw.
 
 The difference is not pedantry. A pointer lands on the saver, because the saver
 covers everything -- but a KEY goes to the focused window, which is whatever the
 reader was last typing in. A saver watching only its own queue would come down
 for a click and never for a keystroke.
+
+A press and not any input, which is the other half. A mouse pushed across the
+desk does not bring the screen back, however far it travels: the pointer is
+reported, `inputs` climbs, `idlems` goes to zero, and the saver stays up until
+something is pressed. The two counts are read for two purposes in one loop.
+
+For the first second after it blanks, not even a press takes it down. That
+second is the WAKE GRACE, and it exists because the gesture that triggers the
+blank is often the same gesture a reader is still finishing -- a key held at the
+moment the timeout expires, a click landing as the frame appears. A press inside
+the grace is FORGOTTEN and not queued: the count is re-baselined, so the saver
+does not come down the instant the second is up over an event from before it
+began. `pressesForgiven` on the account is how many were. A zero grace is legal
+and means the first press takes it down.
 
 Its window's events are read all the same. An unread queue grows staleMs and the
 shell captions the process Not Responding, which would be a strange thing to say
@@ -159,22 +194,63 @@ second here would be a flag and a second drawing, with nothing new to learn from
 it.
 
 
+WHERE THE TIMINGS ARE KEPT
+
+  ~/.config/screensaver
+
+Two lines, in whole seconds, which is `xset s`'s unit:
+
+  sleep-after:  20
+  wake-after:   1
+
+A `#` line is a comment. A line outside its bounds, or one that is not a
+number, falls back to that field's default and leaves the other line alone --
+this is a file a reader may edit by hand, so one bad line must not cost both
+settings. (/proc/idle has the opposite polarity: a missing field there is a
+REFUSAL, because a reader who defaults it to zero holds the desktop awake for
+ever over bytes they failed to parse.)
+
+This program is the only writer and the only broadcaster, which is how
+`color-scheme` does the appearance setting. `--set-sleep` and `--set-wake`
+write the file and then walk /proc raising SIGUSR1 at every other process, and
+a running saver re-reads on the signal. Control Panel spawns this program and
+writes nothing itself; it is one setting with one writer rather than two
+programs that can disagree about what is on disk.
+
+A flag beats the file, permanently. `screensaver -t 5` stays at five seconds
+however many times the file changes, and the field the flag did NOT name still
+follows the file. A reload leaves a live blank alone -- a new timeout applies to
+the next one.
+
+
 KEYS
 
-  any key            dismisses it, wherever the keyboard focus is
-  any click          dismisses it
-  any wheel          dismisses it
-  moving the mouse   dismisses it, if it actually moves
+  any key            dismisses it, wherever the keyboard focus is -- after the
+                     wake grace
+  any click          dismisses it, after the wake grace
+  any wheel          does NOT dismiss it, but does reset the idle count
+  moving the mouse   does NOT dismiss it, but does reset the idle count
 
 
 OPTIONS
 
-  -t SECONDS       blank after SECONDS of idleness. Default 600, which is
-                   X11's own (`xset s 600`, xset(1)) and is cited rather than
-                   measured -- a figure measured here would be this machine's
-                   patience and not a reader's
+  -t SECONDS       blank after SECONDS of idleness. Default 20, by instruction.
+                   Overrides ~/.config/screensaver for this run
+  -w SECONDS       ignore presses for SECONDS after blanking. Default 1, by
+                   instruction. 0 means the first press takes it down.
+                   Overrides ~/.config/screensaver for this run
+  --timings        print both timings, where they came from and why, then exit.
+                   Opens no window. Beside a --set it prints the RESULT of the
+                   write, so the two flags do not cancel each other
+  --set-sleep SEC  write sleep-after to ~/.config/screensaver, tell every
+                   running process, and exit. Opens no window
+  --set-wake SEC   the same for wake-after
+  --no-signal      with either --set, write the file and raise nothing. For a
+                   harness; a reader wants the broadcast
+  --quiet          with either --set, print nothing on success. What Control
+                   Panel spawns with
   -n               blank at once, ignoring the idle count. Windows 7's Preview.
-                   The count still dismisses it, so this changes when it starts
+                   A press still dismisses it, so this changes when it starts
                    and nothing about how it ends
   -c MS            exit after MS milliseconds. A harness ceiling, not a feature
   -s N             seed the corner positions and velocities, so a probe's run
@@ -186,3 +262,11 @@ refusal and the raise pin are measured without a browser -- and its
 idle-from-any-syscall control is the design this one replaced, in which the
 saver's own repaint resets the clock it is waiting on and it blanks for exactly
 zero frames.
+
+bench/m38-screensaver/timings.mjs is the gate on the two settings, and it runs
+this program's own `run` under an injected clock, so a twenty-second timeout and
+a one-second grace are both reachable in microseconds. Its four controls are the
+four ways these timings look right and are not: waking on any input, no grace at
+all, a grace that QUEUES the press it was meant to forgive (which makes the
+saver come down the instant it is up, for an event from before it existed), and
+a timeout that ignores the file.

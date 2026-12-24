@@ -156,6 +156,7 @@ import {
   encodeTextRun, keyBytesOf, keysymOf, itemAt, wheelAt, pointerAt,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 /* THE BARS' ARITHMETIC, WHICH USED TO BE SIX DECLARATIONS IN THIS FILE. It moved out when
  * `src/bin/pdfview.mjs` came to need a thumb: a program may not import another program, so the
@@ -167,7 +168,22 @@ import { BAR_W, THUMB_MIN, barAxis, offsetFor, barBoxes, barAt } from "/src/view
 const NAME = "editor";
 
 const POLL_MS = 200;
-const CEILING_MS = 120000;
+
+/**
+ * How long the editor may be IDLE before it closes, overridable with `--ceiling`.
+ *
+ * **IDLE TIME AND NOT THE SESSION, which is constraint 239's rule and this program broke it.** The
+ * deadline was measured from the program's start, so a document open for two minutes closed itself
+ * WHILE BEING TYPED INTO — the one window in this shell a reader keeps for longer than that, and
+ * the window whose whole subject is unsaved bytes. `env.std.say` reports the reason on stdout and a
+ * windowed program has no terminal, so what a reader sees is the window vanishing (constraint 471).
+ *
+ * The reason a deadline exists survives unchanged: a parked `poll` raises no error, so a stopped
+ * editor is indistinguishable from a waiting one and the program carries its own deadline and
+ * reports with its counters attached. Thirty minutes of silence is `src/bin/term.mjs`' default and
+ * is taken from it rather than chosen again.
+ */
+const CEILING_MS = IDLE_CEILING_MS;
 
 /** The mode a saved file is created with. 0o644 is `std`'s own default for `open` and `touch`'s
  *  `DEFAULT_MODE`; a document is not executable. */
@@ -1050,9 +1066,11 @@ export function run(env) {
   let caretAtEnd = false;
   let noClampScroll = false;
   let thumbAtTop = false;
+  let ceiling = CEILING_MS;
   const rest = [];
   let endOfOptions = false;
-  for (const arg of argv.slice(1)) {
+  for (let i = 1; i < argv.length; i += 1) {
+    const arg = argv[i];
     if (!endOfOptions) {
       if (arg === "--") { endOfOptions = true; rest.push(arg); continue; }
       if (arg === "--save-to-window-fd") { toWindowFd = true; continue; }
@@ -1061,6 +1079,20 @@ export function run(env) {
       if (arg === "--caret-at-end") { caretAtEnd = true; continue; }
       if (arg === "--no-clamp-scroll") { noClampScroll = true; continue; }
       if (arg === "--thumb-at-top") { thumbAtTop = true; continue; }
+      if (arg === "--ceiling") {
+        /* REFUSED AND NOT SILENTLY DEFAULTED, constraint 173: `Number(x) || CEILING_MS` accepts
+         * both `0` and `abc` and hands back the default, so a caller asking for a short deadline
+         * gets thirty minutes with nothing said. `src/bin/term.mjs` carries the same guard. */
+        const raw = argv[i + 1];
+        const ms = Number(raw);
+        if (raw === undefined || !Number.isFinite(ms) || ms <= 0) {
+          return env.std.complain(env, NAME, "--ceiling",
+            `wants a positive number of milliseconds, got ${raw}`, env.std.EXIT_USAGE);
+        }
+        ceiling = ms;
+        i += 1;
+        continue;
+      }
     }
     rest.push(arg);
   }
@@ -1105,6 +1137,10 @@ export function run(env) {
      * it falls back to, and cannot see a setting file that was refused. */
     scheme: SCHEME_DEFAULT, schemeFromFile: false, schemeWhy: "", schemeReloads: 0,
     typed: "", keys: 0, closes: 0, refusals: 0, clients: 0, suppressedWhileModal: 0,
+    /* THE DEADLINE AS DATA, so a check can tell "it survived being used" from "the deadline was
+     * deleted" — the two look identical from the outside and only `wakes` separates them. `polls`
+     * is the denominator: a loop that woke on every poll was never idle at all. */
+    ceiling, polls: 0, wakes: 0,
     opened: "", openError: "",
     /* THE BINARY REFUSAL'S OWN RECORD, and two counts because they are two facts. `notText` is why
      * the bytes were not loaded — the sentence the reader was shown, so a check asserts what was
@@ -2803,11 +2839,26 @@ export function run(env) {
   ensureVisible();
   paint();
 
+  /**
+   * The clock the deadline is measured against.
+   *
+   * SET HERE AND NOT AT `t0`, constraint 239's second paragraph: everything above this line — the
+   * window, the surface, the advance table, the file — is the editor STARTING and not the editor
+   * idling, and none of it produces a wake. Measured against `t0` a `--ceiling 2000` editor exits
+   * before its own window is drawn.
+   *
+   * `t0` stays, and is a different reading: it is the whole lifetime and `account.ms` is its only
+   * consumer.
+   */
+  let lastWake = performance.now();
+
   for (;;) {
-    if (performance.now() - t0 > CEILING_MS) {
-      account.why = `ceiling ${CEILING_MS} ms reached`;
+    // SINCE THE LAST WAKE, not since the start: see `CEILING_MS`.
+    if (performance.now() - lastWake > ceiling) {
+      account.why = `idle for ${ceiling} ms with the document still open`;
       break;
     }
+    account.polls += 1;
     /* NOT WRAPPED IN `unInterrupted`, AND THAT IS THE WHOLE MECHANISM. A pending signal answers
      * -EINTR WITHOUT ISSUING THE CALL and clears the bit, so `unInterrupted`'s retry — correct for
      * a FIRST syscall, which is what constraint 325 is about — makes the second call succeed and
@@ -2824,6 +2875,20 @@ export function run(env) {
       }
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
+    }
+    /* THE WAKE, AND IT IS THE WHOLE FIX. `nready` is the kernel's own count of ready descriptors
+     * (`src/libos/syscall.mjs`), so this is not a second definition of readiness derived from
+     * `r.fds` below. A timeout expiring with nothing ready leaves it alone, which is what makes the
+     * deadline reachable at all.
+     *
+     * EVERY ready descriptor counts and not only a key: a pointer, a resize, a menu pick and a
+     * close request all reach this program through the same ring, and a reader dragging a scrollbar
+     * for half an hour is as present as one typing. Whether a person is THERE and whether a program
+     * may ACT on a record are different questions (`WinMgr.noteInput`'s own rule), and this is the
+     * first of the two. A -EINTR is deliberately NOT a wake: `color-scheme` is another process. */
+    if (r.nready > 0) {
+      account.wakes += 1;
+      lastWake = performance.now();
     }
     let repaint = false;
     /* THE DIALOG'S OWN REPAINT FLAG, and it is a SECOND flag rather than a second call per change

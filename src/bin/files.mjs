@@ -56,7 +56,7 @@ import {
   WMOD_ALT, WMOD_CTRL, WMOD_SHIFT, WMOD_META,
   WROLE_DESKTOP,
   WITEM_CONTEXT, WITEM_SEPARATOR, WITEM_DISABLED, WITEM_CONTAINER,
-  WICON_GENERIC, WICON_FOLDER, WICON_TRASH,
+  WICON_GENERIC, WICON_FOLDER, WICON_TRASH, WICON_TEXT,
   WEV_WHEEL, WWHEEL_PAGE, WWHEEL_COALESCED, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DL_MAX_OPS,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, DLT_ELLIPSIS, DLT_CENTER, encodeTextRun,
@@ -68,6 +68,7 @@ import {
   MONO_ADVANCE_PER_PX,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 const NAME = "files";
@@ -115,7 +116,9 @@ const POLL_MS = 200;
 /**
  * HOW LONG THIS PROCESS PARKS BEFORE IT GIVES UP, and it is a DEFAULT and not a limit.
  */
-const CEILING_MS = 300000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it;
+ *  see `IDLE_CEILING_MS` for why it bounds idle time and why a reader must never reach it. */
+const CEILING_MS = IDLE_CEILING_MS;
 
 /* THERE IS NO DEFAULT DIRECTORY CONSTANT HERE. It was `/usr/share` — a READ-ONLY provider mount,
  * which is the whole of what D40 fixed: every mutating verb would be unreachable
@@ -937,6 +940,11 @@ const compareRows = (a, b, { key, dir }, { foldersLast = false, stableSortOff = 
  * row does, which is `win_items`' division at a different moment (`src/bin/desktop.mjs`).
  */
 const V_OPEN = "open";
+/** OPEN THIS FILE IN THE TEXT EDITOR, where Open would open it in something else. A verb and not a
+ *  variant of `V_OPEN`, because the two answer different questions: Open asks "which program shows
+ *  a file of this type" and this asks "where do I change it". `std.editorForPath` decides whether
+ *  the row exists at all. */
+const V_EDIT = "edit";
 const V_NEW_FOLDER = "new-folder";
 const V_RENAME = "rename";
 const V_DELETE = "delete";
@@ -1210,7 +1218,7 @@ export const FILES_METRICS = Object.freeze({
   rowTop, rowMid, rowAt, toSurface, viewBox, scrollMax, rowsThatFit, clientHeightFor, focusBox,
   columnBoxes, columnAt, dateText, sizeText, bandBox, bandRows,
   VERBS: Object.freeze({
-    OPEN: V_OPEN, NEW_FOLDER: V_NEW_FOLDER, RENAME: V_RENAME, DELETE: V_DELETE,
+    OPEN: V_OPEN, EDIT: V_EDIT, NEW_FOLDER: V_NEW_FOLDER, RENAME: V_RENAME, DELETE: V_DELETE,
     CUT: V_CUT, COPY: V_COPY, PASTE: V_PASTE, RESTORE: V_RESTORE,
   }),
   NEW_FOLDER_STEM, nameFault, baseNameOf,
@@ -3655,6 +3663,40 @@ export async function run(env) {
     return false;
   };
 
+  /**
+   * OPEN A ROW IN THE TEXT EDITOR.
+   *
+   * It is `activate`'s sibling and deliberately not a branch inside it: `activate` resolves WHICH
+   * program shows a file of this type and this one already knows, so folding them together would
+   * put a mode flag through the directory, shortcut and association arbitration above for the sake
+   * of the two lines at the end.
+   *
+   * THE ARGV COMES FROM `std.editorForPath` AND IS NOT SPELLED HERE, which is the same rule
+   * `activate` follows for `openerForPath`: the argv is part of the association. `src/bin/mdview.mjs`
+   * reads the same function for its own Edit row, so the file list and the document cannot come to
+   * mean different things by it.
+   *
+   * IT REFUSES RATHER THAN FALLING BACK. `rowMenuFor` only publishes the row where this answers
+   * non-null, so reaching here with null means the listing changed under the menu -- the same race
+   * `editing` is cancelled by -- and the honest answer is to say so.
+   */
+  const editRow = (i) => {
+    if (i < 0) return refuse("no row is focused", "press a row or use the arrow keys first");
+    if (i >= rows.length) return refuse(`row ${i + 1}`, "is not in this list");
+    const row = rows[i];
+    const open = env.std.editorForPath(row.path);
+    if (!open || row.dir) {
+      return refuse(row.label, "is not a file the text editor opens");
+    }
+    const argv = open.argv(row.path);
+    const pid = env.proc.spawn(`${BIN_DIR}/${argv[0]}`, argv);
+    if (pid < 0) return refuse(row.label, `spawn ${open.prog}: ${env.std.errnoName(pid)}`);
+    account.activations += 1;
+    account.spawned.push({ pid, argv });
+    env.std.say(env, `${NAME}: ${argv.join(" ")} -> pid ${pid}\n`);
+    return false;
+  };
+
   /** A child of `base`, by name: exactly one trailing slash, which is `buildRows`' own rule — the
    *  root must not produce `//name`. `base` is a parameter because a DROP may land in a directory
    *  ROW rather than in the open directory. */
@@ -4162,6 +4204,7 @@ export async function run(env) {
    *  the Delete key must do the same thing, and two call sites is how they come to differ. */
   const runVerb = (verb, target) => {
     if (verb === V_OPEN) return activate(target);
+    if (verb === V_EDIT) return editRow(target);
     if (verb === V_NEW_FOLDER) return newFolder();
     if (verb === V_RENAME) return beginRename(target);
     if (verb === V_DELETE) return deleteSelection();
@@ -4204,12 +4247,35 @@ export async function run(env) {
         label: count > 1 ? `Restore ${count} items` : "Restore",
         flags: row.origin ? 0 : WITEM_DISABLED }, MENU_RULE]
       : [];
+    /* EDIT IS A ROW ONLY WHERE IT WOULD NOT BE "OPEN" TWICE.
+     *
+     * `std.editorForPath` answers the editor's own association for a path whose BYTES ARE TEXT and
+     * whose opener is NOT already the editor, and null otherwise — so a `.md`, which opens in
+     * `mdview`, gets the row, and a `.txt`, which already opens in the editor, does not. A row
+     * carried unconditionally would list one command twice on every text file in the tree, and a
+     * row carried for a `.png` would be one that refused after being pressed.
+     *
+     * IT IS ABSENT RATHER THAN DISABLED, which is `restore`'s rule above and `src/bin/desktop.mjs`'s
+     * for a row a reader cannot use: a command that cannot apply to this KIND of file is noise,
+     * where one that cannot apply to this file's STATE is worth drawing dead. `src/bin/mdview.mjs`
+     * draws its own Edit disabled for exactly that reason — there the window is already showing the
+     * document, so the command exists and does not apply.
+     *
+     * DISABLED FOR A MULTIPLE SELECTION, for `V_RENAME`'s reason: one spawn takes one path, and a
+     * live row that opened the first of five is the defect.
+     */
+    const editable = !row.dir && !row.argv && env.std.editorForPath(row.path);
+    const edit = editable
+      ? [{ verb: V_EDIT, icon: WICON_TEXT, label: "Edit",
+        flags: count > 1 ? WITEM_DISABLED : 0 }]
+      : [];
     return [
       ...restore,
       { verb: V_OPEN,
         icon: iconOf(row),
         label: "Open",
         flags: row.dir ? WITEM_CONTAINER : 0 },
+      ...edit,
       MENU_RULE,
       { verb: V_CUT, icon: WICON_GENERIC, label: "Cut" },
       { verb: V_COPY, icon: WICON_GENERIC, label: "Copy" },
@@ -4388,9 +4454,15 @@ export async function run(env) {
   env.proc.sigaction(SIGUSR1, SIG_HANDLE);
   applyScheme();
 
+  /* THE CLOCK THE WATCHDOG IS MEASURED AGAINST, set AFTER setup and not at `t0`: everything above
+   * is this program STARTING and not this program idling, and none of it produces a wake
+   * (constraints 239, 471). `t0` stays and is the whole lifetime, a different reading. */
+  let lastWake = performance.now();
+
   for (;;) {
-    if (performance.now() - t0 > ceilingMs) {
-      account.why = `ceiling ${ceilingMs} ms reached`;
+    // SINCE THE LAST WAKE, not since the start: see `lastWake` above.
+    if (performance.now() - lastWake > ceilingMs) {
+      account.why = `idle for ${ceilingMs} ms with the window still open`;
       break;
     }
     if (desktop && !noDirPoll && pollDir()) paint();
@@ -4422,6 +4494,11 @@ export async function run(env) {
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }
+    /* THE WAKE. `nready` is the kernel's own count (`src/libos/syscall.mjs`), so this is not a
+     * second definition of readiness derived from `revents` below. A timeout that expired with
+     * nothing ready leaves it alone, which is what keeps the deadline reachable at all. A -EINTR is
+     * NOT a wake: the signal is another process's, not a reader's. */
+    if (r.nready > 0) lastWake = performance.now();
     const rev = r.fds[0].revents;
     if (rev & (POLLHUP | POLLERR | POLLNVAL)) {
       account.why = "the window hung up";

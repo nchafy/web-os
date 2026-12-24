@@ -18,6 +18,7 @@ import {
   SIGHUP, EINTR, EHOSTGONE, SPAWN_DUP2, SPAWN_CLOSE,
   WEV_KEY, WEV_RESIZE, WEV_CLOSE, WEV_DESTROYED, WEV_ITEM, keyBytesOf, keysymOf,
   WITEM_JUMP, WICON_TERMINAL,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 const SHELL = "/usr/bin/sh";
@@ -34,7 +35,7 @@ const POLL_MS = 250;
  * reports with its counters attached. A STOPPED relay has no wakes, so it still reports; a relay
  * being used is never stopped (constraint 239).
  */
-const CEILING_MS = 1800000;
+const CEILING_MS = IDLE_CEILING_MS;
 
 /** One read's buffer. The region is MAX_INLINE, so a bigger one could never be filled. */
 const CHUNK = Math.min(MAX_INLINE, 8192);

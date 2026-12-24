@@ -125,6 +125,12 @@ export const USR_ENTRIES = Object.freeze([
    * `src/views/pdf.mjs`, named in `src/kernel/exec.mjs`'s allowlist rather than carried inside the
    * program, so `bench/pdf/probe.mjs` can score it under plain node. */
   Object.freeze({ name: "bin/pdfview", path: "src/bin/pdfview.mjs" }),
+  /* The markdown reader, beside `pdfview` for its reason and for one of its own: it is the viewer
+   * half of a VIEW/EDIT pair. `.md` opens here (`OPENS_FILES` in `src/libos/std.mjs`) and the
+   * editor is a context-menu row away, so both programs must be installed or the association
+   * points at a program that is not in `/usr/bin`. Its parse is `src/views/markdown.mjs`, named in
+   * `src/kernel/exec.mjs`'s allowlist, so `bench/markdown/probe.mjs` can score it under node. */
+  Object.freeze({ name: "bin/mdview", path: "src/bin/mdview.mjs" }),
   Object.freeze({ name: "bin/desktop", path: "src/bin/desktop.mjs" }),
   Object.freeze({ name: "bin/fbtest", path: "src/bin/fbtest.mjs" }),
   Object.freeze({ name: "bin/man", path: "src/bin/man.mjs" }),
@@ -154,6 +160,28 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "share/logo.svg", path: "src/share/logo.svg", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.webp", path: "src/share/logo.webp", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
+  /* The one MARKDOWN document this tree ships, and the reason it ships one at all: with no `.md`
+   * anywhere in `/usr`, `src/bin/mdview.mjs` and the `.md` association would both be unreachable
+   * from a running system -- a feature a reader could only meet by first writing a file for it.
+   *
+   * IT SORTS AFTER `sample.pdf` AND SO MOVES NO INDEX, which is that row's own argument and has to
+   * be made again here rather than assumed. Directories sort first and then files by name, so `w`
+   * puts this LAST in `/usr/share`: `www/m23.html` reads a thumbnail by CELL INDEX and `www/m10.html`
+   * drags a file out by NAME, and neither moves. A row sorting anywhere else would have shifted the
+   * first.
+   *
+   * It is the tree's own prose and not a lorem fixture, and every construct in it is one the viewer
+   * renders -- so what a reader sees is also the demonstration that it does.
+   *
+   * THE TWO SUFFIXES DIFFER AND THAT IS THE POINT OF HAVING TWO FIELDS. `name` is what the OS sees
+   * and must be `.md`, since `formatForPath` keys the association off the extension. `path` is a
+   * repo file and must NOT be, because `scripts/publish.py` publishes no `.md` from a tree -- prose
+   * is not the product -- and `refuse_published_skips` refuses the whole assembly for a manifest row
+   * naming one. The failure that refusal exists for is this: the tree copy leaves the file out, the
+   * OS asks the origin for it at boot, and `/usr` is atomic, so the mount refuses and nothing
+   * paints. Publishing it as `.txt` is the remedy that refusal names, and it leaves the refusal
+   * armed for every other `.md` rather than carving this one an exemption. */
+  Object.freeze({ name: "share/welcome.md", path: "src/share/welcome.md.txt", mode: DATA_MODE }),
   /* The one PDF this tree ships, and the document `pdfview` opens when it is given no operand.
    *
    * A FILE UNDER `share/` AND NOT A NEW TOP-LEVEL DIRECTORY, which is a departure from this
@@ -316,6 +344,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/doom.txt", path: "src/doc/doom.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/img.txt", path: "src/doc/img.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/pdfview.txt", path: "src/doc/pdfview.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/mdview.txt", path: "src/doc/mdview.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/paint.txt", path: "src/doc/paint.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/dpkg.txt", path: "src/doc/dpkg.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/sh.txt", path: "src/doc/sh.txt", mode: DATA_MODE }),

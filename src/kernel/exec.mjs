@@ -61,6 +61,17 @@ export const PROGRAM_IMPORTS = Object.freeze([
    * It is named here because `src/bin/pdfview.mjs` is a window over a parse, and a parse of this
    * size inside a program would be unreachable from a probe. */
   "/src/views/pdf.mjs",
+  /* The markdown parse, by the same test: it imports `/src/abi.mjs` alone, performs no I/O and
+   * closes over nothing, and every function in it is total over a string -- `bench/markdown/probe.mjs`
+   * runs all of it under plain node with no kernel. `src/bin/mdview.mjs` is a window over a parse,
+   * and a parse of this size inside a program would be unreachable from a probe. */
+  "/src/views/markdown.mjs",
+  /* The op batcher, which was `src/bin/pdfview.mjs`'s until `src/bin/mdview.mjs` became its second
+   * caller. It is named here rather than copied into both because the op budget is the number that,
+   * got wrong by one, draws NOTHING -- and two definitions of one number are what come apart. The
+   * `draw` it batches into is a function the CALLER hands it, so this module acquires no
+   * capability of its own. */
+  "/src/views/batch.mjs",
   /* The two halves of drawing a document's own letterforms. `raster.mjs` imports nothing at all
    * and `typeface.mjs` imports only it, so both meet this list's test the same way `pdf.mjs`
    * does: no I/O, no capability, every function total over bytes. They are separate entries

@@ -1788,7 +1788,12 @@ async function handle(m) {
           // M3's first negative control. False in every real boot.
           cache: cfg.procCache === true,
         });
-        const devFs = makeDevFS({ trace: () => trace });
+        const devFs = makeDevFS({
+          trace: () => trace,
+          // A STRING THE PAGE MEASURED, or nothing and `/dev/advance` keeps the committed
+          // table. The kernel does not measure and cannot: the fonts are the page's.
+          advanceText: () => (typeof cfg.advanceText === "string" ? cfg.advanceText : ""),
+        });
         // setDev AFTER add, because the table assigns the number; a filesystem that chose its own
         // would be a second place uniqueness had to hold.
         procFs.setDev(mounts.add("/proc", { fs: procFs, type: FS_PROC, flags: MNT_RO }).dev);
