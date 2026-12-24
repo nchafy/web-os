@@ -36,6 +36,9 @@ import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import * as std from "/src/libos/std.mjs";
 import { procDouble, selfTest as doublesSelfTest } from "../doubles.mjs";
 import { run as runViewer, statusLine, PDFVIEW_METRICS as M } from "/src/bin/pdfview.mjs";
+/* The parse, imported only so a panel's count can be compared with something that did not
+ * produce it: the program reads the model and this reads the file. */
+import * as pdf from "/src/views/pdf.mjs";
 import {
   E, O_RDONLY, S_IFREG, S_IFDIR, POLLIN,
   WEV_KEY, WEV_POINTER, WEV_WHEEL, WEV_CLIENT,
@@ -67,6 +70,14 @@ const DPR = 2;
  *  a reader actually reported against, which is why it is the fixture and not a hand-made page. */
 const SAMPLE = `${ROOT}src/share/sample.pdf`;
 const RESUME = `${ROOT}src/skel/Desktop/Resume.pdf`;
+
+/** How many fonts a document's first page uses, read from the parse rather than from the program,
+ *  so a panel's count is compared with something that did not produce it. */
+function pdfDoc(path) {
+  const doc = pdf.parseDocument(new Uint8Array(readFileSync(path)));
+  const page = pdf.readPage(doc, 0);
+  return page.ok && page.model ? page.model.fonts.length : 0;
+}
 const NOT_A_PDF = `${ROOT}src/share/logo.png`;
 
 const keyEvent = (ch) => {
@@ -330,6 +341,19 @@ const CONTROLS = {
     why: "the status band reports every count again, which is what a reader met as `31 "
       + "substituted` with nowhere to find out what it meant",
   },
+  /* THE BARS DRAWN WITH NO PAGE BEHIND THEM, which is the tree as it shipped for a day: a file
+   * this program cannot read showed full-length thumbs on both axes, saying "nowhere to go" about
+   * a document that did not exist. It moves one clause here and is the world
+   * `bench/pdf/firefox-pdf.py` measured at 16,240 ink px above the band. */
+  "bars-without-a-page": {
+    needles: [[
+      "    if (view.model && fit) for (const op of barOps(drawnAxes)) b.push([op]);",
+      "    for (const op of barOps(drawnAxes)) b.push([op]);",
+    ]],
+    moves: ["a file with no pages draws no scroll bar"],
+    why: "a file with no pages is given scroll bars, which say a reader is somewhere in a "
+      + "document that could not be read at all",
+  },
   "no-strip-lands": {
     why: "`ensurePool` refuses every geometry, so `renderInk` returns 0 strips and every run "
       + "becomes a fallback. THE CLAUSE THIS MUST NOT MOVE IS THE COVERAGE ONE: with the paper "
@@ -579,6 +603,44 @@ function clauses(runUnderTest) {
     checkThat("...and the panel is where the counts went",
       wordsIn(open.win, 1).includes("substitute face"),
       JSON.stringify(wordsIn(open.win, 1)));
+    /* THE RESET'S FLAG WORD, AND NOT THAT A RESET OP IS PRESENT.
+     *
+     * This clause exists because the first version of the panel put `DLC_RESET` in `a4` instead of
+     * `flags`, which is a clip to a 0x0 RECTANGLE -- every op after it discarded, nothing raised,
+     * the kernel validating a correct batch, and the panel displayed nowhere. `WinDouble` records
+     * ops without applying a clip, so it is gentler than the renderer it stands in for
+     * (constraint 98) and all 48 clauses here passed over a panel a screenshot showed was absent.
+     *
+     * A DOUBLE THAT CLIPPED WOULD BE THE REAL FIX and is recorded as owed: it would need
+     * `Surface.replay`'s own intersection, which is the renderer's and not this file's. Until then
+     * the flag word is the half that is checkable from here. */
+    const resets = opsAt(open.win, 1)
+      .filter((o) => o.op === DL_CLIP && (o.flags & DLC_RESET) !== 0);
+    checkThat("the panel resets the clip through the FLAG word, not an argument",
+      resets.length > 0,
+      `clip ops: ${JSON.stringify(opsAt(open.win, 1).filter((o) => o.op === DL_CLIP))}`);
+    /* EVERY ROW THE PANEL ASKED FOR IS DRAWN, which is a different claim from "a panel appeared".
+     *
+     * The box's height and the drawing's row stepping were two expressions for one quantity, and
+     * they disagreed by the two gaps around the title's rule -- so the foot clamp cut the LAST row,
+     * which on a clean document is the one saying every run was drawn. Seven of eight, in a
+     * screenshot. `propRows` is what `propertyRows` returned and the text runs are what reached the
+     * display list, so comparing them is the clamp measured rather than the layout re-derived. */
+    const drawnRows = opsAt(open.win, 1).filter((o) => o.op === DL_TEXT).length;
+    checkThat("every row the panel reports is a row it drew",
+      drawnRows >= open.account.propRows,
+      `${open.account.propRows} row(s) reported, ${drawnRows} text run(s) drawn`);
+    /* A COUNT THE PANEL READS OFF THE MODEL, and the one that was wrong: `readPage` turns the
+     * model's `fonts` Set into an Array, so `.size` is `undefined` and the panel read `Fonts 0`
+     * over a document whose embedded outlines it was drawing from. Both spellings are legal over
+     * either shape, so only a clause comparing it to the parse can tell. */
+    const parsed = pdfDoc(RESUME);
+    const said = wordsIn(drive(RESUME, [[keyEvent("i")]]).win, 1);
+    /* THE LABEL AND THE FIGURE TOGETHER, not the figure anywhere in the panel: the Resume reports
+     * 8 and a bare `includes("8")` would be satisfied by any row that happened to carry one. */
+    checkThat("the font count is the page's own and not zero",
+      parsed > 0 && new RegExp(`Fonts\\s+${parsed}(\\s|$)`).test(said),
+      `the parse reports ${parsed} font(s); the panel reads ${JSON.stringify(said)}`);
     checkThat("...and it names the document rather than only its defects",
       ["File", "Version", "Pages", "Read by"].every((k) => wordsIn(open.win, 1).includes(k)),
       JSON.stringify(wordsIn(open.win, 1)));
@@ -717,6 +779,29 @@ function clauses(runUnderTest) {
       wordsIn(w.win, 1).includes("is the last page")
       && w.stderr.includes("is the last page"),
       `${JSON.stringify(wordsIn(w.win, 1))} / ${JSON.stringify(w.stderr)}`);
+  }
+
+  {
+    /* A REFUSAL WEARS NO FURNITURE. A bar says where a reader is in something, and a file with no
+     * pages is not a something -- a full thumb, which is how a bar says "nowhere to go", would be
+     * saying it about a document that does not exist.
+     *
+     * FOUND IN THE SECOND ENGINE AND NOT HERE, which is worth recording: at 548x664 an unreadable
+     * file drew 16,240 ink px of bar above the status band, four fifths of what a real three-page
+     * document draws there, and `bench/pdf/firefox-pdf.py`'s clause comparing those two populations
+     * is what caught it. Every clause in this file passed throughout -- the bars WERE correct by
+     * their own arithmetic, over a document that had none.
+     *
+     * THE READING IS THE THUMB'S OWN COLOUR. `BAR_TRACK` is `PLATE`, which is also the page ground,
+     * so counting plate fills would count the frame around a page; `BAR_THUMB` is drawn by nothing
+     * else in this program. */
+    const none = drive(NOT_A_PDF, []);
+    const page = drive(SAMPLE, []);
+    const thumbs = (w) => w.win.batches.flat()
+      .filter((o) => o.op === DL_FILL_RECT && o.a4 === pal.BAR_THUMB).length;
+    check("a file with no pages draws no scroll bar", thumbs(none), 0);
+    checkThat("...and a document that has one does",
+      thumbs(page) > 0, `${thumbs(page)} thumb fill(s)`);
   }
 
   /* §7 THE BARS. What a thumb SAYS is the reading, not whether one was drawn: a bar drawn at a

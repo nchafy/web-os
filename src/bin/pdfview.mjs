@@ -293,9 +293,21 @@ export function viewBoxCss(wCss, hCss) {
  * Both axes are clamped to the window, so a narrow window gets a narrow panel rather than one
  * whose values are off the edge.
  */
+/**
+ * THE GAP ABOVE AND BELOW THE TITLE'S RULE, as one term both readers use.
+ *
+ * The box asked for `pad + title + rows * ROW + pad` and the drawing then stepped a third of a row
+ * before the rule and a third after it, so the panel was two thirds of a row shorter than what it
+ * drew and the LAST row was cut by the foot clamp -- which on a clean document is exactly the row
+ * saying every run was drawn. Measured in a screenshot: seven rows drawn of eight. Two expressions
+ * for one height is the drift; this is the shared one.
+ */
+const PROPS_RULE_GAP_CSS = Math.round(PROPS_ROW_CSS / 3);
+
 export function propsBoxCss(wCss, hCss, rowCount) {
   const w = Math.min(PROPS_MAX_W_CSS, Math.max(120, wCss - 2 * PROPS_MARGIN_CSS));
-  const want = 2 * PROPS_PAD_CSS + PROPS_TITLE_CSS + PROPS_ROW_CSS * Math.max(1, rowCount);
+  const want = 2 * PROPS_PAD_CSS + PROPS_TITLE_CSS + 2 * PROPS_RULE_GAP_CSS
+    + PROPS_ROW_CSS * Math.max(1, rowCount);
   const h = Math.min(Math.max(60, hCss - 2 * PROPS_MARGIN_CSS), want);
   return {
     x: Math.round((wCss - w) / 2),
@@ -1094,9 +1106,17 @@ export function run(env) {
     /* THE BARS, AFTER THE RESET AND BEFORE THE BAND'S OWN CLIP. They sit OUTSIDE the paper box, so
      * a bar pushed while that clip is in force is cut away entirely and a reader gets no bars and
      * no error -- `src/bin/editor.mjs` draws them before its clip for the same reason, from the
-     * other side of the same rule. */
+     * other side of the same rule.
+     *
+     * AND ONLY WHEN THERE IS A PAGE. A bar says where a reader is in something; with no page there
+     * is no something, and a full thumb -- which is how a bar says "nowhere to go" -- then says it
+     * about a document that does not exist. It is not a cosmetic point: measured through
+     * `bench/pdf/firefox-pdf.py` at 548x664, an encrypted file drew 16,240 ink px of bar above the
+     * status band where the whole window should have held the refusal and nothing else, which is
+     * four fifths of what a real three-page document draws there. The clause that caught it
+     * compares those two populations, so a refusal wearing furniture reads as a page. */
     const drawnAxes = axesNow();
-    for (const op of barOps(drawnAxes)) b.push([op]);
+    if (view.model && fit) for (const op of barOps(drawnAxes)) b.push([op]);
 
     const bandClip = {
       op: DL_CLIP, a0: 0, a1: Math.max(0, store.h - band), a2: store.w, a3: band,
@@ -1118,7 +1138,12 @@ export function run(env) {
       fallbacks: account.glyphFallbacks, unpriced: account.glyphUnpriced,
       missing: account.glyphMissing, inkWhy: account.inkWhy,
       path, version: doc.version, route: doc.route, box: view.box,
-      fonts: view.model ? view.model.fonts.size : 0,
+      /* `.length` AND NOT `.size`: `runContent` builds `fonts` as a Set and `readPage` replaces
+       * it with `Array.from(model.fonts)` before any caller sees it, so `.size` is `undefined`,
+       * `|| 0` catches it, and the panel read `Fonts 0` on a document with three embedded subset
+       * fonts whose outlines it was drawing at the time. Seen in a screenshot; no clause here could
+       * have, since both spellings are legal JavaScript over either shape. */
+      fonts: view.model ? view.model.fonts.length : 0,
     };
     const words = statusLine({
       ...reading,
@@ -1145,7 +1170,15 @@ export function run(env) {
         x: px(boxCss.x), y: px(boxCss.y), w: px(boxCss.w), h: px(boxCss.h),
       };
       const e = lineW();
-      b.push([{ op: DL_CLIP, a0: 0, a1: 0, a2: 0, a3: 0, a4: DLC_RESET }]);
+      /* `flags` AND NOT `a4`. `DLC_RESET` rides the op's flag word; written into an argument it is
+       * a clip to a 0x0 RECTANGLE, which discards every op after it -- so the panel was drawn in
+       * full, validated by the kernel, and displayed nowhere. Nothing raises: an empty clip is a
+       * legal clip. `bench/pdf/viewer.mjs` could not see it either, because `WinDouble` records
+       * ops without applying any clip, which makes it gentler than the renderer it stands in for
+       * (constraint 98) -- 48 clauses passed over a panel that never appeared, and a screenshot
+       * found it in one look. The clause below now reads the FLAG WORD rather than the op's
+       * presence. */
+      b.push([{ op: DL_CLIP, flags: DLC_RESET, a0: 0, a1: 0, a2: 0, a3: 0 }]);
       b.push([{
         op: DL_FILL_RECT, a0: box.x, a1: box.y, a2: box.w, a3: box.h, a4: PAPER,
       }]);
@@ -1157,11 +1190,11 @@ export function run(env) {
       b.push(encodeTextRun("Properties", {
         x: box.x + pad, y, size: px(PROPS_TITLE_CSS), rgba: INK, flags: DLT_BOLD,
       }));
-      y += px(PROPS_TITLE_CSS) + Math.round(px(PROPS_ROW_CSS) / 3);
+      y += px(PROPS_TITLE_CSS) + px(PROPS_RULE_GAP_CSS);
       b.push([{
         op: DL_LINE, a0: box.x + pad, a1: y, a2: box.x + box.w - pad, a3: y, a4: RULE, a5: e,
       }]);
-      y += Math.round(px(PROPS_ROW_CSS) / 3);
+      y += px(PROPS_RULE_GAP_CSS);
       /* A ROW IS CUT AT THE PANEL'S FOOT RATHER THAN DRAWN PAST IT. The box is clamped to the
        * window, so a short window with a long list has rows it cannot hold, and a run drawn below
        * the plate lands on the page -- legible, wrong, and attached to nothing. */
