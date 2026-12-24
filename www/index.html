@@ -475,6 +475,27 @@ const splashOff = () => {
   report.splash.hidden += 1
   report.splash.ms = splashAt === 0 ? 0 : Math.round(performance.now() - splashAt)
 }
+/**
+ * THE MODULE HAS STOPPED WORKING, SAID ONCE FOR THREE EXITS.
+ *
+ * `data-boot` is read by four rules — the screen's `display`, the bar's animation, the diagnostics
+ * strip and nothing else — so leaving it at `run` on an exit means an XP boot screen with a marching
+ * bar over a refusal, and the panel that carries the refusal rendered into a 32vh band at the bottom
+ * of the screen where its verdict falls below the fold. That is the state constraint 459's gates
+ * exist to prevent, and it is reachable from each of three exits: the table's own `fatal`, the
+ * `catch` around `live()`, and `requireIsolation` returning false — which RETURNS rather than
+ * throwing, so neither of the other two covers it.
+ *
+ * ONE FUNCTION AND NOT THREE ASSIGNMENTS, because a fourth exit is a line of code away: the shell's
+ * predicate exists so that a capability the preflight table does not know about still gates this
+ * page, and the whole point of that is that no edit here is needed when one arrives.
+ *
+ * NOT `splashOff`'s JOB, and the two are deliberately separate. `splashOff` counts and times a COVER
+ * coming down; this says the module is no longer working. `alertReader` calls the first and must not
+ * call this one — a mixed deploy is reported mid-boot and the staging carries on behind the banner.
+ */
+const bootStopped = () => { document.documentElement.dataset.boot = 'stopped' }
+
 /* EVERY LINE REACHES THE DOM AS TEXT. A kernel note, a program's output, a filename and a caught
  * error all arrive here, and all of them are untrusted data by the encode-at-sink rule. */
 const say = (s) => { out.textContent += s + '\n' }
@@ -660,11 +681,8 @@ if (fatal > 0) {
     + 'nothing was started.'
   /* THE SCREEN GOES, AND THE PANEL IS THE PAGE AGAIN. A boot screen over a verdict that says the
    * kernel cannot boot is the page contradicting itself in the one place a reader looks first, and
-   * the table is what a refusal has instead (459). One attribute does both halves: the stylesheet's
-   * reveal rule stops matching, and the panel stops being a bottom strip and is centred as it was
-   * before any of this. `splash.hidden` is deliberately NOT set here — it is `splashOff`'s, and
-   * setting it would record a cover coming down that never went up. */
-  document.documentElement.dataset.boot = 'stopped'
+   * the table is what a refusal has instead (459). */
+  bootStopped()
   out.className = 'bad'
   say(report.why)
 } else {
@@ -681,10 +699,8 @@ if (fatal > 0) {
     splashOff()
     /* AND THE PANEL IS CENTRED AGAIN WITH IT, which is the half `splashOff` cannot do: a thrown
      * boot leaves the stack trace in the panel, and under `run` the panel is a 32vh strip at the
-     * bottom of the screen. One attribute moves it back to the centred page a refusal gets.
-     * `alertReader` deliberately does NOT do this — a mixed deploy is reported mid-boot and the
-     * staging carries on behind the banner, so the module is still working. */
-    document.documentElement.dataset.boot = 'stopped'
+     * bottom of the screen. */
+    bootStopped()
     /* REOPENED, because the panel is now the only thing on the page with anything to say. A
      * collapsed strip over a desktop that never arrived is a blank screen. */
     diag.open = true
@@ -719,8 +735,17 @@ async function live () {
   Object.assign(report, shell.newReport(report))
   /* The shell's own predicate, asked rather than restated. Rows 1-2 of the table are its two
    * terms rendered for a human; calling it means a capability `isolationFailure()` learns about
-   * later gates this page too, with no edit here. */
-  if (!shell.requireIsolation(report, say, out)) return
+   * later gates this page too, with no edit here.
+   *
+   * IT RETURNS RATHER THAN THROWING, WHICH IS WHY `bootStopped` IS CALLED HERE. The `catch` below
+   * never sees this exit and `fatal` was already 0, so without this line a refusal the shell wrote
+   * into the panel would be read under a marching bar, in a strip (459). Latent while
+   * `isolationFailure()` names the same two capabilities as rows 1-2 of the table — `fatal` reaches
+   * them first — and the comment above is the statement that it will not stay that way. */
+  if (!shell.requireIsolation(report, say, out)) {
+    bootStopped()
+    return
+  }
   /* Every page-side control, OFF. The product is the world with no control armed, and the four
    * setters are module-level state in this realm — naming them all is the only way to say so. */
   shell.applyControls({})

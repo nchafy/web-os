@@ -11,11 +11,18 @@ a `vh` reserve, an attribute selector, `:not()` and a sibling combinator. A geom
 measured rect survives a second engine; one derived from a constant does not, and this layout is
 made of both.
 
-THE THREE STATES AND THE ONE OVERLAP, and nothing else. This is not a second copy of `probe.py`: the
-controls, the needle guards and the viewport sweep stay there, because a control is about the rule
-and an engine is about the rendering. What is asked here is only what an engine can disagree about
--- whether the screen is displayed in the state the cascade says it should be, and whether the two
-blocks keep off each other at the short end, which is where the Chrome run's tightest gap was 4 px.
+WHAT IS ASKED HERE IS ONLY WHAT AN ENGINE CAN DISAGREE ABOUT. This is not a second copy of
+`probe.py`: the controls, the needle guards, the eight-viewport sweep and the OBSERVED raise stay
+there, because a control is about the rule and an engine is about the rendering. Three readings:
+the screen and the strip at both ends of the viewport, the desktop arriving and the screen going
+down, and the refusal -- which needs a second serving without the headers, and is the state whose
+geometry a reader actually has to read a sentence out of.
+
+TWO THINGS THIS DELIBERATELY DOES NOT CLAIM. The screen's own raising is FORCED here, so nothing
+below says the module raised it -- `probe.py`'s `theModuleRaisesTheScreenBeforeItCoversAnything`
+observes that on a load nothing touched, and a second forced copy would be a clause about this
+file's own `FORCED` block. And a load whose module fails to parse is not built here: it needs a
+patched copy of the document, which is `probe.py`'s machinery and its needle guard.
 """
 from __future__ import annotations
 
@@ -85,7 +92,16 @@ ROWS = ("(() => { const t = document.getElementById('checks');"
         " return t ? t.rows.length : 0 })()")
 
 
-def wait_rows(ff: bidi.Firefox, timeout: float = 40.0) -> int:
+class Unreached(RuntimeError):
+    """This gate could not reach its subject, which is never a result about the subject.
+
+    The first version returned the count it had and let the run carry on, so a load that rendered NO
+    row still scored every clause -- over a forced state this file had built itself. A harness must
+    fail when it cannot reach what it was pointed at (CLAUDE.md §Verification, harness honesty).
+    """
+
+
+def wait_rows(ff: bidi.Firefox, timeout: float = 40.0, where: str = "") -> int:
     deadline = time.time() + timeout
     rows = 0
     while time.time() < deadline:
@@ -93,7 +109,8 @@ def wait_rows(ff: bidi.Firefox, timeout: float = 40.0) -> int:
         if rows >= 7:
             return rows
         time.sleep(0.1)
-    return rows
+    raise Unreached("the preflight rendered %d of 7 row(s) within %.0fs%s"
+                    % (rows, timeout, (" at " + where) if where else ""))
 
 
 def wait_state(ff: bidi.Firefox, timeout: float = 180.0):
@@ -126,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
             for (w, h) in SIZES:
                 ff.set_viewport(w, h)
                 ff.navigate(base + PAGE, wait="complete")
-                wait_rows(ff)
+                wait_rows(ff, where="%dx%d" % (w, h))
                 got = ff.evaluate(FORCED)
                 gap = got["diag"]["top"] - got["why"]["bottom"]
                 clauses.append((
@@ -151,6 +168,30 @@ def main(argv: list[str] | None = None) -> int:
                 "state=%s hidden=%s display=%s windows=%s splash=%s"
                 % (done["state"], done["hidden"], done["display"], done["windows"],
                    json.dumps(done["splash"]))))
+
+            # ---- the refusal, in the other engine ---------------------------------------------
+            # A SECOND SERVING WITHOUT THE HEADERS. `fatal` counts what the BROWSER answered, so
+            # this is the one honest way to reach the refusal -- and it is the state whose geometry
+            # a reader has to read a sentence out of, which is exactly what an engine can disagree
+            # about. The verdict's own `.bad` span is asserted with its position: a sentence in view
+            # that says the environment is sufficient would satisfy a geometry test alone.
+            httpd.shutdown()
+            serve.Handler.isolate = False
+            httpd = serve.Server(("127.0.0.1", 0), serve.Handler)
+            port = httpd.server_address[1]
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            ff.navigate("http://127.0.0.1:%d%s" % (port, PAGE), wait="complete")
+            refused = wait_state(ff, timeout=60)
+            clauses.append((
+                "aRefusalShowsNoScreenAndKeepsItsVerdictInView",
+                refused["state"] == "aborted" and refused["display"] == "none"
+                and refused["boot"] == "stopped" and refused["verdictBottom"] is not None
+                and 0 < refused["verdictBottom"] <= refused["inner"],
+                "state=%s display=%s data-boot=%r verdict bottom=%s of %s px"
+                % (refused["state"], refused["display"], refused["boot"],
+                   refused["verdictBottom"], refused["inner"])))
+    except Unreached as why:
+        clauses.append(("thisGateReachedItsSubject", False, str(why)))
     finally:
         httpd.shutdown()
 

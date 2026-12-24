@@ -7705,20 +7705,32 @@ and
     **`hidden` IS IN THE MARKUP**, so a page whose module fails to parse shows the preflight table
     and no screen at all. A screen that defaulted to visible would be shown by exactly the load
     where the table is the only channel there is.
-    **AND A REFUSAL GETS NEITHER.** `data-boot` is `run` while the module is working and `stopped`
-    once a required capability is missing or `live()` threw; the bar's animation, the screen's
-    `display` and whether `#diag` is a bottom strip all read it. A bar still marching over a verdict
-    that says the kernel cannot boot is the page contradicting itself in the one place a reader
-    looks first, and the strip is worse than that: measured at 1280x800, the ten rows plus the
-    verdict are taller than the band a 192 px mark leaves, so a refusal rendered into the strip put
-    the one sentence that says what is wrong below the fold of a band with no scrollbar in sight.
+    **AND A REFUSAL GETS NEITHER, ONCE THERE IS A VERDICT.** `data-boot` is `run` while the module is
+    working and `stopped` once a required capability is missing, `requireIsolation` has returned
+    false or `live()` threw; the bar's animation, the screen's `display` and whether `#diag` is a
+    bottom strip all read it. A bar still marching over a verdict that says the kernel cannot boot is
+    the page contradicting itself in the one place a reader looks first, and the strip is worse than
+    that: measured at 1280x800, the ten rows plus the verdict are taller than the band a 192 px mark
+    leaves, so a refusal rendered into the strip put the one sentence that says what is wrong below
+    the fold of a band with no scrollbar in sight.
+    **THE CLAIM IS ABOUT THE VERDICT AND NOT ABOUT THE WHOLE LOAD, and the difference is up to four
+    seconds.** `run` is set before the preflight because the preflight is work — it probes a
+    dedicated worker and awaits it under a 4 s ceiling — so a browser that is going to be refused
+    gets the screen and the marching bar until that await settles. That is `run` meaning what it
+    says; what it must not do is survive the verdict.
+    **THERE ARE THREE EXITS AND `requireIsolation`'S IS THE ONE THAT RETURNS.** It neither throws nor
+    raises `fatal`, so it is covered by neither of the other two, and `bootStopped` is one function
+    for all three rather than three assignments — the shell's predicate exists so a capability the
+    table does not know about still gates this page, which is a fourth exit one line of code away.
     **THE SCREEN'S RESERVE IS A MEASUREMENT AND NOT A MARGIN.** The strip owns the bottom 32vh, the
     block's `padding-bottom` reserves that plus 4vh, and the mark is `min(192px, 28vh)` so a short
     viewport shrinks it rather than driving it into the strip. The first reserve was 26vh and
     collided by 13 px at 360x400 and 12 px at 320x380 while every viewport from 390x640 up was
     clear, which is the general case: **the sizes that pass are the ones that say the least.**
-    `bench/boot-screen/probe.py` reads the geometry back at twelve viewports and carries the 26vh
-    world as a control.
+    `bench/boot-screen/probe.py` reads the geometry back at eight viewports and carries the 26vh
+    world as a control; `bench/boot-screen/firefox-boot-screen.py` reads the same two ends in the
+    other engine, which is where a layout made of `min()`, `vh` and a sibling combinator can
+    disagree, and finds the same gaps.
     **IT IS `position: fixed` AND NOT A FLEX ITEM**, unlike the diagnostics strip. `#desktop` is what
     the taskbar reserves out of and what every frame is clamped into, so a flex child here would take
     height from it for the length of the boot and `WinHost.relayout` would measure the reduced box.

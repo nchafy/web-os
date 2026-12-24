@@ -31,33 +31,44 @@ added `body.live` and `splashOff` had set `hidden`. Both stop the rule matching,
 `position: static` at EVERY viewport: nine sizes failing for a reason that had nothing to do with
 the layout.
 
-what each control moves, declared here and settled by the run (`docs/PRACTICES.md` P3). Each patches
-a COPY of the real `www/index.html` served from `www/`, and each needle's count is asserted before
-the world is built -- a patch that matched nothing leaves the real rule in place and reports the
-same green as a passing gate (CLAUDE.md §Verification, the shadowed species):
+`--controls` prints what each world moves, and `CONTROLS` in this file is where that is DECLARED:
+`score_control` reads the table and never this prose, so what follows is a summary and the first
+version of it named a clause that does not exist. Each world patches a COPY of the real
+`www/index.html` served from `www/`, and each needle's count is asserted before the world is built --
+a patch that matched nothing leaves the real rule in place and reports the same green as a passing
+gate (CLAUDE.md §Verification, the shadowed species).
 
   --control reserve-26vh    the reserve above the strip put back to 26vh, which is the world that
-                            was written first. MOVES `theScreenClearsTheStripAtEveryViewport` and
-                            NOTHING else -- the three states are untouched, which is the control
-                            saying the reserve is a layout number and not a gate.
+                            was written first. One clause, and the three states are untouched --
+                            the control saying the reserve is a layout number and not a gate.
   --control strip-not-gated the strip rule with its two gates removed, so the panel is a 32vh band
-                            at the bottom whatever the module is doing. MOVES
-                            `aRefusalKeepsItsVerdictInView`: the ten rows plus the verdict are
-                            taller than that band, so the one sentence that says what is wrong
-                            lands below its fold.
+                            at the bottom whatever the module is doing. Three clauses: the ten rows
+                            plus the verdict are taller than that band, so a refusal's one useful
+                            sentence lands below its fold, and the two loads that are not a boot get
+                            a band they should not have.
   --control screen-always   the reveal rule as a bare `display: flex`, so neither gate is read.
-                            MOVES `aParseFailureShowsNoScreen` and `aRefusalShowsNoScreen` -- the
-                            two loads where the screen would be claiming a boot that is not
-                            happening.
-  --control bar-always      the marching animation declared unconditionally. MOVES
-                            `theBarMarchesOnlyWhileTheModuleWorks`. A bar still moving over a
-                            verdict that says the kernel cannot boot is the page contradicting
-                            itself in the one place a reader looks first.
-  --prove-failure           all four worlds in sequence, each scored against its own declaration.
+                            Three clauses: the parse failure, the refusal, AND the desktop -- the
+                            screen is left over the thing it was covering.
+  --control bar-always      the marching animation declared unconditionally. One clause, on the
+                            refusal: a bar still moving over a verdict that says the kernel cannot
+                            boot is the page contradicting itself in the one place a reader looks
+                            first.
+  --control motion-not-answered
+                            the reduced-motion rule aimed at a selector nothing matches, which is
+                            the shape a dropped media rule really has: the block is still in the
+                            file, so a reader of the stylesheet sees an answer that is not given.
+  --control screen-not-raised
+                            the module's own two raising statements removed. The STYLESHEET is
+                            untouched, so every forced reading still renders perfectly and only the
+                            OBSERVED clause can see it -- which is why that clause exists. A critic
+                            found that deleting those two lines leaves a product with no boot screen
+                            at all and a gate reporting every clause green.
+  --prove-failure           every world in sequence, each scored against its own declaration.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import sys
@@ -92,16 +103,28 @@ STRIP_RULE = 'html[data-boot="run"] body:not(.live) #splash:not([hidden]) ~ #dia
 REVEAL_RULE = 'html[data-boot="run"] #splash:not([hidden]) { display: flex }'
 BAR_RULE = ('html[data-boot="run"] #splash-blocks '
             "{ animation: splash-march 2.2s linear infinite }")
+#: The reader's standing answer about motion, inside the `prefers-reduced-motion` query.
+QUIET_RULE = 'html[data-boot="run"] #splash-blocks { animation: none }'
 #: The module's first statement after its own preamble, and the place a syntax error is injected.
 MODULE_HEAD = "const report = globalThis.INDEX"
+#: THE TWO STATEMENTS THAT RAISE THE SCREEN, which until a critic read this file were covered by no
+#: clause and no control: deleting them leaves a product with no boot screen at all and a gate that
+#: reports 14 of 14 green, because every other clause either forces the state or wants it down.
+RAISE = "splash.hidden = false\ndocument.documentElement.dataset.boot = 'run'"
 
-NEEDLES = (RESERVE, STRIP_RULE, REVEAL_RULE, BAR_RULE, MODULE_HEAD)
+NEEDLES = (RESERVE, STRIP_RULE, REVEAL_RULE, BAR_RULE, QUIET_RULE, MODULE_HEAD, RAISE)
 
 PATCHES = {
     "reserve-26vh": ((RESERVE, "padding-bottom: 26vh;"),),
     "strip-not-gated": ((STRIP_RULE, "body:not(.live) #diag {"),),
     "screen-always": ((REVEAL_RULE, "#splash { display: flex }"),),
     "bar-always": ((BAR_RULE, "#splash-blocks { animation: splash-march 2.2s linear infinite }"),),
+    # The query stays and its rule addresses nothing, which is the shape a dropped media rule
+    # really has: the block is still in the file and a reader of the stylesheet sees an answer.
+    "motion-not-answered": ((QUIET_RULE, "#splash-blocks-not-a-thing { animation: none }"),),
+    # The module no longer raises the screen. The stylesheet is untouched, so a forced state still
+    # renders perfectly -- which is exactly why this world needs an OBSERVED clause to be seen.
+    "screen-not-raised": ((RAISE, "/* the screen is raised by nothing */"),),
 }
 
 #: WHAT EACH CONTROL MOVES, AND THE SECOND AND THIRD ENTRIES ARE LONGER THAN THEY LOOK. Removing a
@@ -120,6 +143,10 @@ CONTROLS = {
                        "theDesktopComesUpAndTheScreenGoesDown")),
     "bar-always": ("the marching animation declared unconditionally",
                    ("theBarStopsWhenTheModuleDoes",)),
+    "motion-not-answered": ("the reduced-motion rule aimed at a selector nothing matches",
+                            ("theBarRestsForAReaderWhoAskedItTo",)),
+    "screen-not-raised": ("the module's two raising statements removed",
+                          ("theModuleRaisesTheScreenBeforeItCoversAnything",)),
 }
 
 #: Force the three selectors' conditions by hand, and read the geometry back in the SAME call. See
@@ -189,6 +216,53 @@ READ_STATE = """
 ROWS_READY = ("(() => { const t = document.getElementById('checks');"
               " return t ? t.rows.length : 0 })()")
 
+#: WHO RAISED THE SCREEN, RECORDED RATHER THAN SAMPLED. Installed at document-start, before the
+#: page's own module runs, so the two attributes the module is responsible for are observed being
+#: set instead of being set by this probe and then read back.
+#:
+#: THE CLAUSE THIS FEEDS IS THE ONE THE REST OF THE GATE CANNOT ASK. Every geometry reading here is
+#: taken in a FORCED state -- `splash.hidden = false` and `data-boot = 'run'` by hand -- because the
+#: window in which the real page is in that state lasts under a second. A critic found what that
+#: costs: delete `splash.hidden = false` and `dataset.boot = 'run'` from `www/index.html` and the
+#: product never shows a boot screen at all, while every other clause here stays green -- the
+#: refusal and parse-failure clauses want the screen DOWN, `theDesktopComesUpAndTheScreenGoesDown`
+#: wants it down too, and an `<img>` inside a `display: none` block is still fetched, so even the
+#: artwork clause holds. A sample cannot close that and an observer can.
+#:
+#: `attributeFilter` ON THE WHOLE SUBTREE, because `#splash` does not exist when this runs.
+#:
+#: IT OBSERVES `document` AND NOT `document.documentElement`, MEASURED. At document-start there is no
+#: `<html>` yet — the first version reported `installed on nothing` from the line below — so
+#: observing the element throws, the observer is never attached, and the trace comes back EMPTY,
+#: which this clause reads as "the module raised nothing". A silent install failure scoring as a
+#: product defect is the worst outcome available, so `__bootTraceWhy` records which it was and the
+#: clause prints it.
+TRACE = """
+  globalThis.__bootTrace = []
+  globalThis.__bootTraceWhy = 'installed on ' + (document.documentElement ? 'html' : 'the document')
+  try {
+    new MutationObserver((records) => {
+      for (const r of records) {
+        globalThis.__bootTrace.push({
+          id: r.target.id || r.target.tagName,
+          name: r.attributeName,
+          value: r.target.getAttribute(r.attributeName),
+          had: r.oldValue,
+          at: Math.round(performance.now()),
+        })
+      }
+    }).observe(document, {
+      attributes: true, subtree: true, attributeOldValue: true,
+      attributeFilter: ['hidden', 'data-boot', 'data-cover'],
+    })
+  } catch (e) {
+    globalThis.__bootTraceWhy = 'the observer threw: ' + String((e && e.message) || e)
+  }
+"""
+
+READ_TRACE = ("JSON.stringify({trace: globalThis.__bootTrace || null,"
+              " why: globalThis.__bootTraceWhy || 'the script never ran'})")
+
 
 def needle_counts() -> dict:
     text = PAGE.read_text(encoding="utf-8")
@@ -244,7 +318,17 @@ class Serving:
         self.httpd.shutdown()
 
 
-def wait_for_rows(page, how_many: int = 7, timeout: float = 40.0) -> int:
+class Unreached(RuntimeError):
+    """The probe could not reach its subject, which is never a result about the subject.
+
+    `wait_for_rows` used to return the count it had and let the caller carry on, so a load that
+    rendered NO row still scored every clause -- and a forced state over a page that never ran its
+    module is a layout this probe built itself. A harness must fail when it cannot reach what it was
+    pointed at (CLAUDE.md §Verification, harness honesty).
+    """
+
+
+def wait_for_rows(page, how_many: int = 7, timeout: float = 40.0, where: str = "") -> int:
     deadline = time.time() + timeout
     rows = 0
     while time.time() < deadline:
@@ -252,7 +336,8 @@ def wait_for_rows(page, how_many: int = 7, timeout: float = 40.0) -> int:
         if rows >= how_many:
             return rows
         time.sleep(0.05)
-    return rows
+    raise Unreached("the preflight rendered %d of %d row(s) within %.0fs%s"
+                    % (rows, how_many, timeout, (" at " + where) if where else ""))
 
 
 def wait_for_state(page, timeout: float = 180.0) -> str | None:
@@ -273,15 +358,19 @@ def run_world(control: str | None) -> list:
 
     page_rel = "www/index.html"
     written: list[pathlib.Path] = []
-    if control is not None:
-        copy = patched_page(control)
-        written.append(copy)
-        page_rel = "www/" + copy.name
-    parse_fail = broken_module_page(control)
-    written.append(parse_fail)
-
-    served = Serving(True)
+    served = None
     try:
+        # BOTH FIXTURES INSIDE THE `try`, so neither can be left in `www/` by the other's failure.
+        # They are written into the served tree because every path in the document is absolute, and
+        # a copy that cannot be unlinked is a file in the repository nobody put there on purpose.
+        if control is not None:
+            copy = patched_page(control)
+            written.append(copy)
+            page_rel = "www/" + copy.name
+        parse_fail = broken_module_page(control)
+        written.append(parse_fail)
+
+        served = Serving(True)
         with cdp.Browser(headless=True) as browser:
             page = browser.page()
 
@@ -293,7 +382,7 @@ def run_world(control: str | None) -> list:
             for (w, h) in SIZES:
                 page.emulate_device(width=w, height=h, scale_factor=1.0, mobile=False)
                 page.navigate(served.url(page_rel), timeout=60)
-                wait_for_rows(page)
+                wait_for_rows(page, where="%dx%d" % (w, h))
                 got = page.evaluate("(() => { %s; return %s })()"
                                     % (FORCE.strip(), READ_GEOMETRY.strip()))
                 gap = got["diag"]["top"] - got["why"]["bottom"]
@@ -344,6 +433,27 @@ def run_world(control: str | None) -> list:
                   before["animation"] == "splash-march",
                   "animation-name under data-boot=%r is %r"
                   % (before["boot"], before["animation"]))
+            # THE READER'S STANDING ANSWER ABOUT MOTION, and BOTH halves of it. WCAG 2.2 SC 2.3.3 is
+            # about motion from interaction and this is not that, but `prefers-reduced-motion` is
+            # the answer either way -- and what is load-bearing here is the COVER over the blank,
+            # which the bar is only the decoration of. So the clause asserts the bar stops AND the
+            # screen is still displayed. It is not an assertion over a constant: the same page under
+            # `no-preference` was read as `splash-march` two clauses up.
+            page.call("Emulation.setEmulatedMedia",
+                      features=[{"name": "prefers-reduced-motion", "value": "reduce"}])
+            page.navigate(served.url(page_rel), timeout=60)
+            wait_for_rows(page, where="prefers-reduced-motion: reduce")
+            quiet = page.evaluate("(() => { %s; return %s })()"
+                                  % (FORCE.strip(), READ_STATE.strip()))
+            page.call("Emulation.setEmulatedMedia",
+                      features=[{"name": "prefers-reduced-motion", "value": "no-preference"}])
+            claim("theBarRestsForAReaderWhoAskedItTo",
+                  quiet["animation"] in ("none", None) and quiet["display"] == "flex",
+                  "under reduce the animation is %r and the screen is %r (under no-preference it "
+                  "was %r)" % (quiet["animation"], quiet["display"], before["animation"]))
+
+            page.navigate(served.url(page_rel), timeout=60)
+            wait_for_rows(page, where="the cover reading")
             covered = page.evaluate(
                 "(() => { %s; document.getElementById('splash').dataset.cover = 'yes';"
                 " return %s })()" % (FORCE.strip(), READ_STATE.strip()))
@@ -352,11 +462,35 @@ def run_world(control: str | None) -> list:
                   "under [data-cover] background=%s pointer-events=%s"
                   % (covered["background"], covered["pointerEvents"]))
 
-            # A FRESH LOAD FOR THE BOOT ITSELF. Everything above reached into the page's own state,
-            # and `stageDesktop` measures `#desktop` while it stages -- so the desktop clause is
-            # asked of a load this probe has not touched.
+            # ---- WHO RAISED THE SCREEN, OBSERVED ON A LOAD NOTHING HERE TOUCHED ---------------
+            # The one question the forced readings above cannot ask. `TRACE` is installed at
+            # document-start, so the module's own two statements are recorded as they happen and
+            # their ORDER against the cover is readable: identity, then the cover, and never the
+            # other way round.
+            # `Page.enable` FIRST AND NOT ONLY INSIDE `navigate`. `scripts/cdp.py` enables the domain
+            # as its first act of navigating, which is after this registration -- and a script
+            # registered against a disabled Page domain is accepted and never injected: the first
+            # run of this clause read an empty trace and said the module had raised nothing.
+            page.call("Page.enable")
+            page.call("Page.addScriptToEvaluateOnNewDocument", source=TRACE)
             page.navigate(served.url(page_rel), timeout=60)
             state = wait_for_state(page)
+            recorded = json.loads(page.evaluate(READ_TRACE) or "{}")
+            trace = recorded.get("trace") or []
+            raised = next((e for e in trace
+                           if e["id"] == "splash" and e["name"] == "hidden"
+                           and e["value"] is None), None)
+            armed = next((e for e in trace
+                          if e["name"] == "data-boot" and e["value"] == "run"), None)
+            covered_at = next((e for e in trace
+                               if e["name"] == "data-cover" and e["value"]), None)
+            claim("theModuleRaisesTheScreenBeforeItCoversAnything",
+                  raised is not None and armed is not None and covered_at is not None
+                  and raised["at"] <= covered_at["at"] and armed["at"] <= covered_at["at"],
+                  "hidden cleared at %s ms, data-boot=run at %s ms, [data-cover] at %s ms over %d "
+                  "recorded attribute change(s); the observer was %s"
+                  % (raised and raised["at"], armed and armed["at"],
+                     covered_at and covered_at["at"], len(trace), recorded.get("why")))
             after = page.evaluate(READ_STATE)
             claim("theDesktopComesUpAndTheScreenGoesDown",
                   state == "done" and after["hidden"] is True and after["display"] == "none",
@@ -412,8 +546,16 @@ def run_world(control: str | None) -> list:
                   refused["diagPosition"] == "static" and refused["rows"] >= 7,
                   "panel position=%s over %s row(s)"
                   % (refused["diagPosition"], refused["rows"]))
+            claim("theProbeReachedItsSubject", True,
+                  "every load rendered its preflight rows")
+    except Unreached as why:
+        # NOT A RESULT ABOUT THE SUBJECT. Whatever clauses were scored before this are kept, and
+        # this one says the run is not evidence -- a forced state over a page that never ran its
+        # module is a layout this probe built itself.
+        clauses.append(("theProbeReachedItsSubject", False, str(why)))
     finally:
-        served.close()
+        if served is not None:
+            served.close()
         for path in written:
             path.unlink(missing_ok=True)
     return clauses
