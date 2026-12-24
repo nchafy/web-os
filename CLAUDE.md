@@ -101,8 +101,8 @@ scripts/
   png.py          band_profile/transition/local_range: how a glass seam is sampled
   publish.py      assemble build/publish: the product is the OS and nothing else
 bench/            one directory per milestone, plus `range-optional/`, `shell-landing/`,
-                  `surface-pin/`, `theme/` and `coep-tiles/` named by subject. Each holds the probe
-                  that ran before its code,
+                  `surface-pin/`, `theme/`, `boot-screen/` and `coep-tiles/` named by subject. Each
+                  holds the probe that ran before its code,
                   its controls and its second-engine gate; `MILESTONES.md` says what each found
 mockups/
   milestones.html   what is on screen at each milestone
@@ -246,6 +246,14 @@ src/
                   its own grab zone, the character budget a drag leaves a column, and the clip
                   that makes narrowing mean anything. The clipping itself is `src/abi.mjs`'
                   `clipTo` and is not re-implemented here
+    scrollbar.mjs a scroll bar's arithmetic: the track, the thumb's length and position, what a
+                  drag of the thumb means as an offset, and which part of which bar a point is on.
+                  `src/bin/editor.mjs` held it until `src/bin/pdfview.mjs` came to need a thumb —
+                  a program may not import another program, so the second window's choice was a
+                  copy or a view. It imports NOTHING, not even `/src/abi.mjs`. **What a press on
+                  the TRACK means is deliberately not here**: both callers page towards the press
+                  by their own viewport through their own clamp, so an `offsetAtTrack` would be a
+                  second idea of how far a page is, in the one file that must not hold one
   wm/             userland window manager
     window.mjs    the frame: geometry, clamp, drag, arrow keys, the four glass strips, the eight
                   resize grips, Aero Snap's three thresholds, and `boxForState`
@@ -474,7 +482,12 @@ time says nothing about a reader who later docks a keyboard (370) |
 | What `/proc/idle` says, and its grammar | `formatIdleText`/`parseIdleText` + `IDLE_PATH` in `src/abi.mjs`, declared inverses asserted at module load, with `idleText` in `src/kernel/procfs.mjs` as the writer and `src/bin/screensaver.mjs` as the reader. **In the ABI for `parseSchemeText`'s reason** — two readers on two sides of the boundary, and this is the one module both may import; `src/bin/debugfs.mjs` carries a `parseKeyed` of its own for `/proc/fsstat`, which is the copy this avoids being a third of. **Three fields and `keys` is the third**, the subset of `inputs` that were presses (472) — the row above carries why. **A missing key is a refusal and never a zero**: a reader that defaulted `idlems` to 0 would hold a desktop awake for ever over bytes it failed to parse, and the screen simply never blanks; a reader that defaulted `keys` to 0 would never wake. `ctx.wins ?` and not `ctx.wins()` — `SynthFS.listRel` calls `lookup` on every child, so a bare `ls /proc` renders this file and `bench/fs-observe/probe.mjs` builds a ctx with no window manager at all |
 | When the screen blanks and how soon a press takes it back, and the grammar of that file | `SAVER_LEAF`, `SAVER_MODE`, `SAVER_MAX`, `SAVER_SLEEP_AFTER_S`, `SAVER_WAKE_AFTER_S`, the four bounds, `SAVER_DEFAULTS`, `parseSaverText` and `formatSaverText` in `src/abi.mjs`, with `saverPathFor(dir)` in `src/libos/std.mjs` placing it at `$XDG_CONFIG_HOME/screensaver` and `std.readSaver`/`writeSaver` as the program's edge, both wrapped in `unInterrupted` for 449's reason. **In the ABI for `parseSchemeText`'s reason, and keyed in WHOLE SECONDS** — `xset s 600`'s unit (xset(1)), which is also what makes the codec a provable declared inverse; a milliseconds record would not round-trip through a file a reader hand-edits. **The defaults are 20 and 1, BY INSTRUCTION and not X11's 600** — short on purpose, since a reader who must sit still for ten minutes to find out whether a saver works never finds out. **Its refusal polarity is the OPPOSITE of `parseIdleText`'s and deliberately so**: a bad LINE falls back to its own default and the other line is still taken, because this is a file a reader may edit and one bad line must not cost both settings, where `/proc/idle` is the kernel's own bytes and a missing field there is a defect. **One writer and one broadcaster, and it is `src/bin/screensaver.mjs`** — `--set-sleep`/`--set-wake` write the file and then walk `/proc` raising `SIGUSR1`, which is `color-scheme`'s shape; `src/bin/control.mjs` spawns it and writes nothing. **A flag beats the file permanently**, re-applied on every re-read, while the field the flag did not name still follows the file. **The saver's poll MUST NOT be wrapped in `unInterrupted`**: a retry clears the pending signal and the loop never learns it was signalled, and the form before this took the running saver DOWN on `-EINTR` with the message "interrupted". `bench/m38-screensaver/timings.mjs` is the gate with four controls |
 | What the screen-saver role means, and who enforces it | `WROLE_SCREENSAVER` in `src/abi.mjs`; the kernel's half is `setRole`, `setState`, `screensaver()` and `#pinScreensaver` in `src/kernel/wins.mjs`; the geometry is **one word** in `Win.boxForState` (`src/wm/window.mjs`) — `this.surface()` and not the work area, which is the whole difference from `WST_MAX` (458); the z-index over the taskbar and an open start menu is `.is-screensaver` in `src/wm/aero.mjs`, because that chrome is the page's and the kernel does not order it. **Unique, un-owned, un-minimizable, pinned to the end of the stack.** Two savers would not LOOK like a defect, which is why -EBUSY matters more here than for the desktop: both are full-screen opaque frames and the lower one would repaint a surface nobody sees. **The pin is reachable without a reader** — `win_raise` and `win_create` are syscalls — and the raise is GRANTED rather than refused. **Nothing was added to the taskbar, Alt+Tab or `appFrames`**: `inWindowList` is an inclusion list (`role === WROLE_NORMAL`), so the new role is excluded by construction |
-| What covers the boot's blank gap, and what it must never cover | `#splash` + `splashOn`/`splashPhase`/`splashOff` and `report.splash` in `www/index.html`. Raised only AFTER `requireIsolation` returns true and taken down by three paths — after `stageDesktop`, by the `catch` before the panel reopens, and by `alertReader` (459). `hidden` is in the MARKUP, so a page whose module fails to parse shows the preflight table instead. `position: fixed` and not a flex item, or it would take height from `#desktop`, which the taskbar reserves out of. The duration is `report.splash.ms`, measured per load, and is deliberately not a figure in any document |
+| What covers the boot's blank gap, and what it must never cover | `#splash` + `splashOn`/`splashPhase`/`splashOff` and `report.splash` in `www/index.html`. **TWO SCREENS IN THE ORDER A MACHINE BOOTS IN, and they are deliberately not one.** The preflight is a CONSOLE — bracketed monotonic stamps down the top left, one line per capability, signed off with `Loading, please wait…` — and `#splash` is the graphical start-up screen that follows it: Windows XP's composition with the owner's own photograph at `/www/splash.png` where the flag would be, a wordmark and a marching bar. It was briefly one element over both; the owner's answer is the division. **The whole frame and not a crop**, by instruction — 512x384, which is how a clause tells the photograph from the square crop that preceded it. `splashOn` is the only raise, it sets BOTH terms of the gate (`hidden` cleared and `[data-cover]`), and it runs only AFTER `requireIsolation` returns true; `splashOff` takes it down on three paths — after `stageDesktop`, by the `catch` before the panel reopens, and by `alertReader` (459). **The refusal path needs no undoing and that is the point**: `splashOn` is below every exit that can refuse, so a refused or a thrown boot never raised a picture, and `hidden` in the MARKUP keeps it off a load whose module failed to parse. `position: fixed` and not a flex item, or it would take height from `#desktop`, which the taskbar reserves out of. The stamp is `performance.now()` in `dmesg`'s `[%10.6f]` field, drawn by the stylesheet from `data-at` and never written into the name cell — `scripts/check.py`'s `READ_PREFLIGHT` matches `cells[0].textContent` by name. The mark's `vh` ceiling is measured at eight viewports by `bench/boot-screen/probe.py` and at both ends again in Firefox; the duration is `report.splash.ms`, measured per load, and is deliberately not a figure in any document |
+| Which characters of a document reach a reader, and which the advance table cannot price | `markUnmapped` in `src/views/pdf.mjs`, with the count read at `src/bin/pdfview.mjs`' `fallbackRuns`. **There was an ASCII fold here and removing it is the fix**: a sixty-row table turned `\u2018`, `\u2014`, `\u2022`, `\u25e6` and the accented Latin letters into ASCII stand-ins, justified by `advanceWidth` pricing only `ADV_CP_MIN..ADV_CP_MAX` -- and **nothing on this path asks it**. A PDF supplies every run's own position, so neither the view nor the program calls `advanceWidth`; `encodeTextRun` is UTF-8 and `textOfOps` its inverse; `src/wm/surface.mjs` hands the string to `fillText`; `src/wm/terminal.mjs` holds a `TextDecoder("utf-8")`. Measured on `src/skel/Desktop/Resume.pdf`: 19 `\u25e6`, 5 `\u2022`, 5 `\u2013` and 2 `\u2192` replaced, on a page whose glyphs are drawn from its OWN outlines and so never read `text` at all -- the band said `31 substituted` about a picture that was correct. **What is left is a substitution and not a fold**: `charsOf` answers `\ufffd` for a code the document's `/Differences` NAMES and no table resolves, kept AS `\ufffd` because a `?` cannot be told from one the document contains. **The risk the fold was covering is real and is now COUNTED instead**: a fallback run is handed code points the shell's typeface may not have, which draws a box, so `glyphUnpriced` counts them -- read from `fallbackRuns` and not inside `renderInk`, whose five fallback decisions and four `return out` sites would be five copies of one rule. `bench/pdf/chars.mjs` is the reading that names the set a count cannot, `--control ascii-fold` the world that shipped, and adding that real document to `bench/pdf/probe.mjs`' corpus made THREE existing controls reach further -- it is a 1.5 file and exercises the cross-reference stream, the PNG predictor, the object streams and the subset fonts at once |
+| What the PDF viewer's status band says, and what it deliberately does NOT | `statusLine` in `src/bin/pdfview.mjs`, over `view.why` and `view.edge` -- and `propertyRows` beside it for everything else. **The band carries only what a reader needs to USE the window** -- page N of M, the zoom, the rotation -- **and the answer to the key just pressed**. Every count of what the page HOLDS and what could not be drawn is in the panel `i` opens, by instruction: a reader met `31 substituted` on their own resume with no way to find out what it referred to, and on that page it referred to nothing wrong. **The split is by whether a reading answers a GESTURE or describes the DOCUMENT**, which is why `why`/`edge` stays and a dropped-curve count goes. **The cost is stated and owed**: the rule that a reader is never left believing they have read a page they have only half seen is now served by a surface they must open, so a page with three missing images looks complete until `i` is pressed; one WORD on the band pointing at the panel would restore it without the noise and is recorded as owed rather than added unasked. `--control band-says-everything` in `bench/pdf/viewer.mjs` is the world that shipped, and it moves exactly ONE clause -- the panel goes on working there, since a control that emptied both could not tell "the band says too much" from "nothing says it anywhere". |
+| What a document's properties are, and where the panel puts them | `propertyRows` + `propsBoxCss` in `src/bin/pdfview.mjs`, on `PDFVIEW_METRICS`. **Rows and not a drawing**, so `bench/pdf/viewer.mjs` scores them under plain node and the panel is only a placement. **An OVERLAY in the window's own surface and not a second window**: `src/bin/editor.mjs` raises real owned windows for its two dialogs and that is more Windows 7, but this adds no window accounting, no owner chain and no second event loop for a read-only reading of a page already parsed -- moving it behind a `win_create` later changes no row. **The clip MUST be reset first**: every op above it is inside the paper box and the panel is centred on the larger CLIENT area, so without `DLC_RESET` it is silently cropped to the page. **Drawn after the band**, or the band's plate paints over its bottom edge. **`i` and not Alt+Enter**, Windows' own binding: a modifier chord is the shell's (constraint 312) and a program taking one borrows the window manager's. **Escape is a BYTE (27) and not a keysym** -- the `WKEY_*` table stops at the function keys -- and it falls THROUGH when no panel is open, since an unbound key is not a live-looking control. **A row is cut at the panel's foot** rather than drawn past it onto the page. The panel's draw branch is unreachable until a key opens it, which is why its clauses matter more than their size: an undefined identifier there is invisible to `node --check` AND to `scripts/check_modules.py`, which evaluates a module and not a function body (450's class, one layer in) |
+| What the PDF viewer's status band says, and the two refusals it keeps apart | `statusLine` in `src/bin/pdfview.mjs`, over `view.why` and `view.edge`. **Two fields because they are two claims**: `why` is what the PARSE could not do with this page and `loadPage` owns it, `edge` is what the reader JUST ASKED FOR and could not have, written by `turn` and cleared by the next gesture that works. A reader must be able to tell "this page is broken" from "there is no page after this one". **`edge` is in `viewKey`, so setting it IS the repaint** -- a refusal that went only to `env.std.warn` left the window unchanged, fd 2 being a pty nobody reads for a viewer launched from a desktop icon, which is the live-looking-button defect arriving inside the change that cites it. **And `statusLine` read `state.why` only on the no-model branch**, so on any page it could draw, a refusal handed to it was DISCARDED; it is now the first note. **Once per refusal and not once per gesture** on stderr, because `scrollBy` reaches `turn` per wheel notch. `bench/pdf/viewer.mjs` reads the words back through the renderer's own `textOfOps` |
+| What a scroll bar is, and where in a document a reader is | `src/views/scrollbar.mjs` — `BAR_W`, `THUMB_MIN`, `barAxis`, `offsetFor`, `barBoxes` and `barAt`, with `src/bin/editor.mjs` and `src/bin/pdfview.mjs` the two readers. It moved out of the editor when the viewer came to need a thumb: a program may not import another program, so the second window's choice was a copy or a view, and two bars with two ideas of where the end of a document is is the drift this table exists to stop. **It imports NOTHING, not even `/src/abi.mjs`**, which is how it meets `PROGRAM_IMPORTS`' test. **The numbers are CSS px**, so a thumb floored in surface px is half the length it claims at dpr 2 (302). **A press on the TRACK is deliberately not here**: `barAt` answers which part of which bar a point is on, and both callers then page towards it by their own viewport through their own clamp — `scrollYBy` and `scrollBy` — so an `offsetAtTrack` here would be a second idea of how far a page is. `bench/m29-editor/probe.mjs` and `bench/pdf/viewer.mjs` are the two gates |
 | What a PDF says, and what this system cannot read in one | `src/views/pdf.mjs`, with `src/bin/pdfview.mjs` the only window over it. The parse is one place: the filters (`flateDecode`, `lzwDecode`, `asciiHexDecode`, `ascii85Decode`, `runLengthDecode`, `unpredict`), the object model (`Parser`, `Name`, `Ref`, `PdfStream`), the file (`parseDocument`, `PdfDocument.resolve`/`object`/`scan`), the page (`readPage`, `mediaBoxOf`, `contentOf`, `runContent`) and the layout (`fitPage`, `layoutPage`, `textLines`). **The glyphs drawn are this system's and never the document's**, the outlines being in embedded font programs the display list has no op for, so what the parse owes a reader is a COUNT of everything it could not draw: `dropped` per cause, `substituted`, `unmapped`, `invisible`, and `culled` on a layout. **A composite font with no `ToUnicode` names no characters at all** — `blind` — so its runs are drawn as bars of exactly the width its own `/W` gives and never as letters inferred from a glyph index; the invented-letter world is `--control blind-font-invents-letters` and it put 484 plausible characters on one real page. **The ceiling on `inflateRaw` is not a precaution**: encrypted bytes are noise a deflate decoder accepts and expands without end, measured at a 4,831,838,208 byte allocation on a real file, so `decodeStream` refuses an encrypted document before a filter sees it AND the decoder is bounded, two guards neither of which implies the other. `route` says whether the cross-reference table was read or the file was scanned, and a probe asserts `scanned !== true` rather than the route alone, because `object` falls back to the scan and a broken table otherwise opens a document that looks correct. `bench/pdf/probe.mjs` is the gate, with seven controls each declaring the clause subset it moves, and `scripts/mkpdf.py` owns every figure it asserts about the shipped document |
 | How long a windowed program may sit IDLE before it gives up | `IDLE_CEILING_MS` in `src/abi.mjs`, 1,800,000 ms, imported by every program and by the four `src/views/` ceilings. **A watchdog and not a lifetime**: `scripts/check.py` asserts "the program exits because its windows went, not at its ceiling" and constraint 118 makes the ceiling the error path, so a reader must never reach one — they close the window or `kill` it, and this catches only a program that lost its own window loop. It was THIRTEEN constants in `src/bin/` plus four in `src/views/` with six distinct values, most measured from the program's START and reset by nothing, and `std.OPENS_FILES` passes no ceiling at all — so a double-clicked `.png` closed after five minutes and an editor after two, mid-sentence (471). In `src/abi.mjs` for `PALETTE`'s reason: `PROGRAM_IMPORTS` is `["/src/abi.mjs"]` and `std` arrives at run time, so this is the only module every program may read at module scope. `src/bin/desktop.mjs` keeps an hour and three fixtures keep `t0`, each an entry in `check_ceilings.py`'s `EXEMPT` **with a reason beside it** — an exemption without one cannot be told from an oversight, which is how five of these survived |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
@@ -1219,6 +1232,40 @@ python3 bench/shell-landing/stale-volume.py --prove-failure  # ...three controls
                                      # the document that just booted answers
                                      # NoModificationAllowedError
 
+python3 bench/boot-screen/probe.py   # TWO SCREENS, IN THE RIGHT ORDER: constraint 459's console —
+                                     # the capability rows as a kernel log, stamped off
+                                     # `performance.now()` — and then the XP start-up screen over the
+                                     # gap. 16 clauses, one browser. ONE is read on a load nothing
+                                     # touched: a MutationObserver installed at document-start
+                                     # records the raise, the cover and the take-down against the
+                                     # console's own last row, because every layout reading forces
+                                     # `[data-cover]` by hand and so would stay green over a page
+                                     # that never raised the screen at all. The console's SHAPE is
+                                     # read on the refusal, where it is terminal — a healthy load's
+                                     # module ends in a top-level await, so the load event does not
+                                     # fire until `body.live` is on and the stamps stop being drawn
+python3 bench/boot-screen/probe.py --prove-failure   # ...six worlds, each patching ONE rule or one
+                                     # statement in a copy of the real document and each declaring
+                                     # the clauses it moves: the mark with no `vh` ceiling (the block
+                                     # then overhangs by 27, 36 and 45 px at the three short
+                                     # viewports), the reveal rule as a bare `display: flex` (which
+                                     # leaves the picture over the console, over a refusal and over
+                                     # the desktop it was covering), `stamp()` returning a constant,
+                                     # the stamp written INTO the name cell — which is the shape that
+                                     # makes `READ_PREFLIGHT` report the page and its own
+                                     # expectations as disagreeing — the reduced-motion rule aimed at
+                                     # nothing, and `Loading, please wait` printed before the verdict
+                                     # is known. Every needle's count is asserted first, so a control
+                                     # cannot pass having reached nothing
+python3 bench/boot-screen/firefox-boot-screen.py   # the same two screens in the OTHER engine, which
+                                     # is where a layout built from `min(320px, 46vh)` can disagree.
+                                     # Firefox fits the same block at both ends, reaches the same
+                                     # desktop, puts a refusal's verdict at 284 of 800 px, and draws
+                                     # the same `attr(data-at)` stamps at the top left. The controls
+                                     # and the OBSERVED raise stay in `probe.py`: a control is about
+                                     # the rule, an engine about the rendering, and a second forced
+                                     # copy of a clause is a clause about this file's own forcing
+
 scripts/check_links.py               # every path reference in the 17 authored docs resolves, AND
                                      # every `path:NNN` anchor is verified two ways: against the
                                      # identifier its own sentence names, and against whether the
@@ -1577,6 +1624,74 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/probe.mjs --co
                                      # deleting the guard, because deleting it alone spins forever
                                      # at the allocation cap and a control that hangs reports
                                      # nothing
+node bench/pdf/chars.mjs             # WHICH CHARACTERS A PAGE CARRIES, and which the advance
+                                     # table cannot price. Needs the m20 loader. Prints and never
+                                     # passes or fails, so it holds no clause and no control
+                                     # (`bench/m37-doom/mapfacts.mjs`' shape). It exists because a
+                                     # reader asking "31 substituted of what" had no way to see the
+                                     # set, which is how an ASCII fold that drew 19 of a resume's
+                                     # bullets as `o` survived a 58-clause probe. Measured on
+                                     # `src/skel/Desktop/Resume.pdf`: 19 U+25E6, 5 U+2022, 5 U+2013,
+                                     # 2 U+2192, and `substituted` 0
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/viewer.mjs
+                                     # CAN A READER SCROLL AND ZOOM THE DOCUMENT, and does a key
+                                     # that cannot move the page leave the window alone? 33 clauses
+                                     # over the real `src/bin/pdfview.mjs` `run()` against doubles,
+                                     # in plain node. The window double RESOLVES EACH BATCH'S BLITS
+                                     # the way the kernel does — all six strips of one frame share
+                                     # one data-object fd, so a double keeping the last payload per
+                                     # fd reads every strip as the 97-row tail and reported 372 of
+                                     # 0 rows written. Every gesture is scored against a BASELINE
+                                     # run at the same zoom with no gesture, since an absolute
+                                     # scroll includes wherever `+` left the reader
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/viewer.mjs --control band-says-everything
+                                     # the band carrying every count again, which is what a reader
+                                     # met as `31 substituted` with nowhere to find out what it
+                                     # meant. ONE clause moves and the panel goes on working: a
+                                     # control that emptied both could not tell "the band says too
+                                     # much" from "nothing says it anywhere"
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/pdf/viewer.mjs --prove-failure
+                                     # ...seven controls, each patching a COPY of the program and
+                                     # declaring the clauses it moves, scored BOTH ways.
+                                     # `the-tree-as-it-shipped` carries TWO needles and is the only
+                                     # world that reproduces what the reader saw: the repaint guard
+                                     # and the page crossing each stop Down redrawing a one-page
+                                     # document on their own, so either alone is a control that
+                                     # moves nothing
+python3 bench/pdf/blink.py           # ...AND THE BLINK AS FRAMES, which node has none of.
+                                     # SERIALISE IT LIKE A FULL SWEEP: it launches its own Chrome.
+                                     # An in-page `requestAnimationFrame` recorder over the page
+                                     # area, read out once at the end -- a per-sample
+                                     # `page.evaluate` is a 15-18 ms round trip and takes one
+                                     # sample per frame, which is what made three harnesses print
+                                     # 0.0% (453). Two readings: `Surface.batches`, the renderer's
+                                     # own record of whether the program drew, and the ink on eight
+                                     # rows of the page area. **THE ASSERTION IS THAT THE INK DOES
+                                     # NOT MOVE and not that it never reaches zero** -- a cleared
+                                     # frame is rarely caught whole (352 of 2222 on one run, five
+                                     # sixths of the page missing and an `ink == 0` test scoring it
+                                     # clean), and a fraction-of-maximum threshold is ruled out
+                                     # because a ZOOM legitimately changes the ink. A key that
+                                     # moves nothing owes an IDENTICAL picture, so `lo == hi` needs
+                                     # no constant. `+` runs in EVERY world as the positive control
+                                     # and must both draw and MOVE the ink. **THE FIRST DOWN IS
+                                     # SPENT BEFORE THE RECORDING STARTS**: it is a real change --
+                                     # it puts the refusal on the band, which a reader must see --
+                                     # so it owes exactly one repaint, and the subject is the
+                                     # REPEATED press. Measured: the fixed tree holds 169 frames at
+                                     # ink 2026 over eight more Downs, 0 batches
+python3 bench/pdf/blink.py --control the-tree-as-it-shipped
+                                     # ...and ONE control with THREE needles, which is the finding
+                                     # rather than a convenience: the blink is two mechanisms and
+                                     # neither is visible alone. The repaint guard removed by
+                                     # itself redraws the SAME picture -- 56 wasted batches with
+                                     # the ink constant at 2026, measured -- and the `DL_CLEAR` put
+                                     # back by itself is UNREACHABLE, since with the guard in place
+                                     # a key that cannot move the page draws nothing for a clear to
+                                     # precede. Together: 56 batches and the ink dipping to 352 of
+                                     # 2026, which is the window the reader reported. It patches
+                                     # the SERVED file and reverts in a `finally` -- `serve.py`
+                                     # reads from disk per request, so no build step stands between
 node bench/m3-provider/probe.mjs     # the provider mount: reads six at a time, names the
                                      # lowest-indexed failure (350), and retries a transport
                                      # blip without masking a row the provider lacks (357)

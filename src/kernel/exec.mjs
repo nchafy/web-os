@@ -79,6 +79,10 @@ export const PROGRAM_IMPORTS = Object.freeze([
    * this list is one reviewed entry per file rather than a directory. */
   "/src/views/raster.mjs",
   "/src/views/typeface.mjs",
+  /* A scroll bar's arithmetic, which `src/bin/editor.mjs` held until `src/bin/pdfview.mjs` needed
+   * a thumb of its own. It imports NOTHING -- not even `/src/abi.mjs` -- performs no I/O and
+   * closes over nothing, so it meets this list's test the way `raster.mjs` does. */
+  "/src/views/scrollbar.mjs",
 ]);
 
 /**

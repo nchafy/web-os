@@ -70,9 +70,16 @@ CASES = [
     # that ignored `Do` prints the heading and not this line -- which is why both are asserted.
     ("pdfview --text %s | tail -6" % SAMPLE,
      ["inside a form XObject", "page 3 of 3"], ["pdfview:"]),
-    # The WinAnsi fold. Bytes 0x93, 0x94 and 0x97 are a left double quote, a right one and an em
-    # dash, none of which Latin-1 has at those positions; `""--` is what the fold must produce.
-    ('pdfview --text %s | grep "WinAnsi bytes"' % SAMPLE, ['""--'], ["?"]),
+    # The WinAnsi high bytes. 0x93, 0x94 and 0x97 are a left double quote, a right one and an em
+    # dash, none of which Latin-1 has at those positions, so the line is the gate on `charsOf`'s
+    # WinAnsi table.
+    #
+    # THIS ASSERTED `""--` UNTIL THE ASCII FOLD WAS REMOVED, and it is the one clause in this suite
+    # that reaches the whole route those characters travel: the parse, a real process in M6's
+    # stripped realm, `std.say`, the pty, the line discipline and the terminal's own decoder, in a
+    # second engine. A `?` here would mean something between them is byte-oriented. The refusal
+    # string stays `?` for the same reason it always did -- it is what a fold WOULD produce.
+    ('pdfview --text %s | grep "WinAnsi bytes"' % SAMPLE, ["“”—"], ["?"]),
     # A TJ array's kerning offsets. A parser reading only `Tj` drops this line entirely.
     ("pdfview --text %s | grep Kerned" % SAMPLE, ["Kerned", "TJ", "offsets"], []),
     # What the page holds and the program did not draw, counted on its own line. The curve is

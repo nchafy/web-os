@@ -1460,87 +1460,31 @@ function codeForGlyphName(name) {
 }
 
 /**
- * What this system can draw, from what the document says.
+ * THE ONE CHARACTER THIS PARSE INVENTS, AND THE COUNT OF IT.
  *
- * `advanceWidth` in `src/abi.mjs` prices `ADV_CP_MIN..ADV_CP_MAX` — printable ASCII — and answers
- * null outside it, and the renderer's own fonts are the shell's. So every code point is folded to
- * printable ASCII here, once, with the typographic characters mapped to the ASCII a terminal would
- * use and everything else counted as lost.
+ * Every other code point reaches a reader as the document wrote it. There used to be an ASCII fold
+ * here -- a table mapping `\u2018`, `\u2014`, `\u2022`, `\u25e6` and some sixty accented letters onto
+ * printable ASCII -- justified by `advanceWidth` in `src/abi.mjs`, which prices
+ * `ADV_CP_MIN..ADV_CP_MAX` and answers null outside it. **Nothing on this path asks it.** A PDF
+ * supplies every run's own position, so neither `src/views/pdf.mjs` nor `src/bin/pdfview.mjs`
+ * calls `advanceWidth` at all; `encodeTextRun` encodes UTF-8 and `textOfOps` decodes it;
+ * `src/wm/surface.mjs` hands the string to `fillText`, which draws what it is given; and
+ * `src/wm/terminal.mjs` holds a `TextDecoder("utf-8")`, so `--text` is clean too. The fold was a
+ * rule about a table this program never reads, and it cost a reader their document: measured on
+ * `src/skel/Desktop/Resume.pdf`, 19 nested-list bullets drawn as `o` and 5 top-level ones as `*`,
+ * on a page whose glyphs are drawn from its OWN embedded outlines and never from `text` at all.
  *
- * The fold is visible and not silent: `src/bin/img.mjs` states the same rule for its own
- * strings, and a run that loses characters raises `substituted` on the model so a reader is told
- * how much of the page is an approximation rather than a reading.
+ * WHAT IS LEFT IS A SUBSTITUTION AND NOT A FOLD. `charsOf` answers `\ufffd` for a code the
+ * document's own `/Differences` NAMES and this table cannot resolve -- the file has said what the
+ * character is not, so the base encoding is not a fallback there. That replacement character is
+ * the one glyph on the page this system put there, so it is counted. It is kept AS `\ufffd` rather
+ * than folded to `?`, because a `?` is indistinguishable from a question mark the document
+ * actually contains and `\ufffd` is the character Unicode defines for exactly this.
  */
-const ASCII_FOLD = Object.freeze({
-  0x2018: "'", 0x2019: "'", 0x201a: ",", 0x201c: '"', 0x201d: '"', 0x201e: '"',
-  0x2013: "-", 0x2014: "--", 0x2015: "--", 0x2212: "-", 0x00ad: "-",
-  0x2022: "*", 0x00b7: "*", 0x2026: "...", 0x2039: "<", 0x203a: ">",
-  /* The bullets a list is actually made of, and the second level is the one that was missing.
-   * A nested list sets its outer mark in `•` and its inner one in `◦`, and without this row every
-   * inner bullet on the page drew as `?` -- measured on a real document, 31 of them. `o` is the
-   * conventional ASCII sub-bullet and keeps the two levels distinguishable, which is the whole
-   * reason the document used two marks. */
-  0x25e6: "o", 0x25cb: "o", 0x2218: "o", 0x25cf: "*", 0x25aa: "*", 0x25ab: "-", 0x2219: "*",
-  0x2043: "-", 0x2023: ">", 0x25b8: ">", 0x25a0: "*", 0x25a1: "-",
-  /* Characters that occupy no width. Folding these to `?` put a mark on the page where the
-   * document had deliberately put nothing. */
-  0x200c: "", 0x200d: "", 0xfeff: "", 0x2060: "",
-  /* The rest of what a technical document reaches for. Each one drew as `?` before. */
-  0x2010: "-", 0x2011: "-", 0x2012: "-",
-  0x2020: "+", 0x2021: "++", 0x2030: "o/oo", 0x2248: "~", 0x2261: "==", 0x221e: "inf",
-  0x21d2: "=>", 0x21d4: "<=>", 0x2194: "<->", 0x2191: "^", 0x2193: "v",
-  0x00bd: "1/2", 0x00bc: "1/4", 0x00be: "3/4", 0x00b2: "2", 0x00b3: "3", 0x00b9: "1",
-  0x00a7: "S", 0x00b6: "P", 0x2217: "*", 0x22c5: ".", 0x00b5: "u",
-  0x00ab: "<<", 0x00bb: ">>", 0x00a0: " ", 0x2007: " ", 0x2009: " ", 0x200a: " ",
-  0x2002: " ", 0x2003: " ", 0x202f: " ", 0x200b: "",
-  0xfb01: "fi", 0xfb02: "fl", 0xfb00: "ff", 0xfb03: "ffi", 0xfb04: "ffl",
-  0x2044: "/", 0x00d7: "x", 0x00f7: "/", 0x2032: "'", 0x2033: '"',
-  0x00a9: "(c)", 0x00ae: "(R)", 0x2122: "(TM)", 0x00b0: "deg", 0x00b1: "+/-",
-  0x0152: "OE", 0x0153: "oe", 0x00c6: "AE", 0x00e6: "ae", 0x00df: "ss",
-  0x2190: "<-", 0x2192: "->", 0x2264: "<=", 0x2265: ">=", 0x2260: "!=",
-});
-
-/** The accented Latin letters, folded to their base letter. A table of 60 rows would be a second
- *  copy of Unicode's own decomposition, so the arithmetic is used instead: NFD then a strip of the
- *  combining range, which `String.prototype.normalize` performs without any table here. */
-function foldLatin(ch) {
-  const nfd = ch.normalize("NFD");
-  let out = "";
-  for (const c of nfd) {
-    const cp = c.codePointAt(0);
-    if (cp >= 0x0300 && cp <= 0x036f) continue;
-    if (cp < 0x80) out += c;
-  }
-  return out;
-}
-
-/**
- * A string of code points as the printable ASCII the renderer can draw, with a count of what was
- * replaced.
- *
- * A character with no ASCII at all becomes `?`, which is the one substitution a reader can see for
- * what it is. Dropping it would close up the line and make a gap look like a word boundary.
- */
-export function foldToAscii(text) {
-  let out = "";
+export function markUnmapped(text) {
   let substituted = 0;
-  for (const ch of text) {
-    const cp = ch.codePointAt(0);
-    if (cp >= 0x20 && cp <= 0x7e) { out += ch; continue; }
-    if (cp === 0x09) { out += " "; continue; }
-    if (cp === 0x0a || cp === 0x0d) { out += " "; continue; }
-    if (Object.prototype.hasOwnProperty.call(ASCII_FOLD, cp)) {
-      const to = ASCII_FOLD[cp];
-      if (to !== ch) substituted += 1;
-      out += to;
-      continue;
-    }
-    const latin = foldLatin(ch);
-    if (latin) { out += latin; substituted += 1; continue; }
-    out += "?";
-    substituted += 1;
-  }
-  return { text: out, substituted };
+  for (const ch of text) if (ch === "\ufffd") substituted += 1;
+  return { text, substituted };
 }
 
 /**
@@ -1940,7 +1884,7 @@ export function codesOf(font, bytes) {
   return out;
 }
 
-/** What one code says, as a string of code points — before the ASCII fold. The order is the only
+/** What one code says, as a string of code points. The order is the only
  *  one that is right: `ToUnicode` first because it is the document's own statement about its own
  *  glyph codes, then `/Differences`, then the base encoding, then Latin-1. */
 export function charsOf(font, code) {
@@ -2202,8 +2146,10 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
     let glyphs = 0;
     let advance = 0;
     /** The codes of the current segment, and the advance each one starts at, both in the order
-     *  they were shown. A glyph renderer needs the code to find an outline and the offset to place
-     *  it, and neither survives the fold to ASCII. */
+     *  they were shown. A glyph renderer needs the CODE to find an outline and the offset to place
+     *  it, and `text` carries neither: a code is a position in this font's own table and two codes
+     *  can say one character. This is why the fold `markUnmapped` replaced never reached the
+     *  drawn page at all -- the glyphs come from here. */
     let codes = [];
     let offsets = [];
 
@@ -2286,9 +2232,9 @@ export function runContent(doc, bytes, resources, { depth = 0, model = null, ctm
       if (!(v instanceof Uint8Array)) continue;
       for (const code of codesOf(font, v)) {
         const chars = charsOf(font, code);
-        const folded = foldToAscii(chars);
-        text += folded.text;
-        out.substituted += folded.substituted;
+        const marked = markUnmapped(chars);
+        text += marked.text;
+        out.substituted += marked.substituted;
         codes.push(code);
         /* RELATIVE to the segment's own start, which is what the run's origin already is.
          *

@@ -49,6 +49,7 @@ import "../views/strace.mjs";
 import "../views/pdf.mjs";
 import "../views/raster.mjs";
 import "../views/typeface.mjs";
+import "../views/scrollbar.mjs";
 import "../views/markdown.mjs";
 import "../views/batch.mjs";
 
