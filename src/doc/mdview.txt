@@ -40,6 +40,15 @@ escapes. A link is drawn in the accent colour and underlined, colour alone not
 being enough to carry a fact. There is no network in this system, so a link
 cannot be followed; press l to list every destination the document points at.
 
+Reference links in all three forms -- [text][label], [text][] and a bare
+[label] -- resolved against definitions gathered from the whole file, so a link
+list may sit below the prose that cites it. Character entities, named and
+numeric, decoded in prose and left literal inside backticks.
+
+Footnotes. A reference becomes its own number in brackets and every body is
+drawn at the foot of the document under a rule, there being no superscript in
+the display list and no way to put a note beside the line citing it.
+
 
 WHAT IT CANNOT DRAW, AND SAYS SO ON THE BAND
 
@@ -53,8 +62,16 @@ An image is not decoded. There is no route from a path inside a document to
 pixels in this window, so the alt text is drawn as a link and counted. Open the
 file itself to see the picture.
 
-Raw HTML is not parsed and is drawn as the literal text it is. A reference-style
-link is the same. Both are counted.
+A raw HTML tag is dropped and the words it wrapped are kept, because there is no
+engine here to honour the tag and drawing the angle brackets puts markup on the
+page where the writer meant a word. Every tag dropped is counted. A <br> becomes
+the line break it asks for, that tag's whole meaning being its own presence.
+
+A reference link is resolved against its definition wherever that definition
+sits, including below the paragraph citing it, and the definition itself is not
+drawn. One with no definition anywhere is left as the source the writer typed,
+and counted -- a document whose link list this parse failed to find is one it is
+reading badly, and the band has to say so.
 
 A code line wider than the column is clipped and never wrapped, because wrapping
 code changes what it says: a continuation line in a shell command reads as a

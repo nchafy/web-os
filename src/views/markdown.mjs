@@ -10,15 +10,22 @@
 //
 // What is in. ATX headings, setext headings, paragraphs with hard breaks, fenced and indented code,
 // bullet and ordered lists nested to any depth, task-list markers, blockquotes, thematic breaks,
-// GFM pipe tables, and the inline set: code, bold, italic, strikethrough, links, autolinks, images
-// and backslash escapes.
+// GFM pipe tables, link reference definitions with all three reference forms, GFM footnotes,
+// character entities, and the inline set: code, bold, italic, strikethrough, links, autolinks,
+// images and backslash escapes.
 //
-// What is out, and what A reader is told about it. Raw HTML, reference-style links and footnotes
-// are not parsed; their source is drawn as the literal text it is, which is the honest reading of a
-// construct this program does not know. Nothing is silently dropped: `parseMarkdown` counts what it
-// left alone and `src/bin/mdview.mjs` puts the counts on the status band, which is
-// `src/bin/pdfview.mjs`'s rule — a reader must never believe they have read a document they have
-// only half seen.
+// Definitions are gathered in A pass of their own, and that is not an optimisation. A definition
+// may sit AFTER the paragraph citing it, so a single-pass inline parse cannot resolve a reference
+// it has not read; a viewer built that way resolves a link only when the writer happened to put
+// their link list above the prose. The pass tracks fences, because `[ref]: url` inside a code block
+// is a line a writer is showing a reader.
+//
+// What is out, and what A reader is told about it. An image is its alt text in brackets — there is
+// no route from a path in a document to pixels in this window — and a raw HTML tag is dropped,
+// keeping the words it wrapped, there being no engine here to honour it. Nothing is silently
+// dropped: `parseMarkdown` counts every one and `src/bin/mdview.mjs` puts the counts on the status
+// band, which is `src/bin/pdfview.mjs`'s rule — a reader must never believe they have read a
+// document they have only half seen.
 //
 // Italic is parsed and cannot be drawn, which is the one gap worth stating twice. `DL_TEXT`'s flags
 // are a family and an alignment — `DLT_BOLD`, `DLT_MONO`, `DLT_RIGHT`, `DLT_CENTER` — and there is
@@ -108,6 +115,47 @@ const DELIMS = Object.freeze({
   "**": SP_BOLD, __: SP_BOLD, "~~": SP_STRIKE, "*": SP_ITALIC, _: SP_ITALIC,
 });
 
+/** The named entities a markdown source actually carries.
+ *
+ *  Five of them are the XML set a writer reaches for to put a literal `<`, `&` or quote in prose,
+ *  and `&nbsp;` is the sixth because it is what a writer types to stop a wrap. HTML's full set is
+ *  2,231 names; the rest arrive as numeric references, which `decodeEntities` handles without a
+ *  table. `&nbsp;` decodes to a PLAIN space and not to U+00A0, because `advanceWidth` prices
+ *  printable ASCII and a non-breaking space would be measured as a substitute -- drawn in whatever
+ *  the renderer has, counted as unpriced, and indistinguishable to a reader from the space it
+ *  means. */
+const ENTITIES = Object.freeze({
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+});
+
+/** `&amp;` as `&`, numeric references as their character, and anything else untouched.
+ *
+ *  A SOURCE THIS DOES NOT RECOGNISE MUST SURVIVE UNCHANGED. `AT&T` and `a & b` are prose a reader
+ *  wrote, not a broken entity, so the pattern requires the closing semicolon and a known name or a
+ *  number -- an `&` that opens nothing is the character it is. Not applied to a code span: inside
+ *  backticks `&amp;` is the five characters the writer typed, which is CommonMark's rule and the
+ *  reason this is called from `flush` rather than over the whole source. */
+function decodeEntities(text) {
+  if (text.indexOf("&") < 0) return text;
+  return text.replace(/&(#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});/g, (whole, body) => {
+    if (body[0] !== "#") {
+      const hit = ENTITIES[body.toLowerCase()];
+      return hit === undefined ? whole : hit;
+    }
+    const n = body[1] === "x" || body[1] === "X"
+      ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+    // A code point outside Unicode, or a NUL, is left as the source wrote it:
+    // `String.fromCodePoint` throws on the first and `\u0000` is this file's own hard-break
+    // mark on the second.
+    if (!Number.isFinite(n) || n <= 0 || n > 0x10ffff) return whole;
+    try {
+      return String.fromCodePoint(n);
+    } catch {
+      return whole;
+    }
+  });
+}
+
 /** Whether `ch` can sit beside a `_` delimiter without cancelling it.
  *
  *  `_` INSIDE A word is not emphasis, which is GFM's own rule and the reason it exists: an
@@ -123,8 +171,10 @@ const wordish = (ch) => ch !== undefined && /[A-Za-z0-9]/.test(ch);
  * a run is a display-list op plus a record per 24 bytes, so splitting `**bold**` into six spans is
  * six headers for one phrase.
  */
-export function parseInline(text, counts) {
+export function parseInline(text, counts, refs) {
   const src = String(text);
+  const links = refs && refs.links ? refs.links : null;
+  const notes = refs && refs.notes ? refs.notes : null;
   const out = [];
   /** The open delimiters, innermost last. Each is `{d, marks, at}` — `at` being the index in `out`
    *  the run started at, so an unclosed delimiter can be un-done as literal text. */
@@ -135,9 +185,12 @@ export function parseInline(text, counts) {
 
   const flush = () => {
     if (buf === "") return;
+    // ENTITIES ARE DECODED HERE AND NOWHERE ELSE, which is what keeps a code span literal: a code
+    // span is pushed straight onto `out` and never passes through this buffer.
+    const piece = decodeEntities(buf);
     const last = out[out.length - 1];
-    if (last && last.marks === marks && last.href === href) last.text += buf;
-    else out.push({ text: buf, marks, href });
+    if (last && last.marks === marks && last.href === href) last.text += piece;
+    else out.push({ text: piece, marks, href });
     buf = "";
   };
 
@@ -183,7 +236,7 @@ export function parseInline(text, counts) {
       continue;
     }
 
-    // AN IMAGE IS A LINK WITH A BANG, AND IT IS NEITHER DECODED NOR GUESSED AT. There is no
+    // An image is A link with A BANG, and it is neither decoded nor guessed at. There is no
     // `DOBJ_*` route from a path in a document to pixels in this window — `src/bin/img.mjs` is the
     // program that decodes a PNG and it opens its own window — so the alt text is drawn as the
     // reader's own words, marked as a link so its destination is visible, and counted.
@@ -200,23 +253,74 @@ export function parseInline(text, counts) {
     }
 
     if (ch === "[") {
+      /* A footnote reference is drawn as its own label in brackets, and only when a definition
+       * carries it. There is no superscript in the display list -- `DL_TEXT`'s flags are a family
+       * and an alignment -- so `[^1]` becomes `[1]`, marked as a link so a reader can see it is a
+       * reference to something. An UNDEFINED one stays the characters the writer typed, which is
+       * GFM's own rule: `[^todo]` in a note with no definition is prose. */
+      if (src[i + 1] === "^") {
+        const br = readBracket(src, i);
+        const key = br ? br.inner.slice(1).trim().toLowerCase() : "";
+        if (br && key !== "" && notes && notes.has(key)) {
+          flush();
+          const note = notes.get(key);
+          out.push({ text: `[${note.mark}]`, marks: marks | SP_LINK, href: `#fn-${note.mark}` });
+          note.cited += 1;
+          i = br.end;
+          continue;
+        }
+      }
+
       const link = readLink(src, i);
       if (link) {
         flush();
-        const inner = parseInline(link.label, counts);
+        const inner = parseInline(link.label, counts, refs);
         for (const s of inner) {
           out.push({ text: s.text, marks: s.marks | marks | SP_LINK, href: s.href || link.href });
         }
         i = link.end;
         continue;
       }
-      /* A `[` THAT OPENS NOTHING IS A `[`. A reference-style link — `[text][id]` — lands here, and
-       * its source is what the reader sees. Counted, because a document full of them is a document
-       * this program is reading badly and the band must say so. */
-      if (counts && /^\[[^\]]*\]\[/.test(src.slice(i))) counts.references += 1;
+
+      /* The three reference forms, resolved against the definitions the block pass collected.
+       * `[text][label]` names its definition, `[text][]` and a bare `[label]` use the text as the
+       * label -- CommonMark's collapsed and shortcut forms. Resolution is why `refs` is threaded
+       * through this function at all: a definition can sit anywhere in the document, including
+       * AFTER the paragraph citing it, so no single-pass inline parse can see one. */
+      const br = readBracket(src, i);
+      if (br) {
+        const second = src[br.end] === "[" ? readBracket(src, br.end) : null;
+        /* The label is the second bracket's, or the first's when the second is empty or absent --
+         * the full, collapsed and shortcut forms in one expression. */
+        const key = (second && second.inner.trim() !== "" ? second.inner : br.inner)
+          .trim().toLowerCase();
+        const end = second ? second.end : br.end;
+        if (key !== "" && links && links.has(key)) {
+          flush();
+          const dest = links.get(key);
+          for (const s of parseInline(br.inner, counts, refs)) {
+            out.push({ text: s.text, marks: s.marks | marks | SP_LINK, href: s.href || dest.href });
+          }
+          dest.cited += 1;
+          i = end;
+          continue;
+        }
+        /* A reference with no definition is counted and left as written. The band says how many,
+         * because a document whose definitions this parse failed to find is one it is reading
+         * badly, and silently drawing the source as prose would hide that.
+         *
+         * Counted outside the `links` TEST, and that placement is the whole point: with the count
+         * inside it, a caller who passed no `refs` -- which every direct caller of this function
+         * does -- got zero references reported over a document full of them, and the band said the
+         * parse had honoured everything. The resolution needs the map; noticing the form does not.
+         * A second bracket is the whole test, because a bare `[word]` is prose far more often than
+         * it is a shortcut reference, and counting those would make the band cry wolf on any
+         * document that mentions `[sic]`. */
+        if (counts && second) counts.references += 1;
+      }
     }
 
-    // AN AUTOLINK IS A BRACKETED ABSOLUTE URL AND NOT ANY `<...>`. `<b>` is not a link and must not
+    // An autolink is A bracketed absolute URL and not any `<...>`. `<b>` is not a link and must not
     // become one; a scheme is what tells them apart.
     if (ch === "<") {
       const close = src.indexOf(">", i + 1);
@@ -228,8 +332,17 @@ export function parseInline(text, counts) {
         continue;
       }
       if (close > 0 && /^\/?[a-zA-Z][a-zA-Z0-9-]*(\s[^<>]*)?\/?$/.test(inner)) {
-        // Raw inline HTML. Left as the literal text it is, and counted.
+        /* raw inline HTML: The tag is dropped and what it wraps is kept. `Inline <b>HTML</b> too`
+         * is prose with a tag around one word, and drawing the angle brackets puts markup on the
+         * page where the writer meant emphasis. There is no engine here to honour the tag, so the
+         * honest reading is the TEXT it contains -- and the count is what says a tag was dropped,
+         * which the status band prints. `<br>` is the one tag whose whole meaning is its own
+         * presence, so it becomes the break it asks for. */
         if (counts) counts.html += 1;
+        flush();
+        if (/^br\s*\/?$/i.test(inner)) out.push({ text: "\u0000", marks, href });
+        i = close + 1;
+        continue;
       }
     }
 
@@ -264,7 +377,7 @@ export function parseInline(text, counts) {
     i += 1;
   }
 
-  /* AN UNCLOSED DELIMITER IS LITERAL TEXT, and putting it back is the whole reason `at` is on the
+  /* An unclosed delimiter is literal text, and putting it back is the whole reason `at` is on the
    * stack. Without this, `a * b` would mark everything after the asterisk italic to the end of the
    * paragraph — the defect that makes a viewer look broken on prose it should not have touched. */
   flush();
@@ -297,7 +410,12 @@ export function parseInline(text, counts) {
  * aside is common and taking the FIRST `]` would cut the link in half. The destination does not
  * nest and may be parenthesised once, which is as far as this goes.
  */
-function readLink(src, at) {
+/** The balanced `[...]` starting at `at`, as `{inner, end}` with `end` one past the `]`, or null.
+ *
+ *  One definition of bracket matching, because an inline link, a reference link, a collapsed
+ *  reference and a footnote all begin with the same scan and a second copy is how two of them come
+ *  to disagree about `[a [b] c]`. */
+function readBracket(src, at) {
   if (src[at] !== "[") return null;
   let depth = 0;
   let i = at;
@@ -309,8 +427,15 @@ function readLink(src, at) {
       if (depth === 0) break;
     }
   }
-  if (depth !== 0 || src[i + 1] !== "(") return null;
-  const label = src.slice(at + 1, i);
+  if (depth !== 0) return null;
+  return { inner: src.slice(at + 1, i), end: i + 1 };
+}
+
+function readLink(src, at) {
+  const br = readBracket(src, at);
+  if (!br || src[br.end] !== "(") return null;
+  const i = br.end - 1;
+  const label = br.inner;
   let j = i + 2;
   let paren = 1;
   for (; j < src.length; j += 1) {
@@ -323,7 +448,7 @@ function readLink(src, at) {
   }
   if (paren !== 0) return null;
   let href = src.slice(i + 2, j).trim();
-  /* A TITLE IS DROPPED AND THE DESTINATION IS KEPT: `(url "title")` is a destination with a tooltip
+  /* A title is dropped and the destination is kept: `(url "title")` is a destination with a tooltip
    * this system has nowhere to show. Dropping it silently is right — it is presentation, not
    * content — where dropping the URL would not be. */
   const title = href.match(/^(\S+)\s+["'(].*$/);
@@ -373,6 +498,82 @@ function tableAlign(line) {
   });
 }
 
+/** A link reference definition, or null: `[label]: destination "title"` at indent 0 to 3. */
+const RE_LINKDEF = /^ {0,3}\[([^\]^][^\]]*|)\]:\s*(\S+)\s*(?:["'(].*)?$/;
+
+/** A footnote definition, or null: `[^label]: body`, GFM's own spelling. */
+const RE_NOTEDEF = /^ {0,3}\[\^([^\]]+)\]:\s*(.*)$/;
+
+/**
+ * The link and footnote definitions a document carries, and which of its lines they occupied.
+ *
+ * Returns `{links, notes, taken}`: two maps keyed by the label LOWER-CASED, since a reference
+ * matches its definition case-insensitively, and a `Set` of the line indices the block pass must
+ * skip -- a definition is not content and drawing it puts `[ref]: https://...` on the page, which
+ * is what this tree shipped before the pass existed.
+ *
+ * A separate pass and not A branch in the block loop, because a definition may sit after the
+ * paragraph that cites it. A single pass can skip the line, but it cannot resolve a reference it
+ * has not read yet, and a viewer that resolves only backwards is one whose output depends on where
+ * a writer put their link list.
+ *
+ * It tracks fences, and that is not a detail: `[ref]: url` inside a fenced code block is a line of
+ * code a writer is showing a reader, so collecting it would both delete that line from the listing
+ * and create a definition the document never declared.
+ */
+function collectRefs(lines) {
+  const links = new Map();
+  const notes = new Map();
+  const taken = new Set();
+  let fence = "";
+  let blank = true;
+  for (let n = 0; n < lines.length; n += 1) {
+    const line = lines[n];
+    const open = RE_FENCE.exec(line);
+    if (fence !== "") {
+      if (open && open[2].startsWith(fence)) fence = "";
+      blank = false;
+      continue;
+    }
+    if (open && open[2].length >= 3) {
+      fence = open[2][0].repeat(3);
+      blank = false;
+      continue;
+    }
+    /* only where A block starts. A line of prose can read `[see also]: the appendix`, and inside a
+     * paragraph that is a sentence rather than a definition -- CommonMark says a definition cannot
+     * interrupt a paragraph, and honouring that is what stops this pass deleting a reader's
+     * text. */
+    const here = blank;
+    blank = line.trim() === "";
+    if (!here) continue;
+    const note = RE_NOTEDEF.exec(line);
+    if (note) {
+      const key = note[1].trim().toLowerCase();
+      if (key !== "" && !notes.has(key)) {
+        notes.set(key, { mark: notes.size + 1, body: note[2].trim(), cited: 0 });
+        taken.add(n);
+        // A definition leaves the next line at A block start, because a run of them is one list
+        // and the second is as much a definition as the first. Measured: clearing this read
+        // `[collapsed]: url` under `[ref]: url` as prose and drew it on the page.
+        blank = true;
+      }
+      continue;
+    }
+    const def = RE_LINKDEF.exec(line);
+    if (def) {
+      const key = def[1].trim().toLowerCase();
+      // A definition with an empty label defines nothing and is left as the text it is.
+      if (key !== "" && !links.has(key)) {
+        links.set(key, { href: def[2], cited: 0 });
+        taken.add(n);
+        blank = true;
+      }
+    }
+  }
+  return { links, notes, taken };
+}
+
 /**
  * A document, as blocks.
  *
@@ -390,6 +591,8 @@ export function parseMarkdown(text) {
    * would take that "" as a line of its own content. Measured: "```\nnever closed\n" parsed to
    * two code lines, the second blank. A paragraph never saw it, because a blank line ends one. */
   if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+
+  const refs = collectRefs(lines);
 
   /** The open list's indents, outermost first, so a marker at column 4 under one at column 0 is
    *  depth 1 whether the document indents by two spaces or by four. A stack and not
@@ -425,6 +628,16 @@ export function parseMarkdown(text) {
   };
 
   while (i < lines.length) {
+    /* A definition line is not content. `collectRefs` has already read it, and it ends whatever
+     * paragraph preceded it for the same reason a blank line does -- a link list under a paragraph
+     * is a new block, not a continuation of that sentence. */
+    if (refs.taken.has(i)) {
+      endPara();
+      sawBlank = true;
+      i += 1;
+      continue;
+    }
+
     let line = lines[i];
     let quote = 0;
     while (RE_QUOTE.test(line)) {
@@ -481,7 +694,9 @@ export function parseMarkdown(text) {
       const level = line.trim().startsWith("=") ? 1 : 2;
       const body = para.lines.join(" ");
       para = null;
-      blocks.push({ kind: B_HEADING, level, spans: parseInline(body, counts), quote, depth: 0 });
+      blocks.push({
+        kind: B_HEADING, level, spans: parseInline(body, counts, refs), quote, depth: 0,
+      });
       i += 1;
       continue;
     }
@@ -504,7 +719,8 @@ export function parseMarkdown(text) {
       counters.length = 0;
       const body = (atx[2] || "").replace(/\s+#+\s*$/, "");
       blocks.push({
-        kind: B_HEADING, level: atx[1].length, spans: parseInline(body, counts), quote, depth: 0,
+        kind: B_HEADING, level: atx[1].length, spans: parseInline(body, counts, refs), quote,
+        depth: 0,
       });
       i += 1;
       continue;
@@ -527,7 +743,7 @@ export function parseMarkdown(text) {
         kind: B_ITEM, depth, ordered, quote,
         number: ordered ? counters[depth] : 0,
         task: task ? (task[1] === " " ? "todo" : "done") : "",
-        spans: parseInline(content, counts),
+        spans: parseInline(content, counts, refs),
       });
       i += 1;
       continue;
@@ -540,13 +756,13 @@ export function parseMarkdown(text) {
         && RE_TDELIM.test(lines[i + 1].replace(RE_QUOTE, ""))) {
       endPara();
       const align = tableAlign(lines[i + 1].replace(RE_QUOTE, ""));
-      const head = tableCells(line).map((c) => parseInline(c, counts));
+      const head = tableCells(line).map((c) => parseInline(c, counts, refs));
       const rows = [];
       i += 2;
       for (; i < lines.length; i += 1) {
         const raw = lines[i].replace(RE_QUOTE, "");
         if (raw.trim() === "" || !raw.includes("|")) break;
-        rows.push(tableCells(raw).map((c) => parseInline(c, counts)));
+        rows.push(tableCells(raw).map((c) => parseInline(c, counts, refs)));
       }
       blocks.push({ kind: B_TABLE, head, rows, align, quote, depth: 0 });
       continue;
@@ -574,7 +790,7 @@ export function parseMarkdown(text) {
     const prev = blocks[blocks.length - 1];
     if (!para && !wasBlank && stack.length > 0 && prev && prev.kind === B_ITEM
         && prev.quote === quote) {
-      const more = parseInline(` ${line.trim()}`, counts);
+      const more = parseInline(` ${line.trim()}`, counts, refs);
       for (const s of more) {
         const last = prev.spans[prev.spans.length - 1];
         if (last && last.marks === s.marks && last.href === s.href) last.text += s.text;
@@ -600,13 +816,32 @@ export function parseMarkdown(text) {
   }
   endPara();
 
+  /* The footnotes, as the last blocks, under a rule. GFM puts them at the foot of the document
+   * whatever order the definitions were written in, and that is the one place they can go here:
+   * the block model is flat, so a note cannot be drawn beside the line citing it, and there is no
+   * superscript to mark it with in any case.
+   *
+   * Every defined note is drawn, cited or not. A definition is something the writer wrote, and a
+   * viewer that hid the uncited ones would be deleting text to make its own output tidier. They
+   * are appended as `lines`, not as spans, so the deferred inline pass below parses them exactly
+   * as it parses every other paragraph -- a second call here would be a second definition of what
+   * a paragraph's inline parse is. */
+  if (refs.notes.size > 0) {
+    blocks.push({ kind: B_RULE, depth: 0, quote: 0 });
+    for (const note of refs.notes.values()) {
+      blocks.push({
+        kind: B_PARA, depth: 0, quote: 0, lines: [`[${note.mark}] ${note.body}`],
+      });
+    }
+  }
+
   /* The paragraphs' inline parse, deferred to here for one reason: a setext underline turns the
    * paragraph above it into a heading, and a paragraph already parsed into spans would have to be
    * un-parsed. The hard-break mark is a NUL, which cannot occur in the source: the file is decoded
    * UTF-8 and a NUL byte would have made it unreadable long before this. */
   for (const b of blocks) {
     if (b.kind !== B_PARA) continue;
-    b.spans = parseInline(b.lines.join(" "), counts);
+    b.spans = parseInline(b.lines.join(" "), counts, refs);
     delete b.lines;
   }
 

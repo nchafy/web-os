@@ -62,6 +62,52 @@ const control = (() => {
  * control that reaches further than it claims. Either is a refusal.
  */
 const CONTROLS = {
+  /* The world this tree shipped: definitions were never gathered, so a link list under a paragraph
+   * was drawn as prose reading `[ref]: https://example.com/a` and every reference stayed the
+   * source the writer typed. It moves the resolution clause AND the fence clause, because with no
+   * pass at all there is nothing for a fence to protect. */
+  "definitions-are-content": {
+    needle: "  const refs = collectRefs(lines);",
+    replacement: "  const refs = { links: new Map(), notes: new Map(), taken: new Set() };",
+    /* The fence clause is deliberately NOT declared, and the reason is the useful half: with no
+     * definitions gathered at all, a `[ref]: url` inside a fence is still code and the reference
+     * citing it is still unresolved, so every one of that clause's assertions holds. A control
+     * that claimed it would be claiming a clause its own world leaves correct. */
+    moves: ["all three reference forms resolve, and no definition is drawn",
+      "a defined footnote is marked and moved to the foot, an undefined one is left alone"],
+    why: "no definition is gathered, so a link list is drawn as prose and nothing resolves",
+  },
+  /* The definition pass without its fence tracking: a `[ref]: url` a writer is SHOWING a reader
+   * inside a code block is taken as a definition, which deletes the line from the listing and
+   * declares a destination the document never had. It moves the fence clause alone -- the
+   * resolution clause's definitions are in prose, where this control changes nothing. */
+  "a-fence-holds-no-code": {
+    needle: "    if (open && open[2].length >= 3) {\n      fence = open[2][0].repeat(3);",
+    replacement: "    if (false) {\n      fence = open[2][0].repeat(3);",
+    moves: ["a definition inside a fenced block stays code and defines nothing"],
+    why: "a definition inside a fenced block is collected, so the line vanishes from the listing",
+  },
+  /* Entities decoded over the whole source rather than in the text buffer, which is the obvious
+   * shortcut and is wrong in exactly one place: a code span is where a writer puts `&amp;` to show
+   * the five characters, and decoding there replaces what they were pointing at. */
+  "entities-decode-inside-code": {
+    needle: "    const piece = decodeEntities(buf);",
+    replacement: "    const piece = buf;\n"
+      + "    for (const s of out) s.text = decodeEntities(s.text);",
+    moves: ["named and numeric entities decode in prose and stay literal in code"],
+    why: "a code span's `&amp;` is decoded, so the thing the writer was quoting is gone",
+  },
+  /* Raw inline HTML left as the literal characters, which is the tree as it shipped: `Inline
+   * <b>HTML</b> too` drew the angle brackets, putting markup on the page where the writer meant a
+   * word. The count stays right in both worlds, which is why the clause reads the TEXT. */
+  "a-tag-is-drawn-as-text": {
+    needle: "        if (/^br\\s*\\/?$/i.test(inner)) "
+      + "out.push({ text: \"\\u0000\", marks, href });\n"
+      + "        i = close + 1;\n        continue;",
+    replacement: "        void 0;",
+    moves: ["an image, a raw tag and an unresolved reference are each counted and left readable"],
+    why: "a raw tag is drawn as angle brackets rather than as the words it wrapped",
+  },
   /* the defect as it was written, found by running the parse over a document with a list and a
    * blockquote in it: a `>` line two lines under a list item was absorbed INTO that item, so
    * `> a quote` came out as the tail of `[x] done`. The blank line between them did not stop it
@@ -346,9 +392,72 @@ const flatOf = (spans) => (spans || []).map((s) => s.text).join("");
 {
   const counts = { italics: 0, images: 0, html: 0, references: 0, truncated: 0 };
   const spans = md.parseInline("![a cat](cat.png) and <b> and [x][ref]", counts);
-  is("an image, a raw tag and a reference link are each counted and left readable",
+  /* The tag is dropped and what it wrapped is kept; the image and the unresolvable reference are
+   * left readable. Each is still counted, and the count is the band's: a reader has to be able to
+   * tell a document this parse honoured from one it only partly did. The reference here resolves to
+   * nothing -- `parseInline` was given no definitions -- which is the case that must still COUNT,
+   * since the resolution needs the map and noticing the form does not. */
+  is("an image, a raw tag and an unresolved reference are each counted and left readable",
     [flatOf(spans), counts.images, counts.html, counts.references],
-    ["[image: a cat] and <b> and [x][ref]", 1, 1, 1]);
+    ["[image: a cat] and  and [x][ref]", 1, 1, 1]);
+}
+
+{
+  /* A reference link resolves against A definition written after it, which is the case that forces
+   * the definitions into a pass of their own: a single-pass inline parse cannot see a destination
+   * it has not read, so a viewer built that way resolves a link only when the writer happened to
+   * put the list above the prose. All three CommonMark forms, and the definitions MUST NOT be drawn
+   * -- this tree shipped them as visible paragraphs reading `[ref]: https://example.com/a`. */
+  const got = md.parseMarkdown("See [full][ref], [collapsed][] and [short].\n\n"
+    + "[ref]: https://example.com/a\n[collapsed]: https://example.com/b\n"
+    + "[short]: https://example.com/c\n");
+  const spans = got.blocks[0].spans;
+  is("all three reference forms resolve, and no definition is drawn",
+    [got.blocks.length, flatOf(spans),
+      spans.filter((s) => s.marks & md.SP_LINK).map((s) => s.href), got.counts.references],
+    [1, "See full, collapsed and short.",
+      ["https://example.com/a", "https://example.com/b", "https://example.com/c"], 0]);
+}
+
+{
+  /* A definition inside A fence is A line of code. Collecting it would both delete the line from
+   * the listing a writer is showing a reader AND create a destination the document never declared,
+   * so the pass that gathers definitions tracks fences. */
+  /* The blank line inside the fence is what makes this A TEST. Without it the opening ``` is
+   * itself a non-blank line, so the definition is not at a block start and the pass skips it for a
+   * reason that has nothing to do with fences -- the fixture passed in a world with the fence
+   * tracking deleted, and the control that deleted it moved nothing. A blank line is the only way
+   * a line inside a fence reaches the definition test at all. */
+  const got = md.parseMarkdown("```\nshowing a link list:\n\n[ref]: https://example.com/a\n```"
+    + "\n\nSee [x][ref].\n");
+  is("a definition inside a fenced block stays code and defines nothing",
+    [got.blocks[0].kind === md.B_CODE, got.blocks[0].lines.length,
+      got.blocks[0].lines[2], flatOf(got.blocks[1].spans), got.counts.references],
+    [true, 3, "[ref]: https://example.com/a", "See [x][ref].", 1]);
+}
+
+{
+  /* A FOOTNOTE'S BODY GOES TO THE FOOT, under a rule, and its reference becomes its own number in
+   * brackets. There is no superscript in the display list, so `[1]` is the honest mark. An
+   * UNDEFINED reference stays the characters the writer typed, GFM's own rule: `[^todo]` in a note
+   * is prose. */
+  const got = md.parseMarkdown("A claim[^a] and another[^b].\n\n[^a]: First body.\n\n"
+    + "An undefined[^gone] one.\n");
+  const kinds = got.blocks.map((b) => b.kind);
+  is("a defined footnote is marked and moved to the foot, an undefined one is left alone",
+    [flatOf(got.blocks[0].spans), flatOf(got.blocks[1].spans),
+      kinds[kinds.length - 2] === md.B_RULE,
+      flatOf(got.blocks[got.blocks.length - 1].spans)],
+    ["A claim[1] and another[^b].", "An undefined[^gone] one.", true, "[1] First body."]);
+}
+
+{
+  /* ENTITIES ARE DECODED IN PROSE AND NOT IN CODE, which is CommonMark's rule and the reason the
+   * decode sits in the text buffer rather than over the source. An `&` that opens nothing is the
+   * character it is: `AT&T` is a company, not a broken entity. */
+  const got = md.parseMarkdown("A &amp; B, &#65;, &#x42;, AT&T, &nope; and `&amp;` kept.\n");
+  is("named and numeric entities decode in prose and stay literal in code",
+    flatOf(got.blocks[0].spans), "A & B, A, B, AT&T, &nope; and &amp; kept.");
 }
 
 {

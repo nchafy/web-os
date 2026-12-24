@@ -175,8 +175,14 @@ export function statusLine(state) {
   const c = state.counts || {};
   if (c.italics > 0) notes.push("italic drawn upright (the display list declares no italic)");
   if (c.images > 0) notes.push(`${c.images} image(s) not decoded, shown by their alt text`);
-  if (c.html > 0) notes.push(`${c.html} raw HTML tag(s) left as text`);
-  if (c.references > 0) notes.push(`${c.references} reference link(s) left as text`);
+  /* The wording names what happened and not what was met. A dropped tag and an unresolved
+   * reference are two different losses to a reader -- one lost its markup and kept its words, the
+   * other is drawn as the source the writer typed -- and a band reading "met 3" tells them which
+   * of those they are looking at. */
+  if (c.html > 0) notes.push(`${c.html} HTML tag(s) dropped, their text kept`);
+  if (c.references > 0) {
+    notes.push(`${c.references} reference link(s) with no definition, left as written`);
+  }
   if (c.truncated > 0) notes.push(`${c.truncated} unclosed code fence(s)`);
   if (state.clipped > 0) notes.push(`${state.clipped} code line(s) wider than the column`);
   if (state.substituted > 0) {

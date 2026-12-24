@@ -56,6 +56,20 @@ picture would be. Open the file itself to see it.
 ~~Strikethrough~~ is drawn, because a line through a run is a rectangle at a
 measured width, and every run here is measured.
 
+A raw HTML tag is dropped and the words it wrapped are kept: <b>this phrase</b>
+arrives as prose, since there is no engine here to honour the tag. Entities
+decode, so `&amp;` reads as &amp; in a sentence and stays five characters inside
+backticks.
+
+## Reference links and footnotes
+
+A [reference link][refs] is resolved against a definition that may sit anywhere
+in the file, including below the paragraph citing it[^pass].
+
+[refs]: http://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html
+
+[^pass]: Which is why the definitions are gathered in a pass of their own.
+
 ---
 
 The rest is in `man mdview`. The shell this surface imitates follows the

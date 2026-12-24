@@ -104,6 +104,28 @@ CASES = [
     # honest thing a reader is owed in place of following one.
     ("mdview --links %s" % DOC, ["specifications.freedesktop.org"], ["ENOENT"]),
 
+    # ---- the constructs a definition pass is for, inside a real process -----------------------
+    # A reference link reads as its own words, and the definition that carries it is NOT drawn.
+    # The `[refs]:` needle is the sharp half: this tree drew that line as a paragraph, so a
+    # reader met `[refs]: http://...` as prose in the middle of the document.
+    ('mdview --text %s | grep -i "reference link"' % DOC,
+     ["A reference link is resolved"], ["[refs]:", "][refs]", "[reference link]"]),
+    # A raw tag is dropped and what it wrapped is kept. Both halves are asserted, because keeping
+    # the words while still drawing the brackets is the same defect half-fixed.
+    ('mdview --text %s | grep phrase' % DOC, ["this phrase arrives"], ["<b>", "</b>"]),
+    # An entity decodes in prose and stays literal in a code span. Two positive needles and no
+    # negative one, which is what the sentence forces: it carries a deliberate literal `&amp;`
+    # inside backticks, so a "must not print" needle for that spelling matches the CORRECT output
+    # and the case failed exactly that way when it was written. The pair still covers both
+    # directions -- decoding nothing loses the first needle, decoding the code span too loses the
+    # second.
+    ('mdview --text %s | grep -i "decode"' % DOC,
+     ["reads as & in a sentence", "&amp;"], []),
+    # The footnote's body is at the foot under its own number, and the reference that cited it is
+    # a number too rather than the `[^pass]` the writer typed.
+    ('mdview --text %s | grep "pass of their own"' % DOC,
+     ["[1] Which is why"], ["[^pass]"]),
+
     # ---- the refusals, each by name ----------------------------------------------------------
     # No operand is a usage error here and NOT a default document, which is the decision
     # `HIDDEN_FROM_MENU` in src/bin/desktop.mjs rests on.
