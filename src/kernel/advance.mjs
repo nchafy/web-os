@@ -5,11 +5,27 @@
 // measurement path. Verdict and per-clause figures: `bench/m19-advance/results-headless.json`.
 // The literals below are `bench/m19-advance/table-headless.json` verbatim.
 //
-// ONE TABLE SERVES BOTH ENGINES AND ALL THREE RATIOS, which is the opposite of what M11's and
-// M12's bills predicted: WITHIN an engine the advances move 0.0000 px across dpr 1, 1.5 and 2, so
-// the table is engine-shaped and not ratio-shaped and needs no dpr dimension. Across engines the
-// worst disagreement is 0.4522 px and it is the SPACE alone (U+0020, at 20 px); the largest of the
-// other 94 code points is 0.0208 px.
+// ONE TABLE IS RATIO-SHAPED IN NEITHER ENGINE: within an engine the advances move 0.0000 px across
+// dpr 1, 1.5 and 2, so there is no dpr dimension. That half stands.
+//
+// THE CROSS-ENGINE HALF OF THAT CLAIM WAS WRONG, AND THE ERROR IS KEPT HERE RATHER THAN REPLACED,
+// because the wrong reading is the instructive part. It said: "one table serves both engines ...
+// across engines the worst disagreement is 0.4522 px and it is the SPACE alone (U+0020, at 20 px);
+// the largest of the other 94 code points is 0.0208 px." Every figure in it was taken in a HEADLESS
+// Firefox. Measured 2026-12-23 in the HEADED browser a reader uses -- Firefox 147 / macOS 26.7.2 /
+// M2 Pro at dpr 2, a 2D context of a canvas in the document -- the PROPORTIONAL rows are
+// +4.88% to +8.72% wider on the mean and up to +27.61% on one code point (the comma at 24 px).
+// The monospace rows agree within 0.21% at every size, which is why a terminal looked right in both
+// engines and a document did not.
+//
+// SO THIS TABLE IS A FALLBACK AND NO LONGER THE ANSWER. `src/wm/measure.mjs` prices the same grid
+// in the page at boot, in the engine that will draw it, and `/dev/advance` serves those bytes when
+// a boot produced any; these literals are what a boot that could not measure keeps. The cost of
+// being wrong here is not an approximation: a program places every run itself, so an under-priced
+// run is DRAWN OVER the run after it -- measured at 58.8 px of overrun on one line of
+// `src/bin/mdview.mjs`, reported by a reader looking at the screen while every headless gate in
+// both engines stayed green. `bench/advance-measured/probe.py` is the gate and refuses to run
+// headless for that reason.
 
 import {
   ADVANCE_PATH, MAX_INLINE, UI_FAMILY, MONO_FAMILY, decodeAdvances, encodeAdvances,

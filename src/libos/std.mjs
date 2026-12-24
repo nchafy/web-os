@@ -414,7 +414,18 @@ export const OPENS_FILES = Object.freeze({
    * bare path for `img`'s reason: the argv is part of the association. */
   pdf: { prog: "pdfview", argv: (path) => ["pdfview", "-f", path] },
   txt: { prog: "editor", argv: (path) => ["editor", path] },
-  md: { prog: "editor", argv: (path) => ["editor", path] },
+  /* A MARKDOWN FILE OPENS IN THE VIEWER AND NOT IN THE EDITOR, and that is a claim about the two
+   * verbs rather than about the bytes. A document is a thing to be read; a file is a thing to be
+   * changed. Opening `.md` in a text editor shows a reader the asterisks instead of the emphasis
+   * they mark — the source, and not the document.
+   *
+   * THE EDITOR IS NOT OUT OF REACH, IT IS ONE ROW AWAY. `editorForPath` below derives the Edit verb
+   * from this very row, and `src/bin/files.mjs` and `src/bin/mdview.mjs` both publish it, so a
+   * reader who wants the source right-clicks for it. That is the arrangement the file manager
+   * already uses for everything else: Open is the common verb and the rest are a secondary click.
+   *
+   * `-f` rather than a bare path, for `img`'s reason: the argv is part of the association. */
+  md: { prog: "mdview", argv: (path) => ["mdview", "-f", path] },
 });
 
 /**
@@ -444,6 +455,39 @@ export function openerForPath(path) {
   return Object.prototype.hasOwnProperty.call(OPENS_FILES, DEFAULT_OPENER_EXT)
     ? OPENS_FILES[DEFAULT_OPENER_EXT]
     : null;
+}
+
+/**
+ * THE **EDIT** VERB FOR A PATH: the text editor and its argv, or null when Edit would be a second
+ * spelling of Open.
+ *
+ * WHY IT IS DERIVED AND NOT A FOURTH TABLE. Two facts already in this file answer it, and a table of
+ * "which files may be edited" would be a third copy of both: a file may be edited when its BYTES ARE
+ * TEXT (`FORMAT_BY_EXT`, through `formatForPath`) and when the program that OPENS it is not already
+ * the editor (`OPENS_FILES`, through `openerForPath`). Adding `.md`'s viewer therefore gave `.md` an
+ * Edit row with no edit here at all, and the day another text format gets a viewer it will get one
+ * the same way.
+ *
+ * `null` FOR A `.txt` IS THE POINT, not a gap. Open on a `.txt` already launches the editor, so an
+ * Edit row beside it would be the same command twice — and a menu that lists one command twice is a
+ * menu a reader has to read carefully. Two readers rely on it: `src/bin/files.mjs` publishes the row
+ * only where this answers non-null, and `src/bin/mdview.mjs` draws it DISABLED rather than absent,
+ * because in a window already showing one document the command exists and cannot apply.
+ *
+ * `null` FOR A `.png` IS THE SAME TEST DOING ITS OTHER HALF: the bytes are not text, and the editor
+ * would refuse them in a sentence (`notTextFault` in `src/bin/editor.mjs`). A row that refused after
+ * being pressed is the live-looking control this project does not draw.
+ *
+ * THE EDITOR'S OWN ROW IS THE SOURCE OF THE ARGV, so what "edit" means is written once. A literal
+ * `["editor", path]` here would be the second spelling `DEFAULT_OPENER_EXT`'s own docstring argues
+ * against — and the one that goes stale the day the editor takes a flag.
+ */
+export function editorForPath(path) {
+  const editor = OPENS_FILES[DEFAULT_OPENER_EXT];
+  if (!editor) return null;
+  if (formatForPath(path) !== DOBJ_TEXT) return null;
+  const open = openerForPath(path);
+  return open && open.prog === editor.prog ? null : editor;
 }
 
 /**

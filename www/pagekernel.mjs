@@ -50,6 +50,9 @@ export class KernelFail extends Error {}
  * `errors`, `faults` and `notes` into it. A page that could not see the kernel's own complaints
  * would report a timeout where there was a panic.
  */
+import { advanceBytes } from "/src/wm/measure.mjs";
+import { ADVANCES } from "/src/kernel/advance.mjs";
+
 export function kernelBoot(cfg, report, say = () => {}) {
   const worker = new Worker("/src/kernel/kernel.mjs", { type: "module", name: "kernel" });
   const waiters = new Map();
@@ -107,6 +110,29 @@ export function kernelBoot(cfg, report, say = () => {}) {
       if (m instanceof Error) rej(m); else res(m);
     });
   });
+  /* The advance table is measured here, in the page, and handed to the kernel with the boot.
+   *
+   * In `kernelBoot` and not in a document, because every page boots a kernel through this one
+   * function and a table attached in `www/index.html` alone would leave each proof page drawing
+   * against a face its own engine does not use -- which is how the defect reached a reader while
+   * the suite stayed green. The committed table in `src/kernel/advance.mjs` stays the fallback: a
+   * boot that cannot measure keeps it, because bytes no decoder accepts are worse than numbers
+   * measured in another engine.
+   *
+   * A caller may refuse it with `cfg.measureAdvances === false`, which is what lets a gate put the
+   * committed table back and compare. */
+  if (cfg && cfg.measureAdvances !== false && !cfg.advanceText) {
+    const got = advanceBytes(ADVANCES);
+    if (got) {
+      cfg = { ...cfg, advanceText: got.text };
+      report.advances = { source: "measured", ua: got.ua, worstPct: got.worstPct,
+        worstAt: got.worstAt };
+    } else {
+      report.advances = { source: "committed", why: "nothing in this page could be measured" };
+    }
+  } else if (report && !report.advances) {
+    report.advances = { source: "committed", why: "the caller refused the measurement" };
+  }
   worker.postMessage({ t: "boot", cfg });
   return {
     worker,

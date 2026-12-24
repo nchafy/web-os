@@ -363,7 +363,7 @@ row below rather than restate it.
 | A leave, and the test that must not swallow it | `WPTR_LEAVE` in `src/abi.mjs`, sent as `mods` exactly that bit by `src/wm/winhost.mjs` and merged by `Window.pushPointer` in `src/kernel/wins.mjs` on full `mods` equality, because a masked test lets a following hover swallow it (304). `a`/`b` are not a position on a leave |
 | Whether a buttonless move coalesces | `Window.pushPointer` in `src/kernel/wins.mjs`; `setHoverCoalesce(on)` is the one lever. A merge returns without calling `push`, so `queued` counts records that entered the ring and `coalesced` the offers that did not. 500 appended moves drop 247; tail-replaced drop 0 (`bench/m19-hover/`, 223) |
 | A cursor a process asks for | `WIN_SET_CURSOR` + `WCUR_*` (dense 0..`WCUR_MAX`) and `WCUR_CSS` in `src/abi.mjs`; accounting is `WinMgr.setCursor`, rendering is `WinHost.#cursor`, which MUST index `WCUR_CSS[v]`. A number and not a string: `cursor` takes `url(...)`, which is a fetch (305). There is deliberately no `wait` |
-| The glyph advances, and the sizes they are priced at | `src/kernel/advance.mjs` holds the measured table; `TEXT_SIZES`, `ADVANCE_PATH`, `encodeAdvances`/`decodeAdvances`, `advanceWidth`, `advanceKey` and `ADV_CP_MIN`/`ADV_CP_MAX` are in `src/abi.mjs`. The sizes are surface px — `DL_TEXT`'s `a2` — derived from the CSS sizes programs draw at, half-up as `Math.round` is. A size outside the set has no row (302, 303) |
+| The glyph advances, and the sizes they are priced at | **`src/wm/measure.mjs` measures them in the page at boot, in the engine that will draw them, and `/dev/advance` serves those bytes**; `src/kernel/advance.mjs`'s committed table is the FALLBACK for a boot that could not measure. `TEXT_SIZES`, `ADVANCE_PATH`, `encodeAdvances`/`decodeAdvances`, `advanceWidth`, `advanceKey` and `ADV_CP_MIN`/`ADV_CP_MAX` are in `src/abi.mjs`. The sizes are surface px — `DL_TEXT`'s `a2` — derived from the CSS sizes programs draw at, half-up as `Math.round` is. A size outside the set has no row (302, 303). **One committed table did NOT serve both engines, and that claim was green for as long as it was only tested headless**: in HEADED Firefox the proportional rows are +4.88% to +8.72% wider on the mean and +27.61% on one code point, while the monospace rows agree within 0.21% — which is why a terminal looked right in both engines and a document did not. A program places every run itself, so an under-priced run is DRAWN OVER the one after it: 58.8 px of overrun on one line of `src/bin/mdview.mjs`, reported by a reader. The font string is `fontFor` in `src/wm/surface.mjs`, imported by the measurer so the table and the drawing cannot name two faces. `bench/advance-measured/probe.py` is the gate and **refuses to run headless**, the headless reading being the one that cannot fail |
 | The two font stacks | `UI_FAMILY`/`MONO_FAMILY` in `src/abi.mjs`. The renderer and the advance table MUST agree. `bench/m19-advance/probe.py` reads the pair out of the renderer and fails if either stops being a quoted const |
 | `src/bin/files.mjs`'s row geometry | `FILES_METRICS` in that file, exported. `rowMid` is what a driver outside the process reads |
 | An icon grid — a desktop's and a folder's, which are one grid | `FILES_METRICS` in `src/bin/files.mjs`: `lanesIn`/`gridOf` for the shape, `itemBox`/`itemAtPoint` as declared inverses for the auto layout, and the arranged half — `slotOfCell`/`cellOfSlot`, `cellBox`/`boxOfCell`, `cellKey`, `cellAtPoint`, `nearestFreeCell`, `arrangeCells`, `focusInBox`. **A cell is `{lane, run}`**, `lane` the axis that fills first. **`cellAtPoint` and `itemAtPoint` MUST NOT be merged** (320). **An arrangement is keyed by name and holds a cell** (284, 322). The page-side half is `www/deskgrid.mjs`, once |
@@ -1690,6 +1690,25 @@ python3 bench/surface-pin/probe.py --control no-pin   # ...the tree as it shippe
                                      # doom. It moves exactly three clauses and `doom` is NOT one —
                                      # a control that moved the scaling half would mean the rule
                                      # never separated anything
+python3 bench/advance-measured/probe.py --engine firefox   # IS THE ADVANCE TABLE THE ONE THE
+                                     # ENGINE WILL DRAW WITH? It opens a real document in a real
+                                     # process and compares each run's INK against where the next
+                                     # run on its line begins -- what a reader sees -- and never
+                                     # one table against another, which agrees in every world.
+                                     # **It refuses to run headless** (`--allow-headless` to
+                                     # override, and the warning says why): an OffscreenCanvas and
+                                     # a headless document resolve the system UI font to a face
+                                     # that matches the committed table, so two rounds of
+                                     # measurement across both engines and eleven ratios found
+                                     # nothing. The finding was about the instrument
+python3 bench/advance-measured/probe.py --engine chrome    # ...and the engine the committed table
+                                     # was measured in, where the measurement moves it 0%
+python3 bench/advance-measured/probe.py --engine firefox --control committed-table
+                                     # ...the world as it shipped: the boot keeps the committed
+                                     # table and one line of the document overruns by 58.8 px
+                                     # against 0.7 px. It patches the SERVED module and reverts in
+                                     # a `finally`, the page reading no query string (283), and
+                                     # refuses the run if its needle does not match exactly once
 python3 bench/m32-strace/drive.py      # the strace page driven directly: the account, the drawn
                                      # census, and a layout pass over `Surface.runs` in both
                                      # views — two runs sharing a baseline, or leaving the surface
