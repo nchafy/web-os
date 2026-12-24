@@ -1210,7 +1210,7 @@ EACH. One fact, two definitions.
 **Amendment, 2026-12-03: the desktop is an eighth view row, and it is not in `VIEWS`.**
 
 D43 rejected pointing the desktop at `VIEW_MEDIUM` and named no replacement, so the switchover
-walked into the gap: `src/bin/files.mjs:1290`'s `--desktop` sets `desktop` and `arranging` and sets
+walked into the gap: `src/bin/files.mjs:1372`'s `--desktop` sets `desktop` and `arranging` and sets
 **no view**, and `:2207` falls back to `VIEW_DEFAULT`, which is `VIEW_DETAILS`. Measured — a
 chrome-less details list, and `cellAtPoint` answers `null` in `FLOW_ROWS`, so `--desktop`'s implied
 `--arrange` arranges nothing and every grid clause the m14 `mouse` proof owns is unsatisfiable.

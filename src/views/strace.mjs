@@ -29,6 +29,7 @@ import {
   DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME, errName,
   monoFit as abiMonoFit, clipTo as abiClipTo,
   paletteFor, SCHEME_DEFAULT,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 import {
@@ -41,7 +42,9 @@ import {
 export const NAME = "strace";
 
 export const POLL_MS = 100;
-export const CEILING_MS = 600000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it;
+ *  see `IDLE_CEILING_MS` for why it bounds idle time and why a reader must never reach it. */
+export const CEILING_MS = IDLE_CEILING_MS;
 
 /**
  * HOW OFTEN THE HISTORY IS TOPPED UP, and this is the one thing in this window that costs syscalls

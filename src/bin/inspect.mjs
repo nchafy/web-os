@@ -43,6 +43,7 @@ import {
   DL_MAX_OPS,
   SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 import { SEAM_SEED } from "/src/views/seams.mjs";
@@ -53,7 +54,9 @@ import * as WCHAN from "/src/views/wchan.mjs";
 import * as STRACE from "/src/views/strace.mjs";
 
 const NAME = "inspect";
-const CEILING_MS = 120000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it;
+ *  see `IDLE_CEILING_MS` for why it bounds idle time and why a reader must never reach it. */
+const CEILING_MS = IDLE_CEILING_MS;
 const POLL_MS = 120;
 const REFRESH_MS = 1000;
 

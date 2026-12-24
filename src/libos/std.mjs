@@ -8,6 +8,7 @@ import {
   E, MAX_INLINE, O_DIRECTORY, O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC,
   errName, S_IFMT, S_IFDIR,
   SCHEME_DEFAULT, SCHEME_LEAF, SCHEME_MODE, SCHEME_MAX, parseSchemeText, formatSchemeText,
+  SAVER_LEAF, SAVER_MODE, SAVER_MAX, SAVER_DEFAULTS, parseSaverText, formatSaverText,
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
@@ -413,7 +414,18 @@ export const OPENS_FILES = Object.freeze({
    * bare path for `img`'s reason: the argv is part of the association. */
   pdf: { prog: "pdfview", argv: (path) => ["pdfview", "-f", path] },
   txt: { prog: "editor", argv: (path) => ["editor", path] },
-  md: { prog: "editor", argv: (path) => ["editor", path] },
+  /* A MARKDOWN FILE OPENS IN THE VIEWER AND NOT IN THE EDITOR, and that is a claim about the two
+   * verbs rather than about the bytes. A document is a thing to be read; a file is a thing to be
+   * changed. Opening `.md` in a text editor shows a reader the asterisks instead of the emphasis
+   * they mark — the source, and not the document.
+   *
+   * THE EDITOR IS NOT OUT OF REACH, IT IS ONE ROW AWAY. `editorForPath` below derives the Edit verb
+   * from this very row, and `src/bin/files.mjs` and `src/bin/mdview.mjs` both publish it, so a
+   * reader who wants the source right-clicks for it. That is the arrangement the file manager
+   * already uses for everything else: Open is the common verb and the rest are a secondary click.
+   *
+   * `-f` rather than a bare path, for `img`'s reason: the argv is part of the association. */
+  md: { prog: "mdview", argv: (path) => ["mdview", "-f", path] },
 });
 
 /**
@@ -443,6 +455,39 @@ export function openerForPath(path) {
   return Object.prototype.hasOwnProperty.call(OPENS_FILES, DEFAULT_OPENER_EXT)
     ? OPENS_FILES[DEFAULT_OPENER_EXT]
     : null;
+}
+
+/**
+ * THE **EDIT** VERB FOR A PATH: the text editor and its argv, or null when Edit would be a second
+ * spelling of Open.
+ *
+ * WHY IT IS DERIVED AND NOT A FOURTH TABLE. Two facts already in this file answer it, and a table of
+ * "which files may be edited" would be a third copy of both: a file may be edited when its BYTES ARE
+ * TEXT (`FORMAT_BY_EXT`, through `formatForPath`) and when the program that OPENS it is not already
+ * the editor (`OPENS_FILES`, through `openerForPath`). Adding `.md`'s viewer therefore gave `.md` an
+ * Edit row with no edit here at all, and the day another text format gets a viewer it will get one
+ * the same way.
+ *
+ * `null` FOR A `.txt` IS THE POINT, not a gap. Open on a `.txt` already launches the editor, so an
+ * Edit row beside it would be the same command twice — and a menu that lists one command twice is a
+ * menu a reader has to read carefully. Two readers rely on it: `src/bin/files.mjs` publishes the row
+ * only where this answers non-null, and `src/bin/mdview.mjs` draws it DISABLED rather than absent,
+ * because in a window already showing one document the command exists and cannot apply.
+ *
+ * `null` FOR A `.png` IS THE SAME TEST DOING ITS OTHER HALF: the bytes are not text, and the editor
+ * would refuse them in a sentence (`notTextFault` in `src/bin/editor.mjs`). A row that refused after
+ * being pressed is the live-looking control this project does not draw.
+ *
+ * THE EDITOR'S OWN ROW IS THE SOURCE OF THE ARGV, so what "edit" means is written once. A literal
+ * `["editor", path]` here would be the second spelling `DEFAULT_OPENER_EXT`'s own docstring argues
+ * against — and the one that goes stale the day the editor takes a flag.
+ */
+export function editorForPath(path) {
+  const editor = OPENS_FILES[DEFAULT_OPENER_EXT];
+  if (!editor) return null;
+  if (formatForPath(path) !== DOBJ_TEXT) return null;
+  const open = openerForPath(path);
+  return open && open.prog === editor.prog ? null : editor;
 }
 
 /**
@@ -574,6 +619,82 @@ export function parseDesktopEntry(text) {
     icon: fields.Icon || "",
     hidden,
   };
+}
+
+/**
+ * What is wrong with `name` as an entry's display name, or "" — and it is not `nameFault`.
+ *
+ * A display name is not a filename, and the two rule sets barely overlap. A filename may not hold a
+ * slash and is bounded by `NAME_MAX`; `Name=` may hold a slash happily ("TCP/IP Settings") and is
+ * bounded by the file's own 4 KiB. What it may NOT hold is a newline, because the format is one
+ * key per line — a value carrying one would write a second key, which is the only way a rename of a
+ * launcher could change anything but its name.
+ *
+ * A carriage return counts as a newline here. `parseDesktopEntry` splits on `\n` and trims, so a
+ * lone `\r` survives into the value and comes back as part of the name; refusing it is cheaper than
+ * a reader wondering why their launcher has an invisible character in it.
+ */
+export function desktopEntryNameFault(name) {
+  const s = String(name);
+  if (s.trim() === "") return "a name cannot be empty";
+  if (/[\n\r]/.test(s)) return "a name cannot contain a line break";
+  if (s.includes("\0")) return "a name cannot contain a NUL";
+  return "";
+}
+
+/**
+ * `text` with the `[Desktop Entry]` group's `Name` set to `name`, or `null` if there is no such
+ * group to put it in.
+ *
+ * The declared partner of `parseDesktopEntry`, and it walks the lines the same way for a reason
+ * that is not tidiness: the two have to agree about which group a key is in, or a rename writes
+ * `Name` into `[Desktop Action Foo]` and the parser goes on reading the old one from the group
+ * above it. The group test is the parser's own comparison against `DESKTOP_GROUP`.
+ *
+ * It edits one line and copies the rest, which is what makes this a rename rather than a rewrite:
+ * comments, key order, other groups and every key this reader does not understand come through
+ * byte for byte. A regenerate-from-`fields` writer would silently drop `Comment`, `Categories`,
+ * `StartupNotify` and every localized key, because `parseDesktopEntry` keeps only the four it
+ * needs — so the file a reader renamed would come back smaller than they left it.
+ *
+ * `Name[de]` is a different key and is left alone. The key is the text before the first `=`,
+ * trimmed, and `Name[de]` is not `Name` — the spec's localized values are keyed by locale and
+ * renaming in one locale has no business rewriting another's. The consequence is honest and worth
+ * knowing: a reader whose session is localized would still see the localized name.
+ *
+ * The value is written canonically, `Name=value` with no spaces around the `=`, which is the
+ * spec's own spelling. The line it replaces may have been spelled with spaces; `parseDesktopEntry`
+ * trims both sides, so the two forms parse identically and the canonical one is what this writes.
+ */
+export function withDesktopEntryName(text, name) {
+  const lines = String(text).split("\n");
+  const written = `Name=${String(name)}`;
+  let group = "";
+  let header = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (line === "" || line.startsWith("#")) continue;
+    if (line.startsWith("[") && line.endsWith("]")) {
+      group = line.slice(1, -1);
+      if (group === DESKTOP_GROUP) header = i;
+      continue;
+    }
+    if (group !== DESKTOP_GROUP) continue;
+    const at = line.indexOf("=");
+    if (at <= 0) continue;
+    if (line.slice(0, at).trim() !== "Name") continue;
+    const out = lines.slice();
+    out[i] = written;
+    return out.join("\n");
+  }
+  /* No `Name` key, which is legal and means the row was drawn by its `Exec`. `parseDesktopEntry`
+   * answers `name: ""` there and `src/bin/files.mjs` falls back to `argv[0]`, so a reader renaming
+   * such an entry is giving it a name it never had — the key is inserted directly under the group
+   * header, where a hand-written entry would put it. */
+  if (header < 0) return null;
+  const out = lines.slice();
+  out.splice(header + 1, 0, written);
+  return out.join("\n");
 }
 
 /**
@@ -897,6 +1018,84 @@ export function writeScheme(env, path, scheme) {
     if (w < 0) return w;
     // `env.fs.write` ALREADY CONSUMES SHORT COUNTS, so a short return is a sink that stopped taking
     // bytes rather than a partial call to finish — `writePins`' EPERM, for the same condition.
+    if (w !== buf.length) return -E.EPERM;
+    const synced = env.fs.fsync(fd);
+    if (synced < 0) return synced;
+  } finally {
+    env.fs.close(fd);
+  }
+  return 0;
+}
+
+/* ---- the screen saver's timings, as a setting -------------------------------------------------
+ *
+ * THE SAME THREE FUNCTIONS AS THE SCHEME ABOVE, AND DELIBERATELY NOT A GENERALISATION OF THEM. A
+ * `readSetting(leaf, codec)` would need a parameter telling a scheme's one-value grammar from this
+ * file's two keyed lines, and `CLAUDE.md`'s rule is that an abstraction needing a flag to tell its
+ * callers apart is two functions. What IS shared is the thing worth sharing: both pay
+ * `unInterrupted` for constraint 449's reason, and the grammar of both lives in `src/abi.mjs`.
+ *
+ * THERE IS NO KERNEL READER OF THIS ONE, which is the one structural difference from the scheme. The
+ * kernel reads `color-scheme` at boot because the CHROME is coloured before any process exists; a
+ * blanking timeout is read only by `/usr/bin/screensaver`, so no `seed.mjs` half is owed here and
+ * adding one would be the kernel holding a userland convention it has no use for.
+ */
+
+/** Where this session's saver timings are. `dir` is `sessionDir(env).dir`, the caller's to resolve —
+ *  `schemePathFor`'s rule, so the read-only base answers EROFS on a write. */
+export function saverPathFor(dir) {
+  return configPathFor(dir, SAVER_LEAF);
+}
+
+export { SAVER_LEAF, SAVER_MODE, SAVER_MAX, SAVER_DEFAULTS };
+
+/**
+ * THE TIMINGS THIS SESSION ASKED FOR: `{sleepAfterS, wakeAfterS, fromFile, why}`, from
+ * `parseSaverText` over the bytes this reads.
+ *
+ * AN ABSENT FILE IS NOT AN ERROR — nobody has chosen, so the answer is `SAVER_DEFAULTS` with
+ * `fromFile: false` and an empty `why`, which is `readScheme`'s polarity. Every other errno IS a
+ * `why`, for its reason: a program that quietly used the default is one a reader cannot tell from a
+ * setting that failed to load, and here the default and a reader's chosen value differ only in how
+ * long they wait — so the quiet version of this defect is a screen that blanks at the wrong time and
+ * says nothing about why.
+ */
+export function readSaver(env, path) {
+  /* `unInterrupted` FOR `readScheme`'S MEASURED REASON (constraint 449), and it bites harder here:
+   * this read is made from inside a SIGUSR1 handler's wake, so the bit that woke the program is
+   * still pending when the first `stat` issues. A saver that read -EINTR as "there is no setting"
+   * would answer a reader's new timeout by reverting to the default — and then blank at the old
+   * time, with the file on disk saying otherwise. */
+  const got = unInterrupted(() => readFileText(env, path, SAVER_MAX));
+  if (typeof got === "number") {
+    if (got === -E.ENOENT) return { ...SAVER_DEFAULTS, fromFile: false, why: "" };
+    return { ...SAVER_DEFAULTS, fromFile: false, why: `${path}: ${errnoName(got)}` };
+  }
+  return parseSaverText(got, path);
+}
+
+/**
+ * Write the saver timings. Returns 0, or a negative errno.
+ *
+ * -EINVAL FOR A RECORD THE PARSER WOULD REFUSE, decided by `formatSaverText` answering `null` rather
+ * than by a second bounds test here. A writer with its own copy of the bounds is the drift that puts
+ * a number on disk nothing will read back.
+ *
+ * `fsync` IS WHAT MAKES IT SURVIVE A RELOAD (constraint 23), which is `writeScheme`'s reason.
+ */
+export function writeSaver(env, path, rec) {
+  const text = formatSaverText(rec);
+  if (text === null) return -E.EINVAL;
+  // THE OPEN RETRIES FOR `writeScheme`'S REASON: this program's own first syscall can be the
+  // interrupted one.
+  const fd = unInterrupted(() => env.fs.open(path, O_WRONLY | O_CREAT | O_TRUNC, SAVER_MODE));
+  if (fd < 0) return fd;
+  try {
+    const buf = bytes(text);
+    const w = env.fs.write(fd, buf);
+    if (w < 0) return w;
+    // A SHORT COUNT IS A SINK THAT STOPPED TAKING BYTES, `writeScheme`'s own branch: `env.fs.write`
+    // already consumes short counts, so there is no partial call left to finish.
     if (w !== buf.length) return -E.EPERM;
     const synced = env.fs.fsync(fd);
     if (synced < 0) return synced;

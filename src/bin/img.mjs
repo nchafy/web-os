@@ -66,12 +66,15 @@ import {
   encodeTextRun, fmtBit, fmtsOf, fmtName, keyBytesOf,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 const NAME = "img";
 
 const POLL_MS = 200;
-const CEILING_MS = 300000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c`
+ *  overrides it; see `IDLE_CEILING_MS` for why a reader must never reach it. */
+const CEILING_MS = IDLE_CEILING_MS;
 
 /**
  * THE FIRST SURFACE REQUEST, in DEVICE pixels, and it is a guess that lasts one frame.
@@ -318,9 +321,22 @@ export async function run(env) {
     }
     rest.push(arg);
   }
-  const { flags, bad, why: badWhy } = env.std.getopt(rest, "pf:");
+  const { flags, bad, why: badWhy } = env.std.getopt(rest, "c:pf:");
   if (bad) {
     return { exit: env.std.complain(env, NAME, bad, badWhy, env.std.EXIT_USAGE), program: NAME };
+  }
+  /* THE WATCHDOG'S OWN OVERRIDE, `src/bin/top.mjs`'s block verbatim: `-c` and a value
+   * `std.wholeNumber` refuses is a usage complaint, never a silent default (constraint 173). It did
+   * not exist here at all, so the deadline was unreachable from argv and `std.OPENS_FILES` had no
+   * way to ask for a longer one (constraint 471). */
+  let ceiling = CEILING_MS;
+  if (flags.c !== undefined) {
+    const ms = env.std.wholeNumber(flags.c);
+    if (ms === null || ms === 0) {
+      return { exit: env.std.complain(env, NAME, null, `bad ceiling: ${flags.c}`,
+        env.std.EXIT_USAGE), program: NAME };
+    }
+    ceiling = ms;
   }
   const t0 = performance.now();
   const account = {
@@ -977,9 +993,15 @@ export async function run(env) {
   env.proc.sigaction(SIGUSR1, SIG_HANDLE);
   applyScheme();
 
+  /* THE CLOCK THE WATCHDOG IS MEASURED AGAINST, set AFTER setup and not at `t0`: everything above
+   * is this program STARTING and not this program idling, and none of it produces a wake
+   * (constraints 239, 471). `t0` stays and is the whole lifetime, which is a different reading. */
+  let lastWake = performance.now();
+
   for (;;) {
-    if (performance.now() - t0 > CEILING_MS) {
-      account.why = `ceiling ${CEILING_MS} ms reached`;
+    // SINCE THE LAST WAKE, not since the start: see `lastWake` above.
+    if (performance.now() - lastWake > ceiling) {
+      account.why = `idle for ${ceiling} ms with the window still open`;
       break;
     }
     /* NOT WRAPPED IN `unInterrupted`: the retry issues the real call and the signal bit is
@@ -993,6 +1015,11 @@ export async function run(env) {
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }
+    /* THE WAKE. `nready` is the kernel's own count (`src/libos/syscall.mjs`), so this is not a
+     * second definition of readiness derived from `revents` below. A timeout that expired with
+     * nothing ready leaves it alone, which is what keeps the deadline reachable at all. A -EINTR is
+     * NOT a wake: the signal is another process's, not a reader's. */
+    if (r.nready > 0) lastWake = performance.now();
     const rev = r.fds[0].revents;
     if (rev & (POLLHUP | POLLERR | POLLNVAL)) {
       account.why = "the window hung up";

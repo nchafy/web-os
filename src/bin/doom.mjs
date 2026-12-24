@@ -32,6 +32,7 @@ import {
   WMOD_SHIFT, WMOD_CTRL, WMOD_ALT, WMOD_META, WMOD_RELEASE, WPTR_LEAVE, WINF_KEY_RELEASE,
   BITMAP_HEADER, encodeBitmap, encodeBlit, encodeTextRun,
   fbShape, keysymOf, keyBytesOf, pointerAt,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 const NAME = "doom";
@@ -60,7 +61,9 @@ export const TICRATE = 35;
 
 /** How long the process may live, in ms. The frames are not the lifetime: this program holds its
  *  window up and keeps answering keys until the ceiling. */
-export const CEILING_MS = 300000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it;
+ *  see `IDLE_CEILING_MS` for why it bounds idle time and why a reader must never reach it. */
+export const CEILING_MS = IDLE_CEILING_MS;
 
 /** How long a key poll parks for. Only bounds how late the ceiling is noticed. */
 const POLL_MS = 4;
@@ -9962,9 +9965,18 @@ export async function run(env) {
     return "";
   };
 
+  /* THE CLOCK THE WATCHDOG IS MEASURED AGAINST, set AFTER `P_SetupLevel` and `R_Init` and not at
+   * `t0`: loading an IWAD, building the BSP tables and composing the textures is this program
+   * STARTING, it takes longer than a short `-c`, and it produces no wake (constraints 239, 471). */
+  let lastWake = performance.now();
+
   for (;;) {
     const now = performance.now();
-    if (now - t0 > ceiling) { account.why = `ceiling ${ceiling} ms reached`; break; }
+    // SINCE THE LAST WAKE, not since the start: see `lastWake` above.
+    if (now - lastWake > ceiling) {
+      account.why = `idle for ${ceiling} ms with the game still up`;
+      break;
+    }
     if (maxFrames > 0 && account.frames >= maxFrames) {
       account.why = `${account.frames} frames drawn`;
       break;
@@ -9977,6 +9989,11 @@ export async function run(env) {
     if (typeof pr === "number") {
       if (pr !== -EINTR) { account.why = `poll: ${std.errnoName(pr)}`; break; }
     } else {
+      /* THE WAKE. `nready` is the kernel's own count and not a second reading of `revents` below.
+       * A tic that ran with nothing ready is NOT a wake: Doom advances its own state every
+       * iteration, so counting that would make the deadline unreachable and the watchdog a comment.
+       * What resets it is a reader, which is the whole distinction (constraint 471). */
+      if (pr.nready > 0) lastWake = performance.now();
       const rev = pr.fds[0].revents;
       if (rev & (POLLHUP | POLLERR | POLLNVAL)) { account.why = "the window hung up"; break; }
       if (rev & POLLIN) {

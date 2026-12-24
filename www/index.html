@@ -818,8 +818,13 @@ async function live () {
   say(ephemeral
     ? 'storage: this session is ephemeral — saved files are gone on reload.'
     : 'storage: this build keeps its volume, so saved files survive a reload.')
+  /* `programs` IS PASSED AND IS NOT LEFT TO THE DEFAULT, which is the fix for 473. `stageDesktop`'s
+   * own default is `['term']` and this page was its only caller, so "what the product stages" and
+   * "what a caller gets when it says nothing" were the same list by accident — and the screen saver
+   * added to one was absent from the other for a whole milestone. `DESKTOP_PROGRAMS` is now the
+   * product's list, named in `/www/shell.mjs` beside the rows it indexes. */
   const staging = { into: desktop, report, say, label: 'index', liveClass: 'live',
-    cfg: { ephemeral } }
+    programs: shell.DESKTOP_PROGRAMS, cfg: { ephemeral } }
   /* THE TWO LONG PHASES, NAMED. `bootShell` is the kernel coming up and `/usr` mounting about 9 MB
    * over the provider interface; `stageDesktop` is the windows opening one at a time. They are the
    * two that take long enough for a reader to wonder, and naming them is what turns a stall into a

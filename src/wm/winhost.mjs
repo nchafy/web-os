@@ -525,6 +525,30 @@ export class WinHost {
     return true;
   }
 
+  /**
+   * Put the keyboard back on a window, through the one decider.
+   *
+   * The shell's popup is a real `<button>`, and `closePopup` empties the popup element — so the
+   * focused element stops existing and the keyboard lands on `<body>`, where it reaches no window
+   * at all. A reader who chose Rename from a desktop icon's own context menu was then shown a field
+   * that took no keys, measured (constraint 475). The press that raises a menu focuses the window,
+   * so every verb that leaves a window wanting the keyboard needs it handed back.
+   *
+   * `entry.surface` and not the role, which is `#clientPointAt`'s rule: the natural element is the
+   * canvas for a surfaced window and the terminal's `pre` for a text one, and that is the same pair
+   * `#create` and `#surface` already pass. Both of them are the reason this is public rather than a
+   * third spelling of `natural` beside the two in this file.
+   */
+  focusWindow(id) {
+    const entry = this.get(id);
+    if (!entry) { this.stats.unknown += 1; return false; }
+    const natural = entry.surface ? entry.surface.el : (entry.term ? entry.term.el : null);
+    if (!natural) return false;
+    this.stats.handBacks = (this.stats.handBacks | 0) + 1;
+    this.#focusKeyboard(entry, natural);
+    return true;
+  }
+
   /** The widget of the newest live window, which is what a page wants to focus. */
   newest() {
     let best = null;
