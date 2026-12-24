@@ -577,6 +577,82 @@ export function parseDesktopEntry(text) {
 }
 
 /**
+ * What is wrong with `name` as an entry's display name, or "" — and it is not `nameFault`.
+ *
+ * A display name is not a filename, and the two rule sets barely overlap. A filename may not hold a
+ * slash and is bounded by `NAME_MAX`; `Name=` may hold a slash happily ("TCP/IP Settings") and is
+ * bounded by the file's own 4 KiB. What it may NOT hold is a newline, because the format is one
+ * key per line — a value carrying one would write a second key, which is the only way a rename of a
+ * launcher could change anything but its name.
+ *
+ * A carriage return counts as a newline here. `parseDesktopEntry` splits on `\n` and trims, so a
+ * lone `\r` survives into the value and comes back as part of the name; refusing it is cheaper than
+ * a reader wondering why their launcher has an invisible character in it.
+ */
+export function desktopEntryNameFault(name) {
+  const s = String(name);
+  if (s.trim() === "") return "a name cannot be empty";
+  if (/[\n\r]/.test(s)) return "a name cannot contain a line break";
+  if (s.includes("\0")) return "a name cannot contain a NUL";
+  return "";
+}
+
+/**
+ * `text` with the `[Desktop Entry]` group's `Name` set to `name`, or `null` if there is no such
+ * group to put it in.
+ *
+ * The declared partner of `parseDesktopEntry`, and it walks the lines the same way for a reason
+ * that is not tidiness: the two have to agree about which group a key is in, or a rename writes
+ * `Name` into `[Desktop Action Foo]` and the parser goes on reading the old one from the group
+ * above it. The group test is the parser's own comparison against `DESKTOP_GROUP`.
+ *
+ * It edits one line and copies the rest, which is what makes this a rename rather than a rewrite:
+ * comments, key order, other groups and every key this reader does not understand come through
+ * byte for byte. A regenerate-from-`fields` writer would silently drop `Comment`, `Categories`,
+ * `StartupNotify` and every localized key, because `parseDesktopEntry` keeps only the four it
+ * needs — so the file a reader renamed would come back smaller than they left it.
+ *
+ * `Name[de]` is a different key and is left alone. The key is the text before the first `=`,
+ * trimmed, and `Name[de]` is not `Name` — the spec's localized values are keyed by locale and
+ * renaming in one locale has no business rewriting another's. The consequence is honest and worth
+ * knowing: a reader whose session is localized would still see the localized name.
+ *
+ * The value is written canonically, `Name=value` with no spaces around the `=`, which is the
+ * spec's own spelling. The line it replaces may have been spelled with spaces; `parseDesktopEntry`
+ * trims both sides, so the two forms parse identically and the canonical one is what this writes.
+ */
+export function withDesktopEntryName(text, name) {
+  const lines = String(text).split("\n");
+  const written = `Name=${String(name)}`;
+  let group = "";
+  let header = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (line === "" || line.startsWith("#")) continue;
+    if (line.startsWith("[") && line.endsWith("]")) {
+      group = line.slice(1, -1);
+      if (group === DESKTOP_GROUP) header = i;
+      continue;
+    }
+    if (group !== DESKTOP_GROUP) continue;
+    const at = line.indexOf("=");
+    if (at <= 0) continue;
+    if (line.slice(0, at).trim() !== "Name") continue;
+    const out = lines.slice();
+    out[i] = written;
+    return out.join("\n");
+  }
+  /* No `Name` key, which is legal and means the row was drawn by its `Exec`. `parseDesktopEntry`
+   * answers `name: ""` there and `src/bin/files.mjs` falls back to `argv[0]`, so a reader renaming
+   * such an entry is giving it a name it never had — the key is inserted directly under the group
+   * header, where a hand-written entry would put it. */
+  if (header < 0) return null;
+  const out = lines.slice();
+  out.splice(header + 1, 0, written);
+  return out.join("\n");
+}
+
+/**
  * A DIRECTORY IS A FOLDER WHATEVER IT IS CALLED, which is why `isDir` is an argument rather than
  * another extension: `/usr/bin` has no extension and is not a generic file.
  */

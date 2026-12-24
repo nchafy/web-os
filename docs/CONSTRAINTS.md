@@ -8038,3 +8038,39 @@ and
     `--control no-hand-back` moves three and holds two, and the two it holds carry the argument
     — the field still opens and draws correctly, and a dismissal still costs nothing. Constraint
     471 is the drawing defect on the same field, found first and on the other route.
+
+474. **A launcher's name is its `Name` key, so renaming the file renames nothing a reader can see —
+    and renaming it to anything without `.desktop` stops it being a launcher at all.**
+    `renameEntry` in `src/bin/files.mjs` rewrites the key and leaves the filename alone;
+    `withDesktopEntryName` in `src/libos/std.mjs` is the one transform, and
+    `desktopEntryNameFault` beside it the one validator.
+    **Both halves of the complaint are one defect.** A reader renaming `Doom` from the desktop was
+    shown `doom.desktop` in the field — the extension this system hides everywhere else — and
+    typing `Doom II` over it produced a file called `Doom II`, which `parseDesktopEntry` never sees
+    again: the row falls back to its filename, the icon to the generic page, and a double-click
+    opens nothing, `OPENS_FILES` having no `.desktop` row. In their words, it "changes the file
+    format".
+    **The measurement chose the mechanism and there was only ever one candidate.** `buildRows`
+    draws a `.desktop` row from `entry.name`, so renaming the FILE would leave the icon's text
+    unchanged — a rename that appears to do nothing. Editing `Name` is therefore not a preference
+    for freedesktop's model over Windows', it is the only edit with a visible effect.
+    GNOME Files does the same thing for the same reason.
+    **`row.argv` is the discriminator and never the suffix.** It is non-null exactly when
+    `parseDesktopEntry` returned an entry this window drew a label from, so an unparseable or
+    `Hidden` `.desktop` keeps its filename on the row AND in the field — one file described one way
+    in both places. A test on `.desktop` would open a field on the `Name` of a file whose `Name`
+    the row is not showing.
+    **One line is edited and the rest is copied.** A writer that regenerated the file from
+    `parseDesktopEntry`'s `fields` would drop `Comment`, `Categories`, `StartupNotify` and every
+    `Name[xx]`, because the parser keeps only the four keys a menu needs — so the file would come
+    back smaller than the reader left it. Localized names are left alone: `Name[de]` is a different
+    key, and the honest consequence is that a localized session would still show the old name.
+    `O_TRUNC` is not optional — a shorter name leaves the tail of the old file behind, which for the
+    last key in a group is a second `Exec` the parser would read.
+    **Measured.** `bench/desktop-rename/probe.py` builds its own launcher, renames it at the bare
+    URL and then runs it: the field carries `Probe App` and not the filename, `ls` still shows
+    `probe-app.desktop`, the file's own bytes carry the new `Name` with `Exec` and `Type` intact,
+    and a double-click opens a window. 20 clauses green. `--control rename-moves-the-file` is the
+    world that shipped and moves four of them — and the drawn label is not one, which is why this
+    reached a reader: a renamed filename is drawn as that filename, which is the very text the
+    reader typed, so the desktop looks correct in both worlds.

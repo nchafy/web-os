@@ -43,7 +43,7 @@
 // one clause, and none belongs on a prompt.
 
 import {
-  POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EINVAL, EEXIST, ENOTDIR, EHOSTGONE,
+  POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EINVAL, EEXIST, ENOTDIR, EHOSTGONE, EFBIG, EIO,
   DT_DIR, DT_LNK,
   NAME_MAX,
   WEV_KEY, WEV_POINTER, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_DRAG_DONE,
@@ -64,7 +64,7 @@ import {
   DOBJ_PATHS, DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP,
   DOBJ_MAX_BYTES, DOBJ_CAP,
   DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE, DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
-  O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
+  O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_TRUNC, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
   MONO_ADVANCE_PER_PX, monoFit, CLIP_MARK,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
@@ -3976,9 +3976,21 @@ export async function run(env) {
       return refuse("no row is focused", "press a row or use the arrow keys first");
     }
     if (editing) return refuse(rows[i].name, "a rename is already open on this list");
-    editing = { row: i, was: rows[i].name, draft: rows[i].name };
-    account.renaming = { row: i, was: editing.was, draft: editing.draft };
-    env.std.say(env, `${NAME}: renaming ${editing.was}; Enter commits, Esc cancels\n`);
+    /* A launcher is renamed by its `Name` and never by its filename (constraint 474).
+     *
+     * `row.argv` is the discriminator and not the suffix: it is non-null exactly when
+     * `parseDesktopEntry` returned an entry this window drew a label from, so an unparseable or
+     * hidden `.desktop` keeps its filename on the row AND in this field — which is the same file,
+     * described the same way, in both places.
+     *
+     * The field opens with what the icon says, because `label` is `Name` and the filename is
+     * mechanism: a reader shown `doom.desktop` is being shown the extension this ask is about, and
+     * a reader who then types `Doom` renamed the file out of being a launcher at all. */
+    const entry = !rows[i].dir && rows[i].argv ? rows[i].path : "";
+    const was = entry ? rows[i].label : rows[i].name;
+    editing = { row: i, was, draft: was, entry };
+    account.renaming = { row: i, was, draft: was, entry: entry || null };
+    env.std.say(env, `${NAME}: renaming ${was}; Enter commits, Esc cancels\n`);
     return revealRow(i) || true;
   };
 
@@ -3995,15 +4007,83 @@ export async function run(env) {
   /**
    * COMMIT THE EDIT: one `rename`, then a fresh `readdir` with the new name selected.
    */
+  /**
+   * Rename a launcher: rewrite its `Name`, and leave the file where it is (constraint 474).
+   *
+   * The filename is not touched, which is the whole decision. What a reader sees is `Name` —
+   * `buildRows` draws the row from it — so renaming the file would change nothing on screen and
+   * renaming it to something without `.desktop` would stop it being a launcher at all. Both were
+   * reported by a reader as the same complaint.
+   *
+   * It reads the file back rather than the row it has. The row's `label` came from a read taken
+   * when the listing was built, and the bytes on disk may have moved since — an editor saved over
+   * it, a paste replaced it. Re-reading costs one `open` on a 4 KiB file and is what keeps every
+   * key this window does not understand (`Comment`, `Categories`, every localized `Name[xx]`) from
+   * being written back from a stale copy.
+   *
+   * The bound is derived and not chosen. A name long enough to push the file past
+   * `DESKTOP_ENTRY_MAX` is refused here, because `readFileText` refuses to read such a file back
+   * (-EFBIG) and the row would silently fall back to its filename — the extension exposed again,
+   * by a rename that reported success.
+   */
+  const renameEntry = (path, was, draft) => {
+    const fault = env.std.desktopEntryNameFault(draft);
+    if (fault) return refuse(draft, fault) || true;
+    const text = env.std.readFileText(env, path, env.std.DESKTOP_ENTRY_MAX);
+    if (typeof text === "number") {
+      refuse(was, `read: ${env.std.errnoName(text)}`, text);
+      return true;
+    }
+    const next = env.std.withDesktopEntryName(text, draft);
+    if (next === null) {
+      refuse(was, "is not a desktop entry any more; its [Desktop Entry] group is gone");
+      return true;
+    }
+    const body = env.std.bytes(next);
+    if (body.length > env.std.DESKTOP_ENTRY_MAX) {
+      refuse(draft, `would make the entry ${body.length} bytes, over `
+        + `${env.std.DESKTOP_ENTRY_MAX}`, EFBIG);
+      return true;
+    }
+    /* `O_TRUNC` and not a bare `O_WRONLY`, because a shorter name leaves the tail of the old file
+     * behind it — which for the last key in a group is a second `Exec` the parser would read. */
+    const fd = env.fs.open(path, O_WRONLY | O_TRUNC);
+    if (fd < 0) {
+      refuse(was, `open: ${env.std.errnoName(fd)}`, fd);
+      return true;
+    }
+    let rc = env.fs.write(fd, body);
+    if (rc >= 0 && rc !== body.length) rc = -EIO;
+    /* `fsync` is a separate call (constraint 23), and a rename a reload loses is the defect this
+     * whole slice is about wearing a different face. */
+    if (rc >= 0) {
+      const flushed = env.fs.fsync(fd);
+      if (flushed < 0) rc = flushed;
+    }
+    env.fs.close(fd);
+    if (rc < 0) {
+      refuse(was, `write: ${env.std.errnoName(rc)}`, rc);
+      return true;
+    }
+    account.renamed.push({ from: was, to: draft, entry: path });
+    account.renames += 1;
+    env.std.say(env, `${NAME}: ${was} -> ${draft}\n`);
+    /* Re-listed by filename, because that is what the directory holds and what `reread` selects
+     * by. The label it comes back with is the one just written. */
+    reread([baseNameOf(path)]);
+    return true;
+  };
+
   const commitRename = () => {
     if (!editing) return false;
-    const { was, draft } = editing;
+    const { was, draft, entry } = editing;
     editing = null;
     account.renaming = null;
     if (draft === was) {
       env.std.say(env, `${NAME}: ${was} is unchanged\n`);
       return true;
     }
+    if (entry) return renameEntry(entry, was, draft);
     const fault = nameFault(draft);
     if (fault) return refuse(draft, fault) || true;
     const to = childPath(draft);

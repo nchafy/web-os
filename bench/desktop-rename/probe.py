@@ -104,6 +104,26 @@ MENU_RENAMED = f"{RENAMED}{MENU_SUFFIX}"
 #: present before it is clicked, so a renamed verb fails as a missing row rather than as a dead key.
 MENU_LABEL = "Rename"
 
+#: The fixture LAUNCHER, and its own rather than a shipped one: a rename persists in the session
+#: tree, so `Doom` renamed here is `Doom` renamed for whoever opens the desktop next.
+#:
+#: `Exec=inspect` because the launch clause really launches it and that is the cheapest window in
+#: `/usr/bin`. There is no `Icon=` key: `iconForName("")` answers null and the row falls back to its
+#: path's icon, which is what this probe is NOT about.
+ENTRY_EXT = ".desktop"
+APP_FILE = f"probe-app{ENTRY_EXT}"
+APP_PATH = f"~/Desktop/{APP_FILE}"
+#: Where it is assembled before it is moved in. See the phase for why it is not written in place.
+APP_STAGE = f"~/{APP_FILE}"
+APP_WAS = "Probe App"
+APP_NOW = "Probe App Renamed"
+APP_ENTRY = (
+    "[Desktop Entry]",
+    "Type=Application",
+    f"Name={APP_WAS}",
+    "Exec=inspect",
+)
+
 #: The second phase's world: a viewport small enough that the desktop's icons overflow it, and
 #: enough filler files to make them. Sized from the program's own `scrollMaxFor` over
 #: `VIEW_BY_ID.desktop` — 0 CSS px of travel for the 9 icons this desktop ships at 360x380, and 242
@@ -163,6 +183,14 @@ PATCHES: dict[str, tuple[tuple[str, str, str], ...]] = {
     # not the hook, because deleting `onClosed`'s definition in `openContextMenu` would leave
     # `closePopup` testing a property nothing sets — which is the same world reached by a weaker
     # edit, and an edit that cannot tell the two apart cannot say which half is load-bearing.
+    # A launcher renamed by its FILENAME: the world that shipped, and the one a reader reported as
+    # "it changes the file format". One edit is enough — `entry` is what `commitRename` branches on,
+    # so an empty string sends it back through `rename(2)` AND opens the field on `rows[i].name`.
+    "rename-moves-the-file": ((
+        "src/bin/files.mjs",
+        '    const entry = !rows[i].dir && rows[i].argv ? rows[i].path : "";',
+        '    const entry = "";',
+    ),),
     "no-hand-back": ((
         "src/wm/taskbar.mjs",
         '    if (was && typeof was.onClosed === "function") was.onClosed();',
@@ -197,6 +225,12 @@ MOVES: dict[str, set[str]] = {
     # cannot commit.
     "no-hand-back": {"theMenuFieldTakesKeys", "theKeyboardCameBackAfterAChoice",
                      "theFilesystemHoldsTheMenuName"},
+    # Four, and the drawn label is NOT among them, which is the whole reason this defect shipped:
+    # renaming the filename leaves the row drawing its filename, and that is the very text the
+    # reader typed — so the desktop looks right in both worlds and only the filesystem, the entry's
+    # own bytes and the launch can tell them apart.
+    "rename-moves-the-file": {"theLauncherFieldHidesTheExtension", "theLauncherKeptItsFilename",
+                              "theEntryHoldsTheNewName", "theLauncherStillLaunches"},
 }
 
 #: The open field as the desktop's surface recorded it: the mono run, the plate behind it, the
@@ -336,6 +370,21 @@ def menu_row_box(page, label: str) -> dict | None:
         "  if (!r) return null;"
         "  const b = r.getBoundingClientRect();"
         "  return {x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2)}; })()")
+
+
+def dblclick(page, x: int, y: int) -> None:
+    """Two presses at one point, with the platform's own count on the second.
+
+    `clickCount` and not two bare clicks. The count rides the down record and comes off
+    `mousedown.detail` (constraint 300), so a pair of `clickCount=1` presses is two single clicks
+    and activates nothing — which is the shape `bench/m18-keys/clickcount.py` measured. The tree
+    carries no other double-click driver, which is why this is here rather than imported.
+    """
+    for n in (1, 2):
+        page.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y,
+                  button="left", clickCount=n, buttons=1)
+        page.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y,
+                  button="left", clickCount=n, buttons=0)
 
 
 def right_press(page, x: int, y: int) -> None:
@@ -571,6 +620,113 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["clauses"]["theFilesystemHoldsTheMenuName"] = (
                 MENU_RENAMED in out["readings"]["menuLs"])
 
+            # ---- and a launcher is renamed by its Name, not by its filename -----------------
+            # The third question this field answers, and the one a reader asked last: a `.desktop`
+            # row is DRAWN by its `Name` key, so renaming the file would change nothing on screen,
+            # and renaming it to anything without the suffix would stop it being a launcher at all.
+            # Both of those are one complaint — "it changes the file format" (constraint 474).
+            #
+            # Its own fixture and never a shipped launcher, because the rename persists in the
+            # session tree: `Doom` renamed by a probe is `Doom` renamed for whoever opens the
+            # desktop next. `Exec=inspect` because the clause below actually launches it, and this
+            # is the cheapest window in `/usr/bin` — `doom` mounts a 7 MB WAD.
+            # Built elsewhere and moved in complete, which is not fussiness. `dirSignature` is
+            # `{mtimeMs, entries}` over the DIRECTORY, so the desktop sees the file APPEAR and
+            # re-lists then — after one `echo`, holding `[Desktop Entry]` and nothing else, which
+            # does not parse — and the three appends after that change no field the poll can see.
+            # Measured: the row stayed `probe-app.desktop` for the rest of the run and the phase
+            # died as "the fixture launcher never drew its Name" over a file that was perfect on
+            # disk. Staged in the home directory and `mv`d, the directory gains one complete entry.
+            m26.focus_prompt(page)
+            for line in APP_ENTRY:
+                m26.typed(page, f"echo '{line}' >> {APP_STAGE}")
+            out["readings"]["appMade"] = " ".join(
+                (m26.typed(page, f"mv {APP_STAGE} {APP_PATH}") or "").split())
+            out["readings"]["appText"] = " ".join(
+                (m26.typed(page, f"cat {APP_PATH}") or "").split())
+            wait_for_icon(page, APP_WAS)
+
+            aim3 = page.evaluate(f"globalThis.INDEX.deskAimAt({json.dumps(APP_WAS)})") or {}
+            if aim3.get("error"):
+                out["fatal"] = f"the fixture launcher never drew its Name: {aim3['error']}"
+                return out
+            m26.click(page, aim3["at"]["x"], aim3["at"]["y"])
+            m26.settle(page, 300)
+            page.press("F2")
+            m26.settle(page, 400)
+            app_opened = read_field(page, APP_WAS)
+            out["readings"]["appOpened"] = app_opened
+            for _ in range(len(APP_WAS)):
+                page.press("Backspace")
+            page.type_keys(APP_NOW)
+            m26.settle(page, 300)
+            page.press("Enter")
+            m26.settle(page, 900)
+            out["readings"]["appLabels"] = wait_for_icon(page, APP_NOW, 10.0)
+            m26.focus_prompt(page)
+            out["readings"]["appLs"] = " ".join((m26.typed(page, "ls ~/Desktop") or "").split())
+            out["readings"]["appCat"] = " ".join((m26.typed(page, f"cat {APP_PATH}") or "").split())
+
+            # And it still launches, which is the whole of "it is still a launcher". Counted as
+            # WINDOWS, because a double-click that opened the entry in an editor would also spawn
+            # something — `openerForPath` has no `.desktop` row, so a file that stopped being a
+            # launcher opens in nothing and the count does not move either way.
+            before_ids = page.evaluate(
+                "[...globalThis.INDEX.host.frames.keys()]") or []
+            aim4 = page.evaluate(f"globalThis.INDEX.deskAimAt({json.dumps(APP_NOW)})") or {}
+            if not aim4.get("error"):
+                dblclick(page, aim4["at"]["x"], aim4["at"]["y"])
+                m26.settle(page, 1800)
+            after_ids = page.evaluate("[...globalThis.INDEX.host.frames.keys()]") or []
+            out["readings"]["appWindows"] = {"before": before_ids, "after": after_ids}
+
+            # And the window it opened goes again, before the next phase. It is a full-size frame
+            # over the wallpaper, so the scroll phase's press lands on IT and not on the icon it
+            # aimed at — measured, `theFirstLaneScrolledOffTheScreen` went red over a desktop that
+            # scrolled correctly under a window nobody closed. `requestClose` is the X button's own
+            # route (`WinHost.requestClose`), so this asks the program rather than removing a frame
+            # the kernel still believes in.
+            for wid in [i for i in after_ids if i not in before_ids]:
+                page.evaluate(f"globalThis.INDEX.host.requestClose({int(wid)})")
+            m26.settle(page, 900)
+            out["readings"]["appWindowsClosed"] = page.evaluate(
+                "[...globalThis.INDEX.host.frames.keys()]") or []
+
+            # The extension is never put in front of a reader. Two halves, and NEITHER is an
+            # equality against the whole name — `field-in-the-cell` narrows the box to eight
+            # characters, so a correct field draws `Probe App` clipped and an equality here called
+            # that world broken. The same mistake `theMenuFieldTakesKeys` made twice.
+            #
+            # That the field carries the NAME is `read_field` having found a run at all: it matches
+            # the draft or its `...`-marked tail and nothing else, so asking it for `Probe App` and
+            # getting a run is the assertion, at any width. That the EXTENSION is not shown is the
+            # suffix test — on the suffix and not the whole string, so a launcher a reader chose to
+            # call "my .desktop notes" is not a failure of this clause.
+            app_text = (app_opened.get("run") or {}).get("text") or ""
+            out["readings"]["appFieldText"] = app_text
+            out["clauses"]["theLauncherFieldHidesTheExtension"] = bool(
+                app_text and not app_text.endswith(ENTRY_EXT))
+            # The file keeps its name, which is the half a reader cannot see and the half that
+            # breaks. `ls` is a second process asking the kernel.
+            out["clauses"]["theLauncherKeptItsFilename"] = APP_FILE in out["readings"]["appLs"]
+            # ...and its own bytes now carry the new name, with `Exec` still in them. Both halves on
+            # one reading, because a rewrite that dropped the rest of the file would satisfy either
+            # one alone — and `Type=Application` is what `parseDesktopEntry` refuses without.
+            cat = out["readings"]["appCat"]
+            out["clauses"]["theEntryHoldsTheNewName"] = bool(
+                f"Name={APP_NOW}" in cat and "Exec=inspect" in cat and "Type=Application" in cat)
+            # And it still runs. This is the clause the ask was really about: the complaint was that
+            # renaming changed the FORMAT, and a launcher that no longer launches is what that
+            # means.
+            out["clauses"]["theLauncherStillLaunches"] = (
+                len(out["readings"]["appWindows"]["after"])
+                > len(out["readings"]["appWindows"]["before"]))
+            # The drawn label is NOT one of these clauses and that is deliberate: it reads the same
+            # in both worlds. A rename of the filename leaves the row drawing its filename, which is
+            # the very text the reader typed, so the desktop looks correct either way and only the
+            # filesystem and the launch can tell them apart. `wait_for_icon` above still has to find
+            # it, so a world that drew neither is a fatal rather than a quiet pass.
+
 
             # ---- and the field does not outlive its row's place on screen --------------------
             # A scroll does not cancel a rename, so the field has to go when its own cell leaves the
@@ -582,8 +738,21 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             # them: the first spelling resized first, and the click `focus_prompt` makes landed
             # nowhere, so `touch` returned the empty string and the whole phase ran over a desktop
             # that could not scroll. The clause caught the rig rather than the code.
+            # The prompt is taken and never inherited, which is this rig's most expensive lesson and
+            # it has now cost three runs. `m26.typed` answers the empty string when the click it
+            # makes lands on no prompt, and a phase that read that as "the command ran" produced a
+            # red three clauses away: with no fillers nothing overflows, nothing scrolls, and both
+            # scroll clauses fail over a desktop that was behaving correctly. Every phase before
+            # this one ends by moving the keyboard somewhere — a rename field, a desktop canvas, a
+            # window a double-click opened — so inheriting it is inheriting whatever ran last.
+            m26.focus_prompt(page)
             fillers = " ".join(f"~/Desktop/{FILLER_STEM}{n}" for n in range(FILLERS))
             out["readings"]["fill"] = " ".join((m26.typed(page, f"touch {fillers}") or "").split())
+            # ...and it is asserted rather than hoped for. A harness that cannot reach what it was
+            # pointed at must fail AS a harness, never as a finding about the subject.
+            if not out["readings"]["fill"]:
+                out["fatal"] = "the prompt was not reachable, so no filler was made"
+                return out
             wait_for_icon(page, f"{FILLER_STEM}0")
             page.emulate_device(width=NARROW_W, height=NARROW_H, scale_factor=2, mobile=False)
             m26.settle(page, 1200)
@@ -639,8 +808,8 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["readings"]["cleanup"] = " ".join(
                 # Both names, because a control that stops the keys reaching the field leaves the
                 # menu phase's rename uncommitted and the file under the previous one.
-                (m26.typed(page, f"rm ~/Desktop/{RENAMED} ~/Desktop/{MENU_RENAMED} {fillers}")
-                 or "").split())
+                (m26.typed(page, f"rm ~/Desktop/{RENAMED} ~/Desktop/{MENU_RENAMED} "
+                                 f"{APP_PATH} {fillers}") or "").split())
     finally:
         httpd.shutdown()
     return out
@@ -673,6 +842,14 @@ def report(r: dict, names: tuple[str, ...]) -> int:
     red = {k for k, v in r["clauses"].items() if not v}
     for k in sorted(r["clauses"]):
         print(f"{'ok  ' if r['clauses'][k] else 'FAIL'} {k}")
+    # A red with no state is a red nobody can act on, which this rig cost two runs to learn: the
+    # two lines above print the field and the listing and nothing else, so a scroll clause failing
+    # three phases later printed a correct-looking field and no way to see why. Dumped only on a
+    # failure, because a green run's readings are long and nobody reads them.
+    if red:
+        print("readings:")
+        for k in sorted(r.get("readings") or {}):
+            print(f"  {k} = {json.dumps(r['readings'][k])[:300]}")
     want = expected(names)
     if want is None:
         print(f"{len(r['clauses']) - len(red)} of {len(r['clauses'])}")
