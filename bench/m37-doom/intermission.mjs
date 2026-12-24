@@ -236,6 +236,25 @@ async function readingsOf(mod) {
    * and a key are all collectable and none of them counts. */
   out.pickupRows = Object.keys(mod.PICKUPS).length;
 
+  /* ---- where each exit goes ----
+   *
+   * `G_DoCompleted`'s routing as a STRING of every map's destination, normal exit and secret exit
+   * side by side. A string and not a count: three of the nine rows are special cases and a count
+   * is satisfied by nine destinations that are all wrong in the same direction.
+   */
+  const routeOf = (from, secret) => {
+    const w = mod.makeWorld(level);
+    w.player = mod.spawnPlayer(level);
+    const wi = mod.startIntermission(w, level, from, 0, secret);
+    return String(mod.mapNameOf(wi.next));
+  };
+  out.normalRoutes = mod.PAR_TIMES
+    .map((_, i) => routeOf(mod.mapNameOf(i), false))
+    .join(" ");
+  out.secretRoutes = mod.PAR_TIMES
+    .map((_, i) => routeOf(mod.mapNameOf(i), true))
+    .join(" ");
+
   /* ---- the counting ---- */
   const tally = (kills, items, secrets, tics) => {
     const w = mod.makeWorld(level);
@@ -423,6 +442,15 @@ ok("a map name and its index are declared inverses over the whole episode",
   { roundTrip: BASE.mapRoundTrip, junk: BASE.mapIndexOfJunk });
 ok("...and past the last map there is no next map, which is what ends the episode",
   BASE.nameAfterTheLast === "null", { after: BASE.nameAfterTheLast });
+/* THE ROUTING, and its three special cases are the clause. E1M8 ends the EPISODE -- vanilla takes
+ * `case 8: gameaction = ga_victory; return;` before `wminfo.next` is assigned -- so it has no next
+ * map, and E1M9 is reachable only through a secret exit. E1M9's own exit returns to E1M4. A port
+ * that treated the episode as a sequence sends E1M8 to E1M9, which is plausible, wrong, and
+ * reachable: E1M8 is the one map with no exit LINE, its exit being the finale floor. */
+ok("every exit goes where G_DoCompleted sends it, the three special cases included",
+  BASE.normalRoutes === "E1M2 E1M3 E1M4 E1M5 E1M6 E1M7 E1M8 null E1M4"
+  && BASE.secretRoutes === "E1M9 E1M9 E1M9 E1M9 E1M9 E1M9 E1M9 E1M9 E1M9",
+  { normal: BASE.normalRoutes, secret: BASE.secretRoutes });
 ok("the world map carries a node and an animation row for every level",
   BASE.levelNodes === 9 && BASE.animRows === 10,
   { nodes: BASE.levelNodes, anims: BASE.animRows });
@@ -601,6 +629,23 @@ const BREAKS = {
     mustMove: ["runIntermissionFrameCount"],
     mustHold: ["runIntermissionKeys", "runLevelsFinished", "runMapAtEnd", "slowKills",
       "statPagePixels", "ticsToSettle", "totalItems"],
+  },
+
+  /* The episode treated as a plain sequence, which is what this was written as first.
+   *
+   * E1M8 then goes to E1M9 -- plausible, wrong, and REACHABLE, E1M8 being the one map whose exit is
+   * the finale floor rather than a line. It must leave the secret routing and E1M9's return alone:
+   * a control that flattened all three cases would be consistent with the whole table having been
+   * deleted, where this one changes exactly the case a sequence gets wrong. */
+  "episode-is-a-sequence": {
+    why: "the next map taken as `last + 1` for every exit, so finishing E1M8 hands the reader the "
+      + "secret level as if it were next instead of ending the episode -- `G_DoCompleted` takes "
+      + "`case 8: gameaction = ga_victory; return;` before `wminfo.next` is ever assigned",
+    find: "      : last === 7 ? PAR_TIMES.length\n        : last + 1;",
+    with: "      : last + 1;",
+    mustMove: ["normalRoutes"],
+    mustHold: ["secretRoutes", "nameAfterTheLast", "mapRoundTrip", "runLevelsFinished",
+      "runMapAtEnd", "slowKills", "totalItems"],
   },
 
   /* `WI_drawNum`'s zero padding dropped, which renders 1:05 as "1:5".

@@ -9808,10 +9808,25 @@ function percent(have, total) {
 export function startIntermission(world, level, mapName, levelTics, secret = false) {
   const last = mapIndexOf(mapName);
   const totals = levelTotals(world, level);
-  /* A secret exit goes to E1M9 and its exit comes back to the map AFTER the one that took it, which
-   * is `G_DoCompleted`'s own wminfo.next arithmetic. E1M9's own exit returns to E1M4, vanilla
-   * hard-coding that return per episode. */
-  const next = secret ? 8 : (last === 8 ? 3 : last + 1);
+  /**
+   * `G_DoCompleted`'s routing, which is THREE SPECIAL CASES and not a sequence.
+   *
+   *   - a secret exit goes to E1M9: `if (secretexit) wminfo.next = 8;`
+   *   - E1M9's own exit returns to E1M4, which vanilla hard-codes per episode:
+   *     `else if (gamemap == 9) switch (gameepisode) { case 1: wminfo.next = 3; }`
+   *   - **E1M8 ENDS THE EPISODE**: `case 8: gameaction = ga_victory; return;`, taken before
+   *     `wminfo.next` is ever assigned. So E1M8 has no next map, and E1M9 is reachable ONLY through
+   *     E1M3's secret exit.
+   *
+   * The third was `last + 1` here at first, which sends E1M8's exit to E1M9 -- a plausible sequence
+   * and the wrong one, and reachable: E1M8 is the one map in the episode with no exit LINE, its
+   * exit being §13's finale floor, so the route would have been taken by a reader who finished the
+   * episode and been handed the secret level as if it were next.
+   */
+  const next = secret ? 8
+    : last === 8 ? 3
+      : last === 7 ? PAR_TIMES.length
+        : last + 1;
   return {
     last,
     next,

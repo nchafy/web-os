@@ -293,7 +293,13 @@ KILLS, ITEMS and SECRET counting up as percentages, then the time beside the
 episode's par. A key fills every figure in at once for a reader who does not
 want to watch; the next key shows the world map with the next level named, and
 the one after it starts that level. E1M1 goes to E1M2 without the program
-exiting, and E1M9's exit returns to E1M4, which is the original's own routing.
+exiting.
+
+The routing is `G_DoCompleted`'s and three of the nine maps are special cases,
+so it is not a sequence. A secret exit goes to E1M9, and E1M3 carries the only
+one. E1M9's own exit returns to E1M4. And E1M8 ENDS THE EPISODE rather than
+going anywhere -- it is also the one map with no exit line, its exit being the
+finale floor that damages you to ten health.
 
   Until this was built the exit switch SET A FLAG NOTHING READ. The press fired,
   the line marked itself spent, and the level went on for ever -- so the switch
