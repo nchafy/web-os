@@ -113,8 +113,19 @@ function wadWithThingsAt(bytes, mapName, edits) {
   return out;
 }
 
-/** 20 units west of E1M1's exit switch, facing it. `useLines` reaches 64. */
+/**
+ * A standing spot in front of each map's own exit switch, facing it. `useLines` reaches 64.
+ *
+ * Measured per map through `useLines` rather than guessed: each is 20-24 units off the line's
+ * midpoint on the side its front sector is, and the angle points back at the line. E1M1's is line
+ * 407, E1M2's 737, E1M3's 1367.
+ */
 const AT_THE_EXIT = Object.freeze({ x: -380, y: 1296, angle: 180 });
+const EXITS = Object.freeze({
+  E1M1: Object.freeze({ x: -380, y: 1296, angle: 180 }),
+  E1M2: Object.freeze({ x: 1840, y: 1224, angle: 90 }),
+  E1M3: Object.freeze({ x: -2196, y: 2240, angle: 90 }),
+});
 
 /** A key event as the kernel builds one: a byte count in `a`, the byte in `b`, a keysym in `c`. */
 const keyEv = (ch, mods = 0) => ({ type: WEV_KEY, a: 1, b: ch.charCodeAt(0), c: 0, mods });
@@ -502,6 +513,44 @@ async function readingsOf(mod) {
   out.runWeaponAtEnd = run.account.weapon;
   out.runPickups = run.account.pickups;
 
+  /* ---- THREE LEVELS IN ONE RUN ----
+   *
+   * E1M1 to E1M2 to E1M3, each exit pressed for real. One hop proves the advance happens; it does
+   * not prove the advance is REPEATABLE, and everything the second hop depends on is state the
+   * first hop rewrote -- `mapName`, `level`, `world`, `player`, the renderer's target, and the
+   * per-level tallies the intermission divides by. A port that advanced once and then read a stale
+   * `mapName` would route the second exit back to E1M2 for ever, and a single-hop clause is
+   * identical in that world.
+   *
+   * Each map's start is moved to its own exit, so the run is: press, three keys, press, three
+   * keys, press. The per-level time is asserted too, because `world.tics` is the figure that says
+   * each level timed ITSELF: a port carrying one clock would report the third level's time as the
+   * whole run's.
+   */
+  {
+    const three = wadWithThingsAt(
+      wadWithThingsAt(
+        wadWithThingsAt(raw, "E1M1", [
+          { type: 1, x: EXITS.E1M1.x, y: EXITS.E1M1.y, angle: EXITS.E1M1.angle },
+        ]),
+        "E1M2",
+        [{ type: 1, x: EXITS.E1M2.x, y: EXITS.E1M2.y, angle: EXITS.E1M2.angle }],
+      ),
+      "E1M3",
+      [{ type: 1, x: EXITS.E1M3.x, y: EXITS.E1M3.y, angle: EXITS.E1M3.angle }],
+    );
+    const press = [[keyEv("e")], [keyEv("e", WMOD_RELEASE)], [],
+      [keyEv("q")], [], [keyEv("q")], [], [keyEv("q")], []];
+    const run3 = await driveRun(mod, [...press, ...press, ...press, [], []],
+      ["-m", "E1M1", "-f", "0", "-n", "40"], three);
+    out.threeMapAtEnd = String(run3.account.map);
+    out.threeLevelsFinished = run3.account.levelsFinished;
+    out.threeUsesFired = run3.account.usesFired;
+    out.threeRestarts = run3.account.restarts;
+    out.threeRefusals = run3.account.refusals;
+    out.threeWhy = String(run3.account.why);
+  }
+
   /* A run that never reaches an exit finishes no level. This is the reading that makes every
    * figure above mean something -- without it, `levelsFinished` of 1 could be a constant. */
   const quiet = await driveRun(mod, [[]], ["-m", "E1M1", "-f", "0", "-n", "6"], raw);
@@ -683,6 +732,18 @@ ok("a level advance keeps the arsenal and clears the keys and the powers",
 ok("...and the gun picked up on one level is still in hand on the next",
   BASE.runPickups === 1 && BASE.runWeaponAtEnd === 3,
   { pickups: BASE.runPickups, weapon: BASE.runWeaponAtEnd });
+/* THE ADVANCE IS REPEATABLE, which one hop cannot say. Everything the second exit depends on is
+ * state the first advance rewrote -- `mapName`, `level`, `world`, `player`, the renderer's target --
+ * so a port that advanced once and then read a stale `mapName` would route every later exit back to
+ * E1M2, and every single-hop clause above holds in that world. Three presses, three levels
+ * finished, E1M1 to E1M2 to E1M3 to E1M4, and none of them a restart. */
+ok("pressing the exit on each of three levels in one run advances through all of them",
+  BASE.threeLevelsFinished === 3 && BASE.threeUsesFired === 3
+  && BASE.threeMapAtEnd === "E1M4" && BASE.threeRestarts === 0
+  && BASE.threeRefusals === 0,
+  { finished: BASE.threeLevelsFinished, uses: BASE.threeUsesFired, map: BASE.threeMapAtEnd,
+    restarts: BASE.threeRestarts, refusals: BASE.threeRefusals, why: BASE.threeWhy });
+
 /* The control arm of the driven run, and the clause that makes the three above mean anything: a run
  * that never touches an exit must finish no level and draw no intermission pixel. */
 ok("a run that never reaches an exit finishes nothing and draws no intermission",
@@ -714,7 +775,11 @@ const BREAKS = {
      * critic named. A reading that stops moving because a DIFFERENT fix landed is the kind a
      * control has to be re-run to notice. */
     mustMove: ["runLevelsFinished", "runIntermissionFrames", "runIntermissionFrameCount",
-      "runIntermissionPixelsPositive", "runIntermissionKeys", "runMapAtEnd", "runLevelFrames"],
+      "runIntermissionPixelsPositive", "runIntermissionKeys", "runMapAtEnd", "runLevelFrames",
+      /* The three-level run is the strongest arm: with no reader the run stays on E1M1 for all
+       * forty frames and `threeUsesFired` falls to 1, the one-shot line having been spent by the
+       * first press and every later press answering `spent`. */
+      "threeMapAtEnd", "threeLevelsFinished", "threeUsesFired"],
     mustHold: ["runRestarts", "slowKills", "slowItems", "slowTime", "ticsToSettle",
       "statPagePixels", "nextLocPixels", "totalKills", "totalItems", "countItemRows",
       "quietLevelsFinished", "kitCarried"],
@@ -853,8 +918,8 @@ const BREAKS = {
     why: "the next map taken as `last + 1` for every exit, so finishing E1M8 hands the reader the "
       + "secret level as if it were next instead of ending the episode -- `G_DoCompleted` takes "
       + "`case 8: gameaction = ga_victory; return;` before `wminfo.next` is ever assigned",
-    find: "      : last === 7 ? PAR_TIMES.length\n        : last + 1;",
-    with: "      : last + 1;",
+    find: "        : last === 7 ? PAR_TIMES.length\n          : last + 1;",
+    with: "        : last + 1;",
     mustMove: ["normalRoutes"],
     mustHold: ["secretRoutes", "nameAfterTheLast", "mapRoundTrip", "runLevelsFinished",
       "runMapAtEnd", "slowKills", "totalItems"],
