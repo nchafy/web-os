@@ -10,7 +10,7 @@ both. F2 needs a selected icon, and the press that selects one also puts the key
 desktop's canvas — so the keys were never in question there. The context menu is the route a reader
 takes, and it ENDS by destroying the element that holds the keyboard: `closePopup` empties the
 popup, the focused `.shell-row` stops existing, and `document.activeElement` is `<body>`. The
-field opened, drew correctly, and took nothing (constraint 472).
+field opened, drew correctly, and took nothing (constraint 475).
 
 The gestures were already there and the drawing was not, which is what this probe was written to
 separate. Measured on the bare URL at 1400x980 / dpr 2 before the change: F2 over a selected desktop
@@ -624,7 +624,7 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             # The third question this field answers, and the one a reader asked last: a `.desktop`
             # row is DRAWN by its `Name` key, so renaming the file would change nothing on screen,
             # and renaming it to anything without the suffix would stop it being a launcher at all.
-            # Both of those are one complaint — "it changes the file format" (constraint 474).
+            # Both of those are one complaint — "it changes the file format" (constraint 476).
             #
             # Its own fixture and never a shipped launcher, because the rename persists in the
             # session tree: `Doom` renamed by a probe is `Doom` renamed for whoever opens the

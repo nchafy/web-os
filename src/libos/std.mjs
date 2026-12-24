@@ -8,6 +8,7 @@ import {
   E, MAX_INLINE, O_DIRECTORY, O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC,
   errName, S_IFMT, S_IFDIR,
   SCHEME_DEFAULT, SCHEME_LEAF, SCHEME_MODE, SCHEME_MAX, parseSchemeText, formatSchemeText,
+  SAVER_LEAF, SAVER_MODE, SAVER_MAX, SAVER_DEFAULTS, parseSaverText, formatSaverText,
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
@@ -973,6 +974,84 @@ export function writeScheme(env, path, scheme) {
     if (w < 0) return w;
     // `env.fs.write` ALREADY CONSUMES SHORT COUNTS, so a short return is a sink that stopped taking
     // bytes rather than a partial call to finish — `writePins`' EPERM, for the same condition.
+    if (w !== buf.length) return -E.EPERM;
+    const synced = env.fs.fsync(fd);
+    if (synced < 0) return synced;
+  } finally {
+    env.fs.close(fd);
+  }
+  return 0;
+}
+
+/* ---- the screen saver's timings, as a setting -------------------------------------------------
+ *
+ * THE SAME THREE FUNCTIONS AS THE SCHEME ABOVE, AND DELIBERATELY NOT A GENERALISATION OF THEM. A
+ * `readSetting(leaf, codec)` would need a parameter telling a scheme's one-value grammar from this
+ * file's two keyed lines, and `CLAUDE.md`'s rule is that an abstraction needing a flag to tell its
+ * callers apart is two functions. What IS shared is the thing worth sharing: both pay
+ * `unInterrupted` for constraint 449's reason, and the grammar of both lives in `src/abi.mjs`.
+ *
+ * THERE IS NO KERNEL READER OF THIS ONE, which is the one structural difference from the scheme. The
+ * kernel reads `color-scheme` at boot because the CHROME is coloured before any process exists; a
+ * blanking timeout is read only by `/usr/bin/screensaver`, so no `seed.mjs` half is owed here and
+ * adding one would be the kernel holding a userland convention it has no use for.
+ */
+
+/** Where this session's saver timings are. `dir` is `sessionDir(env).dir`, the caller's to resolve —
+ *  `schemePathFor`'s rule, so the read-only base answers EROFS on a write. */
+export function saverPathFor(dir) {
+  return configPathFor(dir, SAVER_LEAF);
+}
+
+export { SAVER_LEAF, SAVER_MODE, SAVER_MAX, SAVER_DEFAULTS };
+
+/**
+ * THE TIMINGS THIS SESSION ASKED FOR: `{sleepAfterS, wakeAfterS, fromFile, why}`, from
+ * `parseSaverText` over the bytes this reads.
+ *
+ * AN ABSENT FILE IS NOT AN ERROR — nobody has chosen, so the answer is `SAVER_DEFAULTS` with
+ * `fromFile: false` and an empty `why`, which is `readScheme`'s polarity. Every other errno IS a
+ * `why`, for its reason: a program that quietly used the default is one a reader cannot tell from a
+ * setting that failed to load, and here the default and a reader's chosen value differ only in how
+ * long they wait — so the quiet version of this defect is a screen that blanks at the wrong time and
+ * says nothing about why.
+ */
+export function readSaver(env, path) {
+  /* `unInterrupted` FOR `readScheme`'S MEASURED REASON (constraint 449), and it bites harder here:
+   * this read is made from inside a SIGUSR1 handler's wake, so the bit that woke the program is
+   * still pending when the first `stat` issues. A saver that read -EINTR as "there is no setting"
+   * would answer a reader's new timeout by reverting to the default — and then blank at the old
+   * time, with the file on disk saying otherwise. */
+  const got = unInterrupted(() => readFileText(env, path, SAVER_MAX));
+  if (typeof got === "number") {
+    if (got === -E.ENOENT) return { ...SAVER_DEFAULTS, fromFile: false, why: "" };
+    return { ...SAVER_DEFAULTS, fromFile: false, why: `${path}: ${errnoName(got)}` };
+  }
+  return parseSaverText(got, path);
+}
+
+/**
+ * Write the saver timings. Returns 0, or a negative errno.
+ *
+ * -EINVAL FOR A RECORD THE PARSER WOULD REFUSE, decided by `formatSaverText` answering `null` rather
+ * than by a second bounds test here. A writer with its own copy of the bounds is the drift that puts
+ * a number on disk nothing will read back.
+ *
+ * `fsync` IS WHAT MAKES IT SURVIVE A RELOAD (constraint 23), which is `writeScheme`'s reason.
+ */
+export function writeSaver(env, path, rec) {
+  const text = formatSaverText(rec);
+  if (text === null) return -E.EINVAL;
+  // THE OPEN RETRIES FOR `writeScheme`'S REASON: this program's own first syscall can be the
+  // interrupted one.
+  const fd = unInterrupted(() => env.fs.open(path, O_WRONLY | O_CREAT | O_TRUNC, SAVER_MODE));
+  if (fd < 0) return fd;
+  try {
+    const buf = bytes(text);
+    const w = env.fs.write(fd, buf);
+    if (w < 0) return w;
+    // A SHORT COUNT IS A SINK THAT STOPPED TAKING BYTES, `writeScheme`'s own branch: `env.fs.write`
+    // already consumes short counts, so there is no partial call left to finish.
     if (w !== buf.length) return -E.EPERM;
     const synced = env.fs.fsync(fd);
     if (synced < 0) return synced;

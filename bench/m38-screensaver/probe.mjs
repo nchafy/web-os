@@ -105,6 +105,44 @@ const CONTROLS = {
       "...so the strip the shell reserved is covered too",
     ],
   },
+  "every-input-is-a-press": {
+    why: "`keys` counts every input record rather than only an `EV_KEY`-class press, so the press "
+       + "count and the input count are one number written twice. The saver reads `keys` and is "
+       + "therefore dismissed by a mouse nudged on a desk, by a pointer crossing the window the "
+       + "blank put under it, and by the release of the keystroke that was the reader's last act — "
+       + "which is the tree before the field existed, wearing the new field's name. Nothing "
+       + "throws, `/proc/idle` parses, and both counts read plausibly",
+    /* THE PREDICATE AND NOT THE CALL SITE, deliberately. Patching `feed` to pass `true` would also
+     * be this world, but `#readerPressed` is what the clauses are about — a control on the call
+     * site would pass over a predicate that had been deleted. */
+    patch: {
+      at: "src/kernel/wins.mjs",
+      find: "    if (ev.type === WEV_KEY) return ((ev.mods | 0) & WMOD_RELEASE) === 0;",
+      with: "    if (ev.type === WEV_KEY) return true;",
+    },
+    moves: [
+      "a key coming up is a reader and not a press",
+      "the press count counts the presses and the input count counts the rest",
+    ],
+  },
+  "a-move-is-a-press": {
+    why: "the pointer half of the same mistake, which the key half's control cannot reach: every "
+       + "pointer record counts as a press rather than only a button going down. This is the "
+       + "owner's stated requirement inverted — a mouse moved across a blanked desktop wakes it — "
+       + "and it is the half a reader meets first, a mouse being the thing on a desk that moves "
+       + "without a hand on it",
+    patch: {
+      at: "src/kernel/wins.mjs",
+      find: "    if (ev.type === WEV_POINTER) return ((ev.mods | 0) & WPTR_DOWN) !== 0;",
+      with: "    if (ev.type === WEV_POINTER) return true;",
+    },
+    moves: [
+      "a mouse button coming up is a reader and not a press",
+      "a buttonless move is a reader and not a press",
+      "a mouse moved across a blanked desktop never moves the press count",
+      "the press count counts the presses and the input count counts the rest",
+    ],
+  },
   "no-raise-pin": {
     why: "a window raised under a live saver is left above it. `win_raise` is a syscall, so a "
        + "program on a timer can raise a window with nobody at the keyboard — and the first thing "
@@ -422,6 +460,100 @@ function spawnWin(mgr, slot, opts = {}) {
     `idle ${pressed.before} -> ${pressed.after}`);
 }
 
+// ---- what is a PRESS, which is a different question from what is a reader ----------------------
+//
+// `inputs` answers "did a person do something" and `keys` answers "did they press something", and
+// the gap between the two is the whole of why the saver wakes on one and not the other. Every
+// clause here reads BOTH counts across one record, because a field written into both is the defect
+// a clause reading `keys` alone cannot see: it would move correctly on every press and also on
+// every move, and the saver would be back to being dismissed by a mouse on a desk.
+{
+  const mgr = freshMgr();
+  const slot = makeSlot();
+  const w = spawnWin(mgr, slot);
+  // The window asks for releases, so a release REACHES a window here and the clause below is about
+  // the count and not about delivery. Without it `feed` drops the release and the two readings
+  // would agree for the wrong reason.
+  w.wantsKeyRelease = true;
+  mgr.feed(w.id, { type: WEV_POINTER, mods: WPTR_MOVE, a: 200, b: 200 });
+
+  /** Feed one record and report what BOTH counts did. */
+  const counts = (ev) => {
+    const r0 = mgr.idleReport();
+    mgr.feed(w.id, ev);
+    const r1 = mgr.idleReport();
+    return { inputs: r1.inputs - r0.inputs, keys: r1.keys - r0.keys };
+  };
+  /* WHAT THIS BLOCK FED, ACCUMULATED AS IT GOES, so the total clause below is derived from the
+   * records rather than written out. A hand-written total is the figure a seventh clause added here
+   * silently falsifies, and `docs/PRACTICES.md` P9 is about exactly that species of stale count. */
+  const want = { inputs: 0, keys: 0 };
+  /** A record that is a reader AND a press: both counts move by one. */
+  const isPress = (name, ev) => {
+    const d = counts(ev);
+    want.inputs += 1;
+    want.keys += 1;
+    clause(name, d.inputs === 1 && d.keys === 1, `inputs +${d.inputs}, keys +${d.keys}`);
+  };
+  /** A record that is a reader and NOT a press: `inputs` moves and `keys` does not. The second half
+   *  is the claim; the first is what stops the clause passing over a record nothing counted. */
+  const notPress = (name, ev) => {
+    const d = counts(ev);
+    want.inputs += 1;
+    clause(name, d.inputs === 1 && d.keys === 0, `inputs +${d.inputs}, keys +${d.keys}`);
+  };
+
+  isPress("a key going down is a press", { type: WEV_KEY, mods: 0, a: 97, b: 0 });
+  isPress("a mouse button going down is a press",
+    { type: WEV_POINTER, mods: WPTR_DOWN, a: 201, b: 200, c: 1 });
+
+  notPress("a key coming up is a reader and not a press",
+    { type: WEV_KEY, mods: WMOD_RELEASE, a: 97, b: 0 });
+  notPress("a mouse button coming up is a reader and not a press",
+    { type: WEV_POINTER, mods: WPTR_UP, a: 202, b: 200 });
+  notPress("a buttonless move is a reader and not a press",
+    { type: WEV_POINTER, mods: WPTR_MOVE, a: 203, b: 200 });
+  notPress("a wheel is a reader and not a press",
+    { type: WEV_WHEEL, mods: 0, a: 0, b: 1 });
+
+  /* THE TOTALS, AND THE FIRST DRAFT OF THIS CLAUSE WAS `keys > 0 && keys < inputs` — which HELD
+   * under both of the controls aimed at it, because each breaks one half of `#readerPressed` and
+   * the other half still separates the counts. The gate refused the run and said so, which is the
+   * "a control satisfied by any failure verifies nothing" rule arriving from the clause's side:
+   * an inequality with two thousand records of slack cannot be crossed by breaking half a
+   * predicate. The exact pair can, and is derived from what was fed rather than written out.
+   *
+   * `+ 1` is the positioning move at the top of the block, which is an input and not a press. */
+  const end = mgr.idleReport();
+  clause("the press count counts the presses and the input count counts the rest",
+    end.keys === want.keys && end.inputs === want.inputs + 1,
+    `keys ${end.keys} of wanted ${want.keys}, inputs ${end.inputs} of wanted ${want.inputs + 1}`);
+}
+
+// A moving mouse over a blanked desktop, which is the gesture the owner asked NOT to wake it. One
+// real move per frame for a simulated minute: `inputs` must climb every frame — these are real
+// reader movements and the idle clock is right to believe them — and `keys` must not move at all.
+{
+  const mgr = freshMgr();
+  const slot = makeSlot();
+  const w = spawnWin(mgr, slot);
+  clock = 600000;
+  const at = mgr.idleReport();
+  let moved = 0;
+  for (let f = 0; f < 1200; f += 1) {
+    clock += 50;
+    // A DIFFERENT point each frame, so `#readerMoved` takes every one. A still move would make this
+    // clause hold for constraint 457's reason instead of this one, which is the wrong measurement.
+    mgr.feed(w.id, { type: WEV_POINTER, mods: WPTR_MOVE, a: 100 + (f % 400), b: 400 });
+    moved += 1;
+  }
+  const after = mgr.idleReport();
+  clause("a mouse moved across a blanked desktop never moves the press count",
+    after.keys === at.keys && after.inputs === at.inputs + moved,
+    `keys ${at.keys} -> ${after.keys} over ${moved} real moves, inputs ${at.inputs} -> `
+      + `${after.inputs}`);
+}
+
 // The design the `idle-from-any-syscall` control restores. A blanked saver repaints; if drawing
 // counted, the clock would never reach the timeout again — so the saver that is up comes straight
 // down. Measured as frames-still-blanked over a thousand frames.
@@ -476,10 +608,17 @@ function spawnWin(mgr, slot, opts = {}) {
   is("the kernel's reading survives the file it is published in",
     [back.why, back.idleMs, back.inputs], ["", 4821, 0]);
   clause("the file is the `key:\\tvalue` shape the rest of /proc uses",
-    /^idlems:\t\d+\ninputs:\t\d+\n$/.test(text), JSON.stringify(text));
+    /^idlems:\t\d+\ninputs:\t\d+\nkeys:\t\d+\n$/.test(text), JSON.stringify(text));
   clause("a reader that cannot parse it is told so rather than given a zero",
-    parseIdleText("idlems: not-a-number\ninputs:\t3\n").why.startsWith(IDLE_PATH),
-    JSON.stringify(parseIdleText("idlems: not-a-number\ninputs:\t3\n")));
+    parseIdleText("idlems: not-a-number\ninputs:\t3\nkeys:\t0\n").why.startsWith(IDLE_PATH),
+    JSON.stringify(parseIdleText("idlems: not-a-number\ninputs:\t3\nkeys:\t0\n")));
+  /* THE PRESS COUNT IS REFUSED THE SAME WAY, and this clause is not the one above restated: a
+   * parser that defaulted `keys` to 0 refuses nothing and holds a BLANKED screen over a reader
+   * pressing keys, which is the opposite failure to the one `idlems` guards and the worse of the
+   * two — a desktop that never blanks is a cosmetic loss. */
+  clause("a file with no press count is refused rather than read as no presses",
+    parseIdleText("idlems:\t10\ninputs:\t3\n").why.startsWith(IDLE_PATH),
+    JSON.stringify(parseIdleText("idlems:\t10\ninputs:\t3\n")));
 }
 
 // ---- the role -----------------------------------------------------------------------------------

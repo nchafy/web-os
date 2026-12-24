@@ -531,7 +531,7 @@ export class WinHost {
    * The shell's popup is a real `<button>`, and `closePopup` empties the popup element — so the
    * focused element stops existing and the keyboard lands on `<body>`, where it reaches no window
    * at all. A reader who chose Rename from a desktop icon's own context menu was then shown a field
-   * that took no keys, measured (constraint 472). The press that raises a menu focuses the window,
+   * that took no keys, measured (constraint 475). The press that raises a menu focuses the window,
    * so every verb that leaves a window wanting the keyboard needs it handed back.
    *
    * `entry.surface` and not the role, which is `#clientPointAt`'s rule: the natural element is the

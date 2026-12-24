@@ -115,9 +115,11 @@ def run_cmd(page, cmd, settle=3):
 def save_through_editor(page, doc, mark):
     """Open `doc`, type a mark, ctrl-S, and return the runs the editor DREW.
 
-    BACKGROUNDED on purpose: in the foreground `editor` holds the shell for its whole 120 s
-    ceiling, so every later command queues behind it and a read-back reads nothing. ctrl-S still
-    reaches it because the canvas is focused directly and not through the shell.
+    BACKGROUNDED on purpose: in the foreground `editor` holds the shell until its window goes, so
+    every later command queues behind it and a read-back reads nothing. The deadline is no way out
+    of that — it bounds IDLE TIME and this rig keeps typing (constraint 471) — so the `&` is the
+    whole mechanism and not an optimisation. ctrl-S still reaches it because the canvas is focused
+    directly and not through the shell.
     """
     run_cmd(page, "editor -p %s &" % doc, settle=4)
     page.evaluate(

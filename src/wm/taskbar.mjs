@@ -766,7 +766,7 @@ export class Taskbar {
     this.popup.dataset.popup = "0";
     if (was && typeof was.onDismiss === "function") was.onDismiss();
     /* And then whatever the opener wants done once the popup is gone, which for a process's context
-     * menu is the keyboard going back to the window that raised it (`WinHost.focusWindow`, 472).
+     * menu is the keyboard going back to the window that raised it (`WinHost.focusWindow`, 475).
      * `onDismiss` cannot carry it: the row's own `onClick` sets `answered` before closing, so the
      * click path — the one a reader actually takes to reach Rename — skips that hook
      * entirely. A per-open hook and not a test on `was.kind` here: the opener is what knows. */
@@ -1178,7 +1178,7 @@ export class Taskbar {
         this.host.activateItem(entry.id, -1, WITEM_CONTEXT);
       },
       /* The keyboard goes back to the window whose menu this was, on every path out of the popup
-       * (472).
+       * (475).
        *
        * Only the click path loses it, measured: this method focuses nothing when it opens — the
        * start menu's `first.focus()` has no counterpart here — so while a menu is up the keyboard

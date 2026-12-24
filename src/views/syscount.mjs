@@ -27,6 +27,7 @@ import {
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun, clipTo, monoFit,
   DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME,
   paletteFor, SCHEME_DEFAULT,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 import {
@@ -41,7 +42,9 @@ import {
 export const NAME = "syscount";
 
 export const POLL_MS = 100;
-export const CEILING_MS = 600000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it;
+ *  see `IDLE_CEILING_MS` for why it bounds idle time and why a reader must never reach it. */
+export const CEILING_MS = IDLE_CEILING_MS;
 
 /**
  * How often the trace and `/proc` are re-read. One second, as `src/bin/top.mjs`' is, and for its

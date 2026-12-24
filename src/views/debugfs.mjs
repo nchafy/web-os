@@ -29,6 +29,7 @@ import {
   DL_MAX_OPS, rowsCapFor, textOpCount, NAME_MAX, MONO_ADVANCE_PER_PX,
   S_IFMT, S_IFDIR, S_IFREG, S_IFLNK,
   paletteFor, SCHEME_DEFAULT,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 import {
   SEAM_OPS_EACH, applySeamVerb, seamFrame, seamOps, seamPressVerb,
@@ -40,7 +41,9 @@ import {
 export const NAME = "debugfs";
 
 export const POLL_MS = 100;
-export const CEILING_MS = 600000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it;
+ *  see `IDLE_CEILING_MS` for why it bounds idle time and why a reader must never reach it. */
+export const CEILING_MS = IDLE_CEILING_MS;
 
 /** Where the volume's own state is. `src/kernel/procfs.mjs`' row, and this program holds no other
  *  route to it: the superblock and the journal live in `src/fs/`, which is pure and publishes

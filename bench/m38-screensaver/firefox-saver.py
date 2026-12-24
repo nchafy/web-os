@@ -205,10 +205,20 @@ def run(headed: bool, url: str) -> tuple[dict, dict]:
         ff.click(pr["cx"], pr["cy"])
         time.sleep(0.4)
 
-        # `-n` blanks at once, which is the program's own Preview flag. The default is X11's 600 s
-        # and a rig that sat still for ten minutes is a rig nobody runs; `-n` changes when the saver
-        # STARTS and nothing about how it ends, so the dismissal below is still the real path.
-        readings["said"] = typed(ff, "screensaver -n -c 120000 -s 20381 &").strip()[-200:]
+        # `-n` blanks at once, which is the program's own Preview flag. The default timeout is
+        # twenty seconds and was X11's 600 s when this rig was written; either way a rig that sits
+        # still waiting for it is a rig nobody runs. `-n` changes when the saver STARTS and nothing
+        # about how it ends, so the dismissal below is still the real path.
+        #
+        # `-w 0` TURNS OFF THE WAKE GRACE, AND WITHOUT IT THIS RIG GOES RED OVER A WORKING SAVER.
+        # The default grace is one second during which a press is FORGIVEN rather than queued
+        # (constraint 472), and the key below is pressed as soon as two batches have been drawn --
+        # about 100 ms after the blank at FRAME_MS = 50, plus one poll gap and one BiDi round trip.
+        # The press would be forgiven, nothing else ever presses, and `aTrustedKeyTakesTheSaverDown`
+        # would fail after a 15 s wait on a saver behaving exactly as designed. The grace's own gate
+        # is `bench/m38-screensaver/timings.mjs`, which drives both edges over an injected clock;
+        # this rig's subject is the route from a real keyboard, which it is the only one that has.
+        readings["said"] = typed(ff, "screensaver -n -w 0 -c 120000 -s 20381 &").strip()[-200:]
         up, took = wait_for(
             ff, role,
             lambda s: bool(s.get("saver")) and (s["saver"]["lines"] or 0) > 0

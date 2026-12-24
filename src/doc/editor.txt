@@ -47,3 +47,22 @@ double-width will disagree with both.
 
 A file under `/usr` is read-only media: ctrl-S there refuses EROFS by name,
 which is the honest answer rather than a dialog.
+
+
+OPTIONS
+
+  --ceiling MS  close after MS of nobody touching the window. Thirty minutes
+                by default, and a value of 0 or a non-number is refused rather
+                than read as the default.
+
+
+HOW LONG IT STAYS OPEN
+
+The window closes itself after half an hour in which nothing reached it -- no
+key, no pointer, no resize, no menu. The deadline exists because a parked
+`poll` raises no error, so an editor nobody is using and an editor waiting for
+you are the same reading from outside, and a process that can never exit is one
+the reader has no way to end.
+
+It is IDLE TIME and not the session. Typing, scrolling or resizing resets the
+clock, so an editor you are working in never reaches it however long you stay.

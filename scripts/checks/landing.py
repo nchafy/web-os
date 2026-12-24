@@ -116,6 +116,20 @@ READ_LANDING = """(async () => {
     surfaced: Boolean(desk && desk.surface),
     staged,
     ceilingMs: S.LIVE_CEILING_MS,
+    /* WHAT THE PRODUCT ACTUALLY STAGED, AND THE PIDS IT GOT, which is the reading nothing here had
+     * and which cost a whole milestone (473). M38 built the screen saver, proved it on its own page
+     * — which spawns it itself — and never added it to this page's list, so the bare URL ran no
+     * saver at all and no timeout of any length blanked anything, with every m38 clause green.
+     *
+     * TWO READINGS AND NOT ONE. `wanted` is the list the module declares and `pids` is what
+     * `stageDesktop` came back with, because a name on a list nobody passes and a spawn that was
+     * refused are different defects and the first one is exactly what happened. A clause over the
+     * list alone would have stayed green the moment the row was added, whether or not the page
+     * passed it. */
+    wanted: [...S.DESKTOP_PROGRAMS],
+    pids: I.pids && typeof I.pids === 'object'
+      ? Object.fromEntries(Object.entries(I.pids).map(([k, v]) => [k, v | 0]))
+      : {},
     deskRows: rows.filter((r) => (r.flags & A.WITEM_DESKTOP) !== 0).length,
     menuRows: rows.filter((r) => (r.flags & A.WITEM_MENU) !== 0).length,
     /* CONSTRAINT 283, STRUCTURALLY: can this page read its own query string at all? Every proof
@@ -131,12 +145,24 @@ READ_LANDING = """(async () => {
   }
 })()"""
 
+#: WHICH DAEMONS THE PRODUCT MUST BE RUNNING, as the harness's own requirement and NOT a reading of
+#: `DESKTOP_PROGRAMS`. `PREFLIGHT_ROWS` in `scripts/check.py` carries the rule: an expectation
+#: derived from its subject is one the subject cannot fail, so editing one side must fail the check
+#: until the other is edited too.
+#:
+#: A DAEMON AND NOT EVERY STAGED PROGRAM. `term` is here by nobody's requirement — several clauses
+#: already read the terminal it opens, so a missing one is loud — and the entry that matters is the
+#: one whose absence is SILENT. A screen saver holds no window while nothing is blanked, publishes no
+#: taskbar button and has no start-menu row by design, so there is nothing on screen to be wrong:
+#: constraint 473 is a whole milestone of it being absent with every clause green.
+LANDING_DAEMONS = ("screensaver",)
+
 LANDING_SHAPE = {
     "state": str, "why": str, "phase": str, "verdict": str,
     "isolated": bool, "preflight": str,
     "errors": list, "faults": list, "proofs": list, "asked": bool,
     "frames": int, "icons": int, "labels": list, "surfaced": bool,
-    "staged": list, "ceilingMs": int,
+    "staged": list, "ceilingMs": int, "wanted": list, "pids": dict,
     "deskRows": int, "menuRows": int, "queryReads": list,
     "bar": (dict, type(None)), "orb": (dict, type(None)),
     # M26. The home the kernel ensured, and what the desktop's marks are made of.
@@ -387,6 +413,24 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
             # satisfied by a `man` that printed one line and then failed.
             "tail": _doc_flat([line for line in text.splitlines() if line.strip()][-1]),
         })
+    # A SENTINEL SHARED BY TWO PAGES MAKES THIS CLAUSE ORDER-DEPENDENT, so it is refused here rather
+    # than measured. `_m15_type` waits for `tail` to appear in the terminal's accumulated text, and
+    # the text is never cleared between pages -- so if page B ends in the same line as page A, B's
+    # wait is satisfied by A's output and B is never actually read, while the page that happened to
+    # run FIRST times out and is the only one reported. Measured: four pages were given an identical
+    # closing sentence and two consecutive runs of this check reported {pdfview, paint} and then
+    # {pdfview}, with no tree change in between (constraint 471).
+    tails: Dict[str, List[str]] = {}
+    for doc in out:
+        tails.setdefault(doc["tail"], []).append(doc["repo"])
+    shared = {tail: paths for tail, paths in tails.items() if len(paths) > 1}
+    if shared:
+        detail = "; ".join("%s share %r" % (", ".join(sorted(paths)), tail[:60])
+                           for tail, paths in sorted(shared.items()))
+        raise Unmeasurable(
+            "two or more help pages end in the same line, and `tail` is the per-page sentinel "
+            "`_m15_type` waits for -- so one page's output satisfies another's wait and that page "
+            "is never read, making this clause depend on the order they are asked in: %s" % detail)
     return {"files": tuple(out), "onDisk": tuple(sorted(on_disk)),
             "programs": tuple(sorted(programs)), "dir": doc_dir}
 
@@ -819,6 +863,44 @@ def check_landing(env: Env) -> None:
                                   "params": r["params"], "why": r["why"]} for r in dropped],
                      "ceilingMs": got["ceilingMs"],
                      "rows": [r["name"] for r in staged]})
+
+    # ---- and every program the product MEANT to stage actually got a pid ----------------------
+    #
+    # THE CLAUSE M38 DID NOT HAVE, and its absence cost the whole milestone (constraint 473). The
+    # screen saver was written, proved and documented; `www/m38.html` spawns it itself and every one
+    # of that page's clauses was green. `www/shell.mjs`'s `PROGRAMS` had no row for it, so the bare
+    # URL — the product — ran no saver, and a reader who set the timeout to twenty seconds and
+    # waited got nothing, at any timeout, for ever, with nothing raised anywhere. The timings were a
+    # setting nothing read.
+    #
+    # IT IS THE PIDS AND NOT THE LIST, which is the whole lesson. The defect was a name present in
+    # one place and absent from the other, so a clause reading `DESKTOP_PROGRAMS` alone would have
+    # gone green the moment the row was added and said nothing about whether this page passes the
+    # list. `report.pids` is what `stageDesktop` came back with, so a refused spawn and a row nobody
+    # staged both land here.
+    #
+    # THE REQUIRED SET IS THE HARNESS'S OWN AND IS DELIBERATELY NOT READ BACK FROM THE PAGE, which
+    # is `PREFLIGHT_ROWS`' rule: an expectation derived from its subject is one the subject cannot
+    # fail. The first form of this clause read `wanted` out of `DESKTOP_PROGRAMS` and compared it to
+    # the pids that list produced — so `--negative saver-unstaged`, which removes the saver from
+    # that very list, moved the reading and the expectation together and the clause HELD over the
+    # world it was written for. A tautology that inverts, fires and verifies nothing.
+    #
+    # SO EDITING `DESKTOP_PROGRAMS` FAILS THIS UNTIL `LANDING_DAEMONS` IS EDITED TOO, which is the
+    # point: a daemon removed from the product is a decision somebody should have to make twice.
+    # `wanted` is still read and still reported — as EVIDENCE, so a failure says what the page
+    # thought it was staging beside what the harness required.
+    #
+    # `> 0` AND NOT `in pids`: a refused spawn records a negative errno under the same key, and a
+    # membership test would read -33 as a running process.
+    wanted = list(got["wanted"])
+    pids = got["pids"]
+    missing = [name for name in LANDING_DAEMONS
+               if not isinstance(pids.get(name), int) or pids[name] <= 0]
+    env.expect_that("every program the product stages is running, the screen saver included",
+                    not missing,
+                    {"required": list(LANDING_DAEMONS), "wanted": wanted,
+                     "pids": pids, "missing": missing})
 
     # ---- the mount table, read at a REAL PROMPT -----------------------------------------------
     # BEFORE ANY PROGRAM IS LAUNCHED, because `M15_SCREEN` takes the FIRST `.terminal` on the page
