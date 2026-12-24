@@ -98,7 +98,16 @@ export function makeDevFS(ctx) {
      * NOT VOLATILE, and the string is built once in `src/kernel/advance.mjs`: the table cannot
      * change while the kernel runs, so it publishes its real size and a `stat` then a `read` agree
      * — which is what lets a program size one buffer and fill it. */
-    [ADVANCE_NAME]: { mode: 0o444, make: () => ADVANCE_TEXT },
+    /* THE BYTES ARE THE BOOT'S IF THE BOOT MEASURED ANY. `src/wm/measure.mjs` prices the glyphs
+     * in the page, in the engine that will draw them, because the committed table is one engine's
+     * reading and the proportional face is NOT the same across engines -- measured at +8.72% mean
+     * and +27.61% worst in headed Firefox, which drew one program's text over itself. The
+     * committed table stays the fallback, and `ctx.advanceText` is a function so the fallback is
+     * chosen once per read rather than frozen at mount. */
+    [ADVANCE_NAME]: {
+      mode: 0o444,
+      make: () => (ctx.advanceText && ctx.advanceText()) || ADVANCE_TEXT,
+    },
   };
 
   const lookup = (rel) => {

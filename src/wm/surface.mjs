@@ -43,6 +43,21 @@ export function surfaceControlsInForce() {
  *  Zero and not null because the caller is tracking a clip, and a clip narrowed to nothing is a
  *  region that draws nothing — which is a different and more useful fact than "there is no clip".
  *  Returning `null` for it would make a run inside an empty clip look unclipped. */
+/**
+ * The CSS font shorthand a `DL_TEXT` op's flags and size ask for.
+ *
+ * THE ONE PLACE THIS STRING IS BUILT. `replay` sets it on the surface and `measureAdvances` in
+ * `src/wm/measure.mjs` sets it on the canvas it prices the glyphs in, so the table and the drawing
+ * cannot describe two different faces -- which is the whole failure this function exists to make
+ * impossible. A second spelling would price a font nothing draws, and every fitted column would
+ * then be wrong with no error anywhere (constraint 302).
+ */
+export function fontFor(flags, size) {
+  const weight = flags & DLT_BOLD ? "bold " : "";
+  const family = flags & DLT_MONO ? MONO_FAMILY : UI_FAMILY;
+  return `${weight}${Math.max(1, size | 0)}px ${family}`;
+}
+
 export function intersectRect(a, b) {
   const x = Math.max(a.x, b.x);
   const y = Math.max(a.y, b.y);
@@ -294,9 +309,7 @@ export class Surface {
             break;
           }
           const size = Math.max(1, op.a2 | 0);
-          const weight = op.flags & DLT_BOLD ? "bold " : "";
-          const family = op.flags & DLT_MONO ? MONO_FAMILY : UI_FAMILY;
-          this.g.font = `${weight}${size}px ${family}`;
+          this.g.font = fontFor(op.flags, size);
           this.g.fillStyle = cssColor(op.a4);
           // TOP-LEFT AND NOT A BASELINE. A list row's y is the top of the row — that is what a
           // program computing `row * ROW_H` has — and asking it to know a font's ascent would put
