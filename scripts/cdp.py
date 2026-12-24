@@ -64,6 +64,11 @@ BROWSER_LOCK_TIMEOUT = 900.0
 BROWSER_LOCK_ENV = "WEBOS_BROWSER_LOCK"
 
 
+#: The flag whose absence cost a session, named so `_launch` and the assertion after it cannot
+#: disagree about the spelling. Its reason is the comment at the call site.
+NO_EXTENSIONS = "--disable-extensions"
+
+
 class CDPError(RuntimeError):
     """Chrome, or the channel to it, did something we cannot continue from."""
 
@@ -549,12 +554,32 @@ class Browser:
                 "--use-angle=swiftshader",
                 # Small /dev/shm on CI runners makes Chrome crash on navigation.
                 "--disable-dev-shm-usage",
+                # No extensions, and this is a correctness flag rather than tidiness. A throwaway
+                # profile is not an empty browser: managed policy is read per-browser, so every
+                # `ExtensionSettings` row marked `force_installed` is fetched into whatever
+                # `--user-data-dir` this launch names. Measured here 2026-12-23: nine ids under
+                # `<profile>/Default/Extensions` within a minute of launch, five of them forced by
+                # policy. One is Island (`oedggboaecbkcpnmkmdglidmfblggplg`), which injects a
+                # `scripting` `func` whose obfuscated body reads a string-array accessor that the
+                # serialization to the page drops, so every page it reached raised
+                # `ReferenceError: _0x44ac is not defined` from `<anonymous>`. That is an unclaimed
+                # console error, which fails a check whose every clause passed: 35 of 39, with
+                # nothing in this repo and nothing in the served bytes to attribute it to, and the
+                # four that passed had raced the download. Whether a suite can be certified must
+                # not depend on how fast a fleet-managed CRX arrives.
+                NO_EXTENSIONS,
                 *self._extra_args,
                 "about:blank",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        if NO_EXTENSIONS not in self._process.args:
+            raise CDPError(
+                f"the browser was launched without {NO_EXTENSIONS}. That flag is what keeps this "
+                f"machine's policy-forced extensions out of the throwaway profile; without it a "
+                f"suite fails with every clause green and nothing in the tree to blame. See the "
+                f"comment beside it in _launch.")
         self.port = self._await_port()
 
     def _await_port(self) -> int:
@@ -629,6 +654,21 @@ class Browser:
                     self._process.wait(timeout=10)
                 except subprocess.TimeoutExpired:  # pragma: no cover - Chrome ignoring SIGTERM
                     self._process.kill()
+            # WHAT ACTUALLY LANDED, read before the profile goes. The assertion in `_launch`
+            # catches the flag being deleted; it cannot catch Chrome ceasing to honour it, and a
+            # silent return to injected scripts is the expensive failure here rather than a loud
+            # one. Said on stderr and not raised: a teardown that throws would replace a run's real
+            # verdict with this one.
+            if self._profile is not None:
+                landed = self._profile / "Default" / "Extensions"
+                try:
+                    ids = sorted(child.name for child in landed.iterdir())
+                except OSError:
+                    ids = []
+                if ids:
+                    print(f"cdp: {len(ids)} extension(s) installed themselves into this run's "
+                          f"profile despite {NO_EXTENSIONS}, so a script this repo never served "
+                          f"may have run in its pages: {', '.join(ids)}", file=sys.stderr)
             # A kept profile is the caller's and is NOT removed. Deleting it would delete the one
             # thing it exists to carry across launches.
             if self._profile is not None and self._kept_profile is None:

@@ -2276,12 +2276,32 @@ class Report:
         return _tally(self.results)
 
     def console_failures(self, results: Optional[List[Result]] = None) -> List[str]:
+        """One line per unclaimed console error, each carrying an address or saying it has none.
+
+        A url-less entry is a finding about the BROWSER and not about the tree, and the line used
+        to stop at the message. An entry with no `url` came from a script evaluated as a string, so
+        it is in no file here and in nothing this run served: a grep over the repo and a byte
+        comparison of the serving both come back clean, which reads as "the suite fails and the
+        cause is invisible". That cost a whole session over `ReferenceError: _0x44ac is not
+        defined` -- a policy-forced browser extension injecting into the page, which is what
+        `scripts/cdp.py`'s `--disable-extensions` is now there for.
+
+        It names both causes and not just the interesting one. `Runtime.consoleAPICalled` takes its
+        url from `stackTrace.callFrames[0]`, which is empty for ANY expression evaluated over the
+        protocol -- including this suite's own, authored in this file and in `bench/`. A line
+        saying only "look outside the tree" would send the next reader out of the repo for an
+        in-repo cause, which is this hunk's own defect inverted.
+        """
         out = []
         for result in (self.results if results is None else results):
             for entry in result.console:
+                where = ((" (%s)" % entry.url) if entry.url
+                         else " (no url: evaluated as a string, so it is in no file this run "
+                              "served -- either one of THIS run's own `evaluate` expressions, "
+                              "authored here and in bench/, or something else running in this "
+                              "browser)")
                 out.append("%s: an unclaimed %s nobody looked at: %s%s"
-                           % (result.check.name, entry.kind, entry.text,
-                              (" (%s)" % entry.url) if entry.url else ""))
+                           % (result.check.name, entry.kind, entry.text, where))
         return out
 
     def allowance_notes(self) -> None:
