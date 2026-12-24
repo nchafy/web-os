@@ -822,6 +822,26 @@ export class WinMgr {
     this.lastInputAt = 0;
     this.inputs = 0;
     /**
+     * HOW MANY OF THOSE INPUTS WERE A PRESS — a key going down, or a mouse button going down.
+     *
+     * A SUBSET OF `inputs` AND NOT A RIVAL CLOCK. Both are monotonic and never reset, and a reader
+     * asking "has a press happened since?" compares two readings of this one, which is
+     * `inputsAtBlank`'s rule in `src/bin/screensaver.mjs`: a count that has moved is exact, where a
+     * clock near a threshold is a reading the threshold's own crossing put there.
+     *
+     * THE KIND IS LINUX'S AND NOT INVENTED. `input-event-codes.h` gives a key and a mouse button ONE
+     * event type, `EV_KEY`, with `KEY_*` and `BTN_LEFT` as codes inside it — so "a key press or a
+     * mouse button press" is one question there and is one question here. A release is `EV_KEY` too,
+     * with value 0, and is deliberately NOT counted: the saver is dismissed by a reader arriving, and
+     * the release of the keystroke that was their LAST act arrives milliseconds after the blank
+     * (constraint 472).
+     *
+     * WHY THE SAVER CANNOT DERIVE IT. `inputs` says a reader did something and never what, so a
+     * saver keyed on it is taken down by a mouse nudged on a desk or by a pointer crossing the
+     * window the blank put under it. The kernel is the one place that still has the record's kind.
+     */
+    this.keys = 0;
+    /**
      * THE PAGE'S DEVICE-PIXEL RATIO, and the kernel's one copy of it. Reported by the
      * page — it is the side with the display — and 2 until it says otherwise, which is the ratio
      * every figure in `docs/CONSTRAINTS.md` was measured at. A kernel that assumed 1 would
@@ -959,6 +979,24 @@ export class WinMgr {
   }
 
   /**
+   * Whether this record is a PRESS, which is `this.keys`' domain: a key going down, or a pointer
+   * record carrying a button going down. Called from `feed` and nowhere else, beside `#readerMoved`.
+   *
+   * A RELEASE IS NOT A PRESS, and that is the whole of why this is not `#readerMoved` with a wider
+   * mask. `#readerMoved` asks whether a PERSON is there and lets a release through, because a finger
+   * leaving a key is a person; this asks whether they have arrived to dismiss something, and the
+   * release of the keystroke that was their last act is the event a blanking saver meets first.
+   *
+   * A WHEEL IS NOT A PRESS EITHER. `EV_REL`'s `REL_WHEEL` is a different event type in Linux, and a
+   * wheel is reachable without a hand — kinetic scrolling keeps delivering after a finger has gone.
+   */
+  #readerPressed(ev) {
+    if (ev.type === WEV_KEY) return ((ev.mods | 0) & WMOD_RELEASE) === 0;
+    if (ev.type === WEV_POINTER) return ((ev.mods | 0) & WPTR_DOWN) !== 0;
+    return false;
+  }
+
+  /**
    * Record that a reader did something. Called from `feed` and from NOWHERE ELSE.
    *
    * WHAT COUNTS IS AN INPUT RECORD ARRIVING, NOT A SYSCALL, and that is the whole design. A screen
@@ -966,15 +1004,20 @@ export class WinMgr {
    * is reset by the saver's own drawing and the saver can never stay up. The clock it is waiting on
    * is the clock it moves. `bench/m38-screensaver/probe.mjs --control idle-from-any-syscall` is that
    * world, and it blanks for exactly zero frames.
+   *
+   * `pressed` DEFAULTS FALSE, so the clock moves and the press count does not for a caller that does
+   * not say. The one caller says; the default is the conservative direction, a press being the thing
+   * that takes a saver DOWN.
    */
-  noteInput(now = K.now()) {
+  noteInput(now = K.now(), pressed = false) {
     this.lastInputAt = now;
     this.inputs += 1;
+    if (pressed) this.keys += 1;
   }
 
   /** What `/proc/idle` publishes, as data. The RENDERING is `formatIdleText` in `src/abi.mjs`. */
   idleReport() {
-    return { idleMs: this.idleMs(), inputs: this.inputs };
+    return { idleMs: this.idleMs(), inputs: this.inputs, keys: this.keys };
   }
 
   /** This window's ancestors, nearest first. An owner may live in ANOTHER PROCESS (M7), so this
@@ -2093,7 +2136,12 @@ export class WinMgr {
      * idle one. */
     if ((ev.type === WEV_KEY || ev.type === WEV_POINTER || ev.type === WEV_WHEEL) && !leave
         && this.#readerMoved(ev)) {
-      this.noteInput();
+      /* THE KIND IS READ HERE AND INSIDE THE SAME TEST, not in a second branch beside it. A press
+       * that `#readerMoved` refused would be a record this clock does not believe, and counting it
+       * as a press anyway would give a saver a dismissal the idle clock says never happened. The
+       * nesting is safe in the only direction it has to be: `#readerMoved` returns true for every
+       * press, whatever the position, so no press is lost to it. */
+      this.noteInput(K.now(), this.#readerPressed(ev));
     }
     if (ev.type === WEV_KEY && ((ev.mods | 0) & WMOD_RELEASE) !== 0 && !w.wantsKeyRelease) {
       this.stats.releasesDropped = (this.stats.releasesDropped | 0) + 1;

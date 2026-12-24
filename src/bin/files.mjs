@@ -68,6 +68,7 @@ import {
   MONO_ADVANCE_PER_PX,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 const NAME = "files";
@@ -115,7 +116,9 @@ const POLL_MS = 200;
 /**
  * HOW LONG THIS PROCESS PARKS BEFORE IT GIVES UP, and it is a DEFAULT and not a limit.
  */
-const CEILING_MS = 300000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it;
+ *  see `IDLE_CEILING_MS` for why it bounds idle time and why a reader must never reach it. */
+const CEILING_MS = IDLE_CEILING_MS;
 
 /* THERE IS NO DEFAULT DIRECTORY CONSTANT HERE. It was `/usr/share` — a READ-ONLY provider mount,
  * which is the whole of what D40 fixed: every mutating verb would be unreachable
@@ -4451,9 +4454,15 @@ export async function run(env) {
   env.proc.sigaction(SIGUSR1, SIG_HANDLE);
   applyScheme();
 
+  /* THE CLOCK THE WATCHDOG IS MEASURED AGAINST, set AFTER setup and not at `t0`: everything above
+   * is this program STARTING and not this program idling, and none of it produces a wake
+   * (constraints 239, 471). `t0` stays and is the whole lifetime, a different reading. */
+  let lastWake = performance.now();
+
   for (;;) {
-    if (performance.now() - t0 > ceilingMs) {
-      account.why = `ceiling ${ceilingMs} ms reached`;
+    // SINCE THE LAST WAKE, not since the start: see `lastWake` above.
+    if (performance.now() - lastWake > ceilingMs) {
+      account.why = `idle for ${ceilingMs} ms with the window still open`;
       break;
     }
     if (desktop && !noDirPoll && pollDir()) paint();
@@ -4485,6 +4494,11 @@ export async function run(env) {
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }
+    /* THE WAKE. `nready` is the kernel's own count (`src/libos/syscall.mjs`), so this is not a
+     * second definition of readiness derived from `revents` below. A timeout that expired with
+     * nothing ready leaves it alone, which is what keeps the deadline reachable at all. A -EINTR is
+     * NOT a wake: the signal is another process's, not a reader's. */
+    if (r.nready > 0) lastWake = performance.now();
     const rev = r.fds[0].revents;
     if (rev & (POLLHUP | POLLERR | POLLNVAL)) {
       account.why = "the window hung up";

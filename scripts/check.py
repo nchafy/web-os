@@ -6038,6 +6038,28 @@ def _landing_worker_unmeasured(source: pathlib.Path) -> pathlib.Path:
     return _patch_tree(two, "www/index.html", _WORKER_ROW_FATAL, _WORKER_ROW_NOT_FATAL)
 
 
+#: THE PRODUCT'S OWN LIST WITH THE SCREEN SAVER TAKEN OUT OF IT — the world as it shipped for a
+#: whole milestone (constraint 473). It patches `DESKTOP_PROGRAMS` and nothing else, so the saver's
+#: `PROGRAMS` row, its program, its setting and its two help pages are all still there and all still
+#: correct: what goes is the one line that spawns it.
+_SAVER_UNSTAGED = 'export const DESKTOP_PROGRAMS = Object.freeze(["screensaver", "term"]);'
+_SAVER_UNSTAGED_WITH = 'export const DESKTOP_PROGRAMS = Object.freeze(["term"]);'
+
+
+def _landing_saver_unstaged(source: pathlib.Path) -> pathlib.Path:
+    return _patch_tree(source, "www/shell.mjs", _SAVER_UNSTAGED, _SAVER_UNSTAGED_WITH)
+
+
+#: AND IT MUST MOVE EXACTLY ONE CLAUSE, which is the measurement rather than a side effect. The
+#: desktop still boots, the taskbar is there, the icons are drawn, every help file is readable and
+#: the start menu is unchanged — a screen saver that never runs is INVISIBLE on a page nobody waits
+#: twenty seconds in front of, which is precisely why no existing clause can see it and why this
+#: control is worth having. `every staged program is given the live ceiling` HOLDS here too: it
+#: iterates `PROGRAMS`, whose row this control does not touch.
+_SAVER_UNSTAGED_FAILS = (
+    "every program the product stages is running, the screen saver included",
+)
+
 #: WHAT ONE DISCARDED FAULT MUST BREAK: the pair, and only the pair. Everything else on this page
 #: is untouched — the probe is a PROBE, and the kernel's own worker is a module URL and not a blob —
 #: so what a reader sees is a working desktop over a preflight that reported three capabilities
@@ -6082,6 +6104,10 @@ LANDING_LABELS = (
     # THE CEILING, ASSERTED AS ARGV BECAUSE IT CANNOT BE ASSERTED AS TIME: 300 s is past every check
     # in this suite, so a desktop that vanished after five minutes was invisible to all of it.
     "every staged program is given the live ceiling",
+    # 473: THE PRODUCT RAN NO SCREEN SAVER AND NOTHING SAID SO. Derived from `DESKTOP_PROGRAMS`
+    # against `report.pids`, so a program added to the product's list without being spawned — or
+    # spawned and refused — turns this red. The row the landing check never had.
+    "every program the product stages is running, the screen saver included",
     # THE OTHER THREE DERIVED CLAUSES — the skel one and the ceiling one above make five. Each reads
     # a set out of the source of truth that moves when a feature lands, so none of them can go stale
     # by nobody remembering to edit this file.
@@ -12090,6 +12116,44 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "clause that counts rows cannot say so",
             failed=_NO_SKEL_FAILS,
             held=held_rest(LANDING_LABELS, _NO_SKEL_FAILS),
+        )},
+    ),
+    "saver-unstaged": NegativeControl(
+        name="saver-unstaged",
+        why="THE WORLD AS IT SHIPPED FOR A WHOLE MILESTONE, and the reason this control exists is "
+            "that nothing caught it (constraint 473). `DESKTOP_PROGRAMS` loses its `screensaver` "
+            "entry and keeps `term`, which is `stageDesktop`'s own default and exactly what the "
+            "product passed before this: M38 wrote the program, proved it, documented it in two help "
+            "pages and gave it a setting and a control panel page, and `www/shell.mjs` never "
+            "spawned it. The bare URL ran no saver.\n"
+            "WHAT A READER GOT: nothing, at any timeout, for ever. They set `Sleep after` to twenty "
+            "seconds in the Control Panel, the panel spawned the setter, the setter wrote "
+            "`~/.config/screensaver` and signalled every process, the panel re-read the file and "
+            "drew the new figure — and no process was listening, because none was running. Every "
+            "part worked and the feature did not exist. That is the whole reason the clause reads "
+            "the PIDS and not the list.\n"
+            "A served-bytes fixture (`repo_fixture`) for `launcher-stale`'s reason: this page is the "
+            "product and reads no control parameter at all (constraint 283).\n"
+            "WHAT MUST BREAK: one clause, and only one. `every program the product stages is "
+            "running, the screen saver included` goes red; `every staged program is given the live "
+            "ceiling` HOLDS beside it, because that one iterates `PROGRAMS` and this control does "
+            "not touch the row there — which is itself the finding, since a table row and a staged "
+            "name are the two places this defect lived between.\n"
+            "WHAT MUST HOLD: the entire rest of the page. The desktop boots, the taskbar is drawn, "
+            "the icons are pictures, every help file is readable at a real prompt and every start "
+            "menu row opens its window. A screen saver that never runs is INVISIBLE to anything "
+            "that does not sit still in front of the product for twenty seconds, which is why no "
+            "existing clause could see it and why a structural reading is the only cheap gate "
+            "available.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_landing_saver_unstaged,
+        expects={"landing": Expect(
+            Outcome.FAIL,
+            why="a program on the product's own staged list that never got a pid must be reported, "
+                "because every other reading of a missing daemon is green",
+            failed=_SAVER_UNSTAGED_FAILS,
+            held=held_rest(LANDING_LABELS, _SAVER_UNSTAGED_FAILS),
         )},
     ),
     "worker-unmeasured": NegativeControl(

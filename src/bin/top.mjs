@@ -36,12 +36,15 @@ import {
   SIGTERM, SIGKILL,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
+  IDLE_CEILING_MS,
 } from "/src/abi.mjs";
 
 const NAME = "top";
 
 const POLL_MS = 100;
-const CEILING_MS = 600000;
+/** The watchdog, as `src/abi.mjs` declares it for every windowed program. `-c` overrides it;
+ *  see `IDLE_CEILING_MS` for why it bounds idle time and why a reader must never reach it. */
+const CEILING_MS = IDLE_CEILING_MS;
 
 /** How often the table is re-read and redrawn. Windows 7's own default is about a second, and a
  *  faster refresh would mostly measure this program's own syscalls. */

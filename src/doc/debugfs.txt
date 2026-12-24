@@ -181,7 +181,7 @@ share what you did to it.
 There is no JOURNAL column and no GEN column, and neither fact is gone.
 Both were a word per row about something already on the screen. At most
 one mount can be journalled, so read the volume named in the title row --
-  `debugfs  volume /` -- and find it in TARGET; that is the journalled one
+`debugfs  volume /` -- and find it in TARGET; that is the journalled one
 and every other row is not. A blob's generation is the digits after the
 dot in BLOB, which is where the filesystem itself keeps it.
 

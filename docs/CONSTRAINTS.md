@@ -7962,3 +7962,158 @@ and
     `--control no-host-dir` leaves the desktop up, the mount absent and the disk untouched. The
     published bundle answers 404 to `/host/`, `/host/tree` and a `PUT`, asserted standing by
     `noHostMountIsPublished` in `bench/m30-endpoint/probe.py`.
+471. **A windowed program's deadline bounds IDLE TIME, and `src/bin/editor.mjs` measured it from the
+    program's start.** Constraint 239 decided this for `term` and the editor broke it again, in the
+    worst window in this shell to break it in: the reader's report was "Editor closes unexpectedly
+    after a while", and the while was `CEILING_MS`, 120,000 ms of **wall clock since `t0`**, reset by
+    nothing. A document open for two minutes closed itself while it was being typed into, taking
+    whatever had not been saved with it.
+    **It is silent by construction, which is why the report said "unexpectedly".** The loop names
+    every exit in `account.why` and `env.std.say` writes it to **stdout**, and a windowed program
+    spawned from the shell has no terminal a reader is looking at. Nothing is refused, nothing
+    throws, and the frame is gone — the shape CLAUDE.md's "a live-looking button that silently does
+    nothing is the defect" warns about, arriving as a control that silently *stops existing*.
+    **The fix is `term`'s, taken verbatim rather than designed again**: the deadline is measured from
+    `lastWake`, every poll with `nready > 0` resets it, the default is thirty minutes of silence, and
+    `--ceiling` overrides it with constraint 173's refusal rather than `Number(x) || default`.
+    `lastWake` is set AFTER the window, the surface and `/dev/advance`, which is 239's second
+    paragraph: setup is the editor starting and not the editor idling. `t0` stays and is a different
+    reading — the whole lifetime, consumed only by `account.ms`.
+    **Both edges are checked, because one of them is not a check.** "It survives being used" also
+    describes a deadline that was deleted, so `bench/editor-ceiling/probe.mjs` asserts the idle arm
+    too: nothing touches it and it closes naming its own deadline, with `wakes: 0` proving the
+    silence. The busy arm drives 20 keys past a 200 ms deadline and asserts the program lived
+    several deadlines. `--control from-the-start` is the world that shipped and
+    `--control never-wakes` the same defect reached by not resetting the clock it counted; both close
+    the editor at poll 5 with 5 of 20 keys delivered, and each is scored on the clauses it declared.
+    **And the symptom is observed in a real browser, because a double cannot have one.** The defect's
+    whole reading is a window disappearing, so `bench/editor-ceiling/drive.py` opens the editor at a
+    real prompt with `--ceiling 4000` — the program's own flag, so the rig changes an operand and not
+    a code path — types ten keys across 12.1 s, **3.0 deadlines**, and finds the window still there;
+    then holds 7.0 s of silence and finds it gone. `--control from-the-start` serves the shipped
+    expression from memory and the same ten keys leave `open=False`: the reported defect, reproduced.
+    The quiet phase dispatches NOTHING, pointer included — a hover reaches a window's ring whether or
+    not `noteInput` counts it as a reader (457), so a rig that nudged the mouse while waiting would
+    reset the clock it is waiting on, which is 456's mistake one program along.
+    **The arithmetic is deliberately not the subject.** `now - X > ceiling` is correct for either
+    reading of `X`, so a clause over an extracted pure predicate would assert its own copy of the
+    bug's absence and pass over the program that shipped. The probe drives the real loop against the
+    real clock for that reason.
+    **All six were then fixed, and the audit became a gate rather than a grep.** This entry first
+    stated the audit as two `grep` commands, and **the stated pattern was wrong**: it named five
+    programs as still broken and its own metric returned only two of them, because `paint`, `img` and
+    `pdfview` compare against the uppercase constant where the others compare a lowercase variable.
+    An audit a reader runs by hand, with a pattern that can be wrong, is how the next one is missed —
+    so `scripts/check_ceilings.py` now asks the three questions over every program that calls
+    `win_create`, with the windowed set DERIVED and never listed. It caught two real misses in the
+    very change that introduced it: `files` had its test converted and its 300,000 ms default left
+    standing, and `doom`'s correct deadline was reported as absent because it hoists
+    `const now = performance.now()` and the pattern demanded the call. Its own mutant 3 then found a
+    third: the detector accepted `let lastWake = performance.now()` as the reset, so a program that
+    initialises the clock and never moves it again — `--control never-wakes`' world exactly — passed.
+    **One default, in `src/abi.mjs`.** `IDLE_CEILING_MS` is 1,800,000 ms, `term`'s figure and the one
+    value in the old set a reader demonstrably could not reach. Thirteen constants across `src/bin/`
+    and four more in `src/views/` with six distinct values were thirteen chances to pick a number a
+    reader meets; `desktop` keeps an hour with its reason in its own docstring, and that exemption is
+    DATA with a reason beside it, because an exemption without one cannot be told from an oversight —
+    which is how five of these survived.
+    **`std.OPENS_FILES` is deliberately left passing no ceiling.** That was the defect's delivery
+    route — a double-clicked `.png` took `img`'s own 300,000 ms — and the fix is the shared default
+    being long, not every association spelling a number. An argv that carried one would be the
+    thirteen constants again, one layer out.
+    **Three programs stay on `t0`, each excused in `EXEMPT` with what makes it correct.**
+    `src/bin/fbtest.mjs` answers neither `WEV_CLOSE` nor `WEV_DESTROYED`, so its ceiling is its ONLY
+    exit and an idle clock would make it unkillable — the honest fix there is close handling, not a
+    clock, and it is not done. `src/bin/winopen.mjs` is a fixture whose ceiling IS the measurement's
+    duration. `src/bin/screensaver.mjs`' deadline is opt-in and off by default, and the idle clock it
+    acts on is the kernel's `/proc/idle`, never its own (456).
+    **Two things in the harness came out of this change, and neither is about ceilings.**
+    `landing` was BROKEN at HEAD and had been measuring NOTHING: `src/doc/debugfs.txt` put three
+    table captions and twelve lines of prose at column 2, where `_DOC_KEY_ROW` requires a
+    `LABEL  gloss` row, so the check refused before testing anything — including its own
+    "every staged program is given the live ceiling" clause, which is the one that covers this entry.
+    The prose is at column 0 everywhere else on that page; de-indenting it let the check run, and it
+    passes at 27 expectations. **A check that cannot run is not a check, and this one could not run
+    while the thing it guards was being changed.**
+    **And the per-page sentinel was not unique, which made the clause order-dependent.**
+    `scripts/checks/landing.py` derives each help page's wait sentinel from its own LAST NON-BLANK
+    LINE and waits for it in the terminal's accumulated text, which is never cleared between pages —
+    so two pages ending in the same line means one page's output satisfies the other's wait and that
+    page is never read at all. Giving four pages an identical closing sentence made two consecutive
+    runs report `{pdfview, paint}` and then `{pdfview}` **with no tree change in between**, which is
+    the signature. `_landing_docs` now REFUSES a shared tail and names both pages, shown able to fire
+    and shown quiet on a clean tree; every page in `src/doc/` ends in a distinct line.
+
+472. **A screen saver dismissed by "a reader did something" is dismissed by a mouse nudged on a
+    desk, so the kernel publishes WHAT they did and not only THAT they did.** `/proc/idle` carried
+    `idlems` and `inputs`; `inputs` counts every record `WinMgr.feed` believed, a real pointer
+    movement included, and `src/bin/screensaver.mjs` compared two readings of it to decide a reader
+    had come back. The third field `keys` is the `EV_KEY`-class subset — a key going DOWN and a
+    mouse button going DOWN — and the saver compares readings of that instead. **The kind is
+    Linux's and not invented:** `input-event-codes.h` gives a key and a mouse button one event
+    type, `EV_KEY`, with `KEY_*` and `BTN_LEFT` as codes inside it, so "a key press or a mouse
+    button press" is one question there and is one question here; a wheel is `EV_REL`'s
+    `REL_WHEEL` and is excluded, being reachable without a hand on anything. **A release is
+    `EV_KEY` too, with value 0, and is excluded for a measured reason** — the release of the
+    keystroke that was a reader's LAST act arrives at the kernel some tens of milliseconds after
+    the blank it provoked (the `-n` case in that program's `blank`), so counting it makes the saver
+    dismiss itself. **The two counts are a subset relation and the predicate is `#readerPressed` in
+    `src/kernel/wins.mjs`, beside `#readerMoved` and not merged with it:** whether a PERSON is
+    there and whether they have just ARRIVED are different questions over one record, and
+    `#readerMoved` deliberately lets a suppressed key and an unwanted release through (constraint
+    460).
+    **And the saver ignores a reader for one second after blanking, which is a second guard and not
+    the same guard.** `SAVER_WAKE_AFTER_S` in `src/abi.mjs`; the blank is itself an event, and
+    `#readerMoved` closes only the stationary-pointer half of what a full-screen window arriving
+    under a hand provokes (constraint 457). A press inside the grace is FORGOTTEN and not queued —
+    the mark is re-read for as long as the grace lasts — because a queued press makes the grace a
+    DELAY, and a saver that comes down one second after a key reads as slow where one that waits
+    reads as patient. Zero is legal and means no grace.
+    **Measured.** `bench/m38-screensaver/timings.mjs` drives the real `run()` under plain Node with
+    an injected `performance.now`, so both edges of the grace and a twenty-second timeout are
+    reachable in microseconds; `--control wake-on-any-input` is the tree before `keys` existed and
+    a mouse moved across a blanked screen takes it down there, `--control no-wake-grace` and
+    `--control grace-queues-the-press` are the two halves of the grace, each declaring the clause
+    subset it moves. The kernel half is `bench/m38-screensaver/probe.mjs`, where
+    `--control every-input-is-a-press` and `--control a-move-is-a-press` break the predicate's two
+    branches separately — **neither half alone is caught by an inequality over the counts**, which
+    is how the first version of that clause came to hold under both controls aimed at it.
+
+473. **A program is not a feature until the product spawns it, and nothing in this tree asserted
+    that.** M38 wrote `/usr/bin/screensaver`, proved it over an injected clock, drove it in a second
+    engine with real trusted keys, documented it in two help pages, gave it a setting with a codec
+    and a control-panel page, and shipped it as a milestone marked done. `www/shell.mjs`'s
+    `PROGRAMS` had no row for it. `www/m38.html` spawns the saver itself, which is how every one of
+    that page's clauses was green, and the landing page staged `desktop`, `deskicons` and `term` —
+    so the BARE URL, which is the product, ran no screen saver at all. A reader who set the timeout
+    to twenty seconds and waited got nothing, at any timeout, for ever, with nothing raised in the
+    console, the kernel's notes or any account. The timings were a setting nothing read.
+    **Reported by a reader, as "when i set timer to 20 sec does not go to sleep after 20 sec".**
+    Every mechanism under it was correct and none of it ran: the panel spawned the setter, the
+    setter wrote `~/.config/screensaver` and walked `/proc` raising `SIGUSR1`, the panel re-read the
+    file and drew the new figure. There was no process to signal.
+    **The fix is `DESKTOP_PROGRAMS` in `www/shell.mjs`, passed by `www/index.html`.** It is separate
+    from `stageDesktop`'s own `programs = ["term"]` default on purpose: the landing page was that
+    default's ONLY caller, so "what the product stages" and "what a caller that says nothing gets"
+    were one list by accident, and `www/m29.html` still relies on the default — widening it would
+    put a saver on a proof page whose measurement never asked for one. `windows: 0` on the row for a
+    THIRD reason, which is neither the dock's nor the desktop's: a saver holds NO WINDOW while
+    nothing is blanked (456), so there is no frame to wait for at any point and a `windows: 1` would
+    hang every boot for `STAGE_WAIT_MS` and then throw.
+    **`src/bin/desktop.mjs`'s decision to give it no start-menu row is separate and still correct.**
+    A menu row must promise a window on a click and a saver cannot. Being unlistable as an
+    application and being unrunnable as a daemon are different claims, and the comment there answers
+    only the first — which is what let the second go unnoticed beside it.
+    **Measured.** `every program the product stages is running, the screen saver included` in
+    `scripts/checks/landing.py`, read off `report.pids` and not off the list, with
+    `--negative saver-unstaged` the world as it shipped: it moves exactly that one clause and leaves
+    27 intact, because a saver that never runs is invisible to every other reading of the page. The
+    required set is `LANDING_DAEMONS`, the harness's own copy for `PREFLIGHT_ROWS`' reason — the
+    first form of the clause read `DESKTOP_PROGRAMS` and compared it to the pids that list produced,
+    so the control moved the reading and the expectation together and the clause HELD over the very
+    world it was written for. The blanking itself is `bench/m38-screensaver/product.py`, which sits
+    still in front of the bare URL and waits: observed at 21.5 s from navigation with a 1.7 s boot,
+    which is 20 s of KERNEL uptime and not 20 s of this rig's. On a fresh load no input has ever
+    arrived, so `lastInputAt === 0` and `idleMs()` answers `K.now()` — the first blank is therefore
+    timed from kernel start, and a rig whose clock starts after the boot reads it as a second early
+    (18.8 s, measured, and scored red by a floor that was the one thing wrong).

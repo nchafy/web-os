@@ -79,6 +79,32 @@ export const PROGRAMS = Object.freeze({
     argv: (ms) => ["files", "--desktop", "-c", String(ms)],
     windows: 0,
   },
+  /**
+   * THE SCREEN SAVER, AS A DAEMON, AND ITS ABSENCE HERE WAS THE WHOLE DEFECT (473). M38 built the
+   * program, proved it on `www/m38.html` — which spawns it itself — and never staged it on the
+   * product. So the bare URL ran no saver at all: a reader who set the timeout to twenty seconds
+   * and waited got nothing, at any timeout, for ever, with every m38 clause green and nothing
+   * raised anywhere. The timings were a setting nothing read.
+   *
+   * `windows: 0` FOR A THIRD REASON, and it is not the dock's or the desktop's. Those two take a
+   * role and so have a frame this must not wait for; this one holds NO WINDOW while nothing is
+   * blanked, which is its design (constraint 456) — there is no frame to wait for at any point, and
+   * a `windows: 1` here would hang the whole boot for `STAGE_WAIT_MS` and then throw on every load.
+   *
+   * IT IS STAGED AND NOT LISTED, which is `src/bin/desktop.mjs`'s separate and still-correct
+   * decision: a start-menu row must promise a window on a click and a saver cannot, so it has no
+   * row. Being unlistable as an application and being unrunnable as a daemon are different claims,
+   * and the comment there answers only the first.
+   */
+  screensaver: {
+    url: "/src/bin/screensaver.mjs",
+    /* NO `-t` AND NO `-w`. A flag beats the file permanently (constraint 471), so passing either
+     * here would make `~/.config/screensaver` unreadable for the whole session and the control
+     * panel a window that writes a file nothing obeys — the defect this row exists to fix, wearing
+     * a different hat. The program reads its own setting. */
+    argv: (ms) => ["screensaver", "-c", String(ms)],
+    windows: 0,
+  },
   term: {
     url: "/src/bin/term.mjs",
     argv: (ms) => ["term", "--ceiling", String(ms)],
@@ -120,8 +146,8 @@ export const PROGRAMS = Object.freeze({
   /**
    * THE SYSCALL STREAM, THE STRUCTURE EACH CALL TOUCHED, AND THE LESSON (M32).
    *
-   * NOT IN THE LANDING PAGE'S STAGED LIST, and that is deliberate rather than an omission. The
-   * default is `programs = ["term"]` and a third window on a first-run desktop would sit on the
+   * NOT IN THE LANDING PAGE'S STAGED LIST, and that is deliberate rather than an omission. That
+   * list is `DESKTOP_PROGRAMS` and a third window on a first-run desktop would sit on the
    * icon column it is there to show (constraint 289's lesson, which `term`'s own `box` already
    * answers for one window). It is reachable from the Start menu — `OPENS_OWN_WINDOW` in
    * `src/bin/desktop.mjs` names it, which is both what puts a row in the menu and what makes that
@@ -136,9 +162,9 @@ export const PROGRAMS = Object.freeze({
     url: "/src/bin/strace.mjs",
     argv: (ms) => ["strace", "-c", String(ms)],
   },
-  /** The control panel: one page, Appearance, which is a window over `color-scheme`. Staged by a
-   *  page that wants to drive the third switch; the shell reaches it from the desktop's own context
-   *  menu and the start menu without a row here. */
+  /** The control panel: two pages, Appearance and Screen saver, which are windows over
+   *  `color-scheme` and `screensaver`. Staged by a page that wants to drive the third switch; the
+   *  shell reaches it from the desktop's own context menu and the start menu without a row here. */
   control: {
     url: "/src/bin/control.mjs",
     argv: (ms) => ["control", "-c", String(ms)],
@@ -205,6 +231,19 @@ export const PROGRAMS = Object.freeze({
     windows: (n = 1) => n,
   },
 });
+
+/**
+ * WHAT THE PRODUCT STAGES, as `PROGRAMS` keys in order — the bare URL's list and nothing else's.
+ *
+ * SEPARATE FROM `stageDesktop`'s OWN DEFAULT, and the separation is the point. That default is
+ * `["term"]` and `www/m29.html` is the one page still relying on it, so widening it to carry a
+ * daemon would put a saver on a proof page whose measurement never asked for one — and this list
+ * grows with the product. Every other page passes its own.
+ *
+ * `term` IS LAST BECAUSE IT SPAWNS `sh`, which is the one ordering rule `stageDesktop` enforces.
+ * Everything before it is a daemon holding no window a reader meets at boot.
+ */
+export const DESKTOP_PROGRAMS = Object.freeze(["screensaver", "term"]);
 
 /** What the desktop can do, printed. A second engine gives no other channel — these pages print
  *  their own log for that reason (`CLAUDE.md`'s second-engine rule) — and a feature a reader cannot

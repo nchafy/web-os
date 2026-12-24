@@ -17,6 +17,8 @@ OPTIONS
                The bytes are read straight into this process: the only size
                ceiling is what the decoder and the surface impose
   --no-resurface  hold the first surface across a resize, as a control
+  -c MS        close after MS of nobody touching the window. Half an hour by
+               default; a value of 0 or a non-number is refused
 
 
 KEYS
@@ -90,3 +92,14 @@ carry, so `stripPlan` cuts it and each strip is a blit of its own.
 `--no-resurface` is the shipped control for the re-ask claim and nothing else.
 Under it the first surface is held, so the picture stretches instead of
 growing. A reader can then see for themselves what the re-ask buys.
+
+
+HOW LONG IT STAYS OPEN
+
+The window closes itself after half an hour in which nothing reached it -- no
+key, no pointer, no resize. It is IDLE TIME and not the session, so a window you
+are using never reaches it however long you keep it. The deadline is there for
+the one case closing the window cannot cover: a program that has lost its own
+event loop would otherwise wait for ever without saying so.
+
+`-c MS` sets a different deadline for an img window.

@@ -125,6 +125,28 @@ def abi_const(name: str) -> str:
     return hit.group(1)
 
 
+def abi_number(name: str) -> int:
+    """A numeric `export const` of `src/abi.mjs`, by name. Refuses rather than guessing a default.
+
+    BESIDE `abi_const` AND NOT INSIDE IT, because the return types differ and a caller that got
+    either would have to test which it holds. The need is the same and the parse is the same file:
+    one place where Python reads a figure the ABI owns, so a rig waiting out a timeout waits for the
+    ABI's own and not for a copy of it (`bench/m38-screensaver/product.py`).
+
+    INTEGERS ONLY, which every numeric constant this is wanted for is. A float would parse and then
+    mean that some caller is reading a derived figure out of source text instead of asking the
+    module, which is a different problem and should be loud rather than accommodated.
+    """
+    with open(ABI_MODULE, encoding="utf-8") as handle:
+        text = handle.read()
+    hit = re.search(r"export const %s = (-?\d+);" % re.escape(name), text)
+    if not hit:
+        raise RuntimeError(
+            "src/abi.mjs declares no `export const %s = <integer>`, so the figure both sides spell "
+            "could not be derived. Fix this parse rather than writing a literal beside it." % name)
+    return int(hit.group(1))
+
+
 #: The one path that keeps `no-store` even under `--cacheable`. DERIVED from the path the product
 #: fetches, because a literal here is the copy that goes stale in silence: rename the ABI's
 #: `BUILD_MANIFEST` and `publish.py`'s `BUILD_RULE` follows while this exemption quietly stops
