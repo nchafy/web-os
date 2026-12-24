@@ -112,7 +112,9 @@ const EPISODE_MAPS = MAPS.length;
  * below -- `WIMAP%d`, `WILV%d%d`, `WIURH%d`, `WINUM%d` and `WIA%d%.2d%.2d` are all `sprintf` -- and
  * only the literal table is written out here. Deriving them is what keeps the set in step with
  * `MAPS`: a tenth map added above gains its own `WILV` row with nothing edited here, where a list
- * would be a second copy of the episode's length.
+ * would be a second copy of the episode's length. `WILV_MAX_MAPS` is where that stops -- the lump
+ * name carries ONE digit for the map, so an eleventh map needs a naming decision and the derivation
+ * refuses rather than asking for a lump that cannot exist.
  *
  * It is the single-player screen and nothing else. `WIP1`-`WIP4`, `WIBP1`-`WIBP4`, `WIFRGS`,
  * `WIKILRS`, `WIVCTMS`, `WIMSTAR`, `WIOSTF`, `WIOSTS` and `WIMSTT` are the deathmatch and
@@ -143,7 +145,19 @@ const INTERMISSION_LUMPS = Object.freeze([
 const EPISODE_ANIMS = 10;
 const ANIM_FRAMES = 3;
 
+/* `sprintf("WILV%d%d", epsd, map)` -- TWO `%d`s and not a padded field, so the name is only
+ * well-formed while the map index is a single digit. An episode of eleven maps would ask for
+ * `WILV010`, which is not a lump name and which the refusal below would report as missing rather
+ * than as a template that has run out. Doom's own episodes are nine maps and `MAPS` is nine; the
+ * bound is stated because the comment above promises growth costs nothing here, and past ten it
+ * costs a naming decision the original never had to make. */
+const WILV_MAX_MAPS = 10;
+
 function intermissionNames() {
+  if (EPISODE_MAPS > WILV_MAX_MAPS) {
+    throw new Error(`MAPS has ${EPISODE_MAPS} maps and WILV%d%d addresses at most `
+      + `${WILV_MAX_MAPS}: the lump name has one digit for the map`);
+  }
   const out = ["WIMAP0", "WIURH0", "WIURH1", ...INTERMISSION_LUMPS];
   for (let i = 0; i < EPISODE_MAPS; i += 1) out.push(`WILV0${i}`);
   for (let i = 0; i < 10; i += 1) out.push(`WINUM${i}`);

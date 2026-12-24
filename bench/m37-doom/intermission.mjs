@@ -68,12 +68,14 @@ const raw = new Uint8Array(fs.readFileSync(WAD));
 const HOME = "/home/reader";
 
 /**
- * A copy of the WAD with one map's player-1 start moved.
+ * A copy of the WAD with some of one map's THINGS moved.
  *
  * The THINGS lump is the one immediately after the map marker, which is `MAP_LUMPS`' own order, and
- * a thing is ten bytes: x, y, angle, type, flags. Only the first type-1 thing is touched.
+ * a thing is ten bytes: x, y, angle, type, flags. Each edit moves the FIRST thing of its type and
+ * refuses if there is none, so a fixture cannot silently be built out of a thing the map has not
+ * got.
  */
-function wadWithStartAt(bytes, mapName, x, y, angle) {
+function wadWithThingsAt(bytes, mapName, edits) {
   const out = new Uint8Array(bytes);
   const dv = new DataView(out.buffer);
   const n = dv.getInt32(4, true);
@@ -90,15 +92,25 @@ function wadWithStartAt(bytes, mapName, x, y, angle) {
   if (mapAt < 0) throw new Error(`no ${mapName} in the WAD`);
   const tPos = dv.getInt32(off + (mapAt + 1) * 16, true);
   const tSize = dv.getInt32(off + (mapAt + 1) * 16 + 4, true);
-  for (let t = 0; t < tSize / 10; t += 1) {
-    const at = tPos + t * 10;
-    if (dv.getUint16(at + 6, true) !== 1) continue;
-    dv.setInt16(at, x, true);
-    dv.setInt16(at + 2, y, true);
-    dv.setInt16(at + 4, angle, true);
-    return out;
+  for (const e of edits) {
+    let done = false;
+    for (let t = 0; t < tSize / 10; t += 1) {
+      const at = tPos + t * 10;
+      if (dv.getUint16(at + 6, true) !== e.type) continue;
+      dv.setInt16(at, e.x, true);
+      dv.setInt16(at + 2, e.y, true);
+      if (e.angle !== undefined) dv.setInt16(at + 4, e.angle, true);
+      /* The FLAGS, because position alone is not enough to make a thing reachable. Every one of
+       * E1M1's four shotguns carries either `MTF_NOTSINGLE` (0x10) or the easy-skill bit alone, so
+       * at the default skill in single player none of them spawns -- a fixture that moved one and
+       * nothing else put it where the player stands and the player still walked over nothing. */
+      if (e.flags !== undefined) dv.setUint16(at + 8, e.flags, true);
+      done = true;
+      break;
+    }
+    if (!done) throw new Error(`${mapName} has no thing of type ${e.type}`);
   }
-  throw new Error(`no player-1 start in ${mapName}`);
+  return out;
 }
 
 /** 20 units west of E1M1's exit switch, facing it. `useLines` reaches 64. */
@@ -225,6 +237,43 @@ async function readingsOf(mod) {
   out.totalKills = totals.kills;
   out.totalItems = totals.items;
   out.totalSecrets = totals.secrets;
+  /* The list's own length beside the countkill figure, so the gap is a reading and not a story.
+   * `world.mobjs` is what a bare `.length` would have counted. */
+  out.mobjsIncludingBarrels = world.mobjs.length;
+  out.barrelsOnE1M1 = world.mobjs.filter((mo) => !mod.countsAsKill(mo)).length;
+
+  /* A barrel killed: a death in `stats.killed`, not a kill in `killCount`. Driven through the real
+   * `damageMobj` rather than asserted off the table, because the guard is at the kill site. */
+  {
+    const w = mod.makeWorld(level);
+    w.player = mod.spawnPlayer(level);
+    const barrel = w.mobjs.find((mo) => !mod.countsAsKill(mo));
+    mod.damageMobj(w, barrel, 1000);
+    out.killedAfterBarrel = w.stats.killed;
+    out.killCountAfterBarrel = w.killCount;
+  }
+
+  /* `G_PlayerFinishLevel`: what survives the advance. A fresh `spawnPlayer` against one carried
+   * into, as a STRING of the fields that matter -- a count would be met by any kit at all. */
+  {
+    const from = mod.spawnPlayer(level);
+    from.health = 37;
+    from.armor = 180;
+    from.armorClass = 2;
+    from.weapon = 3;
+    from.weapons = [false, true, true, true, false, false, false, false];
+    from.ammo = { bull: 12, shel: 41, rckt: 3, cell: 7 };
+    from.backpack = true;
+    from.keys = { blue: true, yellow: false, red: true };
+    from.powers = { invulnerability: 100, ironfeet: 40 };
+    const kit = (p) => `h${p.health} a${p.armor}/${p.armorClass} w${p.weapon} `
+      + `[${p.weapons.map((x) => (x ? 1 : 0)).join("")}] `
+      + `b${p.ammo.bull},s${p.ammo.shel},r${p.ammo.rckt},c${p.ammo.cell} `
+      + `pack${p.backpack ? 1 : 0} keys${["blue", "yellow", "red"]
+        .map((k) => (p.keys[k] ? 1 : 0)).join("")} powers${Object.keys(p.powers).length}`;
+    out.kitFresh = kit(mod.spawnPlayer(level));
+    out.kitCarried = kit(mod.carryPlayerInto(mod.spawnPlayer(level), from));
+  }
   /* `MF_COUNTITEM`'s own set, as the doomednums carrying it. A COUNT would be met by any nine rows;
    * the names are what say they are the two bonuses, the soulsphere and the six powerups. */
   out.countItemRows = Object.keys(mod.PICKUPS)
@@ -256,10 +305,13 @@ async function readingsOf(mod) {
     .join(" ");
 
   /* ---- the counting ---- */
+  /* `killCount` and NOT `stats.killed`: the two are different questions and the intermission asks
+   * the first. `stats.killed` is every mobj that died, barrels included; `killCount` is the
+   * `MF_COUNTKILL` subset. A bench that set the wrong one reads 0% on every page. */
   const tally = (kills, items, secrets, tics) => {
     const w = mod.makeWorld(level);
     w.player = mod.spawnPlayer(level);
-    w.stats.killed = kills;
+    w.killCount = kills;
     w.itemsTaken = items;
     w.secrets = secrets;
     w.tics = tics;
@@ -315,8 +367,12 @@ async function readingsOf(mod) {
   out.afterThirdPressDone = fast.done ? 1 : 0;
 
   /* ---- the percentages ---- */
+  /* `tally` reads the world's `killCount` at `startIntermission` time, so the numerator has to be
+   * set there and only the DENOMINATOR is overridden here. Overriding `totals` alone left `kills`
+   * at whatever the world held and every percentage read 0. */
   const pct = (k, t) => {
     const w = tally(k, 0, 0, 0);
+    w.kills = k;
     w.totals = { kills: t, items: 1, secrets: 1 };
     mod.accelerateIntermission(w);
     mod.tickIntermission(w);
@@ -387,7 +443,17 @@ async function readingsOf(mod) {
   out.markLumps = marks.length;
 
   /* ---- driven end to end ---- */
-  const fixture = wadWithStartAt(raw, "E1M1", AT_THE_EXIT.x, AT_THE_EXIT.y, AT_THE_EXIT.angle);
+  /* The start at the exit, AND the shotgun on top of it.
+   *
+   * The gun is what makes the carry-over assertable through a real run: without something in hand,
+   * a fresh `spawnPlayer` on the next level and a carried one are the same player, so
+   * `--control the-advance-is-a-rebirth` could move nothing. `touchThings` runs every tic and
+   * reaches 40 units, so it is collected on the first one -- before the exit press, which is the
+   * order the clause needs. */
+  const fixture = wadWithThingsAt(raw, "E1M1", [
+    { type: 1, x: AT_THE_EXIT.x, y: AT_THE_EXIT.y, angle: AT_THE_EXIT.angle },
+    { type: 2001, x: AT_THE_EXIT.x, y: AT_THE_EXIT.y, flags: 7 },
+  ]);
   /* `e` is `use`, then its RELEASE, then three presses: one finishes the count, one moves to the
    * map, one ends it. Spread one frame apart, because `accelerate` is consumed by the tic that
    * sees it.
@@ -420,6 +486,14 @@ async function readingsOf(mod) {
    * nothing is the defect a frame count alone cannot see. */
   out.runFrames = run.account.frames;
   out.runRefusals = run.account.refusals;
+  /* Frames that drew the LEVEL, which is every frame the intermission did not take. It is the
+   * reading that says the pressed switch reached a frame at all: handling the exit in the same
+   * iteration as the press takes one off this and adds it to the intermission's count. */
+  out.runLevelFrames = run.account.frames - run.account.intermissionFrames;
+  /* What the reader is HOLDING when the run ends, which is on E1M2. The shotgun was collected on
+   * E1M1's first tic, so a port that reborn the player on the advance answers the pistol here. */
+  out.runWeaponAtEnd = run.account.weapon;
+  out.runPickups = run.account.pickups;
 
   /* A run that never reaches an exit finishes no level. This is the reading that makes every
    * figure above mean something -- without it, `levelsFinished` of 1 could be a constant. */
@@ -455,13 +529,25 @@ ok("the world map carries a node and an animation row for every level",
   BASE.levelNodes === 9 && BASE.animRows === 10,
   { nodes: BASE.levelNodes, anims: BASE.animRows });
 
-/* The denominators. E1M1 at the default skill spawns 51 things that count towards KILLS and
- * carries 49 count-items and 4 secret sectors. The figures are the MAP's and are asserted as such:
- * a port that counted every collectable thing as an item reports a different number here and a
- * plausible percentage on screen. */
-ok("the kill and item denominators come from the spawn, not from the map file",
-  BASE.totalKills === 51 && BASE.totalItems === 49 && BASE.totalSecrets === 4,
-  { kills: BASE.totalKills, items: BASE.totalItems, secrets: BASE.totalSecrets });
+/* The denominators. E1M1 at the default skill spawns 29 things carrying `MF_COUNTKILL` and carries
+ * 49 count-items and 4 secret sectors.
+ *
+ * 29 AND NOT 51, which is what `world.mobjs.length` answers: `spawnMobjs` spawns everything with a
+ * `MONSTERS` row and the exploding barrel has one, so E1M1's list is 29 monsters and 22 barrels.
+ * A reader who killed all 29 and left the barrels standing was told 56%. It is the same defect the
+ * `countItem` rows exist to prevent, on the kills half, and `--control barrels-count-as-kills` is
+ * the world that shipped for an hour. */
+ok("the kill and item denominators count what carries the flag, not what the list holds",
+  BASE.totalKills === 29 && BASE.totalItems === 49 && BASE.totalSecrets === 4
+  && BASE.mobjsIncludingBarrels === 51 && BASE.barrelsOnE1M1 === 22,
+  { kills: BASE.totalKills, items: BASE.totalItems, secrets: BASE.totalSecrets,
+    mobjs: BASE.mobjsIncludingBarrels, barrels: BASE.barrelsOnE1M1 });
+/* A BARREL'S DEATH IS NOT A KILL, which is the numerator's half of the same question: `P_KillMobj`
+ * guards `killcount` with `MF_COUNTKILL` and `stats.killed` counts every mobj that dies. Both ends
+ * have to agree about what they are counting or the percentage is wrong twice. */
+ok("...and a barrel's death counts as a death and not as a kill",
+  BASE.killedAfterBarrel === 1 && BASE.killCountAfterBarrel === 0,
+  { statsKilled: BASE.killedAfterBarrel, killCount: BASE.killCountAfterBarrel });
 ok("...and MF_COUNTITEM is on nine rows of PICKUPS and no others, by name",
   BASE.countItemRows === "2013,2014,2015,2022,2023,2024,2025,2026,2045"
   && BASE.pickupRows > BASE.countItemRows.split(",").length,
@@ -473,7 +559,7 @@ ok("every figure starts below zero, which is not the same as starting at nought"
   BASE.startCntKills === -1 && BASE.startCntTime === -1 && BASE.startSpState === 1,
   { kills: BASE.startCntKills, time: BASE.startCntTime, state: BASE.startSpState });
 ok("the figures tick up over time and arrive at the level's own tally",
-  BASE.ticsToSettle > 100 && BASE.slowKills === 45 && BASE.slowItems === 22
+  BASE.ticsToSettle > 100 && BASE.slowKills === 79 && BASE.slowItems === 22
   && BASE.slowSecret === 25 && BASE.slowTime === 97 && BASE.slowPar === 30,
   { tics: BASE.ticsToSettle, kills: BASE.slowKills, items: BASE.slowItems,
     secret: BASE.slowSecret, time: BASE.slowTime, par: BASE.slowPar });
@@ -547,14 +633,39 @@ ok("pressing the exit switch in a real run finishes the level",
  * release is NOT among them. */
 ok("...and the intermission is ticked, drawn, and reachable by a key but not by a release",
   BASE.runIntermissionFrames === 1 && BASE.runIntermissionPixelsPositive === 1
-  && BASE.runIntermissionFrameCount === 8 && BASE.runIntermissionKeys === 3
+  && BASE.runIntermissionFrameCount === 7 && BASE.runIntermissionKeys === 3
   && BASE.runRefusals === 0,
   { ticked: BASE.runIntermissionFrames, drew: BASE.runIntermissionPixelsPositive,
     frames: BASE.runIntermissionFrameCount, keys: BASE.runIntermissionKeys,
     refusals: BASE.runRefusals });
-ok("...and the run goes on to the next map, through one P_SetupLevel",
-  BASE.runMapAtEnd === "E1M2" && BASE.runRestarts === 1,
+/* A LEVEL ADVANCE IS NOT A RESTART, and `restarts` is printed to the reader by name: counting the
+ * advance there told someone who finished E1M1 and played on that they had performed one. */
+ok("...and the run goes on to the next map, which is not reported as a restart",
+  BASE.runMapAtEnd === "E1M2" && BASE.runRestarts === 0,
   { map: BASE.runMapAtEnd, restarts: BASE.runRestarts });
+/* THE PRESSED SWITCH IS DRAWN, which is the half the texture census cannot see.
+ * `specials.mjs` asserts the sidedef's field changed; this asserts a FRAME carried it. The exit
+ * press lands on batch 0 and `G_Ticker` handles `gameaction` at the top of the NEXT iteration, so
+ * the level gets one more frame with the switch already flipped. Handle it in the same iteration
+ * and `const st = wi ? null : renderFrame(...)` skips the view -- the flip is drawn zero times and
+ * the reader still meets a wall that did nothing. 17 level frames of 24, not 16. */
+ok("...and the level is drawn once more after the exit fires, so the flip is seen",
+  BASE.runLevelFrames === 17 && BASE.runFrames === 24,
+  { levelFrames: BASE.runLevelFrames, total: BASE.runFrames,
+    intermission: BASE.runIntermissionFrameCount });
+/* `G_PlayerFinishLevel`: the arsenal carries and the cards and powers do not. Without it the
+ * advance installed a literal `spawnPlayer` and a reader who finished E1M1 holding the shotgun with
+ * 180 armour started E1M2 with the pistol, 50 bullets and nothing else. */
+ok("a level advance keeps the arsenal and clears the keys and the powers",
+  BASE.kitFresh === "h100 a0/0 w2 [01100000] b50,s0,r0,c0 pack0 keys000 powers0"
+  && BASE.kitCarried === "h37 a180/2 w3 [01110000] b12,s41,r3,c7 pack1 keys000 powers0",
+  { fresh: BASE.kitFresh, carried: BASE.kitCarried });
+/* ...and it is WIRED, which the reading above cannot say: it scores `carryPlayerInto` directly and
+ * would hold over a `restartAt` that never called it. The shotgun is collected on E1M1's first tic
+ * and the run ends on E1M2 still holding it. */
+ok("...and the gun picked up on one level is still in hand on the next",
+  BASE.runPickups === 1 && BASE.runWeaponAtEnd === 3,
+  { pickups: BASE.runPickups, weapon: BASE.runWeaponAtEnd });
 /* The control arm of the driven run, and the clause that makes the three above mean anything: a run
  * that never touches an exit must finish no level and draw no intermission pixel. */
 ok("a run that never reaches an exit finishes nothing and draws no intermission",
@@ -581,10 +692,15 @@ const BREAKS = {
       + "skill, on any map, with nothing raised anywhere (473)",
     find: "    if (wi === null && world.exitRequested) {",
     with: "    if (false) {",
-    mustMove: ["runLevelsFinished", "runIntermissionFrames", "runIntermissionPixelsPositive",
-      "runIntermissionKeys", "runMapAtEnd", "runRestarts"],
-    mustHold: ["slowKills", "slowItems", "slowTime", "ticsToSettle", "statPagePixels",
-      "nextLocPixels", "totalKills", "totalItems", "countItemRows", "quietLevelsFinished"],
+    /* `runRestarts` HOLDS at zero, and declaring it as moving was this control's first error -- it
+     * was written when the advance still incremented `restarts`, which was itself the defect the
+     * critic named. A reading that stops moving because a DIFFERENT fix landed is the kind a
+     * control has to be re-run to notice. */
+    mustMove: ["runLevelsFinished", "runIntermissionFrames", "runIntermissionFrameCount",
+      "runIntermissionPixelsPositive", "runIntermissionKeys", "runMapAtEnd", "runLevelFrames"],
+    mustHold: ["runRestarts", "slowKills", "slowItems", "slowTime", "ticsToSettle",
+      "statPagePixels", "nextLocPixels", "totalKills", "totalItems", "countItemRows",
+      "quietLevelsFinished", "kitCarried"],
   },
 
   /* The counters already final at their start. The page still works, still accelerates and still
@@ -629,6 +745,70 @@ const BREAKS = {
     mustMove: ["runIntermissionFrameCount"],
     mustHold: ["runIntermissionKeys", "runLevelsFinished", "runMapAtEnd", "slowKills",
       "statPagePixels", "ticsToSettle", "totalItems"],
+  },
+
+  /* Barrels counted as monsters, which is the world that shipped for an hour. A critic found it.
+   *
+   * `world.mobjs.length` is the plausible denominator and it is wrong by 22 on E1M1: `spawnMobjs`
+   * spawns everything with a `MONSTERS` row and a barrel has one. The percentage stays in range and
+   * stays plausible, which is why it needs a control rather than a reader's eye. */
+  "barrels-count-as-kills": {
+    why: "the KILLS denominator taken as `world.mobjs.length`, so E1M1's 22 exploding barrels count "
+      + "as monsters: a reader who kills all 29 monsters and leaves the barrels standing is told "
+      + "56% and has no way to learn the figure is about scenery",
+    find: "  for (const mo of world.mobjs) if (countsAsKill(mo)) kills += 1;",
+    with: "  kills = world.mobjs.length;",
+    /* `slowKills` MOVES, 79 to 45, and declaring it as holding was this control's first error: the
+     * percentage is the numerator over this denominator, so breaking the denominator breaks the
+     * percentage by construction. `mobjsIncludingBarrels` is the one that must hold -- it reads
+     * the list's length directly and the patch is what makes the denominator equal to it. */
+    mustMove: ["totalKills", "slowKills"],
+    mustHold: ["totalItems", "totalSecrets", "mobjsIncludingBarrels", "barrelsOnE1M1",
+      "killedAfterBarrel", "killCountAfterBarrel", "runLevelsFinished",
+      "runMapAtEnd", "kitCarried", "runWeaponAtEnd"],
+  },
+
+  /* A barrel's death counted as a kill, the numerator's half of the same question. Separate from the
+   * control above because the two are wrong in opposite directions and `totalKills` cannot see
+   * this one at all. */
+  "a-barrel-death-is-a-kill": {
+    why: "`killcount` incremented for every mobj death instead of the MF_COUNTKILL ones, so blowing "
+      + "up E1M1's 22 barrels and killing nothing reports 75% of the level cleared",
+    find: "    if (countsAsKill(mo)) world.killCount += 1;",
+    with: "    world.killCount += 1;",
+    mustMove: ["killCountAfterBarrel"],
+    mustHold: ["killedAfterBarrel", "totalKills", "totalItems", "slowKills", "runMapAtEnd",
+      "kitCarried"],
+  },
+
+  /* `PST_REBORN` on a level advance, which is what sharing one setup path did. */
+  "the-advance-is-a-rebirth": {
+    why: "the next level installing a fresh `spawnPlayer`, which is `G_PlayerFinishLevel` not run: "
+      + "a reader who finishes E1M1 holding the shotgun with 180 armour starts E1M2 with the "
+      + "pistol, 50 bullets, 100 health and no armour",
+    find: "      const who = carryPlayerInto(spawnPlayer(lvl), carry);",
+    with: "      const who = spawnPlayer(lvl);",
+    /* `runWeaponAtEnd` and NOT `kitCarried`, which was this control's first error: `kitCarried`
+     * scores `carryPlayerInto` directly and this patch removes the CALL, so the function goes on
+     * answering correctly and the reading never moves. Only the driven run can see a call site, and
+     * only because the fixture puts a shotgun where the player spawns -- with nothing in hand, a
+     * reborn player and a carried one are the same player. */
+    mustMove: ["runWeaponAtEnd"],
+    mustHold: ["kitFresh", "kitCarried", "totalKills", "runLevelsFinished", "runMapAtEnd",
+      "slowKills", "runPickups"],
+  },
+
+  /* The exit handled in the same iteration as the press, which is where this was written first. */
+  "exit-handled-before-the-draw": {
+    why: "the gameaction pass moved back below the event poll, so the press and the state change "
+      + "land in one iteration and the frame showing the flipped switch is never drawn -- the "
+      + "texture fix is then real only one layer below the reader",
+    find: "    if (wi === null && world.exitRequested) {\n      wi = startIntermission(",
+    with: "    if (false) {\n      wi = startIntermission(",
+    mustMove: ["runLevelFrames", "runIntermissionFrameCount", "runLevelsFinished",
+      "runIntermissionFrames", "runIntermissionPixelsPositive", "runIntermissionKeys",
+      "runMapAtEnd"],
+    mustHold: ["slowKills", "totalKills", "kitCarried", "statPagePixels"],
   },
 
   /* The episode treated as a plain sequence, which is what this was written as first.
@@ -676,11 +856,11 @@ const BREAKS = {
   "kills-from-the-map-file": {
     why: "the KILLS denominator counted off `level.things` instead of the monsters the skill "
       + "actually spawned, so a reader who killed everything present is told they did not",
-    find: "  return { kills: world.mobjs.length, items, secrets: world.totalSecrets };",
+    find: "  return { kills, items, secrets: world.totalSecrets };",
     with: "  return { kills: level.things.length, items, secrets: world.totalSecrets };",
     mustMove: ["totalKills", "slowKills"],
     mustHold: ["totalItems", "totalSecrets", "slowItems", "slowTime", "runLevelsFinished",
-      "runMapAtEnd", "countItemRows"],
+      "runMapAtEnd", "countItemRows", "mobjsIncludingBarrels", "runWeaponAtEnd"],
   },
 };
 

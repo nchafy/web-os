@@ -3165,6 +3165,10 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
      * on the world and not in `stats` because `stats` is banked across a restart at exit and this
      * must not be -- a second level's items are not the first's. */
     itemsTaken: 0,
+    /* `player->killcount`: the deaths that carry `MF_COUNTKILL`, which is the intermission's KILLS
+     * numerator. Beside `itemsTaken` and for its reason -- one level's tally, reset by a new world,
+     * and deliberately NOT in `stats`, which is banked across a restart. */
+    killCount: 0,
     /* `totalsecret`, counted by the same pass that clears the light specials, so the denominator
      * and the thing counted come from one walk of the sector table. */
     totalSecrets: spawnSectorSpecials(level).totalSecrets,
@@ -6308,6 +6312,12 @@ export function damageMobj(world, mo, damage, source = null) {
   mo.reaction = 0;
   if (mo.health <= 0) {
     world.stats.killed += 1;
+    /* `player->killcount`, which is NOT `stats.killed`. `P_KillMobj` guards it with
+     * `if (target->flags & MF_COUNTKILL)`, so a barrel's death is a death and not a kill -- and the
+     * intermission's numerator has to agree with `levelTotals`' denominator about what it is
+     * counting or the percentage is wrong at both ends. `stats.killed` stays as it is: it means
+     * every mobj that died, it is banked across a restart, and other probes read it. */
+    if (countsAsKill(mo)) world.killCount += 1;
     /* `P_KillMobj`: "target->flags &= ~(MF_SHOOTABLE|MF_FLOAT|MF_SKULLFLY);" and then
      * "target->flags &= ~MF_SOLID;" (`p_inter.c:686-694`). A corpse is walked over, not walked
      * into, so clearing this is what stops a dead imp holding a doorway shut (408). */
@@ -9704,6 +9714,39 @@ const round = (x, p) => Math.round(x * 10 ** p) / 10 ** p;
  */
 
 /**
+ * `G_PlayerFinishLevel`: what a player CARRIES into the next level, and what they lose.
+ *
+ * Vanilla clears exactly two things -- `memset(p->powers, 0, ...)` and `memset(p->cards, 0, ...)`,
+ * plus the three cosmetic counters -- AND NOTHING ELSE. Health, armour, armour class, every weapon
+ * owned, every round of ammunition and the backpack all persist, which is the whole shape of
+ * playing an episode: the arsenal is what a reader has earned.
+ *
+ * WITHOUT THIS THE ADVANCE WAS A REBIRTH. `restartAt` installs `spawnPlayer(lvl)`, which is a
+ * literal fresh player -- 100 health, no armour, fist and pistol, 50 bullets -- so finishing E1M1
+ * holding the shotgun with 180 armour handed E1M2 a reader with the pistol and nothing else. New
+ * Game is `PST_REBORN` and wants exactly that; a level advance is not, and sharing one setup path
+ * is what lost the arsenal. The two callers are told apart by this function and not by a second
+ * copy of `P_SetupLevel`.
+ *
+ * The keys go because a card is one level's lock, and the powers go because a timed effect does not
+ * survive the level that granted it. Both are `memset` in the original.
+ */
+export function carryPlayerInto(fresh, from) {
+  if (!from) return fresh;
+  fresh.health = from.health;
+  fresh.armor = from.armor;
+  fresh.armorClass = from.armorClass;
+  fresh.weapon = from.weapon;
+  fresh.weapons = from.weapons.slice();
+  fresh.ammo = { ...from.ammo };
+  fresh.backpack = from.backpack;
+  // Cleared, both of them, which is the half that IS in `G_PlayerFinishLevel`.
+  fresh.powers = {};
+  fresh.keys = { blue: false, yellow: false, red: false };
+  return fresh;
+}
+
+/**
  * Episode one's par times in seconds, from `g_game.c`'s `pars[1][10]`.
  *
  * Transcribed, not derived: a par time is a designer's figure and there is nothing in a map to
@@ -9718,7 +9761,22 @@ export const SP_STATSY = 50;
 export const SP_TIMEX = 16;
 export const SP_TIMEY = H - 32;
 export const WI_TITLEY = 2;
-export const WI_SPACINGY = 33;
+
+/**
+ * The single-player stat rows' pitch, DERIVED from the digit font as `WI_drawStats` derives it.
+ *
+ * `lh = (3 * SHORT(num[0]->height)) / 2`, which on the shipped WAD's 15-pixel `WINUM0` is 22. This
+ * was `WI_SPACINGY = 33` -- a real `wi_stuff.c` constant, and the wrong one: 33 is the pitch of the
+ * NET-GAME stats table, which this port has no code for. The block sat 22 px lower and looser than
+ * the original's, with ITEMS at 83 and SECRET at 116 where vanilla has 72 and 94.
+ *
+ * It takes the renderer because the figure is a property of the WAD's font and not of the port, and
+ * a reader who points `-w` at an IWAD with a differently-sized digit gets that IWAD's spacing.
+ */
+export function statLineHeight(r) {
+  const num = uiPatch(r, "WINUM0");
+  return num ? Math.floor((3 * num.h) / 2) : 22;
+}
 
 /** `WI_Ticker`'s pause between one counted figure and the next, and the step each takes per tic. */
 export const WI_PAUSE_TICS = TICRATE;
@@ -9789,7 +9847,25 @@ export function levelTotals(world, level) {
     const row = PICKUPS[th.type];
     if (row && row.countItem) items += 1;
   }
-  return { kills: world.mobjs.length, items, secrets: world.totalSecrets };
+  /* `MF_COUNTKILL` AND NOT `world.mobjs.length`, which is 473's own warning arriving on the kills
+   * half of the same screen. `spawnMobjs` spawns everything with a `MONSTERS` row, and the EXPLODING
+   * BARREL has one -- it stands, takes damage, and runs a death chain -- so a bare list length
+   * counts barrels as monsters. Measured on the shipped WAD: E1M1 answers 51 against 29 countkill
+   * monsters and 22 barrels, E1M3 110 against 97 and 13, E1M7 225 against 209 and 16. A reader who
+   * killed all 29 monsters on E1M1 and left the barrels standing was told 56%.
+   *
+   * `mon: false` is the flag's own spelling in `MONSTERS` and is already what `spawnMobjs` reads to
+   * decide what is not a monster, so this asks the existing field rather than adding a second one
+   * that says the same thing. */
+  let kills = 0;
+  for (const mo of world.mobjs) if (countsAsKill(mo)) kills += 1;
+  return { kills, items, secrets: world.totalSecrets };
+}
+
+/** `MF_COUNTKILL`: a thing whose death counts towards the level's KILLS. A barrel's does not. */
+export function countsAsKill(mo) {
+  const info = mo.info || MONSTERS[mo.type];
+  return Boolean(info) && info.mon !== false;
 }
 
 /** A percentage, floored, with a zero denominator reading 100 as `WI_drawStats` does. */
@@ -9831,7 +9907,7 @@ export function startIntermission(world, level, mapName, levelTics, secret = fal
     last,
     next,
     secret,
-    kills: world.stats.killed || 0,
+    kills: world.killCount || 0,
     items: world.itemsTaken || 0,
     secrets: world.secrets || 0,
     totals,
@@ -9940,29 +10016,40 @@ function drawPercent(r, x, y, value) {
 /**
  * `WI_drawTime`: hours, minutes and seconds, right-aligned to end at `x`.
  *
- * Vanilla's own shape, including the two details a rewrite loses. A time over an hour is not drawn
- * as a number at all -- it draws `WISUCKS`, which is the joke and is also why that lump is carried.
- * And the colon is only drawn between fields that exist, so 0:42 has one and 42 seconds alone
- * would not; the original always has at least minutes, so the loop runs from the seconds up.
+ * Vanilla's own shape, including the three details a rewrite loses.
+ *
+ * A time over an hour is not drawn as a number at all -- it draws `WISUCKS`, which is the joke and
+ * is also why that lump is carried. It is placed at `x - sucks->width` and the width is READ, not
+ * spelled: the patch is 56 wide on the shipped WAD and a literal 48 puts it 8 px right of where the
+ * original has it, which on the TIME field runs it past the centre line.
+ *
+ * `WI_drawNum(x, y, n, 2)` is TWO DIGITS, zero-padded, which is not `drawNumber`'s behaviour and is
+ * the whole reason this does not call it. A minutes field drawn unpadded renders 1:05 as "1:5", and
+ * the advance arithmetic depends on the width being fixed: the next field starts two digits left of
+ * this one whatever this one's value is.
+ *
+ * AND THE FIRST COLON IS UNCONDITIONAL. The test is `if (div==60 || t/div)`, and `div` is 60 on the
+ * first pass through, so vanilla always draws at least one -- a 30-second par renders ":30" and not
+ * "30". Testing only `t/div` drops it, which is what this did first, and the comment then claimed
+ * the opposite of the source it cites. The `x` step happens before the test either way, so the
+ * number's own position does not depend on it.
  */
 function drawTime(r, x, y, t) {
   if (t < 0) return 0;
-  if (t > 61 * 59) return blitPatch(r, uiPatch(r, "WISUCKS"), x - 48, y);
+  if (t > 61 * 59) {
+    const sucks = uiPatch(r, "WISUCKS");
+    return sucks ? blitPatch(r, sucks, x - sucks.w, y) : 0;
+  }
   let drawn = 0;
   let at = x;
   let div = 1;
   do {
     const n = Math.floor(t / div) % 60;
-    /* `WI_drawNum(x, y, n, 2)` -- TWO DIGITS, zero-padded, which is not `drawNumber`'s behaviour
-     * and is the whole reason this does not call it. A minutes field drawn unpadded renders 1:05
-     * as "1:5", and the advance arithmetic below depends on the width being fixed: the next field
-     * starts two digits left of this one whatever this one's value is. */
     drawn += drawPaddedNumber(r, n, at, y, 2);
     const num = uiPatch(r, "WINUM0");
     at -= num ? num.w * 2 : 0;
     div *= 60;
-    // The colon only goes between fields that both exist, which is why it is tested after the step.
-    if (Math.floor(t / div) > 0) {
+    if (div === 60 || Math.floor(t / div) > 0) {
       const colon = uiPatch(r, "WICOLON");
       if (colon) { at -= colon.w; drawn += blitPatch(r, colon, at, y); }
     }
@@ -10079,15 +10166,16 @@ export function drawIntermission(r, wi) {
 
   drawn += drawLevelFinished(r, wi);
 
+  const lh = statLineHeight(r);
   const kills = uiPatch(r, "WIOSTK");
   const items = uiPatch(r, "WIOSTI");
   const scrt = uiPatch(r, "WISCRT2");
   if (kills) drawn += blitPatch(r, kills, SP_STATSX, SP_STATSY);
   drawn += drawPercent(r, W - SP_STATSX, SP_STATSY, wi.cntKills);
-  if (items) drawn += blitPatch(r, items, SP_STATSX, SP_STATSY + WI_SPACINGY);
-  drawn += drawPercent(r, W - SP_STATSX, SP_STATSY + WI_SPACINGY, wi.cntItems);
-  if (scrt) drawn += blitPatch(r, scrt, SP_STATSX, SP_STATSY + 2 * WI_SPACINGY);
-  drawn += drawPercent(r, W - SP_STATSX, SP_STATSY + 2 * WI_SPACINGY, wi.cntSecret);
+  if (items) drawn += blitPatch(r, items, SP_STATSX, SP_STATSY + lh);
+  drawn += drawPercent(r, W - SP_STATSX, SP_STATSY + lh, wi.cntItems);
+  if (scrt) drawn += blitPatch(r, scrt, SP_STATSX, SP_STATSY + 2 * lh);
+  drawn += drawPercent(r, W - SP_STATSX, SP_STATSY + 2 * lh, wi.cntSecret);
 
   const time = uiPatch(r, "WITIME");
   const par = uiPatch(r, "WIPAR");
@@ -10420,12 +10508,20 @@ export async function run(env) {
    * skill; §18's intermission starts the next map at the current one. `P_SetupLevel` is the same
    * call in vanilla for both, and writing the second as its own copy would be two places that know
    * how to install a level, differing only in which two lines they forgot. */
-  const restartAt = (want, toMap = mapName) => {
+  /* `carry` is what separates the two callers, and it is the ONE difference between them.
+   *
+   * `PST_REBORN` against a level advance: New Game wants a fresh player and the advance wants
+   * `G_PlayerFinishLevel`'s, which keeps the arsenal and clears the powers and the cards. Passed as
+   * a flag rather than written as a second setup path, because everything else -- reading the level,
+   * building the world, retargeting the renderer, dropping the holds -- is identical and a copy
+   * would be two places that know how to install a level.
+   */
+  const restartAt = (want, toMap = mapName, carry = null) => {
     let built = null;
     try {
       const lvl = readLevel(wad, toMap);
       const wrld = makeWorld(lvl, want);
-      const who = spawnPlayer(lvl);
+      const who = carryPlayerInto(spawnPlayer(lvl), carry);
       wrld.player = who;
       if (who.sector < 0) return `${toMap}: the player start is outside every sector`;
       built = { lvl, wrld, who };
@@ -10442,7 +10538,19 @@ export async function run(env) {
     player = built.who;
     retargetRenderer(r, level);
     dropHolds();
-    account.restarts += 1;
+    /* A RESTART AND A LEVEL ADVANCE ARE NOT THE SAME EVENT and the summary prints this one by name.
+     * Counting the advance here told a reader who finished E1M1 and played on that they had
+     * performed "1 restart(s)", which is a thing they did not do. `levelsFinished` is the advance's
+     * own figure. */
+    if (carry === null) account.restarts += 1;
+    /* The message window travels with the level otherwise: `said`/`saidAt` are not cleared
+     * anywhere, and `account.tics` does not advance while the intermission is up, so a pickup from
+     * four seconds of game time ago is still inside `MESSAGE_TICS` when the next level's first
+     * frame draws -- "Picked up the armor." about a level the reader has left. The suppression
+     * during the intermission is the other half of this and was not enough on its own. */
+    said = "";
+    saidForced = false;
+    saidAt = 0;
     return "";
   };
 
@@ -10465,6 +10573,35 @@ export async function run(env) {
     /* `quitWhy` and not a literal `x`: Quit Game ends the run too, and reporting the key a reader
      * never pressed is an account that names the wrong cause. */
     if (quit) { account.why = quitWhy; break; }
+
+    /**
+     * `G_Ticker`'s `gameaction` pass, and THE ONE READER OF `world.exitRequested` (473).
+     *
+     * Before this existed the field was written by `fireLine`'s exit verb and by §13's finale floor
+     * and consulted nowhere, so pressing the exit switch set a string into a property and the level
+     * went on for ever. `G_ExitLevel` sets `gameaction = ga_completed` and `G_DoCompleted` calls
+     * `WI_Start`; this is that pair, with the flag standing in for the action.
+     *
+     * AT THE TOP OF THE LOOP, WHICH IS WHAT LETS THE PRESSED SWITCH BE SEEN. `D_DoomLoop` runs
+     * `TryRunTics()` -- where `P_Ticker` presses the switch and sets `gameaction` -- and then
+     * `D_Display`, and only handles the action at the top of the NEXT iteration. So vanilla draws
+     * one frame of the level with the switch already flipped. Placed after the event poll instead,
+     * the press and the state change land in one iteration and `const st = wi ? null : ...` skips
+     * the view, so the texture change this change exists to make visible is drawn ZERO times and
+     * the fix is real only one layer below the reader.
+     *
+     * The holds are dropped for §17's reason one state over -- the key that was held when the level
+     * ended gets no release while the intermission owns the keyboard, and `down` is cleared by
+     * nothing else, so without this a reader arrives in the next level already walking.
+     */
+    if (wi === null && world.exitRequested) {
+      wi = startIntermission(world, level, mapName, world.tics,
+                             world.exitRequested === "secret");
+      account.levelsFinished += 1;
+      account.secretExits += wi.secret ? 1 : 0;
+      dropHolds();
+      paused = false;
+    }
 
     const pr = std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS));
     if (typeof pr === "number") {
@@ -10605,30 +10742,6 @@ export async function run(env) {
     /* Where the eye is, which is the one thing the gate's two sides must BOTH leave set: a paused
      * frame is still rendered, from the `viewz` the last live tic computed. */
     let eye = player.viewz;
-    /**
-     * `G_Ticker`'s `gameaction` pass, and THE ONE READER OF `world.exitRequested` (473).
-     *
-     * Before this existed the field was written by `fireLine`'s exit verb and by §13's finale floor
-     * and consulted nowhere, so pressing the exit switch set a string into a property and the level
-     * went on for ever. `G_ExitLevel` sets `gameaction = ga_completed` and `G_DoCompleted` calls
-     * `WI_Start`; this is that pair, with the flag standing in for the action.
-     *
-     * BEFORE `P_Ticker` and not after, which is vanilla's order and matters for one reason: the tic
-     * that pressed the switch has already run, so running another would let a monster kill the
-     * player on the frame they finished the level.
-     *
-     * The holds are dropped for §17's reason one state over -- the key that was held when the level
-     * ended gets no release while the intermission owns the keyboard, and `down` is cleared by
-     * nothing else, so without this a reader arrives in the next level already walking.
-     */
-    if (wi === null && world.exitRequested) {
-      wi = startIntermission(world, level, mapName, world.tics,
-                             world.exitRequested === "secret");
-      account.levelsFinished += 1;
-      account.secretExits += wi.secret ? 1 : 0;
-      dropHolds();
-      paused = false;
-    }
     if (wi) {
       tickIntermission(wi);
       account.intermissionFrames += 1;
@@ -10642,9 +10755,17 @@ export async function run(env) {
           wi = null;
           break;
         }
-        const why = restartAt(skill, to);
+        /* `player` is handed in, which makes this `G_PlayerFinishLevel` and not `PST_REBORN`: the
+         * arsenal, the armour and the health carry, the powers and the cards do not. */
+        const why = restartAt(skill, to, player);
         if (why) { account.why = why; wi = null; break; }
         wi = null;
+        /* THE EYE MUST BE RE-READ FROM THE NEW PLAYER. `eye` was taken off the OUTGOING player at
+         * the top of this iteration and is only recomputed inside the live-tic branch, which this
+         * frame does not enter -- so the next level's first frame was rendered from the previous
+         * level's view height. E1M1's exit room and E1M2's start are at different floors, so the
+         * frame lands inside a floor or a ceiling for exactly one frame. */
+        eye = player.viewz;
       }
     } else if (paused) {
       account.pausedFrames += 1;
