@@ -8117,3 +8117,116 @@ and
     arrived, so `lastInputAt === 0` and `idleMs()` answers `K.now()` — the first blank is therefore
     timed from kernel start, and a rig whose clock starts after the boot reads it as a second early
     (18.8 s, measured, and scored red by a floor that was the one thing wrong).
+
+474. **A rename field bounded by `DLT_ELLIPSIS` is bounded by nothing, so the name a reader is
+    typing is drawn outside its own box — and on the desktop the box is ten characters wide.**
+    `renameField` in `src/bin/files.mjs` is the one place a cell view's field is drawn, and
+    `tailTo` beside it is the bound the renderer does not supply.
+    **The gestures were never the gap.** F2 over a selected desktop icon, the Rename row on the
+    icon's own context menu, the draft, `rename(2)` and the re-list all worked: measured on the bare
+    URL, renaming `probe-rename.txt` moved the inode and `ls ~/Desktop` showed the new name. What a
+    reader could not do was read what they were typing. So "can a file be renamed from the desktop"
+    had a true answer and a useless one, which is why the clauses are split between the field and
+    the filesystem.
+    **Why the box has to leave its cell.** `DESKTOP_VIEW.cellW` is 80 px, so a desktop cell's label
+    box is 76 and `monoFit` puts ten mono characters in it — short of every name this desktop ships.
+    Windows 7 widens the box past the icon and `renameField` does the same, centred on the cell and
+    then pushed inside the viewport, so a field at lane 0 is pushed inside the left edge rather than
+    losing the start of the name. That is why it is an overlay: a box wider than its cell is painted
+    over by the next cell in `paint`'s own loop, and its ops are built before that loop so the
+    `DL_MAX_OPS` reservation counts them instead of guessing.
+    **The viewport and not the surface, and the overlay is what made that a question.** Drawn inside
+    `paint`'s loop the field vanished with its row; lifted out of it, it is drawn for `editing.row`
+    whatever the scroll, so it needs the loop's own visibility test — `inView`, one definition
+    shared with `order`. Nothing cancels a rename on a scroll: `relist`, `stepView`, `openPath` and
+    `openSearch` cancel, and `relist`'s own comment names the defect as "a box floating over a
+    different file". In `FLOW_COLUMNS` the scroll is the x axis, so a cell scrolled off the left has
+    a negative `x` and a clamp into the surface pins the box at the edge over whatever lane is there
+    now — the same defect reached by a wheel instead of by a change of view, and the field goes on
+    taking keys for a file nobody can see. Found by a critic and not by a run, which is why
+    `--control field-ignores-the-viewport` exists.
+    **Two clauses and not one, which the controls settled rather than the design.** "The whole name
+    is in the field" and "the glyphs fit the plate" are independent: narrowing the box with `tailTo`
+    in place cuts the name and keeps the fit; dropping `tailTo` keeps the name and loses the fit.
+    The world that shipped passed the first of them. A single clause over both would have been green
+    in one of the two defects.
+    **Measured.** `bench/desktop-rename/probe.py` drives the bare URL at 1400x980 / dpr 2 in
+    Chrome headless — a real press to select, a real F2, real keys, a real Enter — and reads the
+    field off the desktop's own surface rather than a screenshot, because `labelPoints` in
+    `www/deskgrid.mjs` excludes every `DLT_MONO` run and an open field is one. 10 clauses green;
+    `--control as-it-shipped` moves 3, `--control field-in-the-cell` 2, `--control no-caret` 1 and
+    `--control field-ignores-the-viewport` 1, each exactly its declared subset. The scroll phase's
+    premise is itself a clause — a companion icon read off the drawing, present before the wheel and
+    absent after — because the first spelling asserted `scrollMaxFor`'s computed figure, which
+    answers 242 over a desktop no wheel ever moved. Constraint 355 is the renderer-side defect this
+    works around and does not close.
+
+475. **The shell's popup destroys the element holding the keyboard, so every verb a context menu
+    runs lands in a window that can no longer be typed into.** `WinHost.focusWindow` is the one
+    route back, and `openContextMenu`'s `onClosed` hook the one caller.
+    **The gesture a reader makes was the broken one.** F2 over a selected desktop icon renamed a
+    file end to end; right-click then Rename opened the same field and it took no keys at all.
+    The difference is which element has focus: the press that selects an icon focuses the
+    desktop's canvas, and a row's own click focuses a `<button>` that `closePopup` then removes
+    when it empties the popup element — leaving `document.activeElement` as `<body>`, which is
+    no window. Measured on the bare URL at 1400x980 / dpr 2: `CANVAS.surface` after the right
+    press, `BODY.live` after the Rename row, and typing changed nothing the desktop drew.
+    **Only the click path loses it, and that is the reading that located the defect.**
+    `openContextMenu` focuses nothing when it opens — the start menu's `first.focus()` has no
+    counterpart there — so while a menu is up the keyboard is still on the window the press came
+    from and Esc takes nothing away. Measured in the unrepaired world with the hand-back
+    deleted: after Esc the keyboard is still the desktop's own canvas, at `handBacks: 0` and
+    with the surface not replaced, which rules out a repaint restoring it incidentally. So the
+    hook is load-bearing on one path and idempotent on the other.
+    **The hook and not the row's `onClick`.** A dismissal and a choice are two ways out of one
+    popup, and a hand-back written into the click alone is a second call site that has to stay
+    in step with however the popup comes down next. `onClosed` runs at the end of `closePopup`
+    for every path, and the opener is what decides what it means — a test on `was.kind` inside
+    `closePopup` would put the knowledge in the wrong half. It cannot be `onDismiss`: a row sets
+    `answered` before closing, so the click path skips that hook entirely.
+    **The natural element is `entry.surface` and never the role**, which is `#clientPointAt`'s
+    rule: a `WROLE_DESKTOP` window is surfaced, so the canvas is right for it and the terminal's
+    `pre` for a text window, and those are the same two `#create` and `#surface` already pass.
+    **Measured.** `bench/desktop-rename/probe.py` drives both routes — F2 and the menu — on one
+    load, and reads where the keyboard is by identity against the desktop entry's own
+    `surface.el`, never by tag name: several windows are surfaced, so `activeElement.tagName ===
+    'CANVAS'` is satisfied by the keyboard sitting on the wrong one. 16 clauses green;
+    `--control no-hand-back` moves three and holds two, and the two it holds carry the argument
+    — the field still opens and draws correctly, and a dismissal still costs nothing. Constraint
+    471 is the drawing defect on the same field, found first and on the other route.
+
+476. **A launcher's name is its `Name` key, so renaming the file renames nothing a reader can see —
+    and renaming it to anything without `.desktop` stops it being a launcher at all.**
+    `renameEntry` in `src/bin/files.mjs` rewrites the key and leaves the filename alone;
+    `withDesktopEntryName` in `src/libos/std.mjs` is the one transform, and
+    `desktopEntryNameFault` beside it the one validator.
+    **Both halves of the complaint are one defect.** A reader renaming `Doom` from the desktop was
+    shown `doom.desktop` in the field — the extension this system hides everywhere else — and
+    typing `Doom II` over it produced a file called `Doom II`, which `parseDesktopEntry` never sees
+    again: the row falls back to its filename, the icon to the generic page, and a double-click
+    opens nothing, `OPENS_FILES` having no `.desktop` row. In their words, it "changes the file
+    format".
+    **The measurement chose the mechanism and there was only ever one candidate.** `buildRows`
+    draws a `.desktop` row from `entry.name`, so renaming the FILE would leave the icon's text
+    unchanged — a rename that appears to do nothing. Editing `Name` is therefore not a preference
+    for freedesktop's model over Windows', it is the only edit with a visible effect.
+    GNOME Files does the same thing for the same reason.
+    **`row.argv` is the discriminator and never the suffix.** It is non-null exactly when
+    `parseDesktopEntry` returned an entry this window drew a label from, so an unparseable or
+    `Hidden` `.desktop` keeps its filename on the row AND in the field — one file described one way
+    in both places. A test on `.desktop` would open a field on the `Name` of a file whose `Name`
+    the row is not showing.
+    **One line is edited and the rest is copied.** A writer that regenerated the file from
+    `parseDesktopEntry`'s `fields` would drop `Comment`, `Categories`, `StartupNotify` and every
+    `Name[xx]`, because the parser keeps only the four keys a menu needs — so the file would come
+    back smaller than the reader left it. Localized names are left alone: `Name[de]` is a different
+    key, and the honest consequence is that a localized session would still show the old name.
+    `O_TRUNC` is not optional — a shorter name leaves the tail of the old file behind, which for the
+    last key in a group is a second `Exec` the parser would read.
+    **Measured.** `bench/desktop-rename/probe.py` builds its own launcher, renames it at the bare
+    URL and then runs it: the field carries `Probe App` and not the filename, `ls` still shows
+    `probe-app.desktop`, the file's own bytes carry the new `Name` with `Exec` and `Type` intact,
+    and a double-click opens a window. 20 clauses green. `--control rename-moves-the-file` is the
+    world that shipped and moves four of them — and the drawn label is not one, which is why this
+    reached a reader: a renamed filename is drawn as that filename, which is the very text the
+    reader typed, so the desktop looks correct in both worlds.

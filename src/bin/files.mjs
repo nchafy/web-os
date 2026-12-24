@@ -43,7 +43,7 @@
 // one clause, and none belongs on a prompt.
 
 import {
-  POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EINVAL, EEXIST, ENOTDIR, EHOSTGONE,
+  POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EINVAL, EEXIST, ENOTDIR, EHOSTGONE, EFBIG, EIO,
   DT_DIR, DT_LNK,
   NAME_MAX,
   WEV_KEY, WEV_POINTER, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_DRAG_DONE,
@@ -64,8 +64,8 @@ import {
   DOBJ_PATHS, DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP, DOBJ_JPEG, DOBJ_GIF, DOBJ_WEBP,
   DOBJ_MAX_BYTES, DOBJ_CAP,
   DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE, DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
-  O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
-  MONO_ADVANCE_PER_PX,
+  O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_TRUNC, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
+  MONO_ADVANCE_PER_PX, monoFit, CLIP_MARK,
   paletteFor, SCHEME_DEFAULT,
   SIGUSR1, SIG_HANDLE,
   IDLE_CEILING_MS,
@@ -175,6 +175,22 @@ const TYPE_INSET = 4;
 const TEXT_PX = 12;
 /** Text sits this far below a row's top, which centres a 12 px run in a 20 px row. */
 const TEXT_DY = 4;
+
+/**
+ * `s`'s LAST `cols` characters, with `abi`'s own mark where the front was cut.
+ *
+ * The tail and not `clipTo`'s head, which is the one question that separates the two. Every other
+ * bounded run in this program is a label being shortened, where the start of the name is what
+ * identifies the file; a rename field is the one place the reader is typing at the far end, so the
+ * far end is what has to stay on screen. `openPath` reads the same question the same way.
+ */
+const tailTo = (s, cols) => {
+  const text = String(s);
+  const room = Math.max(0, cols | 0);
+  if (room <= CLIP_MARK.length) return text.slice(Math.max(0, text.length - room));
+  if (text.length <= room) return text;
+  return `${CLIP_MARK}${text.slice(text.length - (room - CLIP_MARK.length))}`;
+};
 /** The width the window OPENS at, CSS px. It is a guess and nothing reads it afterwards: the first
  *  `WEV_CLIENT` replaces it with the measured client box. */
 const START_W = 420;
@@ -2768,6 +2784,62 @@ export async function run(env) {
   };
 
   /**
+   * One cell's label box, CSS px: where the name is drawn, and what an open rename replaces.
+   *
+   * One definition, because `cellItem` draws the name in it and `renameField` draws a box over it.
+   * Two copies of a label's origin is how a field comes to sit off the name it is editing.
+   */
+  const labelBoxIn = (cell) => ({
+    x: view.below ? cell.x + 2 : cell.x + view.icon + 6,
+    y: view.below ? cell.y + view.icon : cell.y + (cell.h - view.lines * LABEL_H) / 2,
+    w: view.below ? cell.w - 4 : Math.max(1, cell.w - view.icon - 8),
+  });
+
+  /**
+   * The open rename's field in a cell view, drawn over the grid and not inside its cell
+   * (constraint 474).
+   *
+   * **It is wider than the cell because the cell cannot hold a name.** A desktop cell is
+   * `DESKTOP_VIEW.cellW` 80 px, so its label box is 76 and `monoFit` puts ten mono characters in
+   * it: a reader renaming `probe-rename.txt` had no width in which to read the name they were
+   * typing. Windows 7 widens the box past the icon and this does the same, bounded by the surface.
+   *
+   * **`tailTo` and not `DLT_ELLIPSIS`, and that is the defect this function exists for.** The flag
+   * is declared and the renderer does not implement it (constraint 355, `src/abi.mjs`'s `clipTo`),
+   * so the draft was bounded by nothing. Measured on the bare URL at 1400x980 / dpr 2: renaming
+   * `probe-rename.txt` on the desktop drew `be-rename.` inside the field with `txt` on the
+   * wallpaper beside it — centred, so BOTH ends of the name were off the box, and no ellipsis said
+   * so.
+   *
+   * **Left-aligned where the label is centred**, which is a deliberate departure from the cell it
+   * covers: `detailRow`'s field is left-aligned for the same reason, and a centred field moves
+   * every character already typed one half-glyph to the left on each keystroke.
+   */
+  const renameField = (ops, cell, within) => {
+    const label = labelBoxIn(cell);
+    /* The caret's own column is in the ask, or a field holding a name that exactly fits has
+     * nowhere to put the mark that says it is taking keys. */
+    const want = Math.ceil((editing.draft.length + 1) * TEXT_PX * MONO_ADVANCE_PER_PX) + PAD * 2;
+    const w = Math.min(Math.max(1, within.w - PAD * 2), Math.max(label.w, want));
+    /* Centred on the cell and then pushed inside the VIEWPORT, which is the rectangle the caller
+     * has already established this cell is inside. The surface is the wrong bound and was the first
+     * spelling of it: in the column flows `scroll` is the x axis, so a cell scrolled off the left
+     * has a negative `x`, and clamping to the surface PINS the box at the viewport's edge over
+     * whatever row is there now — `relist`'s "a box floating over a different file is the defect",
+     * reached by a wheel instead of by a change of view. */
+    const x = Math.min(Math.max(within.x + PAD, label.x + (label.w - w) / 2),
+      within.x + within.w - PAD - w);
+    const shown = tailTo(editing.draft, monoFit(w - PAD * 2, TEXT_PX));
+    fill(ops, x, label.y, w, LABEL_H, PAPER);
+    stroke(ops, x, label.y, w, LABEL_H, FOCUS_RING);
+    text(ops, shown, { x: x + PAD, y: label.y + 2, size: TEXT_PX, rgba: INK, flags: DLT_MONO });
+    // The caret, after what is drawn — `detailRow`'s own mark at the other field, and the one thing
+    // that distinguishes a box taking keys from a box showing a name.
+    fill(ops, x + PAD + Math.ceil(shown.length * TEXT_PX * MONO_ADVANCE_PER_PX), label.y + 2,
+      1, LABEL_H - 4, FOCUS_RING);
+  };
+
+  /**
    * ONE GRID OR LIST CELL: a picture, and the name under it or beside it.
    */
   const cellItem = (rowOps, i, row, selected, cell) => {
@@ -2780,9 +2852,7 @@ export async function run(env) {
     const iconX = view.below ? cell.x + (cell.w - view.icon) / 2 : cell.x + 2;
     const iconY = cell.y + (view.below ? 0 : (cell.h - view.icon) / 2);
     picture(rowOps, row, iconX, iconY, view.icon, selected ? INK_SELECTED : kind, behind);
-    const labelX = view.below ? cell.x + 2 : cell.x + view.icon + 6;
-    const labelW = view.below ? cell.w - 4 : Math.max(1, cell.w - view.icon - 8);
-    const labelY = view.below ? cell.y + view.icon : cell.y + (cell.h - view.lines * LABEL_H) / 2;
+    const label = labelBoxIn(cell);
     /* A DESKTOP'S LABEL TAKES `DESKTOP_INK` AND LOSES THE CUT MARK, and the loss is measured rather
      * than overlooked: the wallpaper's lightest stop is `#3a74ab`, where white itself measures only
      * 4.83 against SC 1.4.3's 4.5, so the dimmest ink that still clears the floor there is about
@@ -2790,21 +2860,20 @@ export async function run(env) {
      * `INK_SELECTED` like any other row. */
     const ink = selected ? INK_SELECTED
       : (desktop ? DESKTOP_INK : (cutOut ? INK_DIM : INK));
-    /* AN OPEN RENAME REPLACES THE NAME with the field, in the cell's own label box. The icon stays,
-     * which is `detailRow`'s rule for the same reason: the file being renamed is still the file. */
-    const field = !!editing && editing.row === i;
-    if (field) {
-      fill(rowOps, labelX, labelY, labelW, LABEL_H, PAPER);
-      stroke(rowOps, labelX, labelY, labelW, LABEL_H, FOCUS_RING);
+    /* An open rename replaces the name, and the field that replaces it is `renameField`'s and not
+     * drawn here: it is wider than this cell, so a box pushed into this item's own ops would be
+     * painted over by the next item in the loop. The icon stays, which is `detailRow`'s rule for
+     * the same reason — the file being renamed is still the file. */
+    if (!(editing && editing.row === i)) {
+      text(rowOps, row.label, {
+        x: view.below ? cell.x + cell.w / 2 : label.x,
+        y: label.y + 2,
+        size: TEXT_PX,
+        rgba: ink,
+        flags: DLT_ELLIPSIS | (view.below ? DLT_CENTER : 0),
+        maxWidth: label.w,
+      });
     }
-    text(rowOps, field ? editing.draft : row.label, {
-      x: view.below ? cell.x + cell.w / 2 : labelX,
-      y: labelY + 2,
-      size: TEXT_PX,
-      rgba: field ? INK : ink,
-      flags: DLT_ELLIPSIS | (view.below ? DLT_CENTER : 0) | (field ? DLT_MONO : 0),
-      maxWidth: labelW,
-    });
     /* THE SUBTITLE IS `sub` AND NOT `lines > 1`, WHICH ARE TWO KNOBS AND NOT ONE. `lines` is how
      * many label lines the CELL IS TALL — D43's amendment derives the desktop's 86 px pitch from
      * `icon + 2 * LABEL_H + CELL_GAP`. Deciding the subtitle off it too puts `text · 1 KB`
@@ -2814,12 +2883,12 @@ export async function run(env) {
     if (view.sub) {
       const sized = sizeText(row);
       text(rowOps, sized ? `${kindOf(row)} \u00b7 ${sized}` : kindOf(row), {
-        x: view.below ? cell.x + cell.w / 2 : labelX,
-        y: labelY + LABEL_H + 2,
+        x: view.below ? cell.x + cell.w / 2 : label.x,
+        y: label.y + LABEL_H + 2,
         size: TEXT_PX - 1,
         rgba: selected ? INK_SELECTED : INK_DIM,
         flags: DLT_ELLIPSIS | DLT_MONO | (view.below ? DLT_CENTER : 0),
-        maxWidth: labelW,
+        maxWidth: label.w,
       });
     }
     if (selected) stroke(rowOps, cell.x, cell.y, cell.w, cell.h, OUTLINE);
@@ -2866,11 +2935,13 @@ export async function run(env) {
      * loop below binds `box` per column, and two spellings of one word in one function is how a
      * reader comes to believe the wrong rectangle was intersected. */
     const viewRect = FILES_METRICS.viewBox(clientW, clientH);
+    /** Whether a cell box overlaps the viewport at all. One definition, because `order` decides
+     *  which items are drawn with it and `renameField`'s caller decides whether the field is. */
+    const inView = (b) => b.x < viewRect.x + viewRect.w && b.x + b.w > viewRect.x
+      && b.y < viewRect.y + viewRect.h && b.y + b.h > viewRect.y;
     const order = cells
       ? rows.reduce((keep, _row, i) => {
-        const b = boxOfItem(i, cells);
-        if (b.x < viewRect.x + viewRect.w && b.x + b.w > viewRect.x
-          && b.y < viewRect.y + viewRect.h && b.y + b.h > viewRect.y) keep.push(i);
+        if (inView(boxOfItem(i, cells))) keep.push(i);
         return keep;
       }, [])
       : null;
@@ -3003,6 +3074,24 @@ export async function run(env) {
      * trailing `DLC_RESET` would be a second definition of that rule. */
     if (clipRect) ops.push(clipRect);
 
+    /* The rename field is built before the loop and pushed after it, and both halves of that are
+     * deliberate. It goes out LAST because it is wider than its cell and a later item would paint
+     * over it; it is built first because the loop's cap has to reserve room for it, and a
+     * reservation of a guessed size is the refused-batch defect with a number in front of it —
+     * `win_draw` refuses a batch one op over `DL_MAX_OPS` whole, so the window simply stops
+     * repainting. `view.flow` and not `desktop`: `detailRow` draws its own field, because a Details
+     * row spans the window and has nothing to overflow and nothing drawn after it.
+     *
+     * And only while its own cell is on screen, by `order`'s own predicate. A scroll does not
+     * cancel a rename — `relist` and `stepView` do, and say why — so a field whose row has left the
+     * viewport must not be drawn: the clamp inside `renameField` would otherwise hold it at the
+     * viewport's edge over a different file's name, still taking keys for a file nobody can see. */
+    const fieldOps = [];
+    if (editing && view.flow !== FLOW_ROWS && editing.row < rows.length) {
+      const editedCell = boxOfItem(editing.row, cells);
+      if (inView(editedCell)) renameField(fieldOps, editedCell, viewRect);
+    }
+
     // NO CLIP, NO ROWS: `first - 1` is an empty range, and it is the ONE place that decision is
     // taken — a row drawn outside a viewport this program could not name would paint the header.
     const lastDrawn = clipRect ? last : first - 1;
@@ -3033,8 +3122,9 @@ export async function run(env) {
       const artWas = drewArt;
       if (view.flow === FLOW_ROWS) detailRow(rowOps, i, row, selected, cols);
       else cellItem(rowOps, i, row, selected, boxOfItem(i, cells));
-      // ONE op of headroom is kept for the band below, which is two ops and is drawn at most once.
-      if (ops.length + rowOps.length + 2 > DL_MAX_OPS) {
+      /* Headroom for the band, which is two ops and is drawn at most once, and for the field, whose
+       * ops are already built so its cost is counted rather than estimated. */
+      if (ops.length + rowOps.length + fieldOps.length + 2 > DL_MAX_OPS) {
         capped = toDraw - k;
         drewPictures = pictureWas;
         drewIcons = iconWas;
@@ -3062,6 +3152,8 @@ export async function run(env) {
       fill(ops, r.x, r.y - scroll, r.w, r.h, BAND_WASH);
       stroke(ops, r.x, r.y - scroll, r.w, r.h, BAND_EDGE);
     }
+
+    ops.push(...fieldOps);
 
     if (menuInSurface && menu) {
       const h = MENU_PAD * 2 + menu.rows.length * MENU_ROW_H;
@@ -3926,9 +4018,21 @@ export async function run(env) {
       return refuse("no row is focused", "press a row or use the arrow keys first");
     }
     if (editing) return refuse(rows[i].name, "a rename is already open on this list");
-    editing = { row: i, was: rows[i].name, draft: rows[i].name };
-    account.renaming = { row: i, was: editing.was, draft: editing.draft };
-    env.std.say(env, `${NAME}: renaming ${editing.was}; Enter commits, Esc cancels\n`);
+    /* A launcher is renamed by its `Name` and never by its filename (constraint 476).
+     *
+     * `row.argv` is the discriminator and not the suffix: it is non-null exactly when
+     * `parseDesktopEntry` returned an entry this window drew a label from, so an unparseable or
+     * hidden `.desktop` keeps its filename on the row AND in this field — which is the same file,
+     * described the same way, in both places.
+     *
+     * The field opens with what the icon says, because `label` is `Name` and the filename is
+     * mechanism: a reader shown `doom.desktop` is being shown the extension this ask is about, and
+     * a reader who then types `Doom` renamed the file out of being a launcher at all. */
+    const entry = !rows[i].dir && rows[i].argv ? rows[i].path : "";
+    const was = entry ? rows[i].label : rows[i].name;
+    editing = { row: i, was, draft: was, entry };
+    account.renaming = { row: i, was, draft: was, entry: entry || null };
+    env.std.say(env, `${NAME}: renaming ${was}; Enter commits, Esc cancels\n`);
     return revealRow(i) || true;
   };
 
@@ -3945,15 +4049,83 @@ export async function run(env) {
   /**
    * COMMIT THE EDIT: one `rename`, then a fresh `readdir` with the new name selected.
    */
+  /**
+   * Rename a launcher: rewrite its `Name`, and leave the file where it is (constraint 476).
+   *
+   * The filename is not touched, which is the whole decision. What a reader sees is `Name` —
+   * `buildRows` draws the row from it — so renaming the file would change nothing on screen and
+   * renaming it to something without `.desktop` would stop it being a launcher at all. Both were
+   * reported by a reader as the same complaint.
+   *
+   * It reads the file back rather than the row it has. The row's `label` came from a read taken
+   * when the listing was built, and the bytes on disk may have moved since — an editor saved over
+   * it, a paste replaced it. Re-reading costs one `open` on a 4 KiB file and is what keeps every
+   * key this window does not understand (`Comment`, `Categories`, every localized `Name[xx]`) from
+   * being written back from a stale copy.
+   *
+   * The bound is derived and not chosen. A name long enough to push the file past
+   * `DESKTOP_ENTRY_MAX` is refused here, because `readFileText` refuses to read such a file back
+   * (-EFBIG) and the row would silently fall back to its filename — the extension exposed again,
+   * by a rename that reported success.
+   */
+  const renameEntry = (path, was, draft) => {
+    const fault = env.std.desktopEntryNameFault(draft);
+    if (fault) return refuse(draft, fault) || true;
+    const text = env.std.readFileText(env, path, env.std.DESKTOP_ENTRY_MAX);
+    if (typeof text === "number") {
+      refuse(was, `read: ${env.std.errnoName(text)}`, text);
+      return true;
+    }
+    const next = env.std.withDesktopEntryName(text, draft);
+    if (next === null) {
+      refuse(was, "is not a desktop entry any more; its [Desktop Entry] group is gone");
+      return true;
+    }
+    const body = env.std.bytes(next);
+    if (body.length > env.std.DESKTOP_ENTRY_MAX) {
+      refuse(draft, `would make the entry ${body.length} bytes, over `
+        + `${env.std.DESKTOP_ENTRY_MAX}`, EFBIG);
+      return true;
+    }
+    /* `O_TRUNC` and not a bare `O_WRONLY`, because a shorter name leaves the tail of the old file
+     * behind it — which for the last key in a group is a second `Exec` the parser would read. */
+    const fd = env.fs.open(path, O_WRONLY | O_TRUNC);
+    if (fd < 0) {
+      refuse(was, `open: ${env.std.errnoName(fd)}`, fd);
+      return true;
+    }
+    let rc = env.fs.write(fd, body);
+    if (rc >= 0 && rc !== body.length) rc = -EIO;
+    /* `fsync` is a separate call (constraint 23), and a rename a reload loses is the defect this
+     * whole slice is about wearing a different face. */
+    if (rc >= 0) {
+      const flushed = env.fs.fsync(fd);
+      if (flushed < 0) rc = flushed;
+    }
+    env.fs.close(fd);
+    if (rc < 0) {
+      refuse(was, `write: ${env.std.errnoName(rc)}`, rc);
+      return true;
+    }
+    account.renamed.push({ from: was, to: draft, entry: path });
+    account.renames += 1;
+    env.std.say(env, `${NAME}: ${was} -> ${draft}\n`);
+    /* Re-listed by filename, because that is what the directory holds and what `reread` selects
+     * by. The label it comes back with is the one just written. */
+    reread([baseNameOf(path)]);
+    return true;
+  };
+
   const commitRename = () => {
     if (!editing) return false;
-    const { was, draft } = editing;
+    const { was, draft, entry } = editing;
     editing = null;
     account.renaming = null;
     if (draft === was) {
       env.std.say(env, `${NAME}: ${was} is unchanged\n`);
       return true;
     }
+    if (entry) return renameEntry(entry, was, draft);
     const fault = nameFault(draft);
     if (fault) return refuse(draft, fault) || true;
     const to = childPath(draft);
