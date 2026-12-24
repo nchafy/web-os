@@ -293,7 +293,13 @@ KILLS, ITEMS and SECRET counting up as percentages, then the time beside the
 episode's par. A key fills every figure in at once for a reader who does not
 want to watch; the next key shows the world map with the next level named, and
 the one after it starts that level. E1M1 goes to E1M2 without the program
-exiting.
+exiting, and you keep what you were carrying: the arsenal, the armour and the
+health cross the boundary, the keys and the powers do not.
+
+KILLS is the monsters and not everything that can die. E1M1 places 22
+exploding barrels among its 29 monsters, and blowing one up is a death that is
+not a kill -- so emptying the level of monsters reads 100% with every barrel
+still standing.
 
 The routing is `G_DoCompleted`'s and three of the nine maps are special cases,
 so it is not a sequence. A secret exit goes to E1M9, and E1M3 carries the only
@@ -347,6 +353,11 @@ Transcribed, with the function that owns each:
   p_enemy.c attacks      every monster's roll, sides and multiplier
   P_TouchSpecialThing    what each pickup gives, what it refuses, and the nine
                          rows carrying MF_COUNTITEM
+  P_KillMobj             MF_COUNTKILL: a barrel's death is a death and not a
+                         kill, so the intermission's KILLS counts neither it
+                         nor the 22 of them E1M1 places
+  G_PlayerFinishLevel    what survives a level: the arsenal, the armour and the
+                         health. The keys and the powers are cleared
   wi_stuff.c             the intermission: its geometry, its sp_state ladder,
                          the counters' step and pause, the world map's nodes and
                          animation table
