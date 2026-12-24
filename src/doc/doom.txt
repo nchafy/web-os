@@ -307,6 +307,16 @@ one. E1M9's own exit returns to E1M4. And E1M8 ENDS THE EPISODE rather than
 going anywhere -- it is also the one map with no exit line, its exit being the
 finale floor that damages you to ten health.
 
+ONE EPISODE, and it is episode one. `/usr/share/doom/doom1.wad` carries E1M1 to
+E1M9 and nothing else, so `-m E2M1` is refused by name. `-w` pointed at an IWAD
+that does have the other episodes will WALK them -- the renderer cares about a
+map and not about which episode it came from -- but finishing one cannot go
+anywhere: the par times, the world map, its nodes and its animations are all
+episode one's, and there is no table for a second. Such a level ends the run and
+says which map it was rather than routing into episode one, which is what it did
+until it was measured: E2M1's exit sent the reader to E1M1, behind a screen that
+looked right.
+
   Until this was built the exit switch SET A FLAG NOTHING READ. The press fired,
   the line marked itself spent, and the level went on for ever -- so the switch
   could be pressed once, did nothing visible, and then refused every later

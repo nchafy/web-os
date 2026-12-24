@@ -300,6 +300,13 @@ async function readingsOf(mod) {
   out.normalRoutes = mod.PAR_TIMES
     .map((_, i) => routeOf(mod.mapNameOf(i), false))
     .join(" ");
+  /* A map the table cannot place, which `-w` makes reachable: the full Freedoom IWAD in this
+   * repository carries all four episodes and `mapIndexOf` matches only episode one. `last + 1` on
+   * a -1 is 0, so E2M1 routed to E1M1 -- the wrong EPISODE, behind a screen that looked right. */
+  out.offEpisodeRoutes = ["E2M1", "E2M8", "E3M4", "E4M1"]
+    .map((m) => `${m}->${routeOf(m, false)}`)
+    .join(" ");
+  out.offEpisodeSecretRoute = `E2M1->${routeOf("E2M1", true)}`;
   out.secretRoutes = mod.PAR_TIMES
     .map((_, i) => routeOf(mod.mapNameOf(i), true))
     .join(" ");
@@ -525,6 +532,16 @@ ok("every exit goes where G_DoCompleted sends it, the three special cases includ
   BASE.normalRoutes === "E1M2 E1M3 E1M4 E1M5 E1M6 E1M7 E1M8 null E1M4"
   && BASE.secretRoutes === "E1M9 E1M9 E1M9 E1M9 E1M9 E1M9 E1M9 E1M9 E1M9",
   { normal: BASE.normalRoutes, secret: BASE.secretRoutes });
+/* A MAP OFF EPISODE ONE HAS NO NEXT MAP, and `null` here is the whole clause. `mapIndexOf` answers
+ * -1 for E2M1 and `last + 1` is 0, so the fall-through routed episode two's first map into episode
+ * ONE's first map -- a different episode, reached through a screen that looked correct. It is
+ * reachable: `-w` is documented and `src/share/freedoom/freedoom1.wad` carries all four episodes.
+ * The secret exit is asserted too, because `secret ? 8` sits before the normal routing and would
+ * send E2M1 to E1M9 on its own. */
+ok("a map this port cannot place routes nowhere, rather than into episode one",
+  BASE.offEpisodeRoutes === "E2M1->null E2M8->null E3M4->null E4M1->null"
+  && BASE.offEpisodeSecretRoute === "E2M1->null",
+  { normal: BASE.offEpisodeRoutes, secret: BASE.offEpisodeSecretRoute });
 ok("the world map carries a node and an animation row for every level",
   BASE.levelNodes === 9 && BASE.animRows === 10,
   { nodes: BASE.levelNodes, anims: BASE.animRows });
@@ -809,6 +826,21 @@ const BREAKS = {
       "runIntermissionFrames", "runIntermissionPixelsPositive", "runIntermissionKeys",
       "runMapAtEnd"],
     mustHold: ["slowKills", "totalKills", "kitCarried", "statPagePixels"],
+  },
+
+  /* An unplaceable map falling through to `last + 1`, which is the world that shipped in the commit
+   * before this one: `mapIndexOf` answers -1, so E2M1 routed to index 0 and the reader finished
+   * episode two's first map into episode ONE's. It must leave episode one's own routing alone --
+   * a control that moved `normalRoutes` too would be consistent with the whole table being gone. */
+  "off-episode-falls-through": {
+    why: "a map outside episode one routed as `last + 1` on an index of -1, so finishing E2M1 with "
+      + "`-w` pointed at the full Freedoom IWAD drops the reader into E1M1 -- the wrong episode, "
+      + "behind an intermission that looks correct",
+    find: "  const next = last < 0 ? PAR_TIMES.length\n    : secret ? 8",
+    with: "  const next = secret ? 8",
+    mustMove: ["offEpisodeRoutes", "offEpisodeSecretRoute"],
+    mustHold: ["normalRoutes", "secretRoutes", "nameAfterTheLast", "runLevelsFinished",
+      "runMapAtEnd", "totalKills", "kitCarried"],
   },
 
   /* The episode treated as a plain sequence, which is what this was written as first.

@@ -9899,10 +9899,23 @@ export function startIntermission(world, level, mapName, levelTics, secret = fal
    * exit being §13's finale floor, so the route would have been taken by a reader who finished the
    * episode and been handed the secret level as if it were next.
    */
-  const next = secret ? 8
-    : last === 8 ? 3
-      : last === 7 ? PAR_TIMES.length
-        : last + 1;
+  /* A MAP THIS TABLE CANNOT PLACE HAS NO NEXT MAP, and it must not fall through to `last + 1`.
+   *
+   * `mapIndexOf` matches `E1M1` to `E1M9` and answers -1 for everything else, so E2M1 arrived here
+   * with `last` -1 and `last + 1` is 0 -- which is E1M1. Finishing episode two's first map dropped
+   * the reader into episode ONE, with a correct-looking screen: par 0, no level-name patch, and the
+   * wrong episode's world map behind it. Reachable, because `-w` is a documented flag and the full
+   * Freedoom IWAD with all four episodes sits in this repository at `src/share/freedoom/`.
+   *
+   * The honest answer is that this port routes episode one and nothing else: `PAR_TIMES`,
+   * `LEVEL_NODES`, `WI_ANIMS` and the `WILV0*`/`WIMAP0` lumps the trim carries are all episode
+   * one's. So an unplaceable map ends the run and says so, rather than being routed into a
+   * different episode. */
+  const next = last < 0 ? PAR_TIMES.length
+    : secret ? 8
+      : last === 8 ? 3
+        : last === 7 ? PAR_TIMES.length
+          : last + 1;
   return {
     last,
     next,
@@ -10751,7 +10764,14 @@ export async function run(env) {
          * in, so its refusal is reported and the finished level stays up. */
         const to = mapNameOf(wi.next);
         if (to === null) {
-          account.why = `finished ${mapName}, which is the last map of the episode`;
+          /* Two different ends, and they are not the same news. E1M8 finishes the episode; a map
+           * this port cannot place finishes the RUN, and saying "the last map of the episode" about
+           * E2M1 would be a report that is wrong in the one place a reader looks to find out what
+           * happened. */
+          account.why = wi.last < 0
+            ? `finished ${mapName}, which is not a map of episode one -- this port routes `
+              + "E1M1 to E1M9 and has no table for any other episode"
+            : `finished ${mapName}, which is the last map of the episode`;
           wi = null;
           break;
         }
