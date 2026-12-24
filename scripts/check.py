@@ -204,8 +204,16 @@ ABI_MODULE_PATH = "/src/abi.mjs"
 #: carries two, and a second entry would be an allowance nothing requests that `allowance_notes`
 #: reports dead on every run.
 ICON_PATHS = ("/www/favicon.png",)
+#: THE BOOT SCREEN'S ARTWORK, WITH THAT PROPERTY FOR THE FOURTH TIME. `www/index.html` draws the
+#: photograph at absolute `/www/splash.png` — constraint 459's screen, which is the page's first
+#: paint and not something a boot reaches — so under `www/` it 404s exactly as the mark above does.
+#:
+#: IT IS NOT FOLDED INTO `ICON_PATHS`: one is the mark a browser puts in a tab and this is the
+#: artwork the boot screen is made of, and a dead allowance is reported per path, so a merged tuple
+#: would report one subject's absence under the other's name.
+SPLASH_ART_PATH = "/www/splash.png"
 ALLOWED_404_BY_ROOT: Dict[str, Tuple[str, ...]] = {
-    Root.WWW: (SHELL_MODULE_PATH, ABI_MODULE_PATH) + ICON_PATHS,
+    Root.WWW: (SHELL_MODULE_PATH, ABI_MODULE_PATH, SPLASH_ART_PATH) + ICON_PATHS,
 }
 
 #: Every allowance, for the two readers that are already keyed on a status the server recorded and

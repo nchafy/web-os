@@ -7686,15 +7686,39 @@ and
     mounts about 9 MB over the provider interface and `stageDesktop` opens windows one at a time. A
     reader meets a dark rectangle for that whole time, which is the same picture as a boot that
     failed — constraint 283's rule paying out a second way.
-    `#splash` is raised AFTER `requireIsolation` has returned true and taken down after
+    The COVER is raised AFTER `requireIsolation` has returned true and taken down after
     `stageDesktop` returns, and that position is the whole of its correctness: everything above it
     can still refuse into the panel, and a cover over a refusal is a cover over the only thing a
     reader has. It is also taken down by the `catch`, before the panel is reopened, and by
     `alertReader` — a mixed deploy is reported mid-boot and its one instruction is "reload", which
     must not be behind a full-screen cover.
+    **THE SCREEN AND THE COVER ARE NOT THE SAME THING, and the preflight gets the screen.** The
+    preflight and the gap are one continuous wait for a reader, so `#splash` is Windows XP's
+    start-up composition — artwork, the product's name, a marching bar — shown from the module's
+    first statements onwards, and `splashOn` only makes it opaque (`[data-cover]`). Until then it is
+    transparent and `pointer-events: none`, so it covers nothing. **One element and not two**:
+    drawing the same artwork once for the preflight and once for the cover is two mounts of one
+    picture kept in step by hand, and any disagreement between them is a jump at the handoff.
+    **THE ARTWORK IS THE OWNER'S OWN AND NEVER MICROSOFT'S.** The layout is XP's and the mark in the
+    middle of the real one is the four-pane flag, which is a trademark — the same refusal
+    `src/wm/aero.mjs` records for the start orb.
     **`hidden` IS IN THE MARKUP**, so a page whose module fails to parse shows the preflight table
-    and not a splash. A splash that defaulted to visible and was hidden by script would be shown by
-    exactly the load where the table is the only channel there is.
+    and no screen at all. A screen that defaulted to visible would be shown by exactly the load
+    where the table is the only channel there is.
+    **AND A REFUSAL GETS NEITHER.** `data-boot` is `run` while the module is working and `stopped`
+    once a required capability is missing or `live()` threw; the bar's animation, the screen's
+    `display` and whether `#diag` is a bottom strip all read it. A bar still marching over a verdict
+    that says the kernel cannot boot is the page contradicting itself in the one place a reader
+    looks first, and the strip is worse than that: measured at 1280x800, the ten rows plus the
+    verdict are taller than the band a 192 px mark leaves, so a refusal rendered into the strip put
+    the one sentence that says what is wrong below the fold of a band with no scrollbar in sight.
+    **THE SCREEN'S RESERVE IS A MEASUREMENT AND NOT A MARGIN.** The strip owns the bottom 32vh, the
+    block's `padding-bottom` reserves that plus 4vh, and the mark is `min(192px, 28vh)` so a short
+    viewport shrinks it rather than driving it into the strip. The first reserve was 26vh and
+    collided by 13 px at 360x400 and 12 px at 320x380 while every viewport from 390x640 up was
+    clear, which is the general case: **the sizes that pass are the ones that say the least.**
+    `bench/boot-screen/probe.py` reads the geometry back at twelve viewports and carries the 26vh
+    world as a control.
     **IT IS `position: fixed` AND NOT A FLEX ITEM**, unlike the diagnostics strip. `#desktop` is what
     the taskbar reserves out of and what every frame is clamped into, so a flex child here would take
     height from it for the length of the boot and `WinHost.relayout` would measure the reduced box.

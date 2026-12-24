@@ -25,10 +25,32 @@
 <link rel="apple-touch-icon" href="/www/favicon.png">
 <style>
   :root { color-scheme: dark; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  /* BLACK, BECAUSE THE BOOT SCREEN IS THE PAGE BEFORE THE DESKTOP IS. Windows XP's own start-up
+     screen is artwork and a progress bar on black, and `#splash` below draws that composition over
+     this background from the first paint onwards — so a panel colour behind it would be a second
+     backdrop visible only in the strip. The desktop covers this entirely once `body.live` is on. */
   body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-         background: #0b1016; color: #c7d3e0; }
+         background: #000; color: #c7d3e0; }
   #desktop { display: none; }
   #diag { width: min(52rem, 90vw); }
+  /* THE DIAGNOSTICS SIT WHERE XP PUTS ITS COPYRIGHT, FOR AS LONG AS THE BOOT IS RUNNING, and the
+     position is what lets the boot screen stay still. `#splash` is centred in the viewport, so a
+     panel that shared the centre as a flow sibling would push the artwork up while the table is
+     rendered and let it drop the moment `diag.open = false` — one layout shift at exactly the moment
+     the boot begins.
+     IT IS A STRIP EXACTLY WHILE THE SCREEN IS DISPLAYED, which is the whole of the refusal path's
+     safety (constraint 459) and is why the selector carries the reveal rule's own two gates rather
+     than a shorter test. A refused preflight sets `data-boot=stopped` and `splashOff` sets `hidden`,
+     and in either state the panel is the centred page it has always been — measured at 1280x800,
+     where the table plus its verdict is taller than any strip a 192 px mark leaves room for, so a
+     refusal in the strip put the one sentence that says what is wrong below the fold of a band with
+     no scrollbar a reader would look for. `alertReader` is the case the `hidden` half is for: it
+     takes the cover down mid-boot, before `body.live`, so its own instruction would otherwise land
+     in a strip too. */
+  html[data-boot="run"] body:not(.live) #splash:not([hidden]) ~ #diag {
+    position: fixed; left: 0; right: 0; bottom: 0; box-sizing: border-box; width: auto;
+    max-height: 32vh; overflow: auto; padding: 0 1rem .8rem;
+  }
   /* The preflight IS the page until it passes, so there is nothing to disclose yet. */
   body:not(.live) #diag > summary { display: none; }
   h1 { font-size: 1rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
@@ -103,7 +125,8 @@
   body.live #diag-body { padding: 0 10px 10px; }
   body.live h1 { margin: 10px 0 .75rem; }
 
-  /* THE LOADING SCREEN, AND WHAT IT IS FOR: a gap that was there before it.
+  /* THE BOOT SCREEN, AND WHAT IT IS FOR: a gap that was there before it, and a preflight that used
+     to be a table on a dark rectangle.
      Between `diag.open = false` and the desktop arriving, this page shows NOTHING -- the preflight
      has collapsed itself and `body.live` is not on yet -- while the kernel boots, /usr mounts about
      9 MB over the provider interface and `stageDesktop` opens windows one at a time. A reader meets
@@ -111,14 +134,33 @@
      is a cover over a known blank, not decoration; `report.splash.ms` is how long it was actually
      needed for, measured per load rather than asserted here.
 
-     IT IS NOT ON THE REFUSAL PATH. `live()` is only reached when `fatal === 0`, and the splash is
-     raised after `requireIsolation` has already returned true -- so a page that is refusing to boot
-     still shows the table, and `scripts/check.py`'s check_boot reads exactly what it read before.
+     ONE ELEMENT FOR BOTH SCREENS, which is the whole reason it is not two. The preflight and the gap
+     are one continuous wait for a reader, and the owner asked for the XP screen over both of them;
+     drawing the same artwork twice -- once as a flow block for the preflight and once as the cover
+     -- would be two mounts of one picture that have to be kept in step by hand, and any disagreement
+     between them is a jump at the handoff. There is therefore no such thing here as "raising the
+     splash": by the time the preflight has rendered a row the screen is up, and `splashOn` only
+     turns it into the opaque COVER (`[data-cover]`).
+
+     TWO GATES, AND EACH MEANS A DIFFERENT THING. `hidden` is in the markup and is cleared by the
+     module's first statements, which is constraint 459's clause unchanged: a page whose module fails
+     to parse shows the preflight table and no screen at all, because the table is the only channel
+     such a load has. `data-boot` is whether the module is still WORKING -- `run` while the preflight
+     probes and the kernel boots, `stopped` once a required capability is missing or `live()` threw
+     -- and it is what the reveal rule and the bar's animation both read, so a refusal cannot be
+     shown under a marching bar and cannot be shown under this screen at all.
 
      FIXED AND NOT A FLEX ITEM, unlike the panel: it must not take height from `#desktop`, which is
      what the taskbar reserves out of and what every frame is clamped into. A flex child here would
      shift the layout for the duration of the boot and `WinHost.relayout` would measure it. */
-  #splash[hidden] { display: none }
+  /* NOT DISPLAYED UNTIL BOTH GATES ARE OPEN, and the shape of this pair is forced rather than
+     chosen. `#splash[hidden]` alone cannot be the whole of it: `html[data-boot="run"] #splash` is
+     the more specific selector, so a `display: flex` there would outrank a `#splash[hidden]` rule
+     and go on showing the screen after `splashOff` set the attribute. `:not([hidden])` on the
+     reveal puts the two back in one declaration, with `display: none` as the state everything
+     else falls back to. */
+  #splash { display: none }
+  html[data-boot="run"] #splash:not([hidden]) { display: flex }
   #splash {
     /* 2147483600 IS `SPLASH_Z` IN `src/wm/aero.mjs`, SPELLED AGAIN HERE BECAUSE IT MUST BE.
        This document is copied byte for byte by `scripts/publish.py` and its `<style>` cannot
@@ -127,60 +169,109 @@
        `SCREENSAVER_Z` at module load, because a saver cannot exist before the kernel the splash is
        waiting on, so a saver over the splash would be a picture of an impossible state. */
     position: fixed; inset: 0; z-index: 2147483600;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 2.2rem;
-    background: #000;
+    /* `display` IS THE REVEAL RULE'S AND IS DELIBERATELY NOT RESTATED HERE. This block is ordered
+       after it, so a `display: flex` on these lines would win on source order and show the screen
+       in every state including a refusal. The flex PROPERTIES are inert while it is `none`. */
+    flex-direction: column; align-items: center; justify-content: center;
+    gap: 1.4rem;
     color: #c7d3e0;
+    /* THE ARTWORK SITS ABOVE THE TRUE CENTRE, which is both XP's composition and the one measurement
+       this layout needs: the diagnostics strip owns the bottom 32vh, so the padding reserves that
+       and 4vh of air, and the block centres in what is left. It is declared in BOTH states -- an
+       opaque cover that dropped the reserve would re-centre the artwork at the moment the panel went
+       away, which is the layout shift the strip exists to avoid.
+       26vh WAS NOT ENOUGH AND THE SHORTFALL IS ONLY VISIBLE AT THE SHORT END: the phase line
+       overlapped the top of the strip by 13 px at 360x400 and 12 px at 320x380 while every viewport
+       from 390x640 up was clear, so the sizes that pass here are the ones that say the least. */
+    padding-bottom: 36vh;
+    /* TRANSPARENT AND CLICK-THROUGH UNTIL THE COVER GOES UP. `inset: 0` spans the viewport, so a
+       background or a hit target here would put the preflight table behind a full-screen pane on
+       the one path that must never be covered (459). Black is already the body's. */
+    pointer-events: none;
   }
-  /* FOUR DOTS DRIFTING TOWARDS EACH OTHER, AND NEVER THE FOUR-PANE FLAG. Windows 7's own start-up
-     animation gathers four coloured lights into its logo, and that logo is Microsoft's mark -- the
-     start orb carries the same refusal in src/wm/aero.mjs and says so there. What is kept is the
-     gathering; what is dropped is the thing it gathers into. The four hues are the Aero grammar's
-     own and not Windows' red/green/blue/yellow, for the same reason. */
-  #splash-marks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
-  #splash-marks i {
-    display: block; width: 22px; height: 22px; border-radius: 50%;
-    background: radial-gradient(60% 60% at 35% 30%, rgba(255,255,255,.9), var(--m) 70%);
-    box-shadow: 0 0 18px var(--m);
-    animation: splash-gather 2.4s ease-in-out infinite;
+  /* THE COVER: opaque, and it swallows input. Set by `splashOn` at the top of the gap, which is also
+     the line that collapses the panel -- from here to `splashOff` there is deliberately nothing else
+     on screen, including the desktop `stageDesktop` is assembling behind it. */
+  #splash[data-cover] { background: #000; pointer-events: auto }
+  /* THE MARK IS A PHOTOGRAPH OF THE OWNER'S OWN BEADWORK, AND NEVER MICROSOFT'S. The composition
+     below is Windows XP's start-up screen -- artwork on black, a product name, a marching bar -- and
+     the artwork in the middle of the real one is the four-pane flag, which is a trademark. The start
+     orb carries the same refusal in `src/wm/aero.mjs` and the dots this replaced carried it too.
+     What is borrowed is the LAYOUT; what is dropped is the mark it is a layout for.
+
+     A SUPPLIED FILE WITH NO GENERATOR, as `/www/favicon.png` is and for the same instruction:
+     `scripts/` cannot reproduce it, so it is edited by replacing it. It is a photograph of a
+     physical object cropped to the panel, and UNLIKE the favicon its corners are deliberately NOT
+     transparent -- measured on the supplied frame, the cream beads of the sky and the wall behind the
+     panel are the same colour family (184,177,158 against 202,190,174), so a flood fill keyed on
+     colour takes bead and wall together. The remaining fringe is a few pixels of wall at the drawn
+     size. 384 px square for a mark drawn at 192 CSS px, which is dpr 2 with nothing to spare.
+
+     SIZED AGAINST `vh` AS WELL AS `px` so a short viewport cannot drive it into the strip: at 500 px
+     of height the mark is 140 px and the whole block clears the bottom band. */
+  #splash-art {
+    display: block; width: min(192px, 28vh); height: auto;
   }
-  #splash-marks i:nth-child(1) { --m: #5ec8ff; animation-delay: 0s }
-  #splash-marks i:nth-child(2) { --m: #7ad4ff; animation-delay: .15s }
-  #splash-marks i:nth-child(3) { --m: #9ab6ff; animation-delay: .3s }
-  #splash-marks i:nth-child(4) { --m: #c8a0ff; animation-delay: .45s }
-  /* The travel is HALF THE GAP PLUS HALF A DOT so the four meet at one point rather than
-     overlapping into a blur or stopping short of each other: gap 14, dot 22, so 7 + 11 = 18. */
-  @keyframes splash-gather {
-    0%, 100% { transform: translate(0, 0); opacity: .55 }
-    50% { transform: translate(calc(var(--dx, 1) * 18px), calc(var(--dy, 1) * 18px)); opacity: 1 }
+  /* XP's product name sits above the bar, so this does too. It is the identity and not the claim,
+     which is why it is markup rather than script: see the block comment above. */
+  #splash-word { font-size: 1.5rem; letter-spacing: .12em; color: #e8eef5 }
+  /* THE BAR, AS XP DRAWS IT: a rounded outline, a black trough, and three blue blocks marching
+     left to right for ever. Every number below is the one it is derived from, and the derivation is
+     the travel -- see `@keyframes splash-march`. */
+  #splash-bar {
+    width: 170px; height: 16px; box-sizing: border-box;
+    border: 1px solid #dfe8f2; border-radius: 4px; padding: 2px;
+    background: #000; overflow: hidden;
   }
-  #splash-marks i:nth-child(1) { --dx: 1; --dy: 1 }
-  #splash-marks i:nth-child(2) { --dx: -1; --dy: 1 }
-  #splash-marks i:nth-child(3) { --dx: 1; --dy: -1 }
-  #splash-marks i:nth-child(4) { --dx: -1; --dy: -1 }
-  #splash-word { font-size: 1.05rem; letter-spacing: .06em; color: #9fb3c8 }
-  #splash-why { font-size: .8rem; color: #60728a; min-height: 1.2em }
+  #splash-blocks { display: flex; gap: 4px; width: max-content }
+  #splash-blocks i {
+    display: block; width: 9px; height: 10px;
+    background: linear-gradient(180deg, #7ec8ff, #2172e4 55%, #0c3f9e);
+  }
+  /* MOTION IS THE CLAIM, SO IT IS ARMED BY SCRIPT AND BY NOTHING ELSE. `data-boot` is `run` while
+     the module is working -- the preflight probes a worker and awaits it, which is real work -- and
+     `stopped` once a required capability is missing. A bar still marching under a refusal would be
+     the page saying the opposite of the verdict printed below it. */
+  html[data-boot="run"] #splash-blocks { animation: splash-march 2.2s linear infinite }
+  /* THE TRAVEL IS THE TROUGH PLUS THE GROUP, so each block enters and leaves fully rather than
+     clipping at either end: the group is 3 blocks of 9 px with 2 gaps of 4 (35 px), and the trough
+     is 170 less two 1 px borders and two 2 px pads (162 px). -35 to 162. */
+  @keyframes splash-march {
+    from { transform: translateX(-35px) }
+    to { transform: translateX(162px) }
+  }
+  #splash-why { font-size: .8rem; color: #8092a6; min-height: 1.2em }
   /* AN ANIMATION A READER ASKED NOT TO SEE IS NOT SHOWN, and the SCREEN still is. WCAG 2.2 SC 2.3.3
      is about motion from interaction and this is not that, but `prefers-reduced-motion` is the
      reader's standing answer either way -- and the thing that is load-bearing here is the cover over
-     the blank, which the dots are only the decoration of. They are held at the gathered position so
-     the layout is identical in both worlds. */
+     the blank, which the bar is only the decoration of. The blocks are held at the trough's left
+     edge, so the layout is identical in both worlds. */
   @media (prefers-reduced-motion: reduce) {
-    #splash-marks i { animation: none; opacity: 1 }
+    html[data-boot="run"] #splash-blocks { animation: none }
   }
 </style>
 </head>
 <body>
-<!-- `hidden` IN THE MARKUP, so the refusal path never has to take it down. A splash that defaulted
-     to visible and was hidden by script would be shown by any page whose module failed to parse --
-     which is the one case where the preflight table is the only thing a reader has. -->
+<!-- `hidden` IN THE MARKUP, so the refusal path never has to take it down and a page whose module
+     failed to parse shows the preflight table and nothing else (constraint 459). The module's first
+     statements clear it; `data-boot` is the second gate and the stylesheet reads both.
+
+     NOTHING IN HERE CLAIMS ANYTHING EITHER. The photograph and the name are true of any load, the
+     bar moves only under `data-boot=run`, and `#splash-why` is empty until a phase is named -- so
+     the identity of the screen and the claim that a boot is under way are separate things, which is
+     what lets one element serve the preflight and the cover.
+
+     The `width`/`height` attributes are the file's own pixels, so the block does not reflow when
+     the photograph arrives. -->
 <div id="splash" hidden>
-  <div id="splash-marks"><i></i><i></i><i></i><i></i></div>
-  <p id="splash-word">Starting web-os</p>
+  <img id="splash-art" src="/www/splash.png" width="384" height="383" fetchpriority="high"
+       alt="A beaded picture of a blue sky with clouds over a green field">
+  <p id="splash-word">web-os</p>
+  <div id="splash-bar"><div id="splash-blocks"><i></i><i></i><i></i></div></div>
   <!-- WHAT IT IS WAITING ON, IN ONE SHORT CLAUSE, and the reason it is here rather than in the
-       panel: the panel is collapsed by the line that raises this, so for the length of the boot
-       there is no other channel. It names the PHASE and never an error -- an error reopens the
-       panel and takes the splash down. -->
+       panel: the panel is collapsed by the line that raises the cover, so for the length of the
+       boot there is no other channel. It names the PHASE and never an error -- an error reopens the
+       panel and takes the screen down. -->
   <p id="splash-why"></p>
 </div>
 <p id="alert" hidden></p>
@@ -332,7 +423,12 @@ const splashWhy = document.getElementById('splash-why')
  * what a timeout has to carry: a boot that hung is a splash that stopped at a named phase, and
  * `CLAUDE.md`'s harness-honesty rule is that an error path must say what failed.
  *
- * SHOWN ONCE AND HIDDEN ONCE. `shown`/`hidden` are counts rather than booleans because every exit
+ * `shown` IS THE COVER AND NOT THE SCREEN, which is the one thing this account changed when the
+ * screen became the page's first paint. The element is up from the markup; what `splashOn` does is
+ * make it opaque over everything, and that is the event worth counting and timing — before it, the
+ * preflight table is in front of the reader and the page is not hiding anything.
+ *
+ * COVERED ONCE AND HIDDEN ONCE. `shown`/`hidden` are counts rather than booleans because every exit
  * path calls `splashOff` — the success path, the catch, and `alertReader` — and two of them can run
  * for one load. A count above one on either is a page calling itself twice and is visible in the
  * report rather than silently idempotent.
@@ -340,10 +436,20 @@ const splashWhy = document.getElementById('splash-why')
 report.splash = { shown: 0, hidden: 0, ms: 0, phase: '', phases: [] }
 let splashAt = 0
 
+/* THE SCREEN GOES UP HERE, AND THESE TWO LINES ARE THE WHOLE OF ITS GATE. The module running is
+ * what makes the screen true, so this is the earliest place it can be shown: the preflight below
+ * probes a dedicated worker and awaits it, which is real work and is what a reader is waiting on.
+ * `data-boot` also arms the bar, and the refusal path sets it to `stopped`.
+ *
+ * NEITHER LINE IS A COVER. The element is transparent and click-through until `splashOn`
+ * (`[data-cover]`), so the preflight table below it stays in front of the reader. */
+splash.hidden = false
+document.documentElement.dataset.boot = 'run'
+
 const splashOn = () => {
   splashAt = performance.now()
   report.splash.shown += 1
-  splash.hidden = false
+  splash.dataset.cover = 'yes'
 }
 /** Name the phase, on screen and in the report. A phase is a place and never an error. */
 const splashPhase = (word) => {
@@ -356,12 +462,18 @@ const splashPhase = (word) => {
 /**
  * Take it down. SAFE TO CALL WHEN IT IS NOT UP, which the catch path depends on: a module that threw
  * before `splashOn` must not be made worse by the handler that is reporting it.
+ *
+ * `ms` IS WITHHELD WHEN NOTHING WAS COVERED, and that is not the same as zero being wrong. The
+ * screen is unhidden by the module's first statements, so the early return above no longer catches
+ * a throw between there and `splashOn` — this function runs with `splashAt` still 0, and
+ * `performance.now() - 0` is the age of the DOCUMENT, which would be published as the duration of a
+ * cover that never went up. `hidden: 1` beside `shown: 0` is that load, and it is a true pair.
  */
 const splashOff = () => {
   if (splash.hidden) return
   splash.hidden = true
   report.splash.hidden += 1
-  report.splash.ms = Math.round(performance.now() - splashAt)
+  report.splash.ms = splashAt === 0 ? 0 : Math.round(performance.now() - splashAt)
 }
 /* EVERY LINE REACHES THE DOM AS TEXT. A kernel note, a program's output, a filename and a caught
  * error all arrive here, and all of them are untrusted data by the encode-at-sink rule. */
@@ -389,6 +501,12 @@ const CHECKS = [
   ['backdrop-filter', () => CSS.supports('backdrop-filter', 'blur(9px)'),
    'Aero glass. Cosmetic — the kernel does not care.', false],
 ]
+
+/* THE PREFLIGHT NAMES ITSELF TOO, and it is a phase like any other: the rows below are synchronous
+ * but the worker probe after them is not, and on a cold load this is the screen a reader is looking
+ * at. Naming it costs the account nothing — `phases` is the order the page went through and this is
+ * genuinely the first entry in it. */
+splashPhase('checking this browser')
 
 const table = document.getElementById('checks')
 let fatal = 0
@@ -540,6 +658,13 @@ if (fatal > 0) {
   report.state = 'aborted'
   report.why = `${fatal} required capabilit${fatal === 1 ? 'y' : 'ies'} missing; `
     + 'nothing was started.'
+  /* THE SCREEN GOES, AND THE PANEL IS THE PAGE AGAIN. A boot screen over a verdict that says the
+   * kernel cannot boot is the page contradicting itself in the one place a reader looks first, and
+   * the table is what a refusal has instead (459). One attribute does both halves: the stylesheet's
+   * reveal rule stops matching, and the panel stops being a bottom strip and is centred as it was
+   * before any of this. `splash.hidden` is deliberately NOT set here — it is `splashOff`'s, and
+   * setting it would record a cover coming down that never went up. */
+  document.documentElement.dataset.boot = 'stopped'
   out.className = 'bad'
   say(report.why)
 } else {
@@ -554,6 +679,12 @@ if (fatal > 0) {
      * carry the stack trace with nothing to see it through. The phase it stopped at stays in
      * `report.splash.phase`, which is what names where it died. */
     splashOff()
+    /* AND THE PANEL IS CENTRED AGAIN WITH IT, which is the half `splashOff` cannot do: a thrown
+     * boot leaves the stack trace in the panel, and under `run` the panel is a 32vh strip at the
+     * bottom of the screen. One attribute moves it back to the centred page a refusal gets.
+     * `alertReader` deliberately does NOT do this — a mixed deploy is reported mid-boot and the
+     * staging carries on behind the banner, so the module is still working. */
+    document.documentElement.dataset.boot = 'stopped'
     /* REOPENED, because the panel is now the only thing on the page with anything to say. A
      * collapsed strip over a desktop that never arrived is a blank screen. */
     diag.open = true
@@ -593,11 +724,13 @@ async function live () {
   /* Every page-side control, OFF. The product is the world with no control armed, and the four
    * setters are module-level state in this realm — naming them all is the only way to say so. */
   shell.applyControls({})
-  /* THE SPLASH GOES UP HERE AND NOT EARLIER, and the position in this function is the whole of its
-   * correctness. Everything above it can still refuse — `requireIsolation` renders into the panel
-   * and returns, and the shell import throws — and a cover over either of those is a cover over the
-   * only thing a reader has. Everything below it is the gap: the panel collapses on the next line
-   * and nothing is on screen again until `stageDesktop` returns. */
+  /* THE COVER GOES UP HERE AND NOT EARLIER, and the position in this function is the whole of its
+   * correctness. The SCREEN has been up since the first paint, which costs a refusal nothing — it is
+   * transparent and click-through until this line. What happens here is that it becomes opaque, and
+   * everything above it can still refuse: `requireIsolation` renders into the panel and returns, and
+   * the shell import throws, and a cover over either of those is a cover over the only thing a reader
+   * has. Everything below it is the gap: the panel collapses on the next line and nothing is on
+   * screen again until `stageDesktop` returns. */
   splashOn()
   splashPhase('reading this build')
   /* CLOSED BEFORE THE KERNEL BOOTS, AND CLOSED IS WHAT HIDES IT. `body.live #diag:not([open])`
