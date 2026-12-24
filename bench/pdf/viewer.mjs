@@ -502,6 +502,32 @@ function clauses(runUnderTest) {
       + `unpriced ${resume.account.glyphUnpriced}`);
   }
 
+  {
+    /* AND THE SAME CHARACTERS THROUGH `--text`, which is the reading no surface is involved in.
+     * The model carrying them is `bench/pdf/probe.mjs`' clause; this is the half that goes through
+     * the real program -- `textLines` into `env.std.say` into `write` -- so a byte path that
+     * truncated UTF-8 anywhere between them would show here and nowhere else. The fold's removal
+     * is pointless if stdout still flattens them.
+     *
+     * NO CONTROL IN THIS FILE MOVES IT, and that is worth stating rather than leaving a reader to
+     * assume one does: the fold lived in `src/views/pdf.mjs` and every control here patches
+     * `src/bin/pdfview.mjs`. The world where it fails is
+     * `bench/pdf/probe.mjs --control ascii-fold`, which breaks the same subject one layer up; this
+     * clause is the byte path below that one. */
+    const w = drive(RESUME, [], ["--text"]);
+    const got = {
+      "U+25E6": [...w.stdout].filter((c) => c === "\u25e6").length,
+      "U+2022": [...w.stdout].filter((c) => c === "\u2022").length,
+      "U+2013": [...w.stdout].filter((c) => c === "\u2013").length,
+      "U+2192": [...w.stdout].filter((c) => c === "\u2192").length,
+    };
+    const want = { "U+25E6": 19, "U+2022": 5, "U+2013": 5, "U+2192": 2 };
+    checkThat("--text writes the document's own characters to stdout",
+      JSON.stringify(got) === JSON.stringify(want),
+      `${JSON.stringify(got)} against ${JSON.stringify(want)}; `
+      + `${w.stdout.length} bytes of stdout`);
+  }
+
   /* §3 THE CLEAR. `DL_CLEAR` is what blanked the window between the batches of one repaint, and
    * the two worlds -- a page and no page -- take different branches on purpose. */
   {
