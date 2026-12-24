@@ -930,7 +930,7 @@ export function saverPathFor(dir) {
 export { SAVER_LEAF, SAVER_MODE, SAVER_MAX, SAVER_DEFAULTS };
 
 /**
- * THE TIMINGS THIS SESSION ASKED FOR: `{blankAfterS, wakeAfterS, fromFile, why}`, from
+ * THE TIMINGS THIS SESSION ASKED FOR: `{sleepAfterS, wakeAfterS, fromFile, why}`, from
  * `parseSaverText` over the bytes this reads.
  *
  * AN ABSENT FILE IS NOT AN ERROR — nobody has chosen, so the answer is `SAVER_DEFAULTS` with

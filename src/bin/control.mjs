@@ -20,23 +20,34 @@
 // the screen saver's timings HERE — so the strip arrives with the page that needs it, which is the
 // order that rule was written to produce.
 //
-// A TIMING IS A NUMBER AND THE PANEL HAS NO NUMBER FIELD, so a saver row is a value a press steps
-// through a declared list. There is no text input, no slider and no spinner in this display list —
-// a radio mark is already two rectangles for want of a path op — and `win_menu` would put the
-// popup in the kernel for a two-item choice. Left and Right step the value, which is what a Windows
-// spinner's own arrows do; Enter and a press advance it, so the keyboard and the pointer agree.
+// A TIMING IS A NUMBER AND THE PANEL HAS NO NUMBER FIELD, so a saver row is a DROPDOWN: a press or
+// Enter raises `win_menu` over the value, the kernel draws the popup from the rows this hands it,
+// and the pick comes back as a `WEV_ITEM`. There is no text input and no slider in this display
+// list — a radio mark is already two rectangles for want of a path op — and a process MUST NOT paint
+// its own popup, `.window-body` being `overflow: hidden` (constraint 308). `src/bin/editor.mjs`'s
+// Save As type menu is the same control.
+//
+// THIS FILE ARGUED AGAINST THE DROPDOWN AND THE ARGUMENT WAS WRONG ABOUT ITS OWN SUBJECT. It read
+// "`win_menu` would put the popup in the kernel for a two-item choice" — but the choice is not two
+// items, it is eight and six, and the kernel is where a popup belongs here by construction. The
+// owner asked for a dropdown and the paragraph is replaced rather than left to read as current.
+//
+// LEFT AND RIGHT STILL MOVE THE VALUE WITHOUT OPENING ANYTHING, which is what a Windows combo box
+// does when it is closed and is the whole keyboard route: the popup is the page's and takes a
+// pointer, so a panel whose only path to a timing was the dropdown would be a settings page a
+// keyboard cannot reach.
 
 import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT,
   DLT_BOLD, DLT_MONO, encodeTextRun,
   POLLIN, POLLHUP, POLLERR, POLLNVAL,
   EINTR, EHOSTGONE,
-  WEV_KEY, WEV_POINTER, WEV_CLOSE, WEV_DESTROYED, WEV_CLIENT,
-  WPTR_DOWN, WPTR_LEAVE, pointerAt,
+  WEV_KEY, WEV_POINTER, WEV_CLOSE, WEV_DESTROYED, WEV_CLIENT, WEV_ITEM,
+  WPTR_DOWN, WPTR_LEAVE, pointerAt, itemAt, WITEM_CONTEXT,
   WKEY_UP, WKEY_DOWN, WKEY_LEFT, WKEY_RIGHT, WKEY_HOME, WKEY_END, keysymOf, keyBytesOf,
   SIGUSR1, SIG_HANDLE,
   SCHEME_DEFAULT, SCHEME_LIGHT, SCHEME_DARK, SCHEME_NO_PREFERENCE, SCHEME_NAME,
-  SAVER_BLANK_AFTER_S, SAVER_WAKE_AFTER_S,
+  SAVER_SLEEP_AFTER_S, SAVER_WAKE_AFTER_S,
   paletteFor, advanceWidth,
   IDLE_CEILING_MS,
 } from "/src/abi.mjs";
@@ -75,16 +86,17 @@ const CHOICES = Object.freeze([
 ]);
 
 /**
- * THE SCREEN SAVER'S TWO TIMINGS, each with the steps a press walks through.
+ * THE SCREEN SAVER'S TWO TIMINGS, each with the options its dropdown offers.
  *
- * THE STEPS ARE A LADDER AND NOT A RANGE, because a press has to reach a useful value in a few
- * presses: `SAVER_BLANK_MAX_S` is a day, and a row that stepped by one second would need eighty-six
- * thousand presses to cross it. The ladder is coarse where a reader stops caring — a minute matters
- * between 20 s and 60 s and not between 10 min and 11 min.
+ * THE OPTIONS ARE A LIST AND NOT A RANGE, because `SAVER_SLEEP_MAX_S` is a day and no control here
+ * can express 86,400 values: there is no text field and no slider in this display list. The list is
+ * coarse where a reader stops caring — a minute matters between 20 s and 60 s and not between
+ * 10 min and 11 min — which is the same list Windows 7's own Screen Saver page offered, for the same
+ * reason.
  *
- * THE OWNER'S OWN DEFAULTS ARE ON BOTH LADDERS, asserted below rather than eyeballed: a default the
- * ladder cannot express is a row that silently moves a reader's setting the first time they press
- * it, which is the quietest way a settings page can be wrong.
+ * THE OWNER'S OWN DEFAULTS ARE ON BOTH LISTS, asserted below rather than eyeballed: a default no
+ * option can express is a row that silently moves a reader's setting the first time they touch it,
+ * which is the quietest way a settings page can be wrong.
  *
  * `set` IS THE FLAG THE SAVER TAKES, so the argv this page builds is spelled once. A second copy
  * would be the row that writes the wrong field — the defect no reading of this file would show,
@@ -92,12 +104,12 @@ const CHOICES = Object.freeze([
  */
 const SAVER_ROWS = Object.freeze([
   Object.freeze({
-    key: "blankAfterS", title: "Blank after", set: "--set-blank",
-    steps: Object.freeze([10, 20, 30, 60, 120, 300, 600, 1800]),
+    key: "sleepAfterS", title: "Sleep after", set: "--set-sleep",
+    options: Object.freeze([10, 20, 30, 60, 120, 300, 600, 1800]),
   }),
   Object.freeze({
     key: "wakeAfterS", title: "Wake after", set: "--set-wake",
-    steps: Object.freeze([0, 1, 2, 3, 5, 10]),
+    options: Object.freeze([0, 1, 2, 3, 5, 10]),
   }),
 ]);
 
@@ -147,8 +159,8 @@ const MARK = 14;
  *
  * ZERO IS A WORD AND NOT `0 seconds`, which is the off switch saying what it does. A grace of zero
  * means the first press wakes the screen, and "immediately" is that sentence. It is asked of the
- * GRACE ROW ONLY and there is no branch for a blank-after of zero, because the codec forbids one:
- * `SAVER_BLANK_MIN_S` is 1 and `formatSaverText`/`parseSaverText` both refuse 0, so no stored,
+ * GRACE ROW ONLY and there is no branch for a sleep-after of zero, because the codec forbids one:
+ * `SAVER_SLEEP_MIN_S` is 1 and `formatSaverText`/`parseSaverText` both refuse 0, so no stored,
  * hand-edited or stepped value reaches here. A `"never"` branch stood here for a state the ABI does
  * not admit, which is a dead reading of a setting a reader might otherwise look for. Turning the
  * saver off is not spelled as a timeout of zero and would be a separate decision; a critic found the
@@ -163,16 +175,16 @@ function secondsLabel(seconds) {
   return `${seconds} second${seconds === 1 ? "" : "s"}`;
 }
 
-/* EVERY DEFAULT IS ON ITS OWN LADDER, ASSERTED AT MODULE LOAD rather than read off the page. A
- * default the steps cannot express makes the first press on that row move a reader's setting to
- * something they never chose — and the row would look perfectly correct until they pressed it, which
- * is why this is a refusal to load and not a comment. `src/abi.mjs`' own `selfTest` is the
- * precedent: a table that cannot be right is refused where it is declared. */
-for (const [row, want] of [[SAVER_ROWS[0], SAVER_BLANK_AFTER_S], [SAVER_ROWS[1],
+/* EVERY DEFAULT IS ONE OF ITS OWN OPTIONS, ASSERTED AT MODULE LOAD rather than read off the page. A
+ * default no option can express makes the first use of that row move a reader's setting to something
+ * they never chose — and the row would look perfectly correct until they touched it, which is why
+ * this is a refusal to load and not a comment. `src/abi.mjs`' own `selfTest` is the precedent: a
+ * table that cannot be right is refused where it is declared. */
+for (const [row, want] of [[SAVER_ROWS[0], SAVER_SLEEP_AFTER_S], [SAVER_ROWS[1],
   SAVER_WAKE_AFTER_S]]) {
-  if (!row.steps.includes(want)) {
+  if (!row.options.includes(want)) {
     throw new Error(`${NAME}: "${row.title}" cannot show its own default of ${want} s; `
-      + `its steps are ${row.steps.join(", ")}`);
+      + `its options are ${row.options.join(", ")}`);
   }
 }
 
@@ -269,7 +281,20 @@ export const CONTROL_METRICS = Object.freeze({
    *  the process has no other way to know what the row should say. */
   saverLabel: secondsLabel,
   saverRows: SAVER_ROWS.map((r) => r.title),
-  saverSteps: SAVER_ROWS.map((r) => r.steps),
+  saverOptions: SAVER_ROWS.map((r) => r.options),
+  /**
+   * WHERE ROW `n`'s DROPDOWN OPENS, in SURFACE px — the unit `win_menu` takes for a surfaced window
+   * (constraint 248).
+   *
+   * DERIVED FROM THE VALUE'S OWN BOX AND NEVER DECLARED BESIDE THE DRAWING, which is
+   * `src/bin/editor.mjs`'s measured lesson (396): the type menu's anchor was written as a constant
+   * there and opened 28.5 px above the field it changed, with nothing raised anywhere, because a
+   * popup the kernel draws correctly over the wrong point looks exactly like a popup. It is the
+   * value column's bottom-left corner, so moving `VALUE_X` or `ROW_H` moves the popup with it.
+   */
+  valueMenuAt: (n) => Object.freeze({
+    x: VALUE_X, y: ROWS_TOP + n * ROW_H + ROW_H,
+  }),
   choices: CHOICES.map((c) => c.title),
   pages: PAGES.map((p) => p.title),
 });
@@ -389,10 +414,21 @@ export function run(env) {
     /** The saver timings as the file says, and how many times a signal made this window re-read
      *  them. `saverFromFile` separates "a reader chose this" from "nobody has chosen", which the
      *  numbers alone cannot: the defaults are a perfectly plausible pair of values. */
-    blankAfterS: 0, wakeAfterS: 0, saverFromFile: false, saverWhy: "", saverReloads: 0,
+    sleepAfterS: 0, wakeAfterS: 0, saverFromFile: false, saverWhy: "", saverReloads: 0,
     /** Which page is open, and which rows have been stepped. A page nobody switched to is a page
      *  whose rows a check never reached. */
     page: 0, pages: PAGES.map((p) => p.title), pageSwitches: 0, stepped: [],
+    /**
+     * The dropdown's own three readings, counted apart. `menus` is raises, `picks` the options that
+     * came back, `dismissals` the popups closed without one, `refusedMenus` the raises the kernel
+     * said no to.
+     *
+     * FOUR AND NOT ONE, because a panel that raises nothing and a panel whose popup nobody picks
+     * from are the same screen to a photograph and the same `stepped: []` to a check. The pair that
+     * matters is `menus` against `picks`: equal and non-zero is a working dropdown, `menus` alone is
+     * a popup a reader could not choose from, and zero of both is a row whose press reached nothing.
+     */
+    menus: 0, picks: 0, dismissals: 0, refusedMenus: 0,
     cursor: 0, paints: 0, why: "",
   };
 
@@ -423,7 +459,7 @@ export function run(env) {
    * either answers yes.
    *
    * READ AND NEVER CACHED PAST A SIGNAL, which is `readPins`' rule: it is a file a reader can change
-   * with `screensaver --set-blank`, with `editor`, or with `rm`, and a cached copy is the thing every
+   * with `screensaver --set-sleep`, with `editor`, or with `rm`, and a cached copy is the thing every
    * one of those routes would have to remember to invalidate.
    */
   let timings = { ...std.SAVER_DEFAULTS };
@@ -431,9 +467,9 @@ export function run(env) {
     const got = std.readSaver(env, saverPath);
     account.saverFromFile = got.fromFile;
     account.saverWhy = got.why;
-    const moved = got.blankAfterS !== timings.blankAfterS || got.wakeAfterS !== timings.wakeAfterS;
-    timings = { blankAfterS: got.blankAfterS, wakeAfterS: got.wakeAfterS };
-    account.blankAfterS = timings.blankAfterS;
+    const moved = got.sleepAfterS !== timings.sleepAfterS || got.wakeAfterS !== timings.wakeAfterS;
+    timings = { sleepAfterS: got.sleepAfterS, wakeAfterS: got.wakeAfterS };
+    account.sleepAfterS = timings.sleepAfterS;
     account.wakeAfterS = timings.wakeAfterS;
     return moved;
   };
@@ -466,6 +502,15 @@ export function run(env) {
   let noteOk = true;
   /** Which row the pointer is over, so a reader can see what a press will take. -1 for none. */
   let hover = -1;
+  /**
+   * The dropdown the kernel is currently drawing: `{row, options}`, or null for none.
+   *
+   * THE OPTIONS ARE CARRIED AND NOT RE-READ, because a `WEV_ITEM`'s index is into the rows the kernel
+   * was HANDED. This program is signalled by every write to either setting, so `SAVER_ROWS` is
+   * stable but the row's own stored value is not — and resolving a pick against anything other than
+   * the list actually offered is how a popup returns the option next to the one a reader chose.
+   */
+  let openMenu = null;
 
   const choiceAt = (n) => CHOICES[n] || null;
   const currentRow = () => CHOICES.findIndex((c) => c.scheme === scheme);
@@ -586,28 +631,112 @@ export function run(env) {
   };
 
   /**
-   * Step the saver row under `n` by `by` steps along its ladder, and spawn the write.
+   * Move the saver row under `n` by `by` options, and write the result. THE KEYBOARD'S ROUTE.
    *
-   * THE LADDER WRAPS IN ONE DIRECTION AND CLAMPS IN NEITHER. Enter and a press both mean "+1", which
-   * has to reach every value from any starting point, so it wraps; Left and Right are a spinner and
-   * wrap too, because a spinner that stopped dead at an end would need a disabled state this display
-   * list cannot draw, and `CLAUDE.md`'s rule is that a live-looking control which silently does
-   * nothing is the defect.
+   * A CLOSED COMBO BOX'S ARROW KEYS, which is what Left and Right are here: they move the value
+   * without opening anything, so the dropdown is the pointer's control and this is the keyboard's.
+   * Without it the only path to a timing is a popup the PAGE draws and a pointer aims at, which is a
+   * settings page a keyboard cannot reach.
    *
-   * THE VALUE ON SCREEN IS NOT MOVED HERE, which is `choose`'s rule below and the whole reason this
+   * IT WRAPS AND CLAMPS IN NEITHER DIRECTION, because stopping dead at an end would need a disabled
+   * state this display list cannot draw, and `CLAUDE.md`'s rule is that a live-looking control which
+   * silently does nothing is the defect.
+   */
+  /**
+   * Write `seconds` into row `n`'s field by spawning the program that owns it.
+   *
+   * THE ONE WRITER, reached by both routes: the dropdown's pick and the arrow keys' step. Without it
+   * the argv would be built twice and the row that writes the wrong field is the defect no reading
+   * of this file would show, both fields being a plausible number of seconds.
+   *
+   * THE VALUE ON SCREEN IS NOT MOVED HERE, which is `choose`'s rule and the whole reason this
    * program spawns rather than writes: `screensaver --set-*` writes the file and signals every
-   * process including this one, so the row moves when the RE-READ moves it. A row that stepped
+   * process including this one, so the row moves when the RE-READ moves it. A row that moved
    * optimistically would show a timing a refused write never stored.
    */
+  const setTiming = (n, seconds) => {
+    const row = SAVER_ROWS[n];
+    if (!row) return false;
+    account.stepped.push({ row: row.title, to: seconds });
+    if (noSpawn) {
+      note = `--no-spawn: ${SAVER_PROG} ${row.set} ${seconds} was not run`;
+      noteOk = false;
+      return true;
+    }
+    const path = `${BIN_DIR}/${SAVER_PROG}`;
+    const pid = env.proc.spawn(path, [SAVER_PROG, row.set, String(seconds), "--quiet"]);
+    if (pid < 0) {
+      account.refusals.push(`spawn ${path}: ${std.errnoName(pid)}`);
+      note = `${SAVER_PROG} ${row.set} ${seconds}: ${std.errnoName(pid)}`;
+      noteOk = false;
+      return true;
+    }
+    account.launched.push({ pid, set: row.set, to: seconds });
+    note = `${SAVER_PROG} ${row.set} ${seconds} -> pid ${pid}`;
+    noteOk = true;
+    return true;
+  };
+
+  /**
+   * Raise row `n`'s dropdown. The kernel draws it; this hands over rows and a point.
+   *
+   * EVERY ROW CARRIES `WITEM_CONTEXT`, which is the publisher's statement about which list an
+   * activation indexes — and it must be that bit and not `WITEM_MENU`, because the index that comes
+   * back has to be read against the rows handed over here and not against a `win_items` list
+   * (constraint 460). `openMenu` holds the options the kernel was given, so a pick is resolved
+   * against what was actually offered rather than against whatever the row says now: the file can
+   * change under an open popup, this program being signalled by every write.
+   */
+  const raiseMenu = (n) => {
+    const row = SAVER_ROWS[n];
+    if (!row || !made) return false;
+    const at = CONTROL_METRICS.valueMenuAt(n);
+    const rows = row.options.map((s) => Object.freeze({
+      icon: 0, flags: WITEM_CONTEXT, label: secondsLabel(s),
+    }));
+    const rc = env.win.menu(made.fd, at.x, at.y, rows);
+    if (rc < 0) {
+      account.refusedMenus += 1;
+      note = `win_menu: ${std.errnoName(rc)}`;
+      noteOk = false;
+      return true;
+    }
+    openMenu = { row: n, options: row.options.slice() };
+    account.menus += 1;
+    note = `${row.title}: ${row.options.length} option(s)`;
+    noteOk = true;
+    return true;
+  };
+
+  /** A pick out of an open dropdown. `index` is into the options the kernel was HANDED, which is
+   *  why `openMenu` carries them. A dismissal is `index < 0` and not `=== -1` (constraint 307). */
+  const pickOption = (ev) => {
+    const picked = itemAt(ev);
+    const open = openMenu;
+    openMenu = null;
+    if (!(picked.where & WITEM_CONTEXT)) return false;
+    if (!open) return false;
+    if (picked.index < 0) {
+      account.dismissals += 1;
+      note = "";
+      noteOk = true;
+      return true;
+    }
+    const seconds = open.options[picked.index];
+    if (seconds === undefined) return false;
+    account.picks += 1;
+    return setTiming(open.row, seconds);
+  };
+
   const step = (n, by) => {
     const row = SAVER_ROWS[n];
     if (!row) return false;
-    const steps = row.steps;
+    const steps = row.options;
     const have = timings[row.key];
     const wrap = (i) => steps[((i % steps.length) + steps.length) % steps.length];
     const at = steps.indexOf(have);
     /* A STORED VALUE OFF THE LADDER STEPS TO THE NEAREST RUNG IN THE DIRECTION PRESSED, AND THE
-     * DIRECTION IS WHY THERE ARE TWO INDICES. A reader who typed `screensaver --set-blank 45` holds
+     * DIRECTION IS WHY THERE ARE TWO INDICES. A reader who typed `screensaver --set-sleep 45` holds
      * a legal value this page cannot show; `indexOf` answers -1 for it, and stepping from -1 would
      * jump them to the bottom of the ladder.
      *
@@ -620,24 +749,7 @@ export function run(env) {
     const above = steps.findIndex((s) => s > have);
     const hi = above >= 0 ? above : steps.length;
     const next = at >= 0 ? wrap(at + by) : wrap(by > 0 ? hi : hi - 1);
-    account.stepped.push({ row: row.title, to: next });
-    if (noSpawn) {
-      note = `--no-spawn: ${SAVER_PROG} ${row.set} ${next} was not run`;
-      noteOk = false;
-      return true;
-    }
-    const path = `${BIN_DIR}/${SAVER_PROG}`;
-    const pid = env.proc.spawn(path, [SAVER_PROG, row.set, String(next), "--quiet"]);
-    if (pid < 0) {
-      account.refusals.push(`spawn ${path}: ${std.errnoName(pid)}`);
-      note = `${SAVER_PROG} ${row.set} ${next}: ${std.errnoName(pid)}`;
-      noteOk = false;
-      return true;
-    }
-    account.launched.push({ pid, set: row.set, to: next });
-    note = `${SAVER_PROG} ${row.set} ${next} -> pid ${pid}`;
-    noteOk = true;
-    return true;
+    return setTiming(n, next);
   };
 
   /**
@@ -667,7 +779,7 @@ export function run(env) {
   /** Choose row `n`: run `color-scheme <word>`. The write, the signal and the re-read are all that
    *  program's; this returns only what to say about the attempt. */
   const choose = (n) => {
-    if (openPage().kind === "saver") return step(n, 1);
+    if (openPage().kind === "saver") return raiseMenu(n);
     const choice = choiceAt(n);
     if (!choice) return false;
     const word = SCHEME_NAME[choice.scheme];
@@ -713,7 +825,7 @@ export function run(env) {
   account.page = page;
   paint();
   std.say(env, `${NAME}: win ${made.win} on fd ${made.fd}, scheme ${account.scheme}, `
-    + `blank-after ${account.blankAfterS}s, wake-after ${account.wakeAfterS}s\n`);
+    + `sleep-after ${account.sleepAfterS}s, wake-after ${account.wakeAfterS}s\n`);
 
   let lastWake = performance.now();
   for (;;) {
@@ -769,6 +881,14 @@ export function run(env) {
         account.why = ev.type === WEV_CLOSE ? "the reader closed it" : "the window was destroyed";
         done = true;
         break;
+      }
+      /* A DROPDOWN'S PICK, BEFORE THE KEY AND POINTER BRANCHES. A `WEV_ITEM` is neither, so the
+       * order is not load-bearing for correctness — it is here because the popup is the thing in
+       * front of the reader while one is open, and a branch for it below two that cannot match reads
+       * as an afterthought. `pickOption` says whether anything changed. */
+      if (ev.type === WEV_ITEM) {
+        if (pickOption(ev)) paint();
+        continue;
       }
       if (ev.type === WEV_KEY) {
         const sym = keysymOf(ev);

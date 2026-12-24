@@ -2849,8 +2849,14 @@ export const SAVER_MAX = 256;
  * for a workstation nobody is near; this is a browser tab a reader comes back to, and the owner asked
  * for twenty seconds. It is a PREFERENCE and so it is a default and not a constant — `screensaver`
  * takes `-t`, the file overrides this, and the control panel writes the file.
+ *
+ * `sleep` AND NOT `blank`, BY INSTRUCTION, AND THE PROGRAM STILL SAYS `blank` — which is not drift.
+ * "Sleep after" is what a reader asks for and so it names the SETTING: the file's key, the flag, the
+ * row and the words in both help pages. `blank()`, `blankedAt` and `account.blanks` inside
+ * `src/bin/screensaver.mjs` name the ACT the mechanism performs on the screen, which is still
+ * blanking it. Every operating system keeps the same two words for the same two things.
  */
-export const SAVER_BLANK_AFTER_S = 20;
+export const SAVER_SLEEP_AFTER_S = 20;
 
 /**
  * HOW LONG THE SAVER IGNORES A READER AFTER IT BLANKS, in seconds. ONE, by instruction.
@@ -2872,38 +2878,38 @@ export const SAVER_WAKE_AFTER_S = 1;
  *  past which a number is a typo rather than a preference. The wake grace floors at 0 (no grace)
  *  and is ceilinged well under the blank floor's companion: a grace longer than a reader will hold
  *  a key down is a saver nothing can dismiss. */
-export const SAVER_BLANK_MIN_S = 1;
-export const SAVER_BLANK_MAX_S = 86400;
+export const SAVER_SLEEP_MIN_S = 1;
+export const SAVER_SLEEP_MAX_S = 86400;
 export const SAVER_WAKE_MIN_S = 0;
 export const SAVER_WAKE_MAX_S = 60;
 
 /** The defaults, as the record both halves of the codec speak. Frozen: a caller that mutated what
  *  `parseSaverText` answered for an absent file would edit every later caller's default. */
 export const SAVER_DEFAULTS = Object.freeze({
-  blankAfterS: SAVER_BLANK_AFTER_S, wakeAfterS: SAVER_WAKE_AFTER_S,
+  sleepAfterS: SAVER_SLEEP_AFTER_S, wakeAfterS: SAVER_WAKE_AFTER_S,
 });
 
 /** The keys, in the order a reader reads them: when it goes, then when it comes back. */
 const SAVER_FIELDS = Object.freeze([
-  Object.freeze({ key: "blank-after", into: "blankAfterS",
-    min: SAVER_BLANK_MIN_S, max: SAVER_BLANK_MAX_S }),
+  Object.freeze({ key: "sleep-after", into: "sleepAfterS",
+    min: SAVER_SLEEP_MIN_S, max: SAVER_SLEEP_MAX_S }),
   Object.freeze({ key: "wake-after", into: "wakeAfterS",
     min: SAVER_WAKE_MIN_S, max: SAVER_WAKE_MAX_S }),
 ]);
 
 /** The bytes a pair of timings is stored as, `formatIdleText`'s shape over a reader's file. `null`
  *  for a record outside the bounds, so a writer cannot store what the parser would refuse. */
-export function formatSaverText({ blankAfterS, wakeAfterS }) {
-  const rec = { blankAfterS, wakeAfterS };
+export function formatSaverText({ sleepAfterS, wakeAfterS }) {
+  const rec = { sleepAfterS, wakeAfterS };
   for (const f of SAVER_FIELDS) {
     const v = rec[f.into];
     if (!Number.isInteger(v) || v < f.min || v > f.max) return null;
   }
-  return `${SAVER_FIELDS[0].key}:\t${blankAfterS}\n${SAVER_FIELDS[1].key}:\t${wakeAfterS}\n`;
+  return `${SAVER_FIELDS[0].key}:\t${sleepAfterS}\n${SAVER_FIELDS[1].key}:\t${wakeAfterS}\n`;
 }
 
 /**
- * `formatSaverText`'s declared inverse. `{blankAfterS, wakeAfterS, fromFile, why}`.
+ * `formatSaverText`'s declared inverse. `{sleepAfterS, wakeAfterS, fromFile, why}`.
  *
  * A BAD FIELD FALLS BACK TO ITS OWN DEFAULT AND SAYS SO, and the other field is still taken. This is
  * the opposite polarity to `parseIdleText` one block up, and the difference is who wrote the bytes:
@@ -4193,23 +4199,23 @@ export function selfTest() {
    * mistyped `wake-after` by silently restoring a ten-minute blank. */
   for (const rec of [
     SAVER_DEFAULTS,
-    { blankAfterS: SAVER_BLANK_MIN_S, wakeAfterS: SAVER_WAKE_MIN_S },
-    { blankAfterS: SAVER_BLANK_MAX_S, wakeAfterS: SAVER_WAKE_MAX_S },
+    { sleepAfterS: SAVER_SLEEP_MIN_S, wakeAfterS: SAVER_WAKE_MIN_S },
+    { sleepAfterS: SAVER_SLEEP_MAX_S, wakeAfterS: SAVER_WAKE_MAX_S },
   ]) {
     const text = formatSaverText(rec);
     if (text === null) fail(`${SAVER_LEAF}'s formatter refused ${JSON.stringify(rec)}`);
     const back = parseSaverText(text);
-    if (back.why || !back.fromFile || back.blankAfterS !== rec.blankAfterS
+    if (back.why || !back.fromFile || back.sleepAfterS !== rec.sleepAfterS
         || back.wakeAfterS !== rec.wakeAfterS) {
       fail(`${SAVER_LEAF}'s codec is not its own inverse at `
-        + `${rec.blankAfterS}/${rec.wakeAfterS}: ${JSON.stringify(back)}`);
+        + `${rec.sleepAfterS}/${rec.wakeAfterS}: ${JSON.stringify(back)}`);
     }
   }
   for (const bad of [
-    { blankAfterS: 0, wakeAfterS: 1 },
-    { blankAfterS: 20, wakeAfterS: -1 },
-    { blankAfterS: 20.5, wakeAfterS: 1 },
-    { blankAfterS: SAVER_BLANK_MAX_S + 1, wakeAfterS: 1 },
+    { sleepAfterS: 0, wakeAfterS: 1 },
+    { sleepAfterS: 20, wakeAfterS: -1 },
+    { sleepAfterS: 20.5, wakeAfterS: 1 },
+    { sleepAfterS: SAVER_SLEEP_MAX_S + 1, wakeAfterS: 1 },
   ]) {
     if (formatSaverText(bad) !== null) {
       fail(`${SAVER_LEAF}'s formatter stored ${JSON.stringify(bad)}, which its parser refuses`);
@@ -4218,13 +4224,13 @@ export function selfTest() {
   {
     const absent = parseSaverText("# nothing chosen\n");
     if (absent.why || absent.fromFile
-        || absent.blankAfterS !== SAVER_BLANK_AFTER_S || absent.wakeAfterS !== SAVER_WAKE_AFTER_S) {
+        || absent.sleepAfterS !== SAVER_SLEEP_AFTER_S || absent.wakeAfterS !== SAVER_WAKE_AFTER_S) {
       fail(`${SAVER_LEAF}'s parser does not leave an unset file on the defaults: `
         + JSON.stringify(absent));
     }
-    const half = parseSaverText("blank-after:\t45\nwake-after:\tsoon\n");
+    const half = parseSaverText("sleep-after:\t45\nwake-after:\tsoon\n");
     if (!half.why || !half.fromFile
-        || half.blankAfterS !== 45 || half.wakeAfterS !== SAVER_WAKE_AFTER_S) {
+        || half.sleepAfterS !== 45 || half.wakeAfterS !== SAVER_WAKE_AFTER_S) {
       fail(`${SAVER_LEAF}'s parser does not keep the good line beside a bad one: `
         + JSON.stringify(half));
     }

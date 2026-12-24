@@ -19,7 +19,7 @@
 //   screensaver -n           blank at once, which is Windows 7's Preview button
 //   screensaver -c 60000     give up after a minute, so a harness run ends
 //   screensaver --timings    print the stored timings and where they live
-//   screensaver --set-blank 20 --set-wake 1    write them, and tell every live saver
+//   screensaver --set-sleep 20 --set-wake 1    write them, and tell every live saver
 //
 // what dismisses it is `/proc/idle` falling and not an event this window saw, and the difference
 // matters: a KEY goes to the focused window, which is whatever the reader was last in, so a saver
@@ -37,7 +37,7 @@
 //
 // IT IS ALSO A PROGRAM THAT WRITES ITS OWN SETTING, which `src/bin/color-scheme.mjs` is the pattern
 // for: whoever writes the file must also signal every live process, so one writer and one
-// broadcaster. `src/bin/control.mjs` therefore SPAWNS this with `--set-blank`/`--set-wake` rather
+// broadcaster. `src/bin/control.mjs` therefore SPAWNS this with `--set-sleep`/`--set-wake` rather
 // than writing `~/.config/screensaver` itself. The daemon and the setter are one program because
 // they are one subject -- X11 splits them (`xset s` against `xscreensaver`) and pays for it with a
 // second place that knows the grammar.
@@ -48,8 +48,8 @@ import {
   DL_CLEAR, DL_LINE,
   SIGUSR1, SIG_HANDLE,
   IDLE_PATH, parseIdleText,
-  SAVER_BLANK_AFTER_S, SAVER_WAKE_AFTER_S,
-  SAVER_BLANK_MIN_S, SAVER_BLANK_MAX_S, SAVER_WAKE_MIN_S, SAVER_WAKE_MAX_S,
+  SAVER_SLEEP_AFTER_S, SAVER_WAKE_AFTER_S,
+  SAVER_SLEEP_MIN_S, SAVER_SLEEP_MAX_S, SAVER_WAKE_MIN_S, SAVER_WAKE_MAX_S,
 } from "/src/abi.mjs";
 
 const NAME = "screensaver";
@@ -67,7 +67,7 @@ const NAME = "screensaver";
  * (`src/wm/chords.mjs`' rule), so the only thing a constant may be here is the answer for a reader
  * who has not expressed one.
  */
-const BLANK_AFTER_MS = SAVER_BLANK_AFTER_S * 1000;
+const SLEEP_AFTER_MS = SAVER_SLEEP_AFTER_S * 1000;
 
 /**
  * How long the saver ignores a reader after it blanks, in milliseconds. ONE SECOND, by instruction.
@@ -307,7 +307,7 @@ function livePids(env) {
  * not be listed still has the timings they asked for, and what they have lost is only their arriving
  * at a saver that is already running.
  */
-function setTimings(env, { blankAfterS, wakeAfterS, signal, quiet }) {
+function setTimings(env, { sleepAfterS, wakeAfterS, signal, quiet }) {
   const std = env.std;
   const session = std.sessionDir(env);
   const path = std.saverPathFor(session.dir);
@@ -316,7 +316,7 @@ function setTimings(env, { blankAfterS, wakeAfterS, signal, quiet }) {
    * argument would be a control panel row that moves a row nobody touched. */
   const now = std.readSaver(env, path);
   const rec = {
-    blankAfterS: blankAfterS === null ? now.blankAfterS : blankAfterS,
+    sleepAfterS: sleepAfterS === null ? now.sleepAfterS : sleepAfterS,
     wakeAfterS: wakeAfterS === null ? now.wakeAfterS : wakeAfterS,
   };
   const wrote = std.writeSaver(env, path, rec);
@@ -329,7 +329,7 @@ function setTimings(env, { blankAfterS, wakeAfterS, signal, quiet }) {
   }
   if (!signal) {
     if (!quiet) {
-      std.say(env, `blank-after ${rec.blankAfterS}s, wake-after ${rec.wakeAfterS}s\n`
+      std.say(env, `sleep-after ${rec.sleepAfterS}s, wake-after ${rec.wakeAfterS}s\n`
         + `  written to ${path}\n  signalled nobody\n`);
     }
     return { exit: 0, program: NAME, set: rec, path, told: 0, signalled: false };
@@ -352,7 +352,7 @@ function setTimings(env, { blankAfterS, wakeAfterS, signal, quiet }) {
     gone += 1;
   }
   if (!quiet) {
-    const note = [`blank-after ${rec.blankAfterS}s, wake-after ${rec.wakeAfterS}s`,
+    const note = [`sleep-after ${rec.sleepAfterS}s, wake-after ${rec.wakeAfterS}s`,
       `  written to ${path}`,
       `  told ${told} process(es)${gone ? `, ${gone} had already exited` : ""}`];
     if (refused.length) note.push(`  refused: ${refused.join(", ")}`);
@@ -362,7 +362,7 @@ function setTimings(env, { blankAfterS, wakeAfterS, signal, quiet }) {
 }
 
 /** A `--set-*`/`-t`/`-w` argument, as whole seconds inside its bounds, or `null` with a complaint
- *  already written. ONE validator for four flags, because `-t 0` and `--set-blank 0` are the same
+ *  already written. ONE validator for four flags, because `-t 0` and `--set-sleep 0` are the same
  *  refusal and a second copy of the bounds is the drift that stores what no reader can read back. */
 function secondsArg(env, label, raw, min, max) {
   const v = env.std.wholeNumber(raw);
@@ -376,7 +376,7 @@ function secondsArg(env, label, raw, min, max) {
 
 const USAGE = [
   `usage: ${NAME} [-t SECONDS] [-w SECONDS] [-n] [-c MS] [-s SEED]`,
-  `       ${NAME} --timings | --set-blank SECONDS | --set-wake SECONDS`,
+  `       ${NAME} --timings | --set-sleep SECONDS | --set-wake SECONDS`,
   "",
   "  Blank the screen when nobody is there, and draw Mystify on it.",
   "",
@@ -387,7 +387,7 @@ const USAGE = [
   "  -s SEED       seed the figures, so a probe's run matches its control's",
   "",
   "  --timings           print the stored timings and where they live",
-  "  --set-blank SECONDS write how long a desktop waits, and signal every live saver",
+  "  --set-sleep SECONDS write how long a desktop waits, and signal every live saver",
   "  --set-wake SECONDS  write how long a blanked screen ignores a reader",
   "  --no-signal         write the timings and signal nobody. The control: a reader sees",
   "                      nothing change until a saver next starts",
@@ -402,7 +402,7 @@ export function run(env) {
    * `src/bin/control.mjs`' arrangement: `std.getopt` speaks single letters, and a long flag left in
    * the list reads as a cluster of them. */
   const rest = [];
-  let setBlank = null;
+  let setSleep = null;
   let setWake = null;
   let setting = false;
   let showTimings = false;
@@ -414,18 +414,18 @@ export function run(env) {
     if (arg === "--timings") { showTimings = true; continue; }
     if (arg === "--no-signal") { signal = false; continue; }
     if (arg === "--quiet" || arg === "-q") { quiet = true; continue; }
-    if (arg === "--set-blank" || arg === "--set-wake") {
+    if (arg === "--set-sleep" || arg === "--set-wake") {
       const raw = argv[i + 1];
       if (raw === undefined) {
         return { exit: std.complain(env, NAME, arg, "wants a number of seconds after it",
           std.EXIT_USAGE) };
       }
       i += 1;
-      const v = arg === "--set-blank"
-        ? secondsArg(env, arg, raw, SAVER_BLANK_MIN_S, SAVER_BLANK_MAX_S)
+      const v = arg === "--set-sleep"
+        ? secondsArg(env, arg, raw, SAVER_SLEEP_MIN_S, SAVER_SLEEP_MAX_S)
         : secondsArg(env, arg, raw, SAVER_WAKE_MIN_S, SAVER_WAKE_MAX_S);
       if (v === null) return { exit: std.EXIT_USAGE };
-      if (arg === "--set-blank") setBlank = v; else setWake = v;
+      if (arg === "--set-sleep") setSleep = v; else setWake = v;
       setting = true;
       continue;
     }
@@ -440,18 +440,18 @@ export function run(env) {
   /* ---- THE TWO RUNS THAT ARE NOT THE DAEMON, and both return before a window exists ---------- */
 
   /* `--set-*` WITH `--timings` PRINTS THE RESULT RATHER THAN DROPPING ONE OF THE TWO FLAGS. The form
-   * before this returned here unconditionally, so `screensaver --set-blank 60 --timings` wrote the
+   * before this returned here unconditionally, so `screensaver --set-sleep 60 --timings` wrote the
    * file, said so, and gave the reader no reading and no complaint about the flag it ignored — a
    * live-looking flag that silently does nothing, which is the defect `CLAUDE.md` names. A failed
    * write still returns here: there is nothing to report a reading of. Found by a critic. */
   if (setting) {
-    const wrote = setTimings(env, { blankAfterS: setBlank, wakeAfterS: setWake, signal, quiet });
+    const wrote = setTimings(env, { sleepAfterS: setSleep, wakeAfterS: setWake, signal, quiet });
     if (!showTimings || wrote.exit !== 0) return wrote;
   }
   if (showTimings) {
     const got = std.readSaver(env, saverPath);
     const lines = [
-      `blank-after ${got.blankAfterS}s, wake-after ${got.wakeAfterS}s`,
+      `sleep-after ${got.sleepAfterS}s, wake-after ${got.wakeAfterS}s`,
       `  stored in ${saverPath}${got.fromFile ? "" : " (not set; these are the defaults)"}`,
     ];
     // THE `why` IS PRINTED AND THE TIMINGS ARE STILL PRINTED, `color-scheme`'s rule: both are true,
@@ -465,7 +465,7 @@ export function run(env) {
   /* ---- THE DAEMON ---------------------------------------------------------------------------- */
 
   const seconds = flags.t === undefined
-    ? null : secondsArg(env, "-t", flags.t, SAVER_BLANK_MIN_S, SAVER_BLANK_MAX_S);
+    ? null : secondsArg(env, "-t", flags.t, SAVER_SLEEP_MIN_S, SAVER_SLEEP_MAX_S);
   if (flags.t !== undefined && seconds === null) return { exit: std.EXIT_USAGE };
   const waitSeconds = flags.w === undefined
     ? null : secondsArg(env, "-w", flags.w, SAVER_WAKE_MIN_S, SAVER_WAKE_MAX_S);
@@ -480,14 +480,14 @@ export function run(env) {
    * away. The file still moves the field the flag did not name — `-t 600 -w` unset follows the
    * stored grace, which is what makes a flag an override of one timing and not of the setting.
    */
-  let blankAfter = BLANK_AFTER_MS;
+  let sleepAfter = SLEEP_AFTER_MS;
   let wakeAfter = WAKE_AFTER_MS;
   const applyTimings = () => {
     const got = std.readSaver(env, saverPath);
-    const nextBlank = (seconds === null ? got.blankAfterS : seconds) * 1000;
+    const nextBlank = (seconds === null ? got.sleepAfterS : seconds) * 1000;
     const nextWake = (waitSeconds === null ? got.wakeAfterS : waitSeconds) * 1000;
-    const moved = nextBlank !== blankAfter || nextWake !== wakeAfter;
-    blankAfter = nextBlank;
+    const moved = nextBlank !== sleepAfter || nextWake !== wakeAfter;
+    sleepAfter = nextBlank;
     wakeAfter = nextWake;
     return { moved, why: got.why, fromFile: got.fromFile };
   };
@@ -516,7 +516,7 @@ export function run(env) {
   const t0 = performance.now();
   const account = {
     program: NAME, doc: std.docPathFor(NAME),
-    blankAfterMs: blankAfter, wakeAfterMs: wakeAfter,
+    sleepAfterMs: sleepAfter, wakeAfterMs: wakeAfter,
     frameMs: FRAME_MS, opsPerFrame: OPS_PER_FRAME,
     /** Where the timings came from, so a check can tell a run that read a file from one that fell
      *  back — the two draw the same picture and differ only in when. */
@@ -571,7 +571,7 @@ export function run(env) {
    *
    * It exists because coming down does not reset the idle clock. The clock is the KERNEL's and only
    * a reader moves it, so a saver that took itself down while the desktop was still idle meets the
-   * same `idleMs >= blankAfter` on the very next iteration and blanks again — a `win_create`,
+   * same `idleMs >= sleepAfter` on the very next iteration and blanks again — a `win_create`,
    * `win_set`, `win_surface` and `win_destroy` every frame interval, for ever, with one line of
    * stderr behind it. The reachable cause is a refused surface: `win_surface` answers -ENOMEM
    * against the budget or -EINVAL for a box no window may have, and both are permanent for that box
@@ -720,7 +720,7 @@ export function run(env) {
            * And the blank is held off until A reader moves, which is the half the first version of
            * this branch got wrong. It said "the next timeout tries afresh" — but coming down does
            * not reset the idle clock, so there IS no next timeout: the very next iteration meets
-           * the same `idleMs >= blankAfter` and blanks again, forever, at one create/destroy pair
+           * the same `idleMs >= sleepAfter` and blanks again, forever, at one create/destroy pair
            * and one line of stderr per frame interval. `holdUntilInputs` carries the reason it is
            * keyed on the count. The warning is said ONCE for the same reason. */
           if ((account.surfaceRefusals | 0) === 0) {
@@ -771,7 +771,7 @@ export function run(env) {
    */
   const reloadTimings = () => {
     const got = applyTimings();
-    account.blankAfterMs = blankAfter;
+    account.sleepAfterMs = sleepAfter;
     account.wakeAfterMs = wakeAfter;
     account.timingsWhy = got.why;
     account.timingsFromFile = got.fromFile;
@@ -812,7 +812,7 @@ export function run(env) {
         /* THE PRESS COUNT, AND NOT THE CLOCK, AND NOT THE INPUT COUNT.
          *
          * Not the clock: `keys` moving means a reader pressed something SINCE this blanked, which is
-         * exact, where `idleMs < blankAfter` is the same claim through a threshold the reading sits
+         * exact, where `idleMs < sleepAfter` is the same claim through a threshold the reading sits
          * near by construction -- the saver came up the moment it was crossed. The clock is still
          * read, because a count alone cannot say how long.
          *
@@ -841,7 +841,7 @@ export function run(env) {
          * other than a reader leaves the idle clock where it was, so without this the next
          * iteration blanks again on the same reading. */
         account.heldFrames = (account.heldFrames | 0) + 1;
-      } else if (idle.idleMs >= blankAfter) {
+      } else if (idle.idleMs >= sleepAfter) {
         holdUntilInputs = -1;
         if (!blank()) {
           /* A failed blank is fatal and not A RETRY. Both reachable refusals are permanent --

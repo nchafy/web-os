@@ -8078,3 +8078,42 @@ and
     `--control every-input-is-a-press` and `--control a-move-is-a-press` break the predicate's two
     branches separately — **neither half alone is caught by an inequality over the counts**, which
     is how the first version of that clause came to hold under both controls aimed at it.
+
+473. **A program is not a feature until the product spawns it, and nothing in this tree asserted
+    that.** M38 wrote `/usr/bin/screensaver`, proved it over an injected clock, drove it in a second
+    engine with real trusted keys, documented it in two help pages, gave it a setting with a codec
+    and a control-panel page, and shipped it as a milestone marked done. `www/shell.mjs`'s
+    `PROGRAMS` had no row for it. `www/m38.html` spawns the saver itself, which is how every one of
+    that page's clauses was green, and the landing page staged `desktop`, `deskicons` and `term` —
+    so the BARE URL, which is the product, ran no screen saver at all. A reader who set the timeout
+    to twenty seconds and waited got nothing, at any timeout, for ever, with nothing raised in the
+    console, the kernel's notes or any account. The timings were a setting nothing read.
+    **Reported by a reader, as "when i set timer to 20 sec does not go to sleep after 20 sec".**
+    Every mechanism under it was correct and none of it ran: the panel spawned the setter, the
+    setter wrote `~/.config/screensaver` and walked `/proc` raising `SIGUSR1`, the panel re-read the
+    file and drew the new figure. There was no process to signal.
+    **The fix is `DESKTOP_PROGRAMS` in `www/shell.mjs`, passed by `www/index.html`.** It is separate
+    from `stageDesktop`'s own `programs = ["term"]` default on purpose: the landing page was that
+    default's ONLY caller, so "what the product stages" and "what a caller that says nothing gets"
+    were one list by accident, and `www/m29.html` still relies on the default — widening it would
+    put a saver on a proof page whose measurement never asked for one. `windows: 0` on the row for a
+    THIRD reason, which is neither the dock's nor the desktop's: a saver holds NO WINDOW while
+    nothing is blanked (456), so there is no frame to wait for at any point and a `windows: 1` would
+    hang every boot for `STAGE_WAIT_MS` and then throw.
+    **`src/bin/desktop.mjs`'s decision to give it no start-menu row is separate and still correct.**
+    A menu row must promise a window on a click and a saver cannot. Being unlistable as an
+    application and being unrunnable as a daemon are different claims, and the comment there answers
+    only the first — which is what let the second go unnoticed beside it.
+    **Measured.** `every program the product stages is running, the screen saver included` in
+    `scripts/checks/landing.py`, read off `report.pids` and not off the list, with
+    `--negative saver-unstaged` the world as it shipped: it moves exactly that one clause and leaves
+    27 intact, because a saver that never runs is invisible to every other reading of the page. The
+    required set is `LANDING_DAEMONS`, the harness's own copy for `PREFLIGHT_ROWS`' reason — the
+    first form of the clause read `DESKTOP_PROGRAMS` and compared it to the pids that list produced,
+    so the control moved the reading and the expectation together and the clause HELD over the very
+    world it was written for. The blanking itself is `bench/m38-screensaver/product.py`, which sits
+    still in front of the bare URL and waits: observed at 21.5 s from navigation with a 1.7 s boot,
+    which is 20 s of KERNEL uptime and not 20 s of this rig's. On a fresh load no input has ever
+    arrived, so `lastInputAt === 0` and `idleMs()` answers `K.now()` — the first blank is therefore
+    timed from kernel start, and a rig whose clock starts after the boot reads it as a second early
+    (18.8 s, measured, and scored red by a floor that was the one thing wrong).

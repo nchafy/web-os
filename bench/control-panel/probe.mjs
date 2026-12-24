@@ -10,7 +10,7 @@
 // the rows moves that probe's press target with it.
 //
 // WHAT A PRESS IS WORTH HERE, and the reason the clauses read argv rather than pixels: this program
-// writes nothing. It spawns `screensaver --set-blank`, which writes the file and signals every live
+// writes nothing. It spawns `screensaver --set-sleep`, which writes the file and signals every live
 // process, and the row moves when the RE-READ moves it (`src/bin/control.mjs`' own rule, constraint
 // 449). So "the panel works" is two separable claims — it builds the right argv, and it draws what
 // the file says and never what it just asked for — and a clause that read the row after a spawn
@@ -34,10 +34,10 @@ const shipped = await import("/src/bin/control.mjs");
 
 const {
   POLLIN, POLLHUP,
-  WEV_KEY, WEV_POINTER, WEV_CLIENT,
+  WEV_KEY, WEV_POINTER, WEV_CLIENT, WEV_ITEM,
   WPTR_DOWN, WPTR_MOVE,
   WKEY_UP, WKEY_DOWN, WKEY_LEFT, WKEY_RIGHT,
-  SAVER_BLANK_AFTER_S, SAVER_WAKE_AFTER_S,
+  SAVER_SLEEP_AFTER_S, SAVER_WAKE_AFTER_S,
   dprFixed,
 } = abi;
 
@@ -54,23 +54,31 @@ const CONTROLS = {
        + "and not a preference (constraint 449)",
     patch: {
       at: "src/bin/control.mjs",
-      find: "    const pid = env.proc.spawn(path, [SAVER_PROG, row.set, String(next), \"--quiet\"]);",
-      with: "    std.writeSaver(env, saverPath, { ...timings, [row.key]: next });\n"
+      find: "    const pid = env.proc.spawn(path, [SAVER_PROG, row.set, String(seconds), "
+          + "\"--quiet\"]);",
+      with: "    std.writeSaver(env, saverPath, { ...timings, [row.key]: seconds });\n"
           + "    const pid = 0;",
     },
     /* IT MOVES EVERY ARGV CLAUSE AND THAT IS THE POINT, not a sign the control is too broad: this
      * program's whole effect IS an argv, so a world in which it writes instead reaches every clause
-     * that reads one. A control declaring two of the seven would be claiming a narrower subject than
-     * it has. */
+     * that reads one. A control declaring two of the nine would be claiming a narrower subject than
+     * it has.
+     *
+     * AND IT MOVES NO DROPDOWN CLAUSE, which is the edge of the subject and was over-declared at
+     * first. `...counted as a pick and not as a dismissal` HELD here and the gate refused the run:
+     * the popup is raised, the pick comes back and the count rises identically whether the write is
+     * a spawn or a direct write — what this control breaks is where the bytes go and nothing about
+     * the control a reader operates. */
     moves: [
-      "a press on a saver row spawns the program that owns the setting",
+      "picking an option spawns the program that owns the setting",
       "...with the flag for the row it was aimed at",
-      "the second row writes the other field",
-      "enter steps the value to the next rung of the row's own ladder",
-      "left steps the value down the ladder",
-      "a stored value off the ladder steps UP to the first rung above it",
-      "...and DOWN to the first rung below it",
-      "a press does not move the value on screen; the file does",
+      "...and the seconds of the option at the index that came back",
+      "the second row's dropdown writes the other field",
+      "right moves the value to the next option without opening the dropdown",
+      "left moves it to the previous one",
+      "a stored value off the list moves UP to the first option above it",
+      "...and DOWN to the first option below it",
+      "picking an option does not move the value on screen; the file does",
     ],
   },
   "row-count-is-the-tallest-page": {
@@ -115,6 +123,49 @@ const CONTROLS = {
     },
     moves: [
       "a signal re-reads the timings and the row follows the file",
+    ],
+  },
+  "pick-is-the-rows-own-value": {
+    why: "the pick is resolved against the row's CURRENT value stepped by one instead of against the "
+       + "index the kernel returned, which is the shape a dropdown gets wrong while looking entirely "
+       + "correct: the popup opens, every option is drawn, a reader chooses `30 minutes` and the row "
+       + "comes back one step from where it was. Choosing the option already in force then changes "
+       + "the setting, and choosing anything else changes it to the wrong thing — and with the list "
+       + "ordered the way a reader expects, the answer is always a plausible number of seconds",
+    patch: {
+      at: "src/bin/control.mjs",
+      find: "    const seconds = open.options[picked.index];",
+      with: "    const seconds = open.options[Math.min(open.options.length - 1,\n"
+          + "      open.options.indexOf(timings[SAVER_ROWS[open.row].key]) + 1)];",
+    },
+    /* IT MOVES ONE CLAUSE AND THE NARROWNESS IS THE VALUE. The popup is still raised with the right
+     * rows at the right point, the pick is still counted, a dismissal is still a dismissal, the
+     * right flag is still written and the arrows still work — only WHICH seconds arrive is wrong.
+     * That is why the index clause picks the LAST option: at index 0 this control and a correct
+     * panel would agree. */
+    moves: [
+      "...and the seconds of the option at the index that came back",
+    ],
+  },
+  "menu-anchored-on-the-row": {
+    why: "the dropdown opens at the ROW's own corner instead of the value column's, which is the "
+       + "defect `src/bin/editor.mjs` actually shipped (396): a popup the kernel draws perfectly over "
+       + "the wrong point looks exactly like a popup, nothing is raised anywhere, and the reader gets "
+       + "a list of seconds over the title of the thing it belongs to rather than under the value it "
+       + "changes",
+    patch: {
+      at: "src/bin/control.mjs",
+      find: "    x: VALUE_X, y: ROWS_TOP + n * ROW_H + ROW_H,",
+      with: "    x: PAD, y: ROWS_TOP + n * ROW_H,",
+    },
+    /* IT MOVES THE ANCHOR CLAUSE AND NOTHING ELSE, which is the whole point of having it beside
+     * `pick-is-the-rows-own-value`: the popup is raised, the rows are right, the pick comes back and
+     * the right seconds are written — the only thing wrong is WHERE a reader is looking. A probe
+     * that asserted a menu was raised and stopped there would pass over the entire broken world, and
+     * the anchor clause is derived from the program's own `valueMenuAt` rather than a point spelled
+     * in this file, so the patch has to move the expression and not just the digits. */
+    moves: [
+      "...at the value column's own corner",
     ],
   },
 };
@@ -193,6 +244,8 @@ function makeEnv({ script, args = [], files = new Map() }) {
   const open = [];
   const spawned = [];
   const signals = [];
+  /** Every `win_menu` raise, in order: the rows offered and the point they opened at. */
+  const menus = [];
   let batch = 0;
   let clientSent = false;
 
@@ -261,6 +314,27 @@ function makeEnv({ script, args = [], files = new Map() }) {
     win: {
       create: () => ({ fd: 100, win: 1 }),
       surface: () => 0,
+      /**
+       * THE DROPDOWN, RECORDED AND NOT DRAWN — the kernel's half is a popup the PAGE paints, and a
+       * process may not paint its own (constraint 308), so what a probe can hold is the rows and the
+       * point handed over. Both are the artifact: the rows are what a reader is offered and the
+       * point is where it opens, and `src/bin/editor.mjs` shipped a correct popup over the wrong
+       * point with nothing raised anywhere (396).
+       *
+       * IT REFUSES A ZERO-LENGTH REGION WITH -ENOENT, which the kernel does (constraint 223) and is
+       * the one refusal this double would otherwise be GENTLER about (98): a row table that came out
+       * empty would raise a popup here and -ENOENT in the kernel, so the probe would score an empty
+       * dropdown as a working one.
+       */
+      menu: (fd, x, y, rows) => {
+        if (!Array.isArray(rows) || rows.length === 0) return -abi.ENOENT;
+        if (rows.length > abi.WIN_ITEM_CAP) return -abi.EINVAL;
+        menus.push({ fd, x, y, labels: rows.map((r) => r.label), flags: rows.map((r) => r.flags) });
+        /* THE ROW COUNT AND NOT 0, which is what `WinMgr.menu` returns. The panel only tests
+         * `rc < 0`, so both pass — and that is exactly why the double returns the kernel's value:
+         * a double is not allowed to be the reason a future `rc > 0` branch reads as correct (98). */
+        return rows.length;
+      },
       read: () => {
         /* THE CLIENT BOX FIRST AND AT dpr 1, because every point the script carries is in CSS px and
          * `cssPointAt` divides by the ratio the last `WEV_CLIENT` reported. At any other ratio the
@@ -280,7 +354,7 @@ function makeEnv({ script, args = [], files = new Map() }) {
     argv: ["control", ...args],
     envp: {},
   };
-  return { env, stdout, stderr, spawned, signals, files };
+  return { env, stdout, stderr, spawned, signals, files, menus };
 }
 
 function drive(spec) {
@@ -325,6 +399,22 @@ const tabMid = (n) => {
   const b = M.tabBox(n);
   return [b.x + Math.round(b.w / 2), b.y + Math.round(b.h / 2)];
 };
+
+/**
+ * One pick out of an open dropdown, as the record the kernel sends.
+ *
+ * `WITEM_CONTEXT` IN `c` AND NOT IN `b`, which is `itemAt`'s own reading — `where` is `ev.c` — and
+ * putting it in `b` is what the first draft did. The panel then ignored every pick, correctly, and
+ * six clauses failed over a dropdown that worked: a record built by hand with a plausible field is
+ * this probe's second one, after `key`'s byte count below.
+ *
+ * `a` IS WRITTEN WITH `getUint32` AT THE OTHER END, so a dismissal has to ride as an unsigned word
+ * and `itemAt` is the signed accessor that reads it back (constraint 225). `-1 >>> 0` is how a
+ * dismissal is spelled here, and spelling it `-1` makes `itemAt` answer 4294967295.
+ */
+const pickItem = (index) => ({
+  type: WEV_ITEM, mods: 0, a: index < 0 ? (index >>> 0) : index, b: 0, c: abi.WITEM_CONTEXT,
+});
 
 const savedAs = (rec) => new Map([[std.saverPathFor(HOME),
   new TextEncoder().encode(abi.formatSaverText(rec))]]);
@@ -402,14 +492,64 @@ const savedAs = (rec) => new Map([[std.saverPathFor(HOME),
     [r.account.stepped.length, r.spawned.length, r.account.cursor], [0, 0, 0]);
 }
 
-// ---- the rows, and what a press there does -----------------------------------------------------
+// ---- the rows: a press raises a dropdown, and a pick is what writes --------------------------
 
 {
+  /* A PRESS RAISES AND DOES NOT WRITE, which is the whole shape of the control. A panel that spawned
+   * on the press would have skipped the reader's choice entirely — and `spawned.length === 0` is
+   * asserted beside the raise for that reason, since a dropdown that ALSO writes on opening is the
+   * defect a clause reading only `menus` cannot see. */
   const r = drive({
     script: [[press(...rowMid(0))]],
     args: ["--page", "saver"],
   });
-  clause("a press on a saver row spawns the program that owns the setting",
+  is("a press on a saver row raises its dropdown and writes nothing yet",
+    [r.menus.length, r.spawned.length, r.account.menus], [1, 0, 1]);
+  /* THE ROWS OFFERED ARE THE ROW'S OWN OPTIONS, AS WORDS. Read against the program's own table
+   * through its own formatter, so a list edited in one place and asserted in another cannot drift —
+   * and asserting the LABELS rather than the count is what separates "eight rows" from "the eight
+   * values this row actually has". */
+  is("...offering every option the row declares, in the words the row shows",
+    r.menus.length === 1 ? r.menus[0].labels : r.menus,
+    M.saverOptions[0].map((s) => M.saverLabel(s)));
+  /* EVERY ROW CARRIES `WITEM_CONTEXT`, AND THIS IS AN ASSERTION ABOUT A DECLARATION RATHER THAN
+   * ABOUT BEHAVIOUR — stated plainly, because the first draft of this probe claimed otherwise and
+   * built a control on the claim. `WinMgr.menu` validates only the count, and `activateItem` takes
+   * `where` from the PAGE's own word and reads the row's flags only for `WITEM_SEPARATOR` and
+   * `WITEM_DISABLED`. So rows handed over with `flags: 0` still raise a popup a reader can pick
+   * from, and a control patching the flag out moved exactly nothing: a lever that cannot move,
+   * which is the species `CLAUDE.md` names and which this probe nearly shipped one of. What the
+   * clause is worth is the publisher's statement being present and consistent — it is what a reader
+   * of this file goes on when asking which list an index belongs to (constraint 460). */
+  clause("...with every row marked as an open menu's, not a published list's",
+    r.menus.length === 1 && r.menus[0].flags.every((f) => (f & abi.WITEM_CONTEXT) !== 0),
+    JSON.stringify(r.menus.length === 1 ? r.menus[0].flags : r.menus));
+  /* WHERE IT OPENS, AS A RELATION BETWEEN TWO METRICS THE ANCHOR DOES NOT OWN — which is the second
+   * thing this probe got wrong about its own subject. The first form read
+   * `[menus[0].x, menus[0].y] === valueMenuAt(0)`, and `--control menu-anchored-on-the-row` moved it
+   * NOT AT ALL: the program computes both sides, so patching `valueMenuAt` moved the reading and the
+   * expectation together. A clause comparing a program's own answer against the same program's own
+   * answer is a tautology that inverts, fires and verifies nothing.
+   *
+   * `VALUE_X` AND `rowBox` ARE SEPARATELY DERIVED and the patch reaches neither, so this says what a
+   * reader would say: the popup opens at the value's own column and below the row it belongs to.
+   * The editor's anchor was a constant and opened 28.5 px above the field it changed, with nothing
+   * raised anywhere (396) — a popup the kernel draws correctly over the wrong point looks exactly
+   * like a popup. */
+  const band = M.rowBox(0);
+  is("...at the value column's own corner",
+    r.menus.length === 1 ? [r.menus[0].x, r.menus[0].y] : r.menus,
+    [M.VALUE_X, band.y + band.h]);
+}
+
+{
+  /* AND THE PICK IS WHAT WRITES. Two batches: the press that raises, then the kernel's answer. */
+  const steps = M.saverOptions[0];
+  const r = drive({
+    script: [[press(...rowMid(0))], [pickItem(steps.length - 1)]],
+    args: ["--page", "saver"],
+  });
+  clause("picking an option spawns the program that owns the setting",
     r.spawned.length === 1 && r.spawned[0].path === "/usr/bin/screensaver",
     JSON.stringify(r.spawned));
   /* THE FLAG IS THE ROW'S OWN, which is the clause a probe reading only "it spawned" would miss: the
@@ -417,49 +557,91 @@ const savedAs = (rec) => new Map([[std.saverPathFor(HOME),
    * to the wrong flag is invisible in every other reading. */
   is("...with the flag for the row it was aimed at",
     r.spawned.length === 1 ? r.spawned[0].argv.slice(0, 2) : r.spawned,
-    ["screensaver", "--set-blank"]);
+    ["screensaver", "--set-sleep"]);
+  /* THE SECONDS ARE THE OPTION AT THAT INDEX AND NOT THE ROW'S CURRENT VALUE. The LAST option is
+   * picked on purpose: index 0 would agree with a panel that ignored the index entirely, and the
+   * default sits in the middle of the list, so an off-by-one is visible at the end and nowhere
+   * else. */
+  is("...and the seconds of the option at the index that came back",
+    r.spawned.length === 1 ? Number(r.spawned[0].argv[2]) : r.spawned, steps[steps.length - 1]);
+  is("...counted as a pick and not as a dismissal",
+    [r.account.picks, r.account.dismissals], [1, 0]);
+}
+
+{
+  /* A DISMISSED DROPDOWN WRITES NOTHING, and it is counted apart. A reader who opens a menu and
+   * presses Escape has chosen nothing, which is not the same event as a reader who never opened one
+   * — and a panel that wrote on dismissal would change a setting nobody touched. `index < 0` is the
+   * dismissal and not `=== -1` (constraint 307). */
+  const r = drive({
+    script: [[press(...rowMid(0))], [pickItem(-1)]],
+    args: ["--page", "saver"],
+  });
+  is("a dismissed dropdown writes nothing and is counted as a dismissal",
+    [r.spawned.length, r.account.dismissals, r.account.picks], [0, 1, 0]);
+}
+
+{
+  /* AN ITEM WITH NO OPEN MENU IS IGNORED. The kernel is the only sender, so this is not a defence
+   * against a reader — it is the clause that says the panel resolves a pick against the list it
+   * HANDED OVER and holds none when there is no popup. A panel keying off the row's current value
+   * instead would act on this record. */
+  const r = drive({
+    script: [[pickItem(0)]],
+    args: ["--page", "saver"],
+  });
+  is("an item arriving with no dropdown open does nothing",
+    [r.spawned.length, r.account.picks, r.account.dismissals], [0, 0, 0]);
 }
 
 {
   const r = drive({
-    script: [[arrow(WKEY_DOWN)], [press(...rowMid(1))]],
+    script: [[arrow(WKEY_DOWN)], [press(...rowMid(1))], [pickItem(0)]],
     args: ["--page", "saver"],
   });
-  is("the second row writes the other field",
+  is("the second row's dropdown writes the other field",
     r.spawned.length === 1 ? r.spawned[0].argv.slice(0, 2) : r.spawned,
     ["screensaver", "--set-wake"]);
 }
 
+// ---- the keyboard's route, which is the arrows and not the dropdown ----------------------------
+
 {
-  /* THE STEP IS THE NEXT RUNG UP AND NOT AN INCREMENT, read against the ladder the program declares
-   * rather than against a number written here — a ladder edited in one place and asserted in another
-   * is the drift this clause exists to refuse. */
-  const steps = M.saverSteps[0];
-  const from = steps.indexOf(SAVER_BLANK_AFTER_S);
+  /* RIGHT MOVES THE VALUE WITHOUT OPENING ANYTHING, which is a closed combo box's own behaviour and
+   * the only path to a timing a keyboard has: the popup is the page's and takes a pointer. The
+   * expectation is read against the option list the program declares rather than a number written
+   * here — a list edited in one place and asserted in another is the drift this refuses.
+   *
+   * `menus.length === 0` IS PART OF IT. An arrow that opened the dropdown and then wrote would reach
+   * the same value and satisfy every other reading, while putting a popup on the screen the reader
+   * never asked for. */
+  const steps = M.saverOptions[0];
+  const from = steps.indexOf(SAVER_SLEEP_AFTER_S);
   const r = drive({
-    script: [[key("\n")]],
+    script: [[arrow(WKEY_RIGHT)]],
     args: ["--page", "saver"],
-    files: savedAs({ blankAfterS: SAVER_BLANK_AFTER_S, wakeAfterS: SAVER_WAKE_AFTER_S }),
+    files: savedAs({ sleepAfterS: SAVER_SLEEP_AFTER_S, wakeAfterS: SAVER_WAKE_AFTER_S }),
   });
-  is("enter steps the value to the next rung of the row's own ladder",
-    r.spawned.length === 1 ? Number(r.spawned[0].argv[2]) : r.spawned, steps[from + 1]);
+  is("right moves the value to the next option without opening the dropdown",
+    [r.spawned.length === 1 ? Number(r.spawned[0].argv[2]) : -1, r.menus.length],
+    [steps[from + 1], 0]);
 }
 
 {
-  // Left steps DOWN, which is the half an "enter advances" clause cannot see.
-  const steps = M.saverSteps[0];
-  const from = steps.indexOf(SAVER_BLANK_AFTER_S);
+  // Left steps DOWN, which is the half a "right advances" clause cannot see.
+  const steps = M.saverOptions[0];
+  const from = steps.indexOf(SAVER_SLEEP_AFTER_S);
   const r = drive({
     script: [[arrow(WKEY_LEFT)]],
     args: ["--page", "saver"],
-    files: savedAs({ blankAfterS: SAVER_BLANK_AFTER_S, wakeAfterS: SAVER_WAKE_AFTER_S }),
+    files: savedAs({ sleepAfterS: SAVER_SLEEP_AFTER_S, wakeAfterS: SAVER_WAKE_AFTER_S }),
   });
-  is("left steps the value down the ladder",
+  is("left moves it to the previous one",
     r.spawned.length === 1 ? Number(r.spawned[0].argv[2]) : r.spawned, steps[from - 1]);
 }
 
 {
-  /* AN ARROW ON THE SCHEME PAGE STEPS NOTHING, because a scheme row holds no value. The clause is
+  /* AN ARROW ON THE SCHEME PAGE MOVES NOTHING, because a scheme row holds no value. The clause is
    * about a control that must NOT exist: a panel that spawned something here would be acting on a
    * row whose state is a choice among three and not a number. */
   const r = drive({ script: [[arrow(WKEY_RIGHT)], [arrow(WKEY_LEFT)]] });
@@ -468,27 +650,27 @@ const savedAs = (rec) => new Map([[std.saverPathFor(HOME),
 }
 
 {
-  /* A VALUE OFF THE LADDER STEPS TO THE RUNG EITHER SIDE OF IT, AND BOTH SIDES ARE ASSERTED BY
-   * NAME. 45 s is legal — a reader can type `screensaver --set-blank 45` — and `indexOf` answers -1
+  /* A VALUE OFF THE LIST MOVES TO THE OPTION EITHER SIDE OF IT, AND BOTH SIDES ARE ASSERTED BY
+   * NAME. 45 s is legal — a reader can type `screensaver --set-sleep 45` — and `indexOf` answers -1
    * for it, so a naive step would send them to 10 s, the shortest timeout there is.
    *
-   * THE EXACT RUNG AND NOT `to > 45`, WHICH IS WHY THIS CLAUSE IS TWO. The form before this asserted
-   * only "a neighbouring rung, not the bottom" and passed over a step that answered 120 — the rung
-   * ABOVE the neighbour — because 120 is also greater than 45. A critic found the off-by-one the
-   * clause was written to catch. The rungs are read out of the program's own ladder rather than
-   * spelled here, so editing `SAVER_ROWS` moves the expectation with it. */
-  const ladder = M.saverSteps[0];
+   * THE EXACT OPTION AND NOT `to > 45`, WHICH IS WHY THIS CLAUSE IS TWO. The form before this
+   * asserted only "a neighbouring option, not the bottom" and passed over a step that answered 120 —
+   * the option ABOVE the neighbour — because 120 is also greater than 45. A critic found the
+   * off-by-one the clause was written to catch. The options are read out of the program's own table
+   * rather than spelled here, so editing `SAVER_ROWS` moves the expectation with it. */
+  const ladder = M.saverOptions[0];
   const wantUp = ladder.find((s) => s > 45);
   const wantDown = [...ladder].reverse().find((s) => s < 45);
-  const files = savedAs({ blankAfterS: 45, wakeAfterS: 1 });
-  const up = drive({ script: [[key("\n")]], args: ["--page", "saver"], files });
+  const files = savedAs({ sleepAfterS: 45, wakeAfterS: 1 });
+  const up = drive({ script: [[arrow(WKEY_RIGHT)]], args: ["--page", "saver"], files });
   const down = drive({ script: [[arrow(WKEY_LEFT)]], args: ["--page", "saver"], files });
   const toUp = up.spawned.length === 1 ? Number(up.spawned[0].argv[2]) : -1;
   const toDown = down.spawned.length === 1 ? Number(down.spawned[0].argv[2]) : -1;
-  clause("a stored value off the ladder steps UP to the first rung above it",
-    toUp === wantUp, `45 s stepped up to ${toUp} s, wanted ${wantUp}`);
-  clause("...and DOWN to the first rung below it",
-    toDown === wantDown, `45 s stepped down to ${toDown} s, wanted ${wantDown}`);
+  clause("a stored value off the list moves UP to the first option above it",
+    toUp === wantUp, `45 s moved up to ${toUp} s, wanted ${wantUp}`);
+  clause("...and DOWN to the first option below it",
+    toDown === wantDown, `45 s moved down to ${toDown} s, wanted ${wantDown}`);
 }
 
 // ---- what the row SHOWS, which is the file and never the press ---------------------------------
@@ -499,56 +681,56 @@ const savedAs = (rec) => new Map([[std.saverPathFor(HOME),
    * page's mark follows (constraint 449) and it is the one a settings page gets wrong by being
    * helpful. */
   const r = drive({
-    script: [[key("\n")]],
+    script: [[key("\n")], [pickItem(M.saverOptions[0].length - 1)]],
     args: ["--page", "saver"],
-    files: savedAs({ blankAfterS: 20, wakeAfterS: 1 }),
+    files: savedAs({ sleepAfterS: 20, wakeAfterS: 1 }),
   });
-  is("a press does not move the value on screen; the file does",
-    [r.account.blankAfterS, r.spawned.length], [20, 1]);
+  is("picking an option does not move the value on screen; the file does",
+    [r.account.sleepAfterS, r.spawned.length], [20, 1]);
 }
 
 {
   /* AND THE RE-READ IS WHAT MOVES IT. The file changes under the panel — which is what the spawned
    * setter does — and a signal arrives; the row must follow. `poll` answering -EINTR is how a signal
    * reaches this loop, so the script is empty and the files move between the two reads. */
-  const files = savedAs({ blankAfterS: 20, wakeAfterS: 1 });
+  const files = savedAs({ sleepAfterS: 20, wakeAfterS: 1 });
   const made = makeEnv({ script: [], args: ["--page", "saver"], files });
   let polls = 0;
   made.env.tty.poll = (set) => {
     polls += 1;
     if (polls === 1) {
       files.set(std.saverPathFor(HOME),
-        new TextEncoder().encode(abi.formatSaverText({ blankAfterS: 600, wakeAfterS: 1 })));
+        new TextEncoder().encode(abi.formatSaverText({ sleepAfterS: 600, wakeAfterS: 1 })));
       return -abi.EINTR;
     }
     return { nready: 1, fds: set.map((p) => ({ fd: p.fd, revents: POLLHUP })) };
   };
   const account = panel.run(made.env);
   is("a signal re-reads the timings and the row follows the file",
-    [account.blankAfterS, account.saverReloads], [600, 1]);
+    [account.sleepAfterS, account.saverReloads], [600, 1]);
 }
 
 {
   // The defaults the owner asked for are what an unset session shows.
   const r = drive({ script: [], args: ["--page", "saver"] });
   is("an unset session shows the owner's own defaults",
-    [r.account.blankAfterS, r.account.wakeAfterS, r.account.saverFromFile],
-    [SAVER_BLANK_AFTER_S, SAVER_WAKE_AFTER_S, false]);
+    [r.account.sleepAfterS, r.account.wakeAfterS, r.account.saverFromFile],
+    [SAVER_SLEEP_AFTER_S, SAVER_WAKE_AFTER_S, false]);
   is("...which are twenty seconds and one second",
-    [SAVER_BLANK_AFTER_S, SAVER_WAKE_AFTER_S], [20, 1]);
+    [SAVER_SLEEP_AFTER_S, SAVER_WAKE_AFTER_S], [20, 1]);
   /* AND BOTH ARE ON THEIR OWN LADDER, so the first press on either row does not move a reader to a
    * value they never chose. `src/bin/control.mjs` refuses to load otherwise; this clause is what
    * says so out loud, a module that throws at load being a failure nothing else here reports. */
   clause("...and each default is a rung its row can show",
-    M.saverSteps[0].includes(SAVER_BLANK_AFTER_S)
-      && M.saverSteps[1].includes(SAVER_WAKE_AFTER_S),
-    `${JSON.stringify(M.saverSteps)}`);
+    M.saverOptions[0].includes(SAVER_SLEEP_AFTER_S)
+      && M.saverOptions[1].includes(SAVER_WAKE_AFTER_S),
+    `${JSON.stringify(M.saverOptions)}`);
 }
 
 {
   // `--no-spawn` is the control inside the program: the panel says what it would have run.
   const r = drive({
-    script: [[key("\n")]],
+    script: [[key("\n")], [pickItem(0)]],
     args: ["--page", "saver", "--no-spawn"],
   });
   clause("--no-spawn runs nothing and says which argv it withheld",

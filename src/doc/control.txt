@@ -55,29 +55,39 @@ THE SCREEN SAVER PAGE
 Two rows, and neither is a choice between named alternatives -- each is a NUMBER
 of seconds.
 
-  Blank after   how long the desktop sits untouched before the screen blanks.
+  Sleep after   how long the desktop sits untouched before the screen blanks.
   Wake after    how long after blanking a press is ignored for, so the gesture
                 that was still finishing when the screen went dark does not
                 bring it straight back.
 
-A press on a row, or Right, steps that number to the next value along a short
-ladder and wraps at the end; Left steps it back. There is no text field, no
-slider and no spinner, because the display list has no op for one -- it has
-rectangles, text runs and images. A ladder of sensible values is what a press
-can express, and it is what Windows 7's own Screen Saver settings offered: a
-dropdown of minutes, not a free number.
+A press on a row, or Enter, opens a DROPDOWN of that row's options; picking one
+writes it. There is no text field and no slider, because the display list has no
+op for either -- it has rectangles, text runs and images -- and a process must
+not paint its own popup, so the popup is the kernel's, raised through `win_menu`
+and drawn by the page. It is the same control the editor's `Save as type` uses.
+
+A list of sensible values rather than every number is what a dropdown can offer,
+and it is what Windows 7's own Screen Saver settings offered for the same
+reason: a dropdown of minutes, not a free number.
+
+Right and Left move the value WITHOUT opening anything, which is what a closed
+dropdown's arrow keys do everywhere else and is the keyboard's whole route here:
+the popup is drawn by the page and takes a pointer, so a panel whose only way to
+a timing was the dropdown would be a settings page a keyboard cannot reach.
+They wrap at both ends.
 
 The values are seconds below a minute and minutes above it -- `20 seconds`,
 `5 minutes` -- and a figure that is not a whole number of minutes stays in
 seconds. A `Wake after` of zero reads `immediately`.
 
-If the file holds a value that is not on the ladder, it is shown as it is and
-the first step moves to the rung either side of it -- right to the first rung
-above, left to the first below -- rather than to the start of the ladder.
+If the file holds a value that is not on the list it is shown as it is, and the
+dropdown still offers the list. Right and Left then move to the option either
+side of it -- right to the first above, left to the first below -- rather than
+to the start.
 
 `man screensaver` describes what each of the two timings does and what counts as
-a press. The ladders are in this program; the defaults and the bounds are the
-saver's.
+a press. The option lists are in this program; the defaults and the bounds are
+the saver's.
 
 
 WHAT A CHOICE DOES
@@ -97,15 +107,18 @@ KEYS
 
   up, down     move the cursor
   home, end    the first and last row
-  enter        choose the row under the cursor
+  enter        choose the row under the cursor, or open its dropdown
   space        the same
   tab          the next page, wrapping
-  right        step this row's number up, on the Screen saver page
-  left         step it down
+  right        move this row's value up, on the Screen saver page. No dropdown
+  left         move it down
+  escape       close an open dropdown, choosing nothing
   q            quit
 
 A left press anywhere in a row's band chooses it -- the mark is a drawing of the
-state and was never the target. A press on a tab opens that page.
+state and was never the target. A press on a tab opens that page. On the Screen
+saver page a press opens the dropdown and a second press, on one of its rows, is
+what writes.
 
 Left and right do nothing on the Appearance page, where a row is a choice and
 not a number. The cursor is clamped into the page you open, so moving to the

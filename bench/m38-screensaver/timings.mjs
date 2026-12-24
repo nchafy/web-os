@@ -48,7 +48,7 @@ const std = await import("/src/libos/std.mjs");
 
 const {
   POLLIN, WROLE_SCREENSAVER, WEV_CLIENT,
-  SAVER_BLANK_AFTER_S, SAVER_WAKE_AFTER_S,
+  SAVER_SLEEP_AFTER_S, SAVER_WAKE_AFTER_S,
   formatIdleText, SAVER_LEAF,
 } = abi;
 
@@ -144,14 +144,14 @@ const CONTROLS = {
     ],
   },
   "timeout-ignores-the-setting": {
-    why: "the stored `blank-after` is ignored and the built-in default is always used, which is the "
+    why: "the stored `sleep-after` is ignored and the built-in default is always used, which is the "
        + "control panel's whole page doing nothing. The file is still written, `--timings` still "
        + "prints the reader's number, and the screen still blanks — at the wrong time, with every "
        + "reading agreeing that it should not",
     patch: {
       at: "src/bin/screensaver.mjs",
-      find: "    const nextBlank = (seconds === null ? got.blankAfterS : seconds) * 1000;",
-      with: "    const nextBlank = (seconds === null ? SAVER_BLANK_AFTER_S : seconds) * 1000;",
+      find: "    const nextBlank = (seconds === null ? got.sleepAfterS : seconds) * 1000;",
+      with: "    const nextBlank = (seconds === null ? SAVER_SLEEP_AFTER_S : seconds) * 1000;",
     },
     moves: [
       "a stored timeout is the timeout the saver waits",
@@ -391,12 +391,12 @@ function script({ presses = [], moves = [] } = {}) {
   // before it, and the ceiling ends the run a few seconds later.
   const r = drive({
     idle: script(),
-    argv: ["-c", String((SAVER_BLANK_AFTER_S + 5) * 1000)],
+    argv: ["-c", String((SAVER_SLEEP_AFTER_S + 5) * 1000)],
   });
   is("with nothing stored, a desktop falls asleep after the default",
-    [r.account.blanks, r.account.blankAfterMs], [1, SAVER_BLANK_AFTER_S * 1000]);
+    [r.account.blanks, r.account.sleepAfterMs], [1, SAVER_SLEEP_AFTER_S * 1000]);
   is("...and that default is the twenty seconds the owner asked for",
-    SAVER_BLANK_AFTER_S, 20);
+    SAVER_SLEEP_AFTER_S, 20);
   clause("...and the window it took was a screen saver and not an ordinary frame",
     r.windows.roles.length === 1 && r.windows.roles[0] === WROLE_SCREENSAVER,
     JSON.stringify(r.windows.roles));
@@ -405,7 +405,7 @@ function script({ presses = [], moves = [] } = {}) {
    * and never before it — a saver that blanked at 19.8 s would be a saver whose comparison is on
    * the wrong side of the threshold, and "about twenty seconds" cannot tell the two apart. */
   clause("...and it blanked at or after the timeout, never before it",
-    r.account.idleMs >= SAVER_BLANK_AFTER_S * 1000,
+    r.account.idleMs >= SAVER_SLEEP_AFTER_S * 1000,
     `idle at the blank: ${r.account.idleMs} ms`);
 }
 
@@ -414,10 +414,10 @@ function script({ presses = [], moves = [] } = {}) {
   const home = HOME;
   const path = std.saverPathFor(home);
   const files = new Map([[path, new TextEncoder().encode(
-    abi.formatSaverText({ blankAfterS: 5, wakeAfterS: 1 }))]]);
+    abi.formatSaverText({ sleepAfterS: 5, wakeAfterS: 1 }))]]);
   const r = drive({ idle: script(), argv: ["-c", "12000"], files });
   is("a stored timeout is the timeout the saver waits",
-    [r.account.blanks, r.account.blankAfterMs, r.account.timingsFromFile], [1, 5000, true]);
+    [r.account.blanks, r.account.sleepAfterMs, r.account.timingsFromFile], [1, 5000, true]);
   clause("...and the file it read is the one the control panel writes",
     path.endsWith(`/${SAVER_LEAF}`), path);
 }
@@ -426,10 +426,10 @@ function script({ presses = [], moves = [] } = {}) {
   // `-t` beats the file, and the file still moves the field the flag did not name. Both halves in
   // one run, because the claim is about PRECEDENCE and a run per half cannot see an interaction.
   const files = new Map([[std.saverPathFor(HOME), new TextEncoder().encode(
-    abi.formatSaverText({ blankAfterS: 5, wakeAfterS: 7 }))]]);
+    abi.formatSaverText({ sleepAfterS: 5, wakeAfterS: 7 }))]]);
   const r = drive({ idle: script(), argv: ["-t", "9", "-c", "14000"], files });
   is("a -t flag overrides the stored timeout",
-    [r.account.blankAfterMs, r.account.wakeAfterMs], [9000, 7000]);
+    [r.account.sleepAfterMs, r.account.wakeAfterMs], [9000, 7000]);
 }
 
 // ---- what wakes it back up -----------------------------------------------------------------
@@ -437,7 +437,7 @@ function script({ presses = [], moves = [] } = {}) {
 {
   /* A MOUSE MOVED ACROSS A BLANKED SCREEN, which is the gesture the owner excluded. Moves every
    * 200 ms for ten seconds after the blank, and not one press. The saver must still be up. */
-  const blankAt = SAVER_BLANK_AFTER_S * 1000;
+  const blankAt = SAVER_SLEEP_AFTER_S * 1000;
   const moves = [];
   for (let t = blankAt + 1500; t < blankAt + 11500; t += 200) moves.push(t);
   const r = drive({ idle: script({ moves }), argv: ["-c", String(blankAt + 13000)] });
@@ -463,7 +463,7 @@ function script({ presses = [], moves = [] } = {}) {
 
 {
   // A press, well after the grace. The one gesture that must work.
-  const blankAt = SAVER_BLANK_AFTER_S * 1000;
+  const blankAt = SAVER_SLEEP_AFTER_S * 1000;
   const r = drive({
     idle: script({ presses: [blankAt + 5000] }),
     argv: ["-c", String(blankAt + 9000)],
@@ -482,7 +482,7 @@ function script({ presses = [], moves = [] } = {}) {
 {
   /* A PRESS INSIDE THE GRACE. The owner's "after 1 second": a press at 300 ms must not wake it,
    * and the screen must still be dark when the grace ends. */
-  const blankAt = SAVER_BLANK_AFTER_S * 1000;
+  const blankAt = SAVER_SLEEP_AFTER_S * 1000;
   const r = drive({
     idle: script({ presses: [blankAt + 300] }),
     argv: ["-c", String(blankAt + 6000)],
@@ -504,7 +504,7 @@ function script({ presses = [], moves = [] } = {}) {
   /* FORGOTTEN AND NOT QUEUED, which is the clause that separates a grace from a delay. One press
    * inside the grace and NONE after it: a saver that queued it comes down the moment the grace
    * expires, and one that forgot it is still up when the ceiling arrives. */
-  const blankAt = SAVER_BLANK_AFTER_S * 1000;
+  const blankAt = SAVER_SLEEP_AFTER_S * 1000;
   const r = drive({
     idle: script({ presses: [blankAt + 300] }),
     argv: ["-c", String(blankAt + 6000)],
@@ -518,7 +518,7 @@ function script({ presses = [], moves = [] } = {}) {
    * continuous input: a press inside, then a press outside, and only the second may take it down.
    * Measured together because a grace with the comparison inverted passes each single-edge clause
    * in isolation — one of them inverted is the other one correct. */
-  const blankAt = SAVER_BLANK_AFTER_S * 1000;
+  const blankAt = SAVER_SLEEP_AFTER_S * 1000;
   const r = drive({
     idle: script({ presses: [blankAt + 200, blankAt + 3000] }),
     argv: ["-c", String(blankAt + 8000)],
@@ -529,7 +529,7 @@ function script({ presses = [], moves = [] } = {}) {
 
 {
   // A grace of zero, which is the off switch a knob owes. The press at 50 ms must wake it.
-  const blankAt = SAVER_BLANK_AFTER_S * 1000;
+  const blankAt = SAVER_SLEEP_AFTER_S * 1000;
   const r = drive({
     idle: script({ presses: [blankAt + 50] }),
     argv: ["-w", "0", "-c", String(blankAt + 4000)],
@@ -546,7 +546,7 @@ function script({ presses = [], moves = [] } = {}) {
    * clause's subject has to be isolated from the other setting or every control over either one
    * moves it. */
   const files = new Map([[std.saverPathFor(HOME), new TextEncoder().encode(
-    abi.formatSaverText({ blankAfterS: 90, wakeAfterS: 4 }))]]);
+    abi.formatSaverText({ sleepAfterS: 90, wakeAfterS: 4 }))]]);
   const blankAt = 3000;
   const r = drive({
     idle: script({ presses: [blankAt + 2000] }),
@@ -566,11 +566,11 @@ function script({ presses = [], moves = [] } = {}) {
  * broadcasting because the two fail independently, and so does this. */
 {
   const files = new Map();
-  const r = drive({ idle: script(), argv: ["--set-blank", "45", "--no-signal", "--quiet"], files });
+  const r = drive({ idle: script(), argv: ["--set-sleep", "45", "--no-signal", "--quiet"], files });
   const path = std.saverPathFor(HOME);
   const back = abi.parseSaverText(new TextDecoder().decode(files.get(path) || new Uint8Array(0)));
-  is("--set-blank writes the timeout a reader chose",
-    [r.account.exit, back.blankAfterS, back.why], [0, 45, ""]);
+  is("--set-sleep writes the timeout a reader chose",
+    [r.account.exit, back.sleepAfterS, back.why], [0, 45, ""]);
   /* THE FIELD NOBODY NAMED KEEPS ITS VALUE, which is the defect a setter writing both fields from
    * one argument would have: a control panel row for the grace would silently reset the timeout. */
   is("...and leaves the grace it was not asked about alone", back.wakeAfterS, SAVER_WAKE_AFTER_S);
@@ -583,11 +583,11 @@ function script({ presses = [], moves = [] } = {}) {
   // claim is measured against a NON-default value — against the default it is a tautology.
   const path = std.saverPathFor(HOME);
   const files = new Map([[path, new TextEncoder().encode(
-    abi.formatSaverText({ blankAfterS: 45, wakeAfterS: 1 }))]]);
+    abi.formatSaverText({ sleepAfterS: 45, wakeAfterS: 1 }))]]);
   const r = drive({ idle: script(), argv: ["--set-wake", "3", "--no-signal", "--quiet"], files });
   const back = abi.parseSaverText(new TextDecoder().decode(files.get(path)));
   is("--set-wake writes the grace and keeps the stored timeout beside it",
-    [r.account.exit, back.blankAfterS, back.wakeAfterS], [0, 45, 3]);
+    [r.account.exit, back.sleepAfterS, back.wakeAfterS], [0, 45, 3]);
 }
 
 {
@@ -597,19 +597,19 @@ function script({ presses = [], moves = [] } = {}) {
    * still has the timings they asked for. The double has no listable `/proc`, so this world arrives
    * for free rather than being built. */
   const files = new Map();
-  const r = drive({ idle: script(), argv: ["--set-blank", "45"], files });
+  const r = drive({ idle: script(), argv: ["--set-sleep", "45"], files });
   const back = abi.parseSaverText(
     new TextDecoder().decode(files.get(std.saverPathFor(HOME)) || new Uint8Array(0)));
   clause("a broadcast that could not be made still leaves the timings written, and says so",
-    back.blankAfterS === 45 && r.account.exit !== 0 && r.err.includes("/proc")
+    back.sleepAfterS === 45 && r.account.exit !== 0 && r.err.includes("/proc")
       && r.err.includes("take effect"),
-    `stored ${back.blankAfterS}, exit ${r.account.exit}, stderr ${JSON.stringify(r.err)}`);
+    `stored ${back.sleepAfterS}, exit ${r.account.exit}, stderr ${JSON.stringify(r.err)}`);
 }
 
 {
   // A number no parser would read back is refused at the argument, not stored and discovered later.
   const files = new Map();
-  const r = drive({ idle: script(), argv: ["--set-blank", "0"], files });
+  const r = drive({ idle: script(), argv: ["--set-sleep", "0"], files });
   clause("a timeout of zero is refused rather than stored",
     r.account.exit !== 0 && files.size === 0,
     `exit ${r.account.exit}, ${files.size} file(s) written, stderr ${JSON.stringify(r.err)}`);
@@ -618,7 +618,7 @@ function script({ presses = [], moves = [] } = {}) {
 {
   const r = drive({ idle: script(), argv: ["--timings"] });
   clause("--timings prints the stored timings and where they live",
-    r.out.includes(`blank-after ${SAVER_BLANK_AFTER_S}s`)
+    r.out.includes(`sleep-after ${SAVER_SLEEP_AFTER_S}s`)
       && r.out.includes(`wake-after ${SAVER_WAKE_AFTER_S}s`)
       && r.out.includes(SAVER_LEAF),
     JSON.stringify(r.out));
