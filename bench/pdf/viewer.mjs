@@ -308,6 +308,28 @@ const NO_POOL = [
 ];
 
 const CONTROLS = {
+  /* THE BAND AS IT WAS, carrying every count of what could not be drawn. The reader who asked what
+   * `31 substituted` meant is the reason it does not; this is that world.
+   *
+   * ONE NEEDLE AND IT IS THE RETURN. `statusLine` now ends by joining `parts`, so appending the
+   * notes there restores the old band without touching `propertyRows` -- which means the panel
+   * goes on working and the control moves ONLY the two band clauses. That separation is the point:
+   * a control that also emptied the panel could not tell "the band says too much" from "nothing
+   * says it anywhere", and those are opposite defects. */
+  "band-says-everything": {
+    needles: [[
+      "  if (state.why) parts.push(state.why);\n  return parts.join(\"  \");",
+      "  if (state.why) parts.push(state.why);\n"
+      + "  const said = propertyRows(state).filter((r) => r.label === \"Not drawn\" || !r.label)\n"
+      + "    .map((r) => r.value);\n"
+      + "  return `${parts.join(\"  \")}  ${said.join(\", \")}`;",
+    ]],
+    moves: [
+      "the band carries no count of what could not be drawn",
+    ],
+    why: "the status band reports every count again, which is what a reader met as `31 "
+      + "substituted` with nowhere to find out what it meant",
+  },
   "no-strip-lands": {
     why: "`ensurePool` refuses every geometry, so `renderInk` returns 0 strips and every run "
       + "becomes a fallback. THE CLAUSE THIS MUST NOT MOVE IS THE COVERAGE ONE: with the paper "
@@ -526,6 +548,56 @@ function clauses(runUnderTest) {
       JSON.stringify(got) === JSON.stringify(want),
       `${JSON.stringify(got)} against ${JSON.stringify(want)}; `
       + `${w.stdout.length} bytes of stdout`);
+  }
+
+  /* §2c PROPERTIES. The counts a reader cannot act on left the band by instruction, and the test
+   * is BOTH halves: that the band no longer carries them, and that something does.
+   *
+   * THE PANEL'S DRAW BRANCH IS UNREACHABLE UNTIL A KEY OPENS IT, which is why these clauses matter
+   * more than their size suggests: an undefined identifier inside a branch no clause enters is
+   * invisible to `node --check`, to `scripts/check_modules.py` (which evaluates a module, not a
+   * function body) and to every other clause in this file. Constraint 450's class, one layer in.
+   */
+  {
+    const shut = drive(SAMPLE, []);
+    const open = drive(SAMPLE, [[keyEvent("i")]]);
+    const closed = drive(SAMPLE, [[keyEvent("i")], [keyEvent("\u001b")]]);
+
+    /* The sample is standard-14, so every run falls back and the page HAS something to report --
+     * which is what makes "the band does not say it" a real assertion rather than one over a page
+     * with nothing to say. */
+    const band = wordsIn(shut.win, 0);
+    checkThat("the band carries no count of what could not be drawn",
+      !/substitute face|advance table|not drawn|dropped|nothing maps/.test(band),
+      `the band reads ${JSON.stringify(band)}`);
+    checkThat("...and still says where the reader is",
+      /page 1 of 3/.test(band), `the band reads ${JSON.stringify(band)}`);
+
+    checkThat("i opens the properties panel and it is drawn",
+      open.account.propRows > 0 && wordsIn(open.win, 1).includes("Properties"),
+      `rows ${open.account.propRows}: ${JSON.stringify(wordsIn(open.win, 1))}`);
+    checkThat("...and the panel is where the counts went",
+      wordsIn(open.win, 1).includes("substitute face"),
+      JSON.stringify(wordsIn(open.win, 1)));
+    checkThat("...and it names the document rather than only its defects",
+      ["File", "Version", "Pages", "Read by"].every((k) => wordsIn(open.win, 1).includes(k)),
+      JSON.stringify(wordsIn(open.win, 1)));
+    /* ESCAPE CLOSES IT, and the reading is the REPAINT and not a flag: a panel that is shut in
+     * state and still on screen is the defect a flag cannot see. */
+    checkThat("escape closes it again",
+      drewAt(closed.win, 2) >= 1 && !wordsIn(closed.win, 2).includes("Properties"),
+      `${drewAt(closed.win, 2)} batch(es): ${JSON.stringify(wordsIn(closed.win, 2))}`);
+    /* ESCAPE WITH NO PANEL OPEN FALLS THROUGH, and the reading is that it drew nothing.
+     *
+     * NOT `quietKeys`, WHICH THIS CLAUSE ASSERTED FIRST AND WAS WRONG ABOUT: `quiet` is called by
+     * the branches that HANDLE a key, so an unbound key never reaches it and the count stays 0.
+     * The distinction is real and worth keeping -- `quietKeys` means "a binding ran and moved
+     * nothing", which is the blink's subject, where this is "there is no binding", which is not a
+     * defect at all. An unbound key is not a live-looking control. */
+    const escFirst = drive(SAMPLE, [[keyEvent("\u001b")]]);
+    check("escape with no panel open draws nothing", drewAt(escFirst.win, 1), 0);
+    check("...and is not counted as a binding that moved nothing",
+      escFirst.account.quietKeys, 0);
   }
 
   /* §3 THE CLEAR. `DL_CLEAR` is what blanked the window between the batches of one repaint, and

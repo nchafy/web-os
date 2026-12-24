@@ -28,17 +28,23 @@ them. It is the one case where the shapes are not the document's, and it is the
 document's choice rather than this program's limit.
 
 
-WHAT IS COUNTED INSTEAD
+WHAT IS COUNTED INSTEAD, AND WHERE TO FIND IT
 
-Everything else, and the count is on the status band rather than in this file.
-A curve, a diagonal, a shading, an image and a non-rectangular clip each have
-their own counter, and the band names each one that is not zero. A page with
-nothing missing says so too: it reports how many runs it drew.
+Everything else, and the counts are in PROPERTIES rather than in this file or on
+the status band. Press i. A curve, a diagonal, a shading, an image and a
+non-rectangular clip each have their own counter, and the panel names each one
+that is not zero. A page with nothing missing says so too.
+
+The band itself carries only what a reader needs to use the window -- which page
+of how many, the zoom, the rotation -- and the answer to the key just pressed.
+It used to carry every count, and a reader met `31 substituted` on their own
+resume with no way to find out what it referred to; on that page it referred to
+nothing that was wrong.
 
 The rule is that a reader is never left believing they have read a page they
-have only half seen. An image is drawn as its own outline with its pixel size
-in the middle, so the space it occupies is visible even though its content is
-not.
+have only half seen, and it is now served by a panel they have to open. An image
+is drawn as its own outline with its pixel size in the middle, so the space it
+occupies is visible even though its content is not -- that part needs no panel.
 
 
 A BAR IS A FONT WITH NO MAP
@@ -165,6 +171,8 @@ KEYS
   End             the last page
   Page Down       the next page
   Page Up         the previous page
+  i               properties: what the document is, and what of it was not drawn
+  Escape          close the properties panel
   arrows          scroll by a fraction of the view, and turn at the edge
   +               zoom in one step, about the middle of the view
   -               zoom out one step, about the middle of the view

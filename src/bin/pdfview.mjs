@@ -71,6 +71,31 @@ const BAND_PX_CSS = 11;
 /** The paper's margin inside the client area. */
 const INSET_CSS = 4;
 
+/**
+ * THE PROPERTIES PANEL, in CSS px like every other layout constant here.
+ *
+ * AN OVERLAY IN THIS WINDOW'S OWN SURFACE AND NOT A SECOND WINDOW, which is the one choice worth
+ * recording. `src/bin/editor.mjs` raises its close prompt and its Save As as real owned windows,
+ * and that pattern would be more Windows 7 -- a Properties dialog is a dialog there. It is not
+ * used because this panel adds no window accounting, no owner chain and no second event loop for
+ * what is a read-only reading of the page already parsed, and `.window-body` is `overflow: hidden`
+ * so an overlay inside the client rectangle is cut by nothing. A reader who wants a real dialog
+ * gets one by moving `propertyRows` behind a `win_create`; the rows do not change.
+ *
+ * `PROPS_LABEL_CSS` is the column the values start at, and it is wide enough for the longest label
+ * `propertyRows` can emit (`Page size`) at `PROPS_PX_CSS` -- a value that overlapped its own label
+ * would be the one defect a panel this simple can have.
+ */
+const PROPS_PAD_CSS = 14;
+const PROPS_PX_CSS = 12;
+const PROPS_ROW_CSS = 19;
+const PROPS_LABEL_CSS = 86;
+const PROPS_TITLE_CSS = 13;
+/** The widest the panel may get, and the margin it keeps from the window. A panel wider than the
+ *  window is a panel with its right-hand column off the screen. */
+const PROPS_MAX_W_CSS = 460;
+const PROPS_MARGIN_CSS = 24;
+
 /** How far one arrow press or one wheel notch scrolls, as a fraction of the view. A fraction and
  *  not a pixel count, so the step is the same gesture on a phone and on a desktop. */
 const SCROLL_STEP = 0.12;
@@ -260,74 +285,131 @@ export function viewBoxCss(wCss, hCss) {
   };
 }
 
+/**
+ * WHERE THE PANEL SITS, DERIVED FROM HOW MANY ROWS IT HOLDS.
+ *
+ * Centred in the client area, and its height is the rows' own: a fixed height either clips a
+ * document with eight things wrong with it or leaves a band of empty plate under a clean one.
+ * Both axes are clamped to the window, so a narrow window gets a narrow panel rather than one
+ * whose values are off the edge.
+ */
+export function propsBoxCss(wCss, hCss, rowCount) {
+  const w = Math.min(PROPS_MAX_W_CSS, Math.max(120, wCss - 2 * PROPS_MARGIN_CSS));
+  const want = 2 * PROPS_PAD_CSS + PROPS_TITLE_CSS + PROPS_ROW_CSS * Math.max(1, rowCount);
+  const h = Math.min(Math.max(60, hCss - 2 * PROPS_MARGIN_CSS), want);
+  return {
+    x: Math.round((wCss - w) / 2),
+    y: Math.round((hCss - h) / 2),
+    w: Math.round(w),
+    h: Math.round(h),
+  };
+}
+
 export const PDFVIEW_METRICS = Object.freeze({
   WIN_W_CSS, WIN_H_CSS, BAND_H_CSS, BAND_PX_CSS, INSET_CSS, BAR_W,
   SCROLL_STEP, WHEEL_STEP, ZOOM_STEPS,
-  viewBoxCss, barBoxes,
+  PROPS_PAD_CSS, PROPS_PX_CSS, PROPS_ROW_CSS, PROPS_LABEL_CSS, PROPS_TITLE_CSS,
+  viewBoxCss, barBoxes, propsBoxCss,
 });
 
+/**
+ * THE STATUS BAND: WHAT A READER NEEDS TO USE THE WINDOW, AND THE ANSWER TO THEIR LAST GESTURE.
+ *
+ * Nothing else. Every count of what the page HOLDS and what this program could not draw moved to
+ * `propertyRows` and the panel `i` opens, by instruction: a reader opening their own resume met
+ * `31 substituted` on the band and had no way to find out what it referred to -- and on that page
+ * it referred to nothing wrong at all.
+ *
+ * WHAT STAYS IS NOT A DIAGNOSTIC. `page N of M`, the zoom and the rotation are how a reader knows
+ * where they are, and `why`/`edge` is the answer to the key they just pressed -- a refusal with no
+ * visible response is the live-looking-button defect, which is the whole reason that field reaches
+ * this function at all. A count of dropped curves is a standing description of the document and
+ * belongs where a reader goes to ask.
+ *
+ * THE COST, STATED: `docs/PROGRAMS.md`' rule that a reader is never left believing they have read
+ * a page they have only half seen is now served by a surface they must OPEN. A page drawn with
+ * three missing images looks complete until `i` is pressed. The owner was asked and chose this;
+ * what would restore it without restoring the noise is one word on the band -- not a count --
+ * pointing at the panel, and that is recorded as owed rather than added unasked.
+ */
 export function statusLine(state) {
   const parts = [`page ${state.page + 1} of ${state.pages}`];
   if (state.zoom > 0) parts.push(`${Math.round(state.zoom * 100)}%`);
   else parts.push("fit");
   if (state.rotate) parts.push(`rotated ${state.rotate}`);
-  const m = state.model;
-  if (!m) return `${parts.join("  ")}  ${state.why || "nothing drawn"}`;
-  const notes = [];
-  /* WHAT THE READER JUST ASKED FOR AND COULD NOT HAVE, FIRST.
-   *
-   * `state.why` was read only on the branch above -- the one with no model at all -- so on any
-   * page this program could draw, a refusal handed to this function was DISCARDED and the band
-   * reported the page's counts as though nothing had been asked. That is the whole of the
-   * live-looking-button defect: the key is live, the refusal exists, and the window is unchanged.
-   * It is first because it is the answer to the gesture, where everything after it is a standing
-   * description of the page. */
-  if (state.why) notes.push(state.why);
-  /* Whether the letters on screen are the DOCUMENT'S, which is the first thing this band owes a
-   * reader and the one it did not say.
-   *
-   * The renderer reverted to the shell's typeface for a whole page whenever `stripPlan` refused
-   * the geometry, and nothing anywhere reported it: the reader saw the page change back and had
-   * to say so. A count that exists and is not drawn is the same as no count at all, which is this
-   * band's own rule applied to the band itself. */
-  if (state.fallbacks > 0) {
-    notes.push(`${state.fallbacks} run(s) in a substitute face`);
+  if (!state.model) return `${parts.join("  ")}  ${state.why || "nothing drawn"}`;
+  if (state.why) parts.push(state.why);
+  return parts.join("  ");
+}
+
+/**
+ * EVERYTHING THE BAND NO LONGER SAYS, AS `{label, value}` ROWS.
+ *
+ * ONE FUNCTION AND NOT A DRAWING, so `bench/pdf/viewer.mjs` scores the rows under plain node and
+ * the panel below is only a placement of them. Exported for that reason.
+ *
+ * TWO SECTIONS AND THE ORDER IS THE POINT: what the document IS, then what of it could not be
+ * drawn. A reader opens this asking one of those two questions and neither answer should be found
+ * by reading past the other.
+ *
+ * A ZERO IS OMITTED AND A NON-ZERO IS NEVER OMITTED, which is the band's own rule kept: a row per
+ * possible defect would make the panel a form with most fields blank, and the reader's question is
+ * "what is wrong with this page", not "is each of nine things wrong".
+ */
+export function propertyRows(state) {
+  const rows = [];
+  const add = (label, value) => rows.push({ label, value });
+  add("File", state.path || "?");
+  add("Version", `PDF ${state.version || "?"}`);
+  add("Pages", String(state.pages));
+  /* WHICH ROUTE FOUND THE OBJECTS, which is the one document fact here that is about this program
+   * rather than about the file: `object` falls back to a scan, so a file whose cross-reference
+   * table is broken opens looking perfectly correct (`bench/pdf/probe.mjs` asserts
+   * `scanned !== true` for that reason). A reader comparing two documents has no other way to see
+   * it. */
+  add("Read by", state.route === "scan" ? "scanning for objects" : "the cross-reference table");
+  if (state.box) {
+    const w = Math.round(state.box.w);
+    const h = Math.round(state.box.h);
+    add("Page size", `${w} x ${h} points`);
   }
-  /* AND WHAT THAT FACE WAS HANDED THAT NOTHING HERE CAN MEASURE. Separate from the run count
-   * because they are two claims: how much of the page is not the document's type, and how much of
-   * THAT is outside the advance table, where a missing glyph draws as a box and no count would
-   * otherwise say so. It is only ever non-zero when `fallbacks` is. */
+  if (state.rotate) add("Rotation", `${state.rotate} degrees`);
+  const m = state.model;
+  if (!m) {
+    add("Not drawn", state.why || "nothing drawn");
+    return rows;
+  }
+  add("Fonts", String(state.fonts || 0));
+  add("Text runs", String(m.texts.length));
+
+  const notes = [];
+  if (state.fallbacks > 0) notes.push(`${state.fallbacks} run(s) in a substitute face`);
   if (state.unpriced > 0) {
     notes.push(`${state.unpriced} char(s) past the advance table, drawn unmeasured`);
   }
   if (state.inkWhy) notes.push(state.inkWhy);
   if (state.missing > 0) notes.push(`${state.missing} glyph(s) the font does not have`);
   if (m.unmapped) notes.push(`${m.unmapped} char(s) in a font with no map, drawn as bars`);
-  /* The replacement character, and nothing else: `markUnmapped` in `src/views/pdf.mjs` raises
-   * this only for a code the document's own `/Differences` NAMES and no table resolves. It read
-   * `31 substituted` on a real resume while the page was drawn correctly from its own outlines,
-   * which is a count that cannot be acted on and was not even about the picture. */
-  if (m.substituted) {
-    notes.push(`${m.substituted} char(s) the document names and nothing maps`);
-  }
+  if (m.substituted) notes.push(`${m.substituted} char(s) the document names and nothing maps`);
   if (m.invisible) notes.push(`${m.invisible} invisible run(s)`);
   /* Every `dropped` key, walked rather than listed.
    *
    * A hand-written clause per key is a clause per key someone remembered: the first form of this
-   * function named six of the eight, so a page whose only unreadable items were unknown operators
-   * or Type 3 glyph procedures fell through to "all drawn" while `droppedTotal` was non-zero and
-   * `--text` printed the opposite figure for the same page. That divergence is the exact
-   * dishonesty this function exists to prevent, so the keys are the model's own and a new one
-   * cannot be forgotten -- `DROPPED_WORDS` supplies the wording and an unlabelled key still gets
-   * counted under its own name.
+   * named six of the eight, so a page whose only unreadable items were unknown operators or Type 3
+   * glyph procedures fell through to "all drawn" while `droppedTotal` was non-zero and `--text`
+   * printed the opposite figure for the same page. That divergence is the exact dishonesty this
+   * exists to prevent, so the keys are the model's own and a new one cannot be forgotten --
+   * `DROPPED_WORDS` supplies the wording and an unlabelled key still gets counted under its own
+   * name.
    *
    * A critic found it. */
   for (const [key, n] of Object.entries(m.dropped)) {
     if (!n) continue;
     notes.push(`${n} ${DROPPED_WORDS[key] || `${key} dropped`}`);
   }
-  if (notes.length === 0) notes.push(`${m.texts.length} run(s), all drawn`);
-  return `${parts.join("  ")}  ${notes.join(", ")}`;
+  if (notes.length === 0) add("Not drawn", "nothing -- every run on this page was drawn");
+  else for (let i = 0; i < notes.length; i += 1) add(i === 0 ? "Not drawn" : "", notes[i]);
+  return rows;
 }
 
 export function run(env) {
@@ -369,7 +451,7 @@ export function run(env) {
   const account = {
     program: NAME, win: 0, fd: 0, path, pages: 0, page: 0, route: "", version: "",
     draws: 0, batches: 0, refusedBatches: 0, repaints: 0, keys: 0, clients: 0, resurfaced: 0,
-    glyphUnpriced: 0,
+    glyphUnpriced: 0, propRows: 0,
     pointers: 0, pans: 0, barGrabs: 0, trackPages: 0, quietKeys: 0, zooms: 0,
     why: "", warnings: [], shown: [],
   };
@@ -451,6 +533,8 @@ export function run(env) {
      * PARSE could not do with this page and `loadPage` owns it. `turn` writes this and every
      * gesture that works clears it. */
     edge: "",
+    /** Whether the properties panel is open. In `viewKey`, so opening it IS the repaint. */
+    props: false,
   };
   /** The colour scheme this process last read. DECLARED HERE AND NOT BESIDE `applyScheme`, which is
    *  where it is written: `viewKey` reads it, and a `let` below its first reader is the temporal
@@ -1025,17 +1109,76 @@ export function run(env) {
       op: DL_LINE, a0: 0, a1: store.h - band, a2: store.w, a3: store.h - band,
       a4: RULE, a5: lineW(),
     }]);
-    const words = statusLine({
+    /* THE STATE BOTH READERS ARE BUILT FROM, named once. `statusLine` and `propertyRows` take the
+     * same shape and a second literal is how the band and the panel come to disagree about one
+     * page -- which is this file's own `FILES_METRICS` lesson at a smaller scale. */
+    const reading = {
       page: view.page, pages: doc.pageRefs.length, zoom: view.zoom, rotate: view.rotate,
       model: view.model, why: view.why || view.edge,
       fallbacks: account.glyphFallbacks, unpriced: account.glyphUnpriced,
       missing: account.glyphMissing, inkWhy: account.inkWhy,
+      path, version: doc.version, route: doc.route, box: view.box,
+      fonts: view.model ? view.model.fonts.size : 0,
+    };
+    const words = statusLine({
+      ...reading,
     });
     b.push(encodeTextRun(words, {
       x: px(6), y: store.h - band + Math.round((band - px(BAND_PX_CSS)) / 2),
       size: px(BAND_PX_CSS), rgba: (view.why || view.edge) ? REFUSED : BAND_INK,
       flags: (view.why || view.edge) ? DLT_BOLD : 0,
     }));
+    /* THE PROPERTIES PANEL, over everything including the band.
+     *
+     * AFTER THE BAND AND NOT BEFORE, because it is an overlay: drawn first, the band's own plate
+     * would be painted over its bottom edge and the panel would look cut off by a strip of chrome.
+     *
+     * THE CLIP IS RESET FIRST. Every op above this point is inside the paper box (`DL_CLIP` at the
+     * top of the batch), and the panel is centred on the CLIENT area, which is larger -- so
+     * without the reset the panel is silently cropped to the page and a reader sees three of its
+     * rows. `Surface.replay` resets at the top of each BATCH and `DL_CLIP` intersects rather than
+     * replacing (constraint 248's neighbour), so the reset has to be asked for. */
+    if (view.props) {
+      const rows = propertyRows(reading);
+      const boxCss = propsBoxCss(store.w / store.scale, store.h / store.scale, rows.length);
+      const box = {
+        x: px(boxCss.x), y: px(boxCss.y), w: px(boxCss.w), h: px(boxCss.h),
+      };
+      const e = lineW();
+      b.push([{ op: DL_CLIP, a0: 0, a1: 0, a2: 0, a3: 0, a4: DLC_RESET }]);
+      b.push([{
+        op: DL_FILL_RECT, a0: box.x, a1: box.y, a2: box.w, a3: box.h, a4: PAPER,
+      }]);
+      b.push([{
+        op: DL_STROKE_RECT, a0: box.x, a1: box.y, a2: box.w, a3: box.h, a4: RULE, a5: e,
+      }]);
+      const pad = px(PROPS_PAD_CSS);
+      let y = box.y + pad;
+      b.push(encodeTextRun("Properties", {
+        x: box.x + pad, y, size: px(PROPS_TITLE_CSS), rgba: INK, flags: DLT_BOLD,
+      }));
+      y += px(PROPS_TITLE_CSS) + Math.round(px(PROPS_ROW_CSS) / 3);
+      b.push([{
+        op: DL_LINE, a0: box.x + pad, a1: y, a2: box.x + box.w - pad, a3: y, a4: RULE, a5: e,
+      }]);
+      y += Math.round(px(PROPS_ROW_CSS) / 3);
+      /* A ROW IS CUT AT THE PANEL'S FOOT RATHER THAN DRAWN PAST IT. The box is clamped to the
+       * window, so a short window with a long list has rows it cannot hold, and a run drawn below
+       * the plate lands on the page -- legible, wrong, and attached to nothing. */
+      for (const row of rows) {
+        if (y + px(PROPS_PX_CSS) > box.y + box.h - pad) break;
+        if (row.label) {
+          b.push(encodeTextRun(row.label, {
+            x: box.x + pad, y, size: px(PROPS_PX_CSS), rgba: BAND_INK, flags: 0,
+          }));
+        }
+        b.push(encodeTextRun(row.value, {
+          x: box.x + pad + px(PROPS_LABEL_CSS), y, size: px(PROPS_PX_CSS), rgba: INK, flags: 0,
+        }));
+        y += px(PROPS_ROW_CSS);
+      }
+      account.propRows = rows.length;
+    }
     b.flush();
     account.batches += b.batches;
     account.refusedBatches += b.refused;
@@ -1078,7 +1221,7 @@ export function run(env) {
    */
   const viewKey = () => [
     view.page, view.zoom, view.rotate, view.scroll.x, view.scroll.y,
-    store.w, store.h, store.scale, scheme, view.why, view.edge,
+    store.w, store.h, store.scale, scheme, view.why, view.edge, view.props,
   ].join(",");
 
   /** Repaint only if `change` moved the picture. The return is whether it did, so a caller can tell
@@ -1259,8 +1402,12 @@ export function run(env) {
   env.std.say(env, `${NAME}: win ${made.win} on fd ${made.fd}, ${path}: `
     + `PDF ${doc.version || "?"}, ${doc.pageRefs.length} page(s), read by the `
     + `${doc.route || "none"} route\n`);
+  /* `i` IS NAMED HERE BECAUSE THE BAND NO LONGER HINTS AT IT. The counts moved off the band by
+   * instruction, and a panel nothing points to is a feature only its author knows about -- so the
+   * two places that can say so without putting it back on screen are this line and the help file. */
   env.std.say(env, "n/space next page, p previous, Home/End, +/- zoom, 0 fit, arrows scroll, "
-    + `r rotate, t text to stdout, q quits. ${env.std.docPathFor(NAME)} has the rest.\n`);
+    + "i properties, r rotate, t text to stdout, q quits. "
+    + `${env.std.docPathFor(NAME)} has the rest.\n`);
   repaint();
 
   /* The colour scheme this process draws in. `src/bin/editor.mjs` carries the argument for the
@@ -1459,7 +1606,23 @@ export function run(env) {
         if (sym === WKEY_LEFT) { quiet(scrollBy(-SCROLL_STEP, 0)); continue; }
         const keyBytes = keyBytesOf(ev);
         if (keyBytes.length !== 1) continue;
+        /* ESCAPE IS A BYTE AND NOT A KEYSYM. The table has no row for it -- `WKEY_*` runs
+         * DELETE, INSERT, MENU and the twelve function keys and stops -- so it arrives the way
+         * Enter, Tab and Backspace do, which `src/bin/editor.mjs` spells `KEY_ESCAPE = 27`.
+         *
+         * IT CLOSES THE PANEL AND IS OTHERWISE NOT TAKEN: a key that silently does nothing is this
+         * project's named defect, and with no panel open there is nothing for Escape to mean here.
+         * Falling through leaves it unhandled rather than consumed. */
+        if (keyBytes[0] === 27 && view.props) {
+          quiet(refresh(() => { view.props = false; }));
+          continue;
+        }
         const ch = String.fromCharCode(keyBytes[0]);
+        /* `i` AND NOT ALT+ENTER, which is what Windows binds Properties to: a modifier chord is
+         * the shell's (`src/wm/chords.mjs`) and a program that took one would be borrowing the
+         * window manager's own binding, which is constraint 312's rule. Every other gesture in
+         * this program is a bare key and this one matches them. */
+        if (ch === "i") { quiet(refresh(() => { view.props = !view.props; })); continue; }
         if (ch === "q") { account.why = "q"; break; }
         if (ch === "n" || ch === " ") { quiet(turn(1)); continue; }
         if (ch === "p" || ch === "b") { quiet(turn(-1)); continue; }
