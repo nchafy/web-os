@@ -62,9 +62,22 @@ is flattened to within a seventh of a pixel of its true path. A composite
 TrueType glyph is placed by its offset and any scale or rotation on the
 component is ignored.
 
-The ASCII fold applies to what `--text` writes and to a run with no outline. It
-does not apply to a drawn glyph: a letter filled from its own outline is that
-letter, whatever character it stands for.
+A character outside printable ASCII is drawn in a substitute face without a
+measured width, and the band counts those. It happens only where a run already
+had no outline to draw from, since a glyph filled from its own outline is that
+glyph whatever character it stands for. The shell's typeface either has the
+character or draws a box, and this program cannot ask which, so the count is
+what stands between a reader and a box with nothing said about it.
+
+There used to be an ASCII fold here: a table turning the document's quotation
+marks, dashes and bullets into ASCII stand-ins, because the advance table prices
+printable ASCII and nothing else. Nothing on this path reads that table -- a PDF
+gives every run its own position -- so the fold replaced characters for a rule
+it was not subject to, and a resume's nested bullets arrived as the letter o.
+The one character this program still substitutes is the replacement character,
+for a code the document's own encoding NAMES and no table resolves; the band
+counts those separately, because the file saying what a character is not is a
+different fact from this system being unable to draw it.
 
 
 WHAT IT REFUSES, AND SAYS SO

@@ -47,8 +47,10 @@ BODY_SIZE = 11
 RULE_Y = PAGE_H - MARGIN - 34
 RULE_H = 1.5
 
-#: The high WinAnsi bytes the first page carries, as (byte, what a reader should see). The fold in
-#: `src/views/pdf.mjs` is what turns each into ASCII, and this is the input half of that pair.
+#: The high WinAnsi bytes the first page carries, as (byte, what a reader should see). None of the
+#: three sits at that position in Latin-1, so they are the input half of `charsOf`'s WinAnsi table
+#: -- and since the ASCII fold was removed (`markUnmapped` in `src/views/pdf.mjs`), what a reader
+#: should see is the character itself and no longer an ASCII stand-in for it.
 WINANSI_SAMPLES = ((0x93, "a left double quote"), (0x94, "a right one"), (0x97, "an em dash"))
 
 
@@ -86,7 +88,7 @@ def page_one() -> bytes:
         "and the positions the document gives in Segoe UI or the mono stack. The words, the",
         "sizes and the places are the document's; the shapes are not.",
         "",
-        f"Three WinAnsi bytes follow {quotes} and each should fold to ASCII.",
+        f"Three WinAnsi bytes follow {quotes} and each should read as itself.",
     ]
     y = PAGE_H - MARGIN - 60
     for line in body:

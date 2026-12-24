@@ -68,6 +68,40 @@ const control = (() => {
  * control that reaches further than it claims. Either is a refusal.
  */
 const CONTROLS = {
+  /* THE ASCII FOLD, AS IT SHIPPED. `markUnmapped` in `src/views/pdf.mjs` carries the argument for
+   * its removal; this is the world where the parse replaces every character the advance table
+   * cannot price.
+   *
+   * IT STANDS FOR THE FOLD RATHER THAN BEING IT. The real table had some sixty rows, each with its
+   * own chosen stand-in -- `•` to `*`, `◦` to `o`, `—` to `--` -- and transcribing
+   * them back would be a second copy of deleted code. What the clauses are about is that a
+   * character is REPLACED at all, so one branch reproduces the class. A reader should know the
+   * stand-ins differed; the replacement did not.
+   *
+   * IT MOVES THE UNMAPPED-NAME CLAUSE TOO, and the first version of this declaration said it would
+   * not. The reasoning was that `�` is outside printable ASCII in both worlds and so is counted
+   * 1 either way -- which is true of the COUNT and says nothing about the TEXT, and that clause
+   * asserts both: under the fold the mark itself is rewritten to `?`. The gate caught it. What is
+   * left of the original point is still worth having: that clause's COUNT is the half that does
+   * not move, which is what makes it a clause about a glyph the document NAMES. */
+  "ascii-fold": {
+    needle: '  for (const ch of text) if (ch === "\\ufffd") substituted += 1;\n'
+      + "  return { text, substituted };",
+    replacement: '  let out = "";\n  for (const ch of text) {\n'
+      + "    const cp = ch.codePointAt(0);\n"
+      + "    if (cp >= 0x20 && cp <= 0x7e) { out += ch; continue; }\n"
+      + '    out += "?";\n    substituted += 1;\n  }\n'
+      + "  return { text: out, substituted };",
+    moves: [
+      "WinAnsi's high bytes reach a reader as the characters the document wrote",
+      "and nothing on this page is a character the parse invented",
+      "a glyph name with no mapping becomes a counted mark and never a guessed letter",
+      "a real document's own bullets, dashes and arrows reach a reader unchanged",
+      "...and the parse invents nothing on that page",
+    ],
+    why: "the parse replaces every character outside printable ASCII, so a document's own "
+      + "bullets, dashes and quotation marks never reach a reader",
+  },
   /* The defect as it was written. `peekToken` answers "" for anything opening with a delimiter and
    * a CMap opens with `/CIDInit`, so treating "" as the end of input returned an EMPTY map for
    * every conforming CMap. Measured on a real statement: 0 entries parsed, 484 invented characters
@@ -79,8 +113,15 @@ const CONTROLS = {
       + "    if (tok === \"\") break;\n    if (tok === \"beginbfchar\") {",
     /* `a font with a map is not blind` is declared because with no map parsed the font IS blind,
      * which is this defect's whole consequence rather than a side effect of the patch. */
+    /* The two Resume clauses are declared because that document's fonts are subsets WITH
+     * `ToUnicode` maps, so a CMap parser that returns nothing takes its `◦`, `–` and `→`
+     * with it -- a real consequence and not a side effect of the patch. **`•` SURVIVES at its
+     * full 5**, which is the informative half: the two bullet levels come from different fonts,
+     * and the top-level one is reached by a base encoding that needs no CMap. */
     moves: ["a subset font's codes become its own letters", "a ToUnicode CMap maps every bfchar",
-      "a bfrange increments only the last unit", "a font with a map is not blind"],
+      "a bfrange increments only the last unit", "a font with a map is not blind",
+      "a real document's own bullets, dashes and arrows reach a reader unchanged",
+      "...and the parse invents nothing on that page"],
     why: "a CMap that opens with a name parses to nothing, so a subset font reads as glyph ids",
   },
   /* The second half of the same defect: with no map, a glyph index was read as a code point, so
@@ -136,7 +177,14 @@ const CONTROLS = {
      * offsets wrong the scan recovers the objects and the page still reads, which is the recovery
      * path working rather than this control reaching further. `no-object-streams` is the control
      * that owns that clause. */
-    moves: ["a cross-reference stream is read through its table, not by scanning"],
+    /* The Resume's character clause is declared because that document is a 1.5 file whose own
+     * cross-reference stream carries a PNG predictor: with the predictor gone its objects are not
+     * found and the page yields NO text at all, every mark counting 0. Its companion clause --
+     * that the parse invents nothing -- deliberately HOLDS, and the asymmetry is the reading: a
+     * page with no characters substitutes none either, so "nothing was invented" is true of an
+     * empty page and only the positive count can tell the two apart. */
+    moves: ["a cross-reference stream is read through its table, not by scanning",
+      "a real document's own bullets, dashes and arrows reach a reader unchanged"],
     why: "a predicted cross-reference stream decodes to noise",
   },
   /* The guard that refuses an encrypted document's streams before a filter sees them. */
@@ -149,8 +197,15 @@ const CONTROLS = {
     /* Both clauses, and the coupling is the fixture's rather than an over-reach: the CATALOG is
      * itself one of the three objects the stream holds, so a stream that never unpacks leaves the
      * document with no root and sends `parseDocument` to the scan looking for one. */
+    /* The Resume's character clause joins them for the same reason one level out: that document
+     * keeps its own objects in object streams, so a stream that never unpacks leaves it with no
+     * page 1 and every mark counting 0. It is the third control a real document in the corpus
+     * reached further -- all three because the Resume is a modern 1.5 file and exercises the
+     * cross-reference stream, the PNG predictor, the object streams and the subset fonts at once,
+     * where `src/share/sample.pdf` is hand-built to isolate one structure per page. */
     moves: ["an object stream yields the objects it holds",
-      "a cross-reference stream is read through its table, not by scanning"],
+      "a cross-reference stream is read through its table, not by scanning",
+      "a real document's own bullets, dashes and arrows reach a reader unchanged"],
     why: "an object stream is never unpacked, so the objects it holds are unreachable",
   },
   /* The world a critic found: 90 and 270 with each other's x component, which composes with the y
@@ -641,13 +696,21 @@ is("page 1 is read, at the size the script wrote",
     `no line reads ${JSON.stringify(SAMPLE_FACTS.kerned)}; lines: `
       + `${JSON.stringify(lines.slice(-3))}`);
 
-  // The WinAnsi high bytes. `scripts/mkpdf.py` writes 0x93, 0x94 and 0x97, which are a left
-  // double quote, a right one and an em dash -- none of which Latin-1 has at those positions.
-  const folded = lines.find((l) => l.includes("WinAnsi bytes follow"));
-  clause("WinAnsi's high bytes fold to the ASCII a terminal would use",
-    Boolean(folded) && folded.includes('""--'),
-    `the line reads ${JSON.stringify(folded)}`);
-  clause("and the fold is counted rather than silent", page1.model.substituted === 3,
+  /* The WinAnsi high bytes. `scripts/mkpdf.py` writes 0x93, 0x94 and 0x97, which are a left
+   * double quote, a right one and an em dash -- none of which Latin-1 has at those positions, so
+   * the line is the gate on `charsOf`'s WinAnsi table and on nothing else.
+   *
+   * THESE ASSERTED `""--` UNTIL THE ASCII FOLD WAS REMOVED, and that pair of clauses is why the
+   * fold survived this long: they read as a careful measurement of a correct behaviour. What they
+   * actually pinned was a rule about `advanceWidth`'s range that nothing on this path consults --
+   * measured on a reader's own resume at 19 nested bullets drawn as `o`. `markUnmapped` in
+   * `src/views/pdf.mjs` carries the argument. */
+  const high = lines.find((l) => l.includes("WinAnsi bytes follow"));
+  clause("WinAnsi's high bytes reach a reader as the characters the document wrote",
+    Boolean(high) && high.includes("\u201c\u201d\u2014"),
+    `the line reads ${JSON.stringify(high)}`);
+  clause("and nothing on this page is a character the parse invented",
+    page1.model.substituted === 0,
     `substituted is ${page1.model.substituted}`);
 
   // The rule under the title is a thin filled rectangle, and a thin rectangle is a rule.
@@ -1139,10 +1202,42 @@ is("there is no page 4", [pdf.readPage(sample, 3).ok, pdf.readPage(sample, 3).wh
   ]));
   const page = pdf.readPage(doc, 0);
   const runs = page.ok ? page.model.texts.map((t) => t.text) : [];
+  /* `\ufffd` AND NOT `?`, since the fold went: a `?` cannot be told apart from a question mark the
+   * document actually contains, and U+FFFD is the character Unicode defines for this case. */
   clause("a glyph name with no mapping becomes a counted mark and never a guessed letter",
-    page.ok && runs.join("") === "?" && page.model.substituted === 1,
+    page.ok && runs.join("") === "\ufffd" && page.model.substituted === 1,
     `runs=${JSON.stringify(runs)} substituted=`
       + `${page.ok ? page.model.substituted : "-"}`);
+}
+
+{
+  /* THE READER'S OWN DOCUMENT, which is the corpus the fold's defect was found in and which no
+   * clause here read. `src/share/sample.pdf` is a standard-14 file with no embedded program, so
+   * every clause over it exercises the FALLBACK path; the Resume embeds its fonts, so its glyphs
+   * are drawn from their own outlines and `text` reaches only `--text`. That is the case the fold
+   * damaged invisibly -- 19 nested bullets as `o`, 5 top-level as `*`, 5 en dashes as `-` and 2
+   * arrows as `->` -- and the page looked correct the whole time.
+   *
+   * THE MARKS ARE ASSERTED BY CODE POINT and not by a total, because a count of 31 is satisfied by
+   * any 31 characters: `bench/pdf/chars.mjs` is the reading that produced this list. */
+  const bytes = new Uint8Array(readFileSync(
+    new URL("../../src/skel/Desktop/Resume.pdf", import.meta.url)));
+  const doc = pdf.parseDocument(bytes);
+  const page = pdf.readPage(doc, 0);
+  const all = page.ok ? page.model.texts.map((r) => r.text).join("") : "";
+  const count = (ch) => [...all].filter((c) => c === ch).length;
+  const got = {
+    "U+25E6": count("\u25e6"), "U+2022": count("\u2022"),
+    "U+2013": count("\u2013"), "U+2192": count("\u2192"),
+  };
+  const want = { "U+25E6": 19, "U+2022": 5, "U+2013": 5, "U+2192": 2 };
+  clause("a real document's own bullets, dashes and arrows reach a reader unchanged",
+    page.ok && JSON.stringify(got) === JSON.stringify(want),
+    `${JSON.stringify(got)} against ${JSON.stringify(want)}`);
+  clause("...and the parse invents nothing on that page",
+    page.ok && page.model.substituted === 0 && page.model.unmapped === 0,
+    `substituted ${page.ok ? page.model.substituted : "-"}, `
+      + `unmapped ${page.ok ? page.model.unmapped : "-"}`);
 }
 
 /* ── the report ───────────────────────────────────────────────────────────────────────────────*/

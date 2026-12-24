@@ -316,8 +316,14 @@ const CONTROLS = {
       + "assertion -- the strip clauses move and coverage holds, and the gate refuses the run if "
       + "coverage moves too.",
     needles: [NO_POOL],
+    /* The unpriced clause is declared because this world is what that counter is FOR: with no pool
+     * every run falls back, so the Resume's 31 non-ASCII characters are handed to the shell's
+     * typeface and counted -- 0 to 31 on the one document the clause asserts reads zero. That is
+     * the counter demonstrated live rather than an over-reach, and it is why the clause names a
+     * page drawn FROM ITS OWN OUTLINES: here it is not. */
     moves: [
       "...and the page itself arrives as more than one strip, so the cut is exercised",
+      "a page drawn from its own outlines is handed nothing unpriced",
     ],
   },
   "the-tree-as-it-shipped": {
@@ -471,6 +477,29 @@ function clauses(runUnderTest) {
      * which is written without bound (`www/shell.mjs`). */
     check("and stderr carries the news once, not once per press",
       w.stderr.split("is the last page").length - 1, 1);
+  }
+
+  /* §2b WHAT A SUBSTITUTE FACE IS HANDED. The parse no longer folds the document's characters to
+   * ASCII, so a run with no embedded outline is drawn in the shell's typeface with code points
+   * `advanceWidth` cannot price -- which draws if the font has the glyph and draws a box if not.
+   * A box with no count beside it is the silent wrong reading the band exists to prevent.
+   *
+   * TWO DOCUMENTS, BECAUSE ONE OF THEM MUST READ ZERO. `src/share/sample.pdf` is standard-14 with
+   * no embedded program, so every run falls back and its three WinAnsi characters are counted;
+   * the Resume embeds its fonts, so its 31 non-ASCII characters are drawn from their own outlines
+   * and nothing is unpriced. A clause over the first alone cannot tell a counter that is right
+   * from one that counts every non-ASCII character on every page. */
+  {
+    const sample = drive(SAMPLE, []);
+    const resume = drive(RESUME, []);
+    checkThat("a run with no outline is counted, and so is what it was handed",
+      sample.account.glyphFallbacks > 0 && sample.account.glyphUnpriced === 3,
+      `fallbacks ${sample.account.glyphFallbacks}, `
+      + `unpriced ${sample.account.glyphUnpriced}`);
+    checkThat("a page drawn from its own outlines is handed nothing unpriced",
+      resume.account.glyphFallbacks === 0 && resume.account.glyphUnpriced === 0,
+      `fallbacks ${resume.account.glyphFallbacks}, `
+      + `unpriced ${resume.account.glyphUnpriced}`);
   }
 
   /* §3 THE CLEAR. `DL_CLEAR` is what blanked the window between the batches of one repaint, and

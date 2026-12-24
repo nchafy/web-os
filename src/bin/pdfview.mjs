@@ -38,6 +38,7 @@ import {
   WPTR_DOWN, WPTR_UP, WPTR_MOVE, WPTR_LEAVE, WMOD_CTRL, WMOD_SHIFT,
   encodeTextRun, keyBytesOf, keysymOf, wheelAt, pointerAt,
   paletteFor, SCHEME_DEFAULT,
+  ADV_CP_MIN, ADV_CP_MAX,
   SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 import {
@@ -292,10 +293,23 @@ export function statusLine(state) {
   if (state.fallbacks > 0) {
     notes.push(`${state.fallbacks} run(s) in a substitute face`);
   }
+  /* AND WHAT THAT FACE WAS HANDED THAT NOTHING HERE CAN MEASURE. Separate from the run count
+   * because they are two claims: how much of the page is not the document's type, and how much of
+   * THAT is outside the advance table, where a missing glyph draws as a box and no count would
+   * otherwise say so. It is only ever non-zero when `fallbacks` is. */
+  if (state.unpriced > 0) {
+    notes.push(`${state.unpriced} char(s) past the advance table, drawn unmeasured`);
+  }
   if (state.inkWhy) notes.push(state.inkWhy);
   if (state.missing > 0) notes.push(`${state.missing} glyph(s) the font does not have`);
   if (m.unmapped) notes.push(`${m.unmapped} char(s) in a font with no map, drawn as bars`);
-  if (m.substituted) notes.push(`${m.substituted} substituted`);
+  /* The replacement character, and nothing else: `markUnmapped` in `src/views/pdf.mjs` raises
+   * this only for a code the document's own `/Differences` NAMES and no table resolves. It read
+   * `31 substituted` on a real resume while the page was drawn correctly from its own outlines,
+   * which is a count that cannot be acted on and was not even about the picture. */
+  if (m.substituted) {
+    notes.push(`${m.substituted} char(s) the document names and nothing maps`);
+  }
   if (m.invisible) notes.push(`${m.invisible} invisible run(s)`);
   /* Every `dropped` key, walked rather than listed.
    *
@@ -355,6 +369,7 @@ export function run(env) {
   const account = {
     program: NAME, win: 0, fd: 0, path, pages: 0, page: 0, route: "", version: "",
     draws: 0, batches: 0, refusedBatches: 0, repaints: 0, keys: 0, clients: 0, resurfaced: 0,
+    glyphUnpriced: 0,
     pointers: 0, pans: 0, barGrabs: 0, trackPages: 0, quietKeys: 0, zooms: 0,
     why: "", warnings: [], shown: [],
   };
@@ -915,6 +930,29 @@ export function run(env) {
       /* What the renderer could not draw stays a text run, which is the honest fallback and not a
        * second renderer: a font with no embedded program has no outline in this document at all,
        * so the shell's own typeface is the only thing left. The status band counts them. */
+      /* WHAT A SUBSTITUTE FACE IS BEING ASKED TO DRAW WITHOUT A MEASURED WIDTH.
+       *
+       * The parse no longer folds the document's characters to ASCII (`markUnmapped` in
+       * `src/views/pdf.mjs` carries why), so a run drawn from its OWN outlines shows exactly what
+       * the file says. A run with no outline is drawn here instead, in the shell's typeface, and
+       * `advanceWidth` prices only `ADV_CP_MIN..ADV_CP_MAX` -- so a code point outside that range
+       * is handed to a font whose coverage nothing here can ask about. It draws if the font has
+       * the glyph and draws a box if it does not, and a box with no count beside it is the silent
+       * wrong reading this band exists to prevent.
+       *
+       * COUNTED FROM `fallbackRuns` AND NOT INSIDE `renderInk`. Five places there settle whether a
+       * run falls back -- three push onto that list and two assign `fallbacks` wholesale -- across
+       * four separate `return out` sites, so counting at the decision is five copies of one rule
+       * and counting before each return is four. The list is what every one of them converges on,
+       * and it is read here, once. */
+      let unpriced = 0;
+      for (const t of ink.fallbackRuns) {
+        for (const ch of t.text) {
+          const cp = ch.codePointAt(0);
+          if (cp < ADV_CP_MIN || cp > ADV_CP_MAX) unpriced += 1;
+        }
+      }
+      account.glyphUnpriced = unpriced;
       for (const t of ink.fallbackRuns) {
         const [x, y] = shift(t.x, t.y);
         b.push(encodeTextRun(t.text, { x, y, size: t.size, rgba: t.rgba, flags: t.flags }));
@@ -990,7 +1028,8 @@ export function run(env) {
     const words = statusLine({
       page: view.page, pages: doc.pageRefs.length, zoom: view.zoom, rotate: view.rotate,
       model: view.model, why: view.why || view.edge,
-      fallbacks: account.glyphFallbacks, missing: account.glyphMissing, inkWhy: account.inkWhy,
+      fallbacks: account.glyphFallbacks, unpriced: account.glyphUnpriced,
+      missing: account.glyphMissing, inkWhy: account.inkWhy,
     });
     b.push(encodeTextRun(words, {
       x: px(6), y: store.h - band + Math.round((band - px(BAND_PX_CSS)) / 2),
