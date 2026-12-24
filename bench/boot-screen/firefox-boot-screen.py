@@ -13,16 +13,16 @@ made of both.
 
 WHAT IS ASKED HERE IS ONLY WHAT AN ENGINE CAN DISAGREE ABOUT. This is not a second copy of
 `probe.py`: the controls, the needle guards, the eight-viewport sweep and the OBSERVED raise stay
-there, because a control is about the rule and an engine is about the rendering. Three readings:
-the screen and the strip at both ends of the viewport, the desktop arriving and the screen going
-down, and the refusal -- which needs a second serving without the headers, and is the state whose
-geometry a reader actually has to read a sentence out of.
+there, because a control is about the rule and an engine is about the rendering. Three readings: the
+start-up screen's block at both ends of the viewport, the desktop arriving and the screen going
+down, and the refusal -- which needs a second serving without the headers, and is where the console
+is terminal and so where its own shape can be read without racing the staging.
 
 TWO THINGS THIS DELIBERATELY DOES NOT CLAIM. The screen's own raising is FORCED here, so nothing
-below says the module raised it -- `probe.py`'s `theModuleRaisesTheScreenBeforeItCoversAnything`
-observes that on a load nothing touched, and a second forced copy would be a clause about this
-file's own `FORCED` block. And a load whose module fails to parse is not built here: it needs a
-patched copy of the document, which is `probe.py`'s machinery and its needle guard.
+below says the module raised it -- `probe.py` observes that on a load nothing touched, and a second
+forced copy would be a clause about this file's own `FORCED` block. And a load whose module fails to
+parse is not built here: it needs a patched copy of the document, which is `probe.py`'s machinery and
+its needle guard.
 """
 from __future__ import annotations
 
@@ -48,12 +48,9 @@ PAGE = "/www/index.html"
 SIZES = ((1280, 800), (740, 360))
 
 FORCED = """(() => {
-  document.body.classList.remove('live')
   const s = document.getElementById('splash')
   s.hidden = false
-  delete s.dataset.cover
-  document.documentElement.dataset.boot = 'run'
-  document.getElementById('diag').open = true
+  s.dataset.cover = 'yes'
   const box = (id) => {
     const el = document.getElementById(id)
     if (!el) return null
@@ -62,11 +59,11 @@ FORCED = """(() => {
   }
   const art = document.getElementById('splash-art')
   return JSON.stringify({
-    art: box('splash-art'), why: box('splash-why'), diag: box('diag'),
-    display: getComputedStyle(document.getElementById('splash')).display,
-    diagPosition: getComputedStyle(document.getElementById('diag')).position,
+    art: box('splash-art'), why: box('splash-why'), bar: box('splash-bar'),
+    display: getComputedStyle(s).display,
+    background: getComputedStyle(s).backgroundColor,
     animation: getComputedStyle(document.getElementById('splash-blocks')).animationName,
-    artNatural: art ? art.naturalWidth : 0,
+    artNatural: art ? [art.naturalWidth, art.naturalHeight] : null,
     inner: window.innerHeight,
   })
 })()"""
@@ -74,13 +71,22 @@ FORCED = """(() => {
 STATE = """(() => {
   const s = document.getElementById('splash')
   const v = document.getElementById('verdict')
+  const loading = document.getElementById('loading')
+  const diag = document.getElementById('diag')
+  const db = diag.getBoundingClientRect()
   const vb = v ? v.getBoundingClientRect() : null
+  const rows = Array.from(document.querySelectorAll('#checks tr')).map((tr) => ({
+    name: tr.cells[0] ? tr.cells[0].textContent : null,
+    at: tr.cells[0] ? (tr.cells[0].dataset.at || null) : null,
+    drawn: tr.cells[0] ? getComputedStyle(tr.cells[0], '::before').content : null,
+  }))
   return JSON.stringify({
-    boot: document.documentElement.getAttribute('data-boot'),
     hidden: s.hasAttribute('hidden'),
     display: getComputedStyle(s).display,
-    diagPosition: getComputedStyle(document.getElementById('diag')).position,
+    diagTop: Math.round(db.top), diagLeft: Math.round(db.left),
+    rows,
     verdictBottom: vb ? Math.round(vb.bottom) : null,
+    loadingHidden: loading ? loading.hasAttribute('hidden') : null,
     inner: window.innerHeight,
     state: (globalThis.INDEX || {}).state || null,
     splash: (globalThis.INDEX || {}).splash || null,
@@ -145,17 +151,19 @@ def main(argv: list[str] | None = None) -> int:
                 ff.navigate(base + PAGE, wait="complete")
                 wait_rows(ff, where="%dx%d" % (w, h))
                 got = ff.evaluate(FORCED)
-                gap = got["diag"]["top"] - got["why"]["bottom"]
                 clauses.append((
-                    "theScreenIsUpAndTheStripIsBelowIt_%dx%d" % (w, h),
-                    got["display"] == "flex" and got["diagPosition"] == "fixed" and gap >= 0,
-                    "display=%s diag=%s gap=%d px, mark %d px"
-                    % (got["display"], got["diagPosition"], gap, got["art"]["w"])))
+                    "theBlockFitsTheViewport_%dx%d" % (w, h),
+                    got["display"] == "flex" and got["background"] == "rgb(0, 0, 0)"
+                    and got["art"]["top"] >= 0 and got["why"]["bottom"] <= got["inner"],
+                    "display=%s background=%s art.top=%d why.bottom=%d of %d, mark %d px"
+                    % (got["display"], got["background"], got["art"]["top"],
+                       got["why"]["bottom"], got["inner"], got["art"]["w"])))
                 clauses.append((
-                    "theArtworkDecoded_%dx%d" % (w, h), got["artNatural"] == 384,
-                    "naturalWidth=%s" % got["artNatural"]))
+                    "theArtworkIsTheWholeFrame_%dx%d" % (w, h), got["artNatural"] == [512, 384],
+                    "natural=%s, which is the 4:3 frame and not the square crop"
+                    % (got["artNatural"],)))
                 clauses.append((
-                    "theBarIsArmed_%dx%d" % (w, h), got["animation"] == "splash-march",
+                    "theBarMarches_%dx%d" % (w, h), got["animation"] == "splash-march",
                     "animation-name=%r" % got["animation"]))
 
             ff.set_viewport(1280, 800)
@@ -185,11 +193,27 @@ def main(argv: list[str] | None = None) -> int:
             clauses.append((
                 "aRefusalShowsNoScreenAndKeepsItsVerdictInView",
                 refused["state"] == "aborted" and refused["display"] == "none"
-                and refused["boot"] == "stopped" and refused["verdictBottom"] is not None
+                and refused["hidden"] is True and refused["loadingHidden"] is True
+                and refused["verdictBottom"] is not None
                 and 0 < refused["verdictBottom"] <= refused["inner"],
-                "state=%s display=%s data-boot=%r verdict bottom=%s of %s px"
-                % (refused["state"], refused["display"], refused["boot"],
-                   refused["verdictBottom"], refused["inner"])))
+                "state=%s display=%s hidden=%s loading-hidden=%s verdict bottom=%s of %s px"
+                % (refused["state"], refused["display"], refused["hidden"],
+                   refused["loadingHidden"], refused["verdictBottom"], refused["inner"])))
+            # THE CONSOLE'S OWN SHAPE, READ WHERE IT IS TERMINAL. A healthy load's module ends in a
+            # top-level await, so the load event does not fire until `body.live` is on -- and
+            # `body:not(.live)` is what draws the stamps. This is the same console with four rows
+            # red, and the one place an engine can be asked whether it draws `attr()` at all.
+            drawn = [r["drawn"] or "" for r in refused["rows"]]
+            clauses.append((
+                "theConsoleDrawsItsStampsAtTheTopLeft",
+                refused["diagTop"] <= 40 and refused["diagLeft"] <= 40
+                and len(refused["rows"]) >= 10
+                and all("[" in d for d in drawn)
+                and all("[" not in (r["name"] or "") for r in refused["rows"]),
+                "console at (%d, %d) over %d rows; the first draws %s beside %r"
+                % (refused["diagLeft"], refused["diagTop"], len(refused["rows"]),
+                   drawn[0] if drawn else None,
+                   refused["rows"][0]["name"] if refused["rows"] else None)))
     except Unreached as why:
         clauses.append(("thisGateReachedItsSubject", False, str(why)))
     finally:

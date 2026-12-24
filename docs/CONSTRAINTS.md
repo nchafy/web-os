@@ -7692,45 +7692,54 @@ and
     reader has. It is also taken down by the `catch`, before the panel is reopened, and by
     `alertReader` — a mixed deploy is reported mid-boot and its one instruction is "reload", which
     must not be behind a full-screen cover.
-    **THE SCREEN AND THE COVER ARE NOT THE SAME THING, and the preflight gets the screen.** The
-    preflight and the gap are one continuous wait for a reader, so `#splash` is Windows XP's
-    start-up composition — artwork, the product's name, a marching bar — shown from the module's
-    first statements onwards, and `splashOn` only makes it opaque (`[data-cover]`). Until then it is
-    transparent and `pointer-events: none`, so it covers nothing. **One element and not two**:
-    drawing the same artwork once for the preflight and once for the cover is two mounts of one
-    picture kept in step by hand, and any disagreement between them is a jump at the handoff.
+    **THERE ARE TWO SCREENS AND THEY ARE DELIBERATELY NOT ONE.** The preflight is a CONSOLE — the
+    capability rows as a kernel's own log, bracketed monotonic stamps down the top left, signed off
+    with `Loading, please wait…` — and `#splash` is the graphical start-up screen that covers the gap
+    after it. That is the order a machine boots in, and it is also the order this constraint wants:
+    text while there is text to say, a picture over a wait that has nothing to say at all.
+    It was briefly ONE element over both, shown from the module's first statements and made opaque at
+    `splashOn`. That shape works and the owner's answer is still the division — so the record of it
+    is here rather than in a silence: the cost of one element is that every claim the screen makes
+    has to be separated from its identity by hand (`data-boot`, a `hidden` gate, a bar armed by
+    script), and the cost of two is a picture that has to be fetched before it is shown. The second
+    is one `<img>` inside a `hidden` block.
     **THE ARTWORK IS THE OWNER'S OWN AND NEVER MICROSOFT'S.** The layout is XP's and the mark in the
     middle of the real one is the four-pane flag, which is a trademark — the same refusal
-    `src/wm/aero.mjs` records for the start orb.
-    **`hidden` IS IN THE MARKUP**, so a page whose module fails to parse shows the preflight table
-    and no screen at all. A screen that defaulted to visible would be shown by exactly the load
-    where the table is the only channel there is.
-    **AND A REFUSAL GETS NEITHER, ONCE THERE IS A VERDICT.** `data-boot` is `run` while the module is
-    working and `stopped` once a required capability is missing, `requireIsolation` has returned
-    false or `live()` threw; the bar's animation, the screen's `display` and whether `#diag` is a
-    bottom strip all read it. A bar still marching over a verdict that says the kernel cannot boot is
-    the page contradicting itself in the one place a reader looks first, and the strip is worse than
-    that: measured at 1280x800, the ten rows plus the verdict are taller than the band a 192 px mark
-    leaves, so a refusal rendered into the strip put the one sentence that says what is wrong below
-    the fold of a band with no scrollbar in sight.
-    **THE CLAIM IS ABOUT THE VERDICT AND NOT ABOUT THE WHOLE LOAD, and the difference is up to four
-    seconds.** `run` is set before the preflight because the preflight is work — it probes a
-    dedicated worker and awaits it under a 4 s ceiling — so a browser that is going to be refused
-    gets the screen and the marching bar until that await settles. That is `run` meaning what it
-    says; what it must not do is survive the verdict.
-    **THERE ARE THREE EXITS AND `requireIsolation`'S IS THE ONE THAT RETURNS.** It neither throws nor
-    raises `fatal`, so it is covered by neither of the other two, and `bootStopped` is one function
-    for all three rather than three assignments — the shell's predicate exists so a capability the
-    table does not know about still gates this page, which is a fourth exit one line of code away.
-    **THE SCREEN'S RESERVE IS A MEASUREMENT AND NOT A MARGIN.** The strip owns the bottom 32vh, the
-    block's `padding-bottom` reserves that plus 4vh, and the mark is `min(192px, 28vh)` so a short
-    viewport shrinks it rather than driving it into the strip. The first reserve was 26vh and
-    collided by 13 px at 360x400 and 12 px at 320x380 while every viewport from 390x640 up was
-    clear, which is the general case: **the sizes that pass are the ones that say the least.**
-    `bench/boot-screen/probe.py` reads the geometry back at eight viewports and carries the 26vh
-    world as a control; `bench/boot-screen/firefox-boot-screen.py` reads the same two ends in the
-    other engine, which is where a layout made of `min()`, `vh` and a sibling combinator can
-    disagree, and finds the same gaps.
+    `src/wm/aero.mjs` records for the start orb. **The whole photographic frame and not a crop of
+    it**, by instruction; 512x384, which is also how a check tells the frame from the square crop
+    that preceded it.
+    **`hidden` IS IN THE MARKUP**, so a page whose module fails to parse shows the console and no
+    screen at all. A screen that defaulted to visible would be shown by exactly the load where the
+    console is the only channel there is.
+    **AND A REFUSAL NEEDS NOTHING UNDONE, WHICH IS WHAT THE DIVISION BUYS.** `splashOn` sits below
+    every exit that can refuse — the table's own `fatal`, `requireIsolation` returning false, and the
+    `catch` around `live()` — so no picture was ever raised and the console is still the whole page.
+    The one-element shape needed a `bootStopped` on each of those three exits, and the middle one is
+    the one a critic found: `requireIsolation` RETURNS rather than throwing, so neither of the others
+    covered it, and the refusal it wrote into the panel was read under a marching bar.
+    **THE STAMP IS A READING AND IT RIDES THE CELL AS DATA.** `[    0.014161]` is `dmesg`'s field —
+    `performance.now()`, six decimals, right-aligned in ten columns — written to `data-at` when the
+    row is MEASURED and drawn by `content: attr(data-at)`. Two reasons it is not in the cell's text:
+    `scripts/check.py`'s `READ_PREFLIGHT` matches `cells[0].textContent` against `PREFLIGHT_ROWS` by
+    name, so a prefix there renames every row and the harness reports the page and its own
+    expectations as disagreeing; and a stamp a reader cannot check is a decoration. The three rows
+    measured inside the capability worker carry visibly later figures than the seven synchronous
+    ones, and that gap is the probe's latency — the one thing on the screen a reader can time.
+    **THE MARK'S CEILING IS A MEASUREMENT AND NOT A MARGIN.** `min(320px, 46vh)` is sized so that a
+    short viewport shrinks the mark rather than pushing the bar and the phase line off the bottom:
+    without the `vh` term the block overhangs by 27 px at 360x400, 36 px at 320x380 and 45 px at
+    740x360, while every viewport from 390x640 up is clear — which is the general case, **the sizes
+    that pass are the ones that say the least.**
+    `bench/boot-screen/probe.py` reads the geometry back at eight viewports and carries that world
+    as a control; `bench/boot-screen/firefox-boot-screen.py` reads the same two ends in the
+    other engine, which is where a layout made of `min()` and `vh` can disagree, and finds the same
+    figures.
+    **THE CONSOLE IS TERMINAL ONLY ON A REFUSAL, WHICH IS WHERE IT IS READ.** A healthy load's module
+    ends in a top-level `await live()`, so `Page.loadEventFired` does not fire until the desktop is up
+    and `body.live` is on — and `body:not(.live)` is what draws the stamps. A clause reading the
+    console "during" the preflight is racing the staging: measured, the `::before` comes back
+    `"[  0.071660] "` before that class and `none` after it, and two control runs reported an
+    undeclared red over a console that draws perfectly.
     **IT IS `position: fixed` AND NOT A FLEX ITEM**, unlike the diagnostics strip. `#desktop` is what
     the taskbar reserves out of and what every frame is clamped into, so a flex child here would take
     height from it for the length of the boot and `WinHost.relayout` would measure the reduced box.

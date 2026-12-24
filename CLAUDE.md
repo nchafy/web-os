@@ -460,7 +460,7 @@ time says nothing about a reader who later docks a keyboard (370) |
 | How long since a reader did anything, and how many times they have | `WinMgr.lastInputAt`/`inputs` + `noteInput`/`idleMs`/`idleReport` in `src/kernel/wins.mjs`, reset from **`feed` and nowhere else** — the one place an input event enters the kernel, which is `WinMgr.pointer`'s reason and X11's (the server counts, because the server sees every event). **Never from a syscall** (456): a saver repaints every frame through `win_draw`, so a clock fed that way is moved by the saver's own drawing and the saver survives 0 of 1,000 frames. **`lastInputAt === 0` means no input has EVER arrived**, and `idleMs()` then answers `K.now()` — `performance.now()` in the kernel worker, so it IS the time since the kernel came up, with no boot stamp needed to say it; `inputs: 0` is what separates that from a reader who stopped a moment ago. The test in front of it is `#readerMoved`, which refuses a buttonless move to the point the pointer already occupies (457) and a leave (304), and lets a suppressed key and an unwanted release through — whether a program may ACT on an event and whether a person is THERE are different questions over one record |
 | What `/proc/idle` says, and its grammar | `formatIdleText`/`parseIdleText` + `IDLE_PATH` in `src/abi.mjs`, declared inverses asserted at module load, with `idleText` in `src/kernel/procfs.mjs` as the writer and `src/bin/screensaver.mjs` as the reader. **In the ABI for `parseSchemeText`'s reason** — two readers on two sides of the boundary, and this is the one module both may import; `src/bin/debugfs.mjs` carries a `parseKeyed` of its own for `/proc/fsstat`, which is the copy this avoids being a third of. **A missing key is a refusal and never a zero**: a reader that defaulted `idlems` to 0 would hold a desktop awake for ever over bytes it failed to parse, and the screen simply never blanks. `ctx.wins ?` and not `ctx.wins()` — `SynthFS.listRel` calls `lookup` on every child, so a bare `ls /proc` renders this file and `bench/fs-observe/probe.mjs` builds a ctx with no window manager at all |
 | What the screen-saver role means, and who enforces it | `WROLE_SCREENSAVER` in `src/abi.mjs`; the kernel's half is `setRole`, `setState`, `screensaver()` and `#pinScreensaver` in `src/kernel/wins.mjs`; the geometry is **one word** in `Win.boxForState` (`src/wm/window.mjs`) — `this.surface()` and not the work area, which is the whole difference from `WST_MAX` (458); the z-index over the taskbar and an open start menu is `.is-screensaver` in `src/wm/aero.mjs`, because that chrome is the page's and the kernel does not order it. **Unique, un-owned, un-minimizable, pinned to the end of the stack.** Two savers would not LOOK like a defect, which is why -EBUSY matters more here than for the desktop: both are full-screen opaque frames and the lower one would repaint a surface nobody sees. **The pin is reachable without a reader** — `win_raise` and `win_create` are syscalls — and the raise is GRANTED rather than refused. **Nothing was added to the taskbar, Alt+Tab or `appFrames`**: `inWindowList` is an inclusion list (`role === WROLE_NORMAL`), so the new role is excluded by construction |
-| What covers the boot's blank gap, and what it must never cover | `#splash` + `splashOn`/`splashPhase`/`splashOff` and `report.splash` in `www/index.html`. **ONE SCREEN FOR THE PREFLIGHT AND THE GAP**, which are one continuous wait for a reader: Windows XP's start-up composition — the owner's own beadwork at `/www/splash.png`, the product's name, a marching bar — shown from the module's first statements to the desktop, so there is one mount of one picture and no handoff to jump at. `splashOn` does not RAISE it; it makes it the opaque cover (`[data-cover]`), only AFTER `requireIsolation` returns true, and `splashOff` takes it down on three paths — after `stageDesktop`, by the `catch` before the panel reopens, and by `alertReader` (459). **THREE STATES, AND TWO GATES EXPRESS THEM**: `hidden` is in the MARKUP and is cleared by the module, so a page whose module fails to parse shows the preflight table and nothing else; `data-boot` is `run` while the module is working and `stopped` once it has refused or thrown, and the bar's animation, the screen's `display` and whether `#diag` is a bottom strip all read it — so a refusal is the centred panel it always was, under no bar and no artwork. `position: fixed` and not a flex item, or it would take height from `#desktop`, which the taskbar reserves out of. The reserve above the strip and the mark's `vh` ceiling are one layout rule measured at eight viewports by `bench/boot-screen/probe.py` and at both ends again in Firefox; the duration is `report.splash.ms`, measured per load, and is deliberately not a figure in any document |
+| What covers the boot's blank gap, and what it must never cover | `#splash` + `splashOn`/`splashPhase`/`splashOff` and `report.splash` in `www/index.html`. **TWO SCREENS IN THE ORDER A MACHINE BOOTS IN, and they are deliberately not one.** The preflight is a CONSOLE — bracketed monotonic stamps down the top left, one line per capability, signed off with `Loading, please wait…` — and `#splash` is the graphical start-up screen that follows it: Windows XP's composition with the owner's own photograph at `/www/splash.png` where the flag would be, a wordmark and a marching bar. It was briefly one element over both; the owner's answer is the division. **The whole frame and not a crop**, by instruction — 512x384, which is how a clause tells the photograph from the square crop that preceded it. `splashOn` is the only raise, it sets BOTH terms of the gate (`hidden` cleared and `[data-cover]`), and it runs only AFTER `requireIsolation` returns true; `splashOff` takes it down on three paths — after `stageDesktop`, by the `catch` before the panel reopens, and by `alertReader` (459). **The refusal path needs no undoing and that is the point**: `splashOn` is below every exit that can refuse, so a refused or a thrown boot never raised a picture, and `hidden` in the MARKUP keeps it off a load whose module failed to parse. `position: fixed` and not a flex item, or it would take height from `#desktop`, which the taskbar reserves out of. The stamp is `performance.now()` in `dmesg`'s `[%10.6f]` field, drawn by the stylesheet from `data-at` and never written into the name cell — `scripts/check.py`'s `READ_PREFLIGHT` matches `cells[0].textContent` by name. The mark's `vh` ceiling is measured at eight viewports by `bench/boot-screen/probe.py` and at both ends again in Firefox; the duration is `report.splash.ms`, measured per load, and is deliberately not a figure in any document |
 | What a PDF says, and what this system cannot read in one | `src/views/pdf.mjs`, with `src/bin/pdfview.mjs` the only window over it. The parse is one place: the filters (`flateDecode`, `lzwDecode`, `asciiHexDecode`, `ascii85Decode`, `runLengthDecode`, `unpredict`), the object model (`Parser`, `Name`, `Ref`, `PdfStream`), the file (`parseDocument`, `PdfDocument.resolve`/`object`/`scan`), the page (`readPage`, `mediaBoxOf`, `contentOf`, `runContent`) and the layout (`fitPage`, `layoutPage`, `textLines`). **The glyphs drawn are this system's and never the document's**, the outlines being in embedded font programs the display list has no op for, so what the parse owes a reader is a COUNT of everything it could not draw: `dropped` per cause, `substituted`, `unmapped`, `invisible`, and `culled` on a layout. **A composite font with no `ToUnicode` names no characters at all** — `blind` — so its runs are drawn as bars of exactly the width its own `/W` gives and never as letters inferred from a glyph index; the invented-letter world is `--control blind-font-invents-letters` and it put 484 plausible characters on one real page. **The ceiling on `inflateRaw` is not a precaution**: encrypted bytes are noise a deflate decoder accepts and expands without end, measured at a 4,831,838,208 byte allocation on a real file, so `decodeStream` refuses an encrypted document before a filter sees it AND the decoder is bounded, two guards neither of which implies the other. `route` says whether the cross-reference table was read or the file was scanned, and a probe asserts `scanned !== true` rather than the route alone, because `object` falls back to the scan and a broken table otherwise opens a document that looks correct. `bench/pdf/probe.mjs` is the gate, with seven controls each declaring the clause subset it moves, and `scripts/mkpdf.py` owns every figure it asserts about the shipped document |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
@@ -1192,40 +1192,39 @@ python3 bench/shell-landing/stale-volume.py --prove-failure  # ...three controls
                                      # the document that just booted answers
                                      # NoModificationAllowedError
 
-python3 bench/boot-screen/probe.py   # IS THE BOOT SCREEN UP WHEN IT IS TRUE AND DOWN WHEN IT IS
-                                     # NOT? Constraint 459's screen in its three states — the module
-                                     # has not run, is working, has refused — plus the layout rule
-                                     # at eight viewports. 17 clauses, one browser. ONE of them is
-                                     # read on a load nothing touched: a MutationObserver installed
-                                     # at document-start records the module clearing `hidden` and
-                                     # setting `data-boot` BEFORE the cover appears, because every
-                                     # other reading here forces that state and so would stay green
-                                     # over a page that never raised the screen at all. The reserve
-                                     # above the diagnostics strip is a MEASUREMENT: at 26vh the
-                                     # phase line overlapped the strip by 13 px at 360x400 and 12 px
-                                     # at 320x380 while every viewport from 390x640 up was clear, so
-                                     # a single-size check is the check that agrees with the defect
+python3 bench/boot-screen/probe.py   # TWO SCREENS, IN THE RIGHT ORDER: constraint 459's console —
+                                     # the capability rows as a kernel log, stamped off
+                                     # `performance.now()` — and then the XP start-up screen over the
+                                     # gap. 16 clauses, one browser. ONE is read on a load nothing
+                                     # touched: a MutationObserver installed at document-start
+                                     # records the raise, the cover and the take-down against the
+                                     # console's own last row, because every layout reading forces
+                                     # `[data-cover]` by hand and so would stay green over a page
+                                     # that never raised the screen at all. The console's SHAPE is
+                                     # read on the refusal, where it is terminal — a healthy load's
+                                     # module ends in a top-level await, so the load event does not
+                                     # fire until `body.live` is on and the stamps stop being drawn
 python3 bench/boot-screen/probe.py --prove-failure   # ...six worlds, each patching ONE rule or one
-                                     # pair of statements in a copy of the real document and each
-                                     # declaring the clauses it moves: the 26vh reserve, the strip
-                                     # rule with its gates gone (which puts a refusal's verdict
-                                     # 178 px below the fold), the reveal rule as a bare
-                                     # `display: flex` (which leaves the screen over the desktop it
-                                     # was covering), the bar marching under a verdict that says the
-                                     # kernel cannot boot, the reduced-motion rule aimed at nothing,
-                                     # and the module's own two raising statements deleted — the
-                                     # world where the product has NO boot screen and every forced
-                                     # reading still renders. Every needle's count is asserted
-                                     # first, so a control cannot pass having reached nothing
-python3 bench/boot-screen/firefox-boot-screen.py   # the same screen in the OTHER engine, which is
-                                     # where a layout built from `min(192px, 28vh)`, a `vh` reserve
-                                     # and a sibling combinator can disagree. Firefox reads the same
-                                     # gaps Chrome does — 110 px at 1280x800 and 4 px at 740x360 —
-                                     # reaches the same desktop, and puts a refusal's verdict at the
-                                     # same 617 of 800 px. The controls and the OBSERVED raise stay
-                                     # in `probe.py`: a control is about the rule, an engine about
-                                     # the rendering, and a second forced copy of a clause is a
-                                     # clause about this file's own forcing
+                                     # statement in a copy of the real document and each declaring
+                                     # the clauses it moves: the mark with no `vh` ceiling (the block
+                                     # then overhangs by 27, 36 and 45 px at the three short
+                                     # viewports), the reveal rule as a bare `display: flex` (which
+                                     # leaves the picture over the console, over a refusal and over
+                                     # the desktop it was covering), `stamp()` returning a constant,
+                                     # the stamp written INTO the name cell — which is the shape that
+                                     # makes `READ_PREFLIGHT` report the page and its own
+                                     # expectations as disagreeing — the reduced-motion rule aimed at
+                                     # nothing, and `Loading, please wait` printed before the verdict
+                                     # is known. Every needle's count is asserted first, so a control
+                                     # cannot pass having reached nothing
+python3 bench/boot-screen/firefox-boot-screen.py   # the same two screens in the OTHER engine, which
+                                     # is where a layout built from `min(320px, 46vh)` can disagree.
+                                     # Firefox fits the same block at both ends, reaches the same
+                                     # desktop, puts a refusal's verdict at 284 of 800 px, and draws
+                                     # the same `attr(data-at)` stamps at the top left. The controls
+                                     # and the OBSERVED raise stay in `probe.py`: a control is about
+                                     # the rule, an engine about the rendering, and a second forced
+                                     # copy of a clause is a clause about this file's own forcing
 
 scripts/check_links.py               # every path reference in the 17 authored docs resolves, AND
                                      # every `path:NNN` anchor is verified two ways: against the
