@@ -28,7 +28,7 @@ import process from "node:process";
 
 import {
   parseWad, lumpByName, lumpBytes, namesBetween, readLevel, readTextureDirectory,
-  readSpriteDefs, THING_SPRITES, THING_MARKERS,
+  readSpriteDefs, readPatch, THING_SPRITES, THING_MARKERS,
 } from "../src/bin/doom.mjs";
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -100,6 +100,74 @@ const MENU_LUMPS = Object.freeze([
   // `M_DrawThermo`: the slider's left cap, its repeated cell, its right cap, and the dot.
   "M_THERML", "M_THERMM", "M_THERMR", "M_THERMO",
 ]);
+
+/** How many maps one episode has, which is `WILV` and `WIA`'s second index. */
+const EPISODE_MAPS = MAPS.length;
+
+/**
+ * The intermission's artwork, in `wi_stuff.c`'s own two halves.
+ *
+ * `WI_loadData` reaches its lumps two ways and this follows the division rather than flattening it,
+ * because the division is exactly `ST*`'s against `M_*`'s above. The GENERATED names are derived
+ * below -- `WIMAP%d`, `WILV%d%d`, `WIURH%d`, `WINUM%d` and `WIA%d%.2d%.2d` are all `sprintf` -- and
+ * only the literal table is written out here. Deriving them is what keeps the set in step with
+ * `MAPS`: a tenth map added above gains its own `WILV` row with nothing edited here, where a list
+ * would be a second copy of the episode's length. `WILV_MAX_MAPS` is where that stops -- the lump
+ * name carries ONE digit for the map, so an eleventh map needs a naming decision and the derivation
+ * refuses rather than asking for a lump that cannot exist.
+ *
+ * It is the single-player screen and nothing else. `WIP1`-`WIP4`, `WIBP1`-`WIBP4`, `WIFRGS`,
+ * `WIKILRS`, `WIVCTMS`, `WIMSTAR`, `WIOSTF`, `WIOSTS` and `WIMSTT` are the deathmatch and
+ * co-op tables, which no code here can reach -- there is one player and no net game -- so they are
+ * this repository's live-looking control in byte form, exactly as the Boom rows are for the menu.
+ * `WIMAP1`, `WIMAP2` and `WILV10` upward are episodes two and three, and this WAD carries one
+ * episode: 227.0 KiB of the 335.6 KiB a blanket `WI` prefix would take is art for a level that is
+ * not in the file.
+ */
+const INTERMISSION_LUMPS = Object.freeze([
+  // `WI_drawLF`: "finished" under the level name, and `WI_drawEL`'s "entering" above the next.
+  "WIF", "WIENTER",
+  // `WI_drawStats`' three row labels, and the percent, colon and minus its numbers are built from.
+  "WIOSTK", "WIOSTI", "WISCRT2", "WIPCNT", "WICOLON", "WIMINUS",
+  // `WI_drawTime`: the label, the par label, and the stand-in for a time over an hour.
+  "WITIME", "WIPAR", "WISUCKS",
+  // `WI_drawOnLnode`: the splat on a finished level. The pointer is `WIURH%d` and is derived.
+  "WISPLAT",
+]);
+
+/**
+ * Episode one's ten animations, three frames each, from `epsd0animinfo` (`wi_stuff.c:159-170`).
+ *
+ * Every row there is `ANIM_ALWAYS` with `nanims` 3, so the set is a rectangle and is derived as
+ * one. The count is asserted against what the source actually holds rather than trusted: a missing
+ * frame draws nothing and raises nothing, `blitPatch` answering zero for an absent patch.
+ */
+const EPISODE_ANIMS = 10;
+const ANIM_FRAMES = 3;
+
+/* `sprintf("WILV%d%d", epsd, map)` -- TWO `%d`s and not a padded field, so the name is only
+ * well-formed while the map index is a single digit. An episode of eleven maps would ask for
+ * `WILV010`, which is not a lump name and which the refusal below would report as missing rather
+ * than as a template that has run out. Doom's own episodes are nine maps and `MAPS` is nine; the
+ * bound is stated because the comment above promises growth costs nothing here, and past ten it
+ * costs a naming decision the original never had to make. */
+const WILV_MAX_MAPS = 10;
+
+function intermissionNames() {
+  if (EPISODE_MAPS > WILV_MAX_MAPS) {
+    throw new Error(`MAPS has ${EPISODE_MAPS} maps and WILV%d%d addresses at most `
+      + `${WILV_MAX_MAPS}: the lump name has one digit for the map`);
+  }
+  const out = ["WIMAP0", "WIURH0", "WIURH1", ...INTERMISSION_LUMPS];
+  for (let i = 0; i < EPISODE_MAPS; i += 1) out.push(`WILV0${i}`);
+  for (let i = 0; i < 10; i += 1) out.push(`WINUM${i}`);
+  for (let a = 0; a < EPISODE_ANIMS; a += 1) {
+    for (let f = 0; f < ANIM_FRAMES; f += 1) {
+      out.push(`WIA0${String(a).padStart(2, "0")}${String(f).padStart(2, "0")}`);
+    }
+  }
+  return out;
+}
 
 function derive(wad) {
   const texdir = readTextureDirectory(wad);
@@ -182,6 +250,38 @@ function derive(wad) {
     if (b) pick(n, b); else missingMenu.push(n);
   }
 
+  /* The intermission's art, named and derived by `intermissionNames`. Reported and refused on for
+   * `MENU_LUMPS`' reason: an absent patch is a blank rectangle and not an error, and the screen
+   * that reports a level finished is the one place a reader learns the level ended at all. */
+  const missingIntermission = [];
+  const interNames = intermissionNames();
+  /* A lump that is PRESENT and draws NOTHING, counted apart from one that is absent.
+   *
+   * Freedoom ships `WISPLAT`, both `WIURH` pointer frames and all thirty `WIA0` animation frames as
+   * 1x1 patches with zero opaque pixels -- 13 bytes each, deliberate placeholders for a world map
+   * that is one static picture. So the refusal above is SATISFIED by 33 of the 64 names while
+   * verifying nothing about them: `blitPatch` draws a present-but-empty patch exactly as it draws an
+   * absent one, which is this repository's own "a lever that cannot move" (`docs/PRACTICES.md`).
+   * Reported rather than refused, because empty is the correct state for this IWAD and a refusal
+   * would reject the data the product ships -- but reported LOUDLY, so no reader of this output
+   * believes the map animates or that the pointer marks the next level. */
+  const blankIntermission = [];
+  for (const n of interNames) {
+    const b = byName(n);
+    if (!b) { missingIntermission.push(n); continue; }
+    pick(n, b);
+    try {
+      const p = readPatch(b);
+      let opaque = 0;
+      for (const v of p.opaque) if (v) opaque += 1;
+      if (opaque === 0) blankIntermission.push(n);
+    } catch {
+      // A lump that will not parse as a patch is a different failure and the refusal below is not
+      // about it; `blitPatch` answers zero for it too, so it counts as blank.
+      blankIntermission.push(n);
+    }
+  }
+
   for (const m of MAPS) {
     const at = wad.lumps.findIndex((l) => l.name === m);
     if (at < 0) continue;
@@ -221,6 +321,9 @@ function derive(wad) {
       status: statusLumps,
       menu: MENU_LUMPS.length - missingMenu.length,
       missingMenu,
+      intermission: interNames.length - missingIntermission.length,
+      missingIntermission,
+      blankIntermission,
       unresolvedTextures: unresolved,
     },
   };
@@ -263,7 +366,8 @@ console.log(`source  ${path.relative(REPO, SOURCE)}  ${wad.count} lumps, `
 console.log(`derived ${stats.lumps} lumps, ${(bytes.length / 1048576).toFixed(2)} MB`);
 console.log(`        ${stats.maps} maps, ${stats.textures} textures from ${stats.patches} patches, `
   + `${stats.flats} flats, ${stats.sprites} sprite names, `
-  + `${stats.status} status-bar lumps, ${stats.menu} menu lumps`);
+  + `${stats.status} status-bar lumps, ${stats.menu} menu lumps, `
+  + `${stats.intermission} intermission lumps`);
 if (stats.status === 0) {
   console.error("REFUSED: no ST* lumps were found, so the status bar would have no artwork and "
     + "the program would fall back to a text line with nothing raised");
@@ -273,6 +377,18 @@ if (stats.missingMenu.length) {
   console.error(`REFUSED: the source carries no ${stats.missingMenu.join(" ")}, so the menu would `
     + "draw a blank rectangle where its title, cursor or slider belongs -- blitPatch answers zero "
     + "for an absent patch and raises nothing");
+  process.exit(3);
+}
+if (stats.blankIntermission.length) {
+  console.log(`        ${stats.blankIntermission.length} of those draw NOTHING -- present in the `
+    + "source as 1x1 patches with no opaque pixel, which for this IWAD is the splat, the two "
+    + "pointer frames and every animation frame: Freedoom's world map is one static picture. The "
+    + "screen is correct and those marks are absent from it.");
+}
+if (stats.missingIntermission.length) {
+  console.error(`REFUSED: the source carries no ${stats.missingIntermission.join(" ")}, so the `
+    + "intermission would draw a blank rectangle where a level name, a counter or the pointer "
+    + "belongs -- blitPatch answers zero for an absent patch and raises nothing");
   process.exit(3);
 }
 if (stats.unresolvedTextures.length) {

@@ -26,7 +26,9 @@ SYNOPSIS
 OPTIONS
 
   -w WAD       which WAD to read, /usr/share/doom/doom1.wad by default
-  -m MAP       which map lump to walk, E1M1 by default; case does not matter
+  -m MAP       which map lump to START on, E1M1 by default; case does not
+               matter. Finishing a level moves on to the next one, so this is
+               where the run begins and not the only map it plays
   -f MS        milliseconds between frames, 28 by default; 0 turns pacing off
   -s STRIPS    how many strips one frame is split into, 4 by default
   -c MS        close after MS of nobody touching the window, half an hour by
@@ -285,6 +287,51 @@ be stepped out of, and it hits a monster standing in the way.
 The status bar is a line of text over the bottom of the view, not Doom's
 32-pixel strip of artwork with its digit font and its face.
 
+A level can be FINISHED. Pressing the exit switch ends it, and the screen
+between two levels is `wi_stuff.c`'s own: the level's name over FINISHED, then
+KILLS, ITEMS and SECRET counting up as percentages, then the time beside the
+episode's par. A key fills every figure in at once for a reader who does not
+want to watch; the next key shows the world map with the next level named, and
+the one after it starts that level. E1M1 goes to E1M2 without the program
+exiting, and you keep what you were carrying: the arsenal, the armour and the
+health cross the boundary, the keys and the powers do not.
+
+KILLS is the monsters and not everything that can die. E1M1 places 22
+exploding barrels among its 29 monsters, and blowing one up is a death that is
+not a kill -- so emptying the level of monsters reads 100% with every barrel
+still standing.
+
+The routing is `G_DoCompleted`'s and three of the nine maps are special cases,
+so it is not a sequence. A secret exit goes to E1M9, and E1M3 carries the only
+one. E1M9's own exit returns to E1M4. And E1M8 ENDS THE EPISODE rather than
+going anywhere -- it is also the one map with no exit line, its exit being the
+finale floor that damages you to ten health.
+
+ONE EPISODE, and it is episode one. `/usr/share/doom/doom1.wad` carries E1M1 to
+E1M9 and nothing else, so `-m E2M1` is refused by name. `-w` pointed at an IWAD
+that does have the other episodes will WALK them -- the renderer cares about a
+map and not about which episode it came from -- but finishing one cannot go
+anywhere: the par times, the world map, its nodes and its animations are all
+episode one's, and there is no table for a second. Such a level ends the run and
+says which map it was rather than routing into episode one, which is what it did
+until it was measured: E2M1's exit sent the reader to E1M1, behind a screen that
+looked right.
+
+  Until this was built the exit switch SET A FLAG NOTHING READ. The press fired,
+  the line marked itself spent, and the level went on for ever -- so the switch
+  could be pressed once, did nothing visible, and then refused every later
+  press. It was the live-looking control this file names as the defect, in the
+  one place it cost a reader the whole game. The switch also did not change its
+  own texture, which is why it read as scenery.
+
+Two marks on the world map are absent and the data is why: Freedoom ships the
+splat, both pointer frames and all thirty animation frames as 1x1 patches with
+no opaque pixel, its map being one static picture. So nothing marks the level
+just finished and nothing blinks over the next one; what names the next level is
+the ENTERING heading and the level-name patch under it. Point `-w` at id's own
+IWAD and the marks appear, the code reaching for them either way.
+`src/share/doom/PROVENANCE.txt` carries the count.
+
 There is no automap. `tab` carried an `automap` row for the whole of M37 and
 no code path ever answered it: the press fell through every branch and was
 swallowed, while this file said it showed one. The row is gone rather than left
@@ -314,7 +361,17 @@ Transcribed, with the function that owns each:
                          200, refused on P_Random() < dist
   P_GunShot              the angle error, and 5*(P_Random()%3+1) a bullet
   p_enemy.c attacks      every monster's roll, sides and multiplier
-  P_TouchSpecialThing    what each pickup gives, and what it refuses
+  P_TouchSpecialThing    what each pickup gives, what it refuses, and the nine
+                         rows carrying MF_COUNTITEM
+  P_KillMobj             MF_COUNTKILL: a barrel's death is a death and not a
+                         kill, so the intermission's KILLS counts neither it
+                         nor the 22 of them E1M1 places
+  G_PlayerFinishLevel    what survives a level: the arsenal, the armour and the
+                         health. The keys and the powers are cleared
+  wi_stuff.c             the intermission: its geometry, its sp_state ladder,
+                         the counters' step and pause, the world map's nodes and
+                         animation table
+  g_game.c pars[1]       episode one's nine par times, in seconds
   P_DamageMobj           painchance as a byte, armour by class
   P_DeathThink           the eye sinking a unit a tic to 6
   P_Move                 eight directions, and no sliding for a monster
