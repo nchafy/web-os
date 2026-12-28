@@ -22,6 +22,7 @@ import {
   TouchTrack, TapCounter, wireLongPress, wheelDeltaFor, screenMustFill, isCoarsePrimary,
   T_SCROLL, T_PRESS_DRAG, T_TAP,
 } from "./touch.mjs";
+import { wirePad, padFits } from "./touchpad.mjs";
 import { iconMarkup, iconForProgram } from "./icons.mjs";
 import {
   WEV_KEY, WEV_CLOSE, WEV_FOCUS, WEV_POINTER, WMOD_SHIFT, WMOD_CTRL, WMOD_ALT, WMOD_META,
@@ -253,6 +254,13 @@ export class WinHost {
        * shell's own window menu. One counter could not tell a run which gesture it had made
        * (constraint 373). */
       touchCaptionMenus: 0,
+      /* The on-Screen CONTROL PAD: how many times it was raised, dropped, and how many key events
+       * it dispatched. `touchPadKeys` is counted HERE and not instead of `softKeys`, which the
+       * helper's own listener increments for every key however it arrived: the pad's keys are a
+       * SUBSET of that count by construction, and a run where the two are equal is a run where
+       * nothing else typed. Counting them apart is what lets a clause say the pad reached a program
+       * rather than that some key did. */
+      touchPadsOn: 0, touchPadsOff: 0, touchPadKeys: 0,
       /* Windows mapped maximized because they did NOT fit, which is a count of ASKS and not of
        * answers: the kernel decides, so a run where this is 1 and the window is still floating is a
        * run where the ask was refused — two readings and not one. */
@@ -636,6 +644,10 @@ export class WinHost {
       // unwritten until a process asks, which keeps the stylesheet in charge of a window that
       // never asks — so `data-cursor` absent means "never set" and "0" means "set to the arrow".
       cursor: WCUR_DEFAULT,
+      /* The on-Screen control pad's handle, or null for "not up". A FIELD FROM BIRTH, so no reader
+       * has to tell `undefined` from a value, and `null` rather than `false` because what it holds
+       * when it is up is the handle itself (`src/wm/touchpad.mjs`). */
+      pad: null,
       // The animation frame a gesture's geometry report is waiting on, or 0. Per entry and
       // not per host, because two windows can be resized by two pointers.
       geomRaf: 0,
@@ -1137,6 +1149,82 @@ export class WinHost {
     }, { passive: true });
   }
 
+  /**
+   * IS THE ON-SCREEN CONTROL PAD UP FOR THIS WINDOW?
+   *
+   * A question and not a field, so the shell has one place to ask and cannot read a half-built pad.
+   */
+  touchPadOn(id) {
+    const entry = this.get(id);
+    return Boolean(entry && entry.pad);
+  }
+
+  /**
+   * MAY THIS WINDOW HAVE A PAD AT ALL? A coarse PRIMARY pointer and a client area with room.
+   *
+   * `isCoarsePrimary` and not `maxTouchPoints`, for the reason that function carries: a laptop with
+   * a touchscreen has a trackpad and hover, and offering it eight squares over its client area
+   * would be answering a question nobody asked. The room test is the pad's own (`padFits`), so the
+   * shell cannot come to a different conclusion about what fits than the thing being laid out.
+   */
+  touchPadAvailable(id) {
+    const entry = this.get(id);
+    if (!entry || !entry.win) return false;
+    if (!isCoarsePrimary(this.into.ownerDocument.defaultView)) return false;
+    return padFits(entry.win.bodyEl.clientWidth, entry.win.bodyEl.clientHeight);
+  }
+
+  /**
+   * TURN THE PAD ON OR OFF FOR ONE WINDOW. Answers whether it is up afterwards.
+   *
+   * PER WINDOW AND NOT PER HOST, because the pad costs the client area eight squares: a reader
+   * playing Doom wants it and the same reader reading a PDF beside it does not. The shell offers it
+   * on the WINDOW menu for that reason — `src/wm/taskbar.mjs`'s `openWindowMenu` — rather than as a
+   * tray switch that would mean "every window at once".
+   *
+   * THE KEY EVENT IS DISPATCHED AND THE RECORD IS NOT BUILT HERE. `onKey` sends a real
+   * `KeyboardEvent` at `entry.softKeys`, whose `keydown`/`keyup` listeners are the ones a PHYSICAL
+   * key already arrives through, so `bytesForKey`, `keysymForKey`, the modifier word and
+   * `WMOD_RELEASE` all come off the same lines of code. A second builder here would be a second
+   * definition of what a key is — the rule `#wireTouch` follows for a press, for its reason
+   * (constraint 367). The honesty cost is `isTrusted: false`, which that listener already counts as
+   * `retired.synthetic`.
+   *
+   * AT THE HELPER AND NOT AT THE FOCUSED ELEMENT. `dispatchEvent` does not need focus, which is what
+   * makes the pad work while the reader has never tapped the window: a canvas is not an editing host
+   * and focusing it raises no keyboard, so there is no "focused element" to type into on a phone
+   * (constraint 370).
+   */
+  setTouchPad(id, on) {
+    const entry = this.get(id);
+    if (!entry || !entry.win) return false;
+    if (!on) {
+      if (entry.pad) {
+        // `destroy` releases every key the pad is holding BEFORE it removes itself, or a window
+        // whose pad vanished mid-press is left holding a trigger for ever.
+        entry.pad.destroy();
+        entry.pad = null;
+        this.stats.touchPadsOff = (this.stats.touchPadsOff | 0) + 1;
+        this.#changed("touch-pad");
+      }
+      return false;
+    }
+    if (entry.pad) return true;
+    const view = this.into.ownerDocument.defaultView;
+    entry.pad = wirePad(entry.win.bodyEl, (key, down) => {
+      const el = entry.softKeys;
+      if (!el) return;
+      el.dispatchEvent(new view.KeyboardEvent(down ? "keydown" : "keyup", {
+        key, bubbles: true, cancelable: true, composed: true,
+      }));
+      this.stats.touchPadKeys = (this.stats.touchPadKeys | 0) + 1;
+    }, view);
+    entry.pad.layout(entry.win.bodyEl.clientWidth, entry.win.bodyEl.clientHeight);
+    this.stats.touchPadsOn = (this.stats.touchPadsOn | 0) + 1;
+    this.#changed("touch-pad");
+    return true;
+  }
+
   /** One key press into one window. `sym` is the keysym and is used only when there are no
    *  bytes — the two are disjoint at the source as well as in the record. */
   #keys(id, bytes, event, sym = 0, release = false) {
@@ -1543,6 +1631,12 @@ export class WinHost {
         entry.term.destroy();
       }
       if (entry.surface) entry.surface.destroy();
+      /* BEFORE THE FRAME GOES, because `destroy` releases every key the pad is holding and a
+       * release needs a helper to dispatch at — `entry.win.destroy()` takes `bodyEl` and the helper
+       * inside it. The records go nowhere, the process being on its way out, and that is fine: what
+       * must not happen is the pad's `held` set surviving into a reused entry. `entry.win.destroy()`
+       * would remove the element either way; this is about the ORDER, not the removal. */
+      if (entry.pad) { entry.pad.destroy(); entry.pad = null; }
       entry.win.destroy();
       this.frames.delete(id);
       this.destroyed.push(id);
@@ -1631,6 +1725,14 @@ export class WinHost {
     // is about the box the page claims to have placed.
     const placed = hostControls.staleGeom ? entry.win.box : entry.win.placed;
     const body = entry.win.bodyEl.getBoundingClientRect();
+    /* AND THE PAD IS RE-LAID-OUT HERE, which is where every settled geometry already arrives. A pad
+     * placed only at the moment it was switched on is a pad in the old corner after a maximize, and
+     * the keys would sit over the picture reporting boxes they no longer occupy. `layout` MOVES the
+     * elements it built rather than rebuilding them, so a key a finger is holding keeps its identity
+     * and its release still arrives (`src/wm/touchpad.mjs`). */
+    if (entry.pad) {
+      entry.pad.layout(entry.win.bodyEl.clientWidth, entry.win.bodyEl.clientHeight);
+    }
     // Read per report and not once per host: a window dragged to a second display changes it.
     const dpr = window.devicePixelRatio || 1;
     this.stats.geoms += 1;

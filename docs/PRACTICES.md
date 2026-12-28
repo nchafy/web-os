@@ -173,7 +173,7 @@ Every factual claim in a delegation brief MUST be checked against the tree first
 only context a delegate gets, so an error in it is an instruction.
 
 **Why:** the M25 switchover brief, 2026-12-02, told an agent to "DROP `WITEM_DESKTOP`". That flag
-has a second renderer the brief did not know about — `src/wm/taskbar.mjs:1375-1393` filters it to
+has a second renderer the brief did not know about — `src/wm/taskbar.mjs:1452-1470` filters it to
 build the start menu's right-hand places column, measured 5 rows with `data-places="5"` — so
 following the brief would have silently emptied it. The same brief named three registered sites
 reading the page-side desktop view when there are more: `check_m15`'s `icons > 0` clause
@@ -203,7 +203,7 @@ every current icon is a synthetic published row — so a `files` process pointed
 zero and three registered clauses would fall (`scripts/checks/m9.py:37`, `scripts/checks/m5.py:46`,
 `www/m14.html:757-764`). Rather than guess a directory, it narrowed "what do the five shortcuts
 become" to one question — which directory does the desktop visualize — and found that
-`src/wm/taskbar.mjs:1375-1393` already keeps the shortcuts reachable as start-menu places, so the
+`src/wm/taskbar.mjs:1452-1470` already keeps the shortcuts reachable as start-menu places, so the
 deletion costs them nothing.
 
 **Stale when:** never, while a delegate can produce a passing tree by choosing wrongly.

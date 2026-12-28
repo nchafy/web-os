@@ -8405,3 +8405,132 @@ and
     suffix-derived content type and an alias under the URL the page is actually fetched by. Every
     override until now was a module, so the hardcoded type was right by accident and no clause could
     have seen it.
+
+482. **Every gesture a finger makes in this shell is an INSTANT, so a program built on held keys
+    receives nothing it can use — and the fix is a pad of keys and not a gamepad for one program.**
+    `src/wm/touch.mjs` translates a finger into the gestures the shell already has, and all of them
+    are momentary: a tap is a click, a hold reaches a process as a press and a release in the same
+    turn (`#wireTouch`'s `lift`), a drag is a wheel. `src/bin/doom.mjs` is built the other way —
+    `HELD_ACTIONS` is the six directions, `BUTTON_ACTIONS` the trigger, `makeHolds`/`noteHold`/
+    `releaseHold` keep the set and `thrustHeld` walks it once a tic — and constraint 394 records
+    three failed attempts at smooth movement while that hold was INFERRED from platform key repeat.
+    **The platform keyboard a phone offers cannot serve it either**, which is why the on-screen
+    keyboard already in the tree was not the answer: it has no arrows, it cannot deliver a bare
+    modifier at all (393), and for a character that arrives as TEXT rather than as `keydown` it
+    sends a press with NO release (`#softKeys`' `beforeinput` path) — straight back onto the
+    inference 394 removed.
+    **`src/wm/touchpad.mjs` IS A KEYPAD AND NOT A CONTROLLER, and nothing in it names Doom.** Four
+    arrows and four named keys: a trigger, a confirm, a cancel and the one spare. Each row carries a
+    `KeyboardEvent.key` and NOTHING ELSE, because that is the single field this shell's two
+    translators read — `keysymForKey` maps the arrows to `WKEY_*` and `bytesForKey` turns `Enter`,
+    `Tab`, `Escape` and any single character into bytes — so a row needs no mapping of its own and
+    CANNOT disagree with a physical key. `setTouchPad` dispatches a real `KeyboardEvent` at the
+    window's keyboard helper rather than building a record, which is `#wireTouch`'s rule for a press
+    (367) applied to a key: the record comes off the same lines of code a physical key's does, and
+    the honesty cost is the `retired.synthetic` that listener already counts.
+    **NO MODIFIER KEY, and that is the ABI's answer rather than a choice.** A Shift on the pad would
+    look held and deliver nothing (393), which is worse than its absence. The consequence is stated
+    where a reader meets it: `src/doc/doom.txt` says a touchscreen reader walks, turns, fires, opens
+    and switches weapons, and does not run or strafe.
+    **`use` TAKES `TAB` BESIDE `e`.** A pad with a letter on it would be a pad built for one
+    program, so without a named token `use` was the one action of the nine a phone could not reach —
+    and a Doom that walks and shoots but opens nothing is not a Doom anyone can finish E1M1 of. TAB
+    and not another: `KEY_TOKENS` spells it and nothing else in that program binds it, the `map` row
+    having been removed for being wired to nothing. A second token on one row is the shape `forward`
+    has carried since M37.
+    **DOM ELEMENTS AND NOT HIT-TESTED REGIONS OF A CANVAS**, because multi-touch is then the pointer
+    events' own: each finger is its own `pointerId` on its own element, so three keys held are three
+    independent downs and no release until each of the three lifts. One canvas would see one pointer
+    stream and would have to re-derive which keys a hand was covering. The container is
+    `pointer-events: none` and each key `auto`, so the gaps and the whole picture above them still
+    belong to the program. The pad's own `touchstart` stops propagation, or a hold on `Fire` would
+    ALSO start a `TouchTrack` and raise a context menu into the program under it.
+    **PER WINDOW, FROM THE WINDOW MENU.** The pad costs the client area eight squares, which is a
+    per-window trade — a reader playing `doom` wants them and the same reader with a PDF open beside
+    it does not — so a tray switch meaning "every window at once" would be the wrong control. The
+    window menu is also the one piece of chrome a finger can already reach: a hold on the title bar
+    raises it (373). `touchPadAvailable` answers whether it may be offered at all, a coarse PRIMARY
+    pointer and a client area with room, so the menu cannot reach a different conclusion about what
+    fits than `padBoxes` does.
+    **Measured.** On a 390x844 phone with real `Input.dispatchTouchEvent`: the row appears, the pad
+    comes up with eight keys of 46 CSS px, three touch points light three keys together,
+    `stats.keys` advances by 3 with `keyReleases` at 0 FOR AS LONG AS THE FINGERS ARE THERE, and the
+    lift sends exactly 3 releases with nothing left down — `touchPadKeys` `[0, 3, 6]` across the
+    gesture. `bench/m35-touch/probe.py` carries the three clauses; `--control no-touch-pad` is the
+    tree before the pad and `--control pad-keys-dont-hold` is a pad whose keys let go at once, which
+    is the instant everything else here already is. Doom's half is `bench/m37-doom/controls.mjs`,
+    which resolves a TAB record to the `use` action through `actionFor` rather than reading the bind
+    table — a row present in the table and unreachable through the resolver being 393's own defect.
+    **A critic found six defects in this pad and two of them are the repo's own lessons repeating.**
+    The worst is constraint 477 inside the change that FIXED 477: a key carried `display: grid` in
+    its inline `cssText`, which outranks every stylesheet rule, so `b.hidden` was inert — a key with
+    nowhere to go stayed drawn at its stale position, still `pointer-events: auto`, delivering keys
+    over the program's picture, while `el.dataset.padKeys` said 0 and any probe filtering on
+    `!k.hidden` agreed with it. `display` is the SKIN's now and the inline style carries geometry
+    only. The second is 379's: `aria-hidden="true"` sat on a container of eight visible controls,
+    which would have left a screen reader on the one device class this feature exists for with no
+    path to a held key at all — the misleading precedent being `#softKeys`, where `aria-hidden` is
+    right precisely because that element is an invisible 1x1 helper. Each key carries `role` and an
+    `aria-label` from a `name` field, because a reader announcing "black up-pointing triangle" has
+    been told nothing.
+    **Two were claims this file made and did not keep.** The header said the geometry is inline "so
+    the pad may not depend on a skin for being POSITIONED", and `position: absolute` resolved
+    against `bodyEl` only because `.aero-desktop .window-body` is positioned — a sheet four of the
+    five surface pages do not load. And `PAD_GAP_PX`'s WCAG spacing argument did not hold for the
+    rendered pad: the skin's 1 px border grew each key to 46 px, so the real gap was 6 against a
+    declared 8, and `selfTest`'s gap clause compared `padBoxes` to the constant and so asserted the
+    function against itself. `box-sizing: border-box` is inline now, and the clause that catches it
+    reads the RENDERED rect.
+    **One was the multi-touch claim failing at two fingers on one key.** The down-state was a
+    boolean, so finger B landing on a held `Fire` was correctly suppressed and then its LIFT
+    dispatched the release with finger A still down — a trigger let go with a finger on it. It is a
+    set of pointer ids per key, released when the set empties, so the order fingers land and lift in
+    does not matter.
+    **And one was outside the pad entirely: `use` gaining `TAB` did nothing for anyone who had
+    played before.** `writeConfig` runs on every clean exit, so an existing `~/.config/doom.cfg`
+    names every row, and `parseConfigText` replaced a row wholesale — a stored `key_use e` pinned
+    the row to the old default for ever, so the readers most likely to press Use were exactly the
+    ones for whom it did nothing, while the manual and this constraint both said it worked. A row
+    that is a STRICT SUBSET of the current default is adopted and nothing else is: that is the shape
+    of a row nobody edited, where an overlap, a superset or a disjoint set is a reader's own choice
+    and is left alone. The cost is that deleting a token from a default is not expressible in the
+    file, which `src/doc/doom.txt` states rather than hides.
+
+483. **`STATS` ate a third clause the same way, and constraint 390 already named the mechanism —
+    so the lesson that was written down did not hold.** That entry records it in as many words:
+    "`STATS` is a curated projection, so three new counters each read as 0 until they were added to
+    it". This change added `keyReleases` and `touchPadKeys` clauses and both read `undefined` on the
+    Python side, every delta over them came out 0, and `the pad releases every key when the fingers
+    lift` was red while the pad was working perfectly — `touchPadKeys` `[0, 3, 6]` across the gesture
+    once the fields were in. A note in a constraints file is not a check, and this is the second
+    time the same projection has cost a diagnosis.
+    **The direction it failed in was the loud one and that is luck, not safety.** Here a missing
+    field produced a false RED. The same hole produces a false GREEN for any clause phrased as "this
+    counter did not move", and `bench/m35-touch/probe.py` carries several — `releasesWhileHeld == 0`
+    is one of them, and a missing field satisfies it without the product doing anything.
+    **What would actually close it is a rig that refuses a field it does not carry**, rather than a
+    third reader remembering. That is not built here and saying so is the honest state: what this
+    change did is print all three readings whole beside the deltas, because a delta that disagrees
+    with another delta cannot be diagnosed from the deltas — which is how this one was found at all.
+
+484. **`src/doc/doom.txt` uses the whole of a manual page's budget, to the line, so the next
+    sentence added to it breaks a check that does not name it.** `src/bin/man.mjs`'s own header sets
+    the contract — one page per invocation, "and the budget is per page" — and the budget is
+    `src/wm/terminal.mjs`'s `MAX_LINES`, 400. That page is 394 lines. Adding the touchscreen
+    paragraph the on-screen pad needed (482) took it to 414 and `scripts/check.py --only landing`
+    came back BROKEN rather than failed: "'man doom' printed past the whole scrollback ring, so the
+    screen no longer carries the 240 characters this read was anchored to". Trimming to 401 did not
+    fix it, nor 395; the page fits at 394 and not at 395, which is zero headroom and was measured
+    one line at a time.
+    **The trap is the DISTANCE between the cause and the message.** Nothing in the failure names
+    `doom.txt`, nothing names a line count, and the obvious reading — "the terminal is broken" or
+    "the landing page regressed" — is wrong. A reader adding one sentence of documentation would
+    have no path from the symptom to their own edit short of bisecting it.
+    **It is recorded and NOT fixed, and the difference is deliberate.** Raising `MAX_LINES` is the
+    obvious answer and it is the terminal's memory budget, with its own reasons and its own checks;
+    changing it to make room for prose is a decision about the terminal taken for a documentation
+    problem. Paging `man` through a screenful at a time is the answer a real `man` gives, and is a
+    program-shaped change that file's header already gestures at. Either is a separate piece of
+    work. What this change did was fit: the touchscreen guidance in that page is four lines, and the
+    fuller version lives where there is room for it — `DESKTOP_HELP` in `www/shell.mjs`, which every
+    page prints, and this constraint.

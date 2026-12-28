@@ -278,6 +278,38 @@ function readingsOf(mod) {
     out.actionFor3 = mod.actionFor(keyEv("3"));
   }
 
+  /* ---- `use` ON A NAMED KEY, so a finger can open a door ------------------------------------- */
+  {
+    /* The shell's on-screen control pad (`src/wm/touchpad.mjs`) is chrome for every program, so it
+     * offers the four arrows and four NAMED keys and deliberately no letter. Without a named token
+     * on this row `use` is the one action of the nine a reader on a phone cannot reach, and a Doom
+     * that walks and shoots but opens nothing is not a Doom anyone can finish E1M1 of.
+     *
+     * ASKED THROUGH `actionFor` AND NOT READ OFF `DEFAULT_BINDS`. A row present in the table and
+     * unreachable through the resolver is exactly constraint 393's defect — `map` carried `TAB` for
+     * the whole of M37 and `applyAction` had no case for it — so what is asserted is the thing that
+     * answers a KEY, and the table is where the answer comes from rather than what is checked.
+     *
+     * `\t` IS THE TAB CHARACTER AND NOT A KEYSYM. `KEY_TOKENS` spells `TAB` as `"\t"`, and the
+     * shell's `bytesForKey` turns a `Tab` press into byte 9 — so a pad press really does arrive on
+     * the `a`/`b` character path this builds, and not on the `c` keysym path the arrows take. */
+    out.actionForTab = mod.actionFor(keyEv("\t"));
+    out.actionForE = mod.actionFor(keyEv("e"));
+    /* AND A READER WHO HAS PLAYED BEFORE GETS IT TOO, which the two readings above cannot show.
+     * `writeConfig` runs on every clean exit, so an existing `~/.config/doom.cfg` names every row —
+     * and `parseConfigText` replaced a row wholesale, so a stored `key_use e` pinned the row to the
+     * OLD default for ever and the pad's Use key did nothing for exactly the readers most likely to
+     * press it. A row still on its old default is adopted; anything a reader actually edited is not,
+     * and the three negative readings are what say so. */
+    out.storedOldDefault = mod.parseConfigText("key_use e\n").binds.use.join(" ");
+    out.storedEdited = mod.parseConfigText("key_use q\n").binds.use.join(" ");
+    out.storedBoth = mod.parseConfigText("key_use e TAB\n").binds.use.join(" ");
+    out.storedSuperset = mod.parseConfigText("key_use e TAB q\n").binds.use.join(" ");
+    // AND IT IS STILL `use` AND NOT SOMETHING ELSE'S ROW: nothing may have taken TAB since.
+    out.tabBoundOnce = Object.entries(mod.DEFAULT_BINDS)
+      .filter(([, keys]) => keys.includes("TAB")).length;
+  }
+
   /* ---- the mouse, which needs no key release ------------------------------------------------ */
   {
     // The first sample has no previous, so it establishes a baseline and moves nothing. Without
@@ -730,6 +762,24 @@ ok("and a held key thrusts once a tic, not once a repeat",
 ok("the weapon row names its own slots", BASE.slotFor3 === 3 && BASE.slotFor7 === 7,
   { three: BASE.slotFor3, seven: BASE.slotFor7 });
 ok("and a key past the row names none", BASE.slotFor8 === 0, { eight: BASE.slotFor8 });
+/* `use` ON A NAMED KEY. The shell's on-screen pad offers no letter, so without this a reader on a
+ * phone can walk and shoot and open nothing. Both tokens are asserted: the letter is what a
+ * keyboard has always sent and losing it would be a regression dressed as a fix. */
+ok("TAB opens a door, so a finger can reach `use`", BASE.actionForTab === "use",
+  { tab: BASE.actionForTab });
+ok("...and `e` still does", BASE.actionForE === "use", { e: BASE.actionForE });
+ok("and TAB names exactly one row", BASE.tabBoundOnce === 1, { rows: BASE.tabBoundOnce });
+/* The migration, and the three worlds it must NOT touch. A reader's own binding is theirs: only a
+ * row that is still a strict subset of the default is adopted, which is the shape of a row nobody
+ * edited. */
+ok("a stored row still on its old default takes the new one",
+  BASE.storedOldDefault === "e TAB", { stored: BASE.storedOldDefault });
+ok("...and a row a reader edited is left alone",
+  BASE.storedEdited === "q", { stored: BASE.storedEdited });
+ok("...and a row already carrying both is unchanged",
+  BASE.storedBoth === "e TAB", { stored: BASE.storedBoth });
+ok("...and a row with a token the default lacks is left alone",
+  BASE.storedSuperset === "e TAB q", { stored: BASE.storedSuperset });
 ok("a first pointer sample is a baseline and not a turn",
   BASE.firstSampleTurn === 0 && BASE.firstSampleWalk === 0,
   { turn: BASE.firstSampleTurn, walk: BASE.firstSampleWalk });

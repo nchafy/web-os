@@ -8147,7 +8147,15 @@ export const DEFAULT_BINDS = Object.freeze({
   turnRight: Object.freeze(["RIGHT"]),
   strafeLeft: Object.freeze([",", "a"]),
   strafeRight: Object.freeze([".", "d"]),
-  use: Object.freeze(["e"]),
+  /* `TAB` BESIDE `e`, SO A FINGER CAN OPEN A DOOR. The shell's on-screen control pad
+   * (`src/wm/touchpad.mjs`) offers the four arrows and four NAMED keys and deliberately no letter,
+   * being chrome for every program rather than for this one — so without a named token here `use`
+   * is the one action of the nine a reader on a phone could not reach, and a Doom that walks and
+   * shoots but opens nothing is not a Doom anyone can finish E1M1 of.
+   * TAB and not another: `KEY_TOKENS` spells it, and nothing in this program binds it since the
+   * `map` row was removed for being wired to nothing (§17's own note). A second token on one action
+   * is the shape `forward` has carried since M37 — `["UP", "w"]` — and not a new idea. */
+  use: Object.freeze(["e", "TAB"]),
   fire: Object.freeze(["SPACE"]),
   run: Object.freeze(["SHIFT"]),
   strafe: Object.freeze(["ALT"]),
@@ -9594,7 +9602,28 @@ export function parseConfigText(text) {
        * and named; the default stands. */
       const action = CONFIG_KEY_ROWS[name];
       if (kept.some((tk) => bindRefusal(binds, action, tk))) { bad.push(name); continue; }
-      binds[action] = kept;
+      /* A ROW STILL ON ITS OLD DEFAULT TAKES THE NEW ONE, and nothing else does.
+       *
+       * `writeConfig` runs on every clean exit, so a reader who has played once has a file naming
+       * every row — which means a row whose DEFAULT later grows a token would be pinned to the old
+       * list for ever. That is not hypothetical: `use` gained `TAB` beside `e` so the shell's
+       * on-screen pad could open a door (482), and a reader who had quit the game once would have
+       * tapped Use and had nothing happen, while the manual and the constraint both said it worked.
+       *
+       * THE TEST IS A STRICT SUBSET AND IT HAS TO BE. Adopting whenever the stored row differs
+       * would throw away a reader's own binding; adopting only when the stored row is contained in
+       * the new default means the reader never edited this row away from a default — they have a
+       * subset of what the program now ships, so the addition is the program's news and not a
+       * change to their choice. A row a reader really did edit is a superset, an overlap or a
+       * disjoint set, and every one of those is left exactly as written.
+       *
+       * Deleting a token FROM a default is therefore not expressible in the file, which is the one
+       * cost and is stated rather than hidden: a reader who wants `use` on `e` alone rebinds it,
+       * and the menu writes the row they chose. */
+      const fallback = DEFAULT_BINDS[action] || [];
+      const subsetOfDefault = kept.length > 0 && kept.length < fallback.length
+        && kept.every((tk) => fallback.includes(tk));
+      binds[action] = subsetOfDefault ? [...fallback] : kept;
       continue;
     }
     if (name === "mouse_sensitivity") {

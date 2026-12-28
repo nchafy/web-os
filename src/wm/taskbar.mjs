@@ -1128,6 +1128,32 @@ export class Taskbar {
       data: { winMenu: "maximize" },
       onClick: () => { this.host.askState(entry.id, WST_MAX); this.closePopup(); },
     });
+    /* THE ON-SCREEN CONTROL PAD, OFFERED ONLY WHERE IT IS REACHABLE AND ONLY WHERE IT FITS.
+     *
+     * `host.touchPadAvailable` is the one place that question is answered — a coarse PRIMARY pointer
+     * and a client area with room for the eight keys — so this menu cannot come to a different
+     * conclusion about what fits than the pad being laid out. A mouse-and-keyboard host never sees
+     * the row at all rather than seeing it disabled: there is nothing a reader there could do about
+     * it, and a permanently greyed row is the affordance M7's own not-responding defect was.
+     *
+     * ON THE WINDOW MENU AND NOT IN THE TRAY, because the pad costs the client area eight squares
+     * and that is a per-window trade: a reader playing `doom` wants them and the same reader with a
+     * PDF open beside it does not. A tray switch would mean "every window at once".
+     *
+     * AND THE WINDOW MENU IS REACHABLE BY FINGER, which is what makes this discoverable on the one
+     * device it is for: a hold on the title bar raises it (`wireLongPress`, constraint 373), and
+     * that is the gesture a reader on a phone has already had to learn. */
+    if (this.host && typeof this.host.touchPadAvailable === "function"
+        && this.host.touchPadAvailable(entry.id)) {
+      const up = this.host.touchPadOn(entry.id);
+      this.#separator(this.popup);
+      this.#row(this.popup, {
+        icon: null,
+        label: up ? "Hide touch controls" : "Touch controls",
+        data: { winMenu: "touch-pad" },
+        onClick: () => { this.host.setTouchPad(entry.id, !up); this.closePopup(); },
+      });
+    }
     this.#separator(this.popup);
     this.#row(this.popup, {
       icon: null, label: "Close", data: { winMenu: "close" },

@@ -240,10 +240,10 @@ places, with 7 of them appearing on no skill at all.
   3  Ultra-Violence          every monster bar the multiplayer-only ones
   4  Nightmare               the same set as 3; the respawning is not built
 
-A finger is not a mouse here, and that is deliberate. The shell suppresses
-buffered pointer motion while a touch gesture is a scroll, because a finger
-has one drag and the window body spends it on scrolling. So turning by motion
-is mouse-only; on a touchscreen, turn with the keys.
+A finger is not a mouse: a drag scrolls, so turning by motion is mouse-only.
+Hold the title bar and choose Touch controls for the shell's pad -- arrows,
+SPACE to fire, TAB or E to use, several holdable at once. RUN and STRAFE are
+modifier rows no pad key can carry, so a finger cannot run or strafe.
 
 
 MOVEMENT

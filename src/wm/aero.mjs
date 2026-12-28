@@ -1193,6 +1193,57 @@ export function styleSheet() {
   font: ${FONT_PX}px/1.3 ${UI_FONT};
 }
 .aero-desktop .shell-popup[hidden] { display: none }
+
+/* THE ON-SCREEN CONTROL PAD. 'src/wm/touchpad.mjs' owns WHERE the keys are and this owns what they
+   LOOK like — the same split the resize grips are under, and for the same reason: a host that does
+   not install this sheet still has to be playable, so the module writes the geometry inline and the
+   skin may only add appearance.
+
+   TRANSLUCENT AND BLURRED, because the keys sit OVER a running program's picture. An opaque pad
+   would be eight holes punched in whatever is being played; a translucent one without a blur is
+   illegible over a textured wall. This is the popup's own argument (constraint 34) applied to a
+   control rather than to a panel, and the pad is bounded the same way: at most one per window, and
+   only where a reader asked for it.
+
+   THE CONTAINER IS NOT DRAWN AT ALL. It spans the whole client area so the keys can be positioned
+   against it, so giving it any fill would be a sheet over the program. Only the keys are visible,
+   and 'pointer-events' is the module's — stated there, because a pad that LOOKED transparent and
+   still swallowed presses would be the 'opacity: 0' trap in a new place (constraint 477).
+
+   THE BORDER BELOW IS A LAYOUT BOX AND NOT ONLY A LINE, so 'src/wm/touchpad.mjs' writes
+   'box-sizing: border-box' inline: without it a key laid out at 44 renders 46 px and the gap
+   between two keys of a group comes out 6 against a declared 8 -- the WCAG spacing argument
+   'PAD_GAP_PX' is justified by, failing for the thing on the screen. With it this sheet really may
+   add any border it likes. */
+.aero-desktop .touch-pad-key {
+  /* 'display' IS THE SKIN'S AND NOT THE MODULE'S, and that is constraint 477's rule rather than a
+     preference. Written inline it would outrank every stylesheet rule including the '[hidden]' one
+     below, so a key with nowhere to go would stay drawn and still take presses -- the same trap
+     '.window' had, in the change that fixed '.window'. Centring a glyph is appearance, so it lives
+     here where a later rule can turn it off. */
+  display: grid; place-items: center;
+  border-radius: 6px;
+  border: 1px solid rgba(255,255,255,.42);
+  backdrop-filter: blur(${BLUR_SIGMA}px) brightness(.6) saturate(1.15);
+  background: linear-gradient(rgba(28,62,98,.52), rgba(10,28,50,.62));
+  box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.45);
+  color: #eaf4ff;
+  font: ${FONT_PX}px/1 ${UI_FONT};
+  /* A label is never the subject. The arrows read at any size and the four words are short by
+     design, so the one thing this must not do is wrap and push a glyph off its key. */
+  white-space: nowrap;
+}
+.aero-desktop .touch-pad-key[hidden] { display: none }
+/* THE PRESSED STATE IS THE ONLY FEEDBACK A FINGER GETS, and it is load-bearing rather than polish:
+   a key held for a hundred tics looks exactly like a key not pressed at all otherwise, so a reader
+   cannot tell a stuck key from a game that ignored them. 'data-pad-down' is set by the module on
+   'pointerdown' and removed on every release path it wires, so the attribute and the key's own held
+   state cannot drift apart. NOT ':active' — that follows the browser's own idea of a press and goes
+   away the moment a captured finger slides off the element. */
+.aero-desktop .touch-pad-key[data-pad-down] {
+  background: linear-gradient(rgba(126,196,255,.72), rgba(48,116,182,.78));
+  border-color: rgba(255,255,255,.72);
+}
 .aero-desktop .shell-row {
   display: flex; align-items: center; gap: 8px;
   width: 100%;

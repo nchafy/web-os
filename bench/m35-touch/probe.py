@@ -73,17 +73,21 @@ HOLD_S = 0.9
 sys.path.insert(0, str(REPO))
 
 
-def _const(name: str) -> int:
-    """One `export const <name> = <n>;` out of `src/wm/touch.mjs`, by regex.
+def _const(name: str, rel: str = "src/wm/touch.mjs") -> int:
+    """One `export const <name> = <n>;` out of `rel`, by regex.
 
     `_target_min`'s rule generalised to a second constant rather than copied: a gate carrying its
     own copy of a figure stops testing the product the moment the product's copy changes.
+
+    `rel` IS A PARAMETER BECAUSE THE FIGURES LIVE IN TWO FILES. The pad's own constants are in
+    `src/wm/touchpad.mjs`, and a default of `touch.mjs` for all of them refused the run with
+    "no longer declares PAD_KEY_PX" — correctly, since that file does not.
     """
-    text = (REPO / "src" / "wm" / "touch.mjs").read_text()
+    text = (REPO / rel).read_text()
     m = re.search(rf"^export const {re.escape(name)} = (\d+);", text, re.M)
     if not m:
         raise SystemExit(
-            "bench/m35-touch/probe.py is stale as a rig: src/wm/touch.mjs no longer declares\n"
+            f"bench/m35-touch/probe.py is stale as a rig: {rel} no longer declares\n"
             f"  export const {name} = <n>;\n"
             "so a clause cannot read the figure it is about. Fix the anchor, not the clause.")
     return int(m.group(1))
@@ -167,6 +171,59 @@ PATCHES = {
         ("src/wm/touch.mjs",
          "  if (!(DOUBLE_TAP_SLOP_PX > SLOP_PX)) {",
          "  if (false) {  // --control tap-slop-is-drag-slop"),
+    ),
+    # The tree before the pad existed: the window menu offers no way to raise one, so a phone has no
+    # route to a held key at all.
+    "no-touch-pad": (
+        "src/wm/taskbar.mjs",
+        "    if (this.host && typeof this.host.touchPadAvailable === \"function\"\n"
+        "        && this.host.touchPadAvailable(entry.id)) {",
+        "    if (false) {  // --control no-touch-pad",
+    ),
+    # The pad is there and its keys do NOT hold: each press is a press and a release in the same
+    # turn, which is the instant every OTHER gesture in this shell already is, and is exactly the
+    # thing the pad exists to not be. The narrower of the two, and the one that separates "a button
+    # was pressed" from "a program was told a key is DOWN".
+    "pad-keys-dont-hold": (
+        "src/wm/touchpad.mjs",
+        "      b.dataset.padDown = \"1\";\n      send(k.key, true);",
+        "      b.dataset.padDown = \"1\";\n      send(k.key, true);\n"
+        "      send(k.key, false);  // --control pad-keys-dont-hold: a press that lets go at once",
+    ),
+    # `display` written INLINE on a pad key, which outranks the sheet's `[hidden]` rule — so a key
+    # with nowhere to go stays drawn and pressable over the program's picture. Constraint 477's trap
+    # in the change that fixed 477, and the world this control restores.
+    "pad-key-display-inline": (
+        "src/wm/touchpad.mjs",
+        "    b.style.cssText = \"position:absolute;box-sizing:border-box;pointer-events:auto;\"\n"
+        "      + \"touch-action:none;user-select:none;-webkit-user-select:none\";",
+        "    b.style.cssText = \"position:absolute;box-sizing:border-box;pointer-events:auto;\"\n"
+        "      + \"touch-action:none;display:grid;place-items:center;\"  // --control\n"
+        "      + \"user-select:none;-webkit-user-select:none\";",
+    ),
+    # A key whose border GROWS its box: laid out at 44 it renders 46, and the gap between two keys of
+    # a group comes out 6 against a declared 8.
+    "pad-key-content-box": (
+        "src/wm/touchpad.mjs",
+        "    b.style.cssText = \"position:absolute;box-sizing:border-box;pointer-events:auto;\"",
+        "    b.style.cssText = \"position:absolute;pointer-events:auto;\"  // --control",
+    ),
+    # The down-state as a FLAG and not a set of pointer ids, so a second finger lifting off a key
+    # releases it while the first is still down.
+    "pad-down-is-a-flag": (
+        ("src/wm/touchpad.mjs",
+         "      onKeyNow.get(k.id).add(e.pointerId);",
+         "      // --control pad-down-is-a-flag: the id is not recorded"),
+        ("src/wm/touchpad.mjs",
+         "      const on = onKeyNow.get(k.id);\n"
+         "      // `e` MAY BE ABSENT: `release` below calls this with no event to force a key up.\n"
+         "      if (e && e.pointerId !== undefined) {\n"
+         "        if (!on.delete(e.pointerId)) return;\n"
+         "      } else {\n"
+         "        on.clear();\n"
+         "      }\n"
+         "      if (on.size) return;",
+         "      if (!b.dataset.padDown) return;  // --control pad-down-is-a-flag"),
     ),
     # The shipped world before the page was sized in a unit a phone agrees with: `100vh` alone, so
     # the desktop is as tall as the browser would be WITHOUT its URL bar and the taskbar is below
@@ -275,10 +332,17 @@ PATCHES = {
         '    el.addEventListener("click", swallow, true);',
         '    void swallow;',
     ),
+    # THE ANCHOR CARRIES `onDouble` BECAUSE THE SIGNATURE DOES. It did not, and this control was
+    # therefore DEAD: `served_tree` refused the run with "stale as a rig" rather than scoring it, and
+    # it had been refusing since the caption's own double tap gained its parameter (390). A control
+    # that cannot be served proves nothing, and a suite that keeps one is a suite reporting a
+    # coverage it does not have — so the anchor is fixed rather than the row dropped, which is what
+    # `served_tree`'s own refusal message asks for.
     "no-chrome-hold": (
         "src/wm/touch.mjs",
-        "export function wireLongPress(el, onHold = null) {",
-        "export function wireLongPress(el, onHold = null) { if (el || onHold) return () => {};",
+        "export function wireLongPress(el, onHold = null, onDouble = null) {",
+        "export function wireLongPress(el, onHold = null, onDouble = null) {"
+        " if (el || onHold || onDouble) return () => {};",
     ),
 }
 
@@ -350,6 +414,12 @@ CLEAN_LABELS = (
     "the finger counted the double tap itself",
     "a double tap a hand's width apart is still a double",
     "a minimized window takes no press",
+    "the window menu offers touch controls",
+    "the pad holds three keys at once",
+    "the pad releases every key when the fingers lift",
+    "a pad key renders the size and spacing it declares",
+    "a hidden pad key is really hidden",
+    "one key held by two fingers releases on the last of them",
     "a tap on a surface sends its own UP",
     "a tap puts the keyboard in the window",
     "the keyboard helper takes no pixel from the client",
@@ -399,6 +469,46 @@ MOVES = {
         "why": "the double-tap distance is the DRAG threshold, so two taps must land inside 8 CSS "
                "px of each other and no hand does -- the world a phone reader met",
         "clauses": ["a double tap a hand's width apart is still a double"],
+    },
+    "no-touch-pad": {
+        "why": "the window menu offers no touch controls, so a phone has no route to a key that "
+               "STAYS DOWN -- every gesture src/wm/touch.mjs translates is an instant and the "
+               "platform keyboard has no arrows",
+        # THREE, ALL RED AND NONE ABSENT, and this declaration said "1 red + 2 absent" first. With
+        # no row there is nothing to tap, so the two hold clauses are reached by the phase's `else`
+        # branch -- which SCORES them false rather than leaving them unscored. A clause a phase can
+        # always reach is red and not absent, and the run said so.
+        "clauses": ["the window menu offers touch controls",
+                    "the pad holds three keys at once",
+                    "the pad releases every key when the fingers lift"],
+    },
+    "pad-keys-dont-hold": {
+        "why": "a pad key is pressed and released in the same turn, so it is the same instant every "
+               "other gesture here already is and a program built on held keys receives nothing it "
+               "can use",
+        # TWO, and this declaration named one first. The release clause moves as well, and it is
+        # the SAME cause one step downstream rather than a second defect: the release already
+        # happened during the press, so there is none left to count when the fingers lift. The pad
+        # still comes up and the menu still offers it, which is what keeps this narrower than
+        # `no-touch-pad`.
+        "clauses": ["the pad holds three keys at once",
+                    "the pad releases every key when the fingers lift"],
+    },
+    "pad-key-display-inline": {
+        "why": "a pad key carries `display` inline, which outranks the sheet's `[hidden]` rule, so "
+               "a key with nowhere to go stays drawn and pressable over the program's picture -- "
+               "constraint 477's trap inside the change that fixed 477",
+        "clauses": ["a hidden pad key is really hidden"],
+    },
+    "pad-key-content-box": {
+        "why": "the skin's 1 px border grows a key's box, so a key laid out at 44 renders 46 and "
+               "the gap between two of a group comes out 6 against a declared 8",
+        "clauses": ["a pad key renders the size and spacing it declares"],
+    },
+    "pad-down-is-a-flag": {
+        "why": "a key's down-state is a flag and not the set of pointers on it, so a second finger "
+               "lifting off a key releases it while the first is still holding it",
+        "clauses": ["one key held by two fingers releases on the last of them"],
     },
     "desktop-is-large-viewport": {
         "why": "the page is sized in `vh`, which a phone resolves against the viewport it would "
@@ -462,8 +572,20 @@ MOVES = {
     "no-soft-keys": {
         "why": "the on-screen keyboard's helper is never created, so no element in the document is "
                "an editing host and no mobile browser raises a keyboard — constraint 370's world",
+        # THE PAD GOES WITH IT, and that is the design rather than a surprise: `setTouchPad`
+        # dispatches a real `KeyboardEvent` AT the helper, so that one element is the only route a
+        # pad key has into a program. With no helper the pad still comes up and its keys still
+        # light — `onKey` returns before the dispatch — so what this world proves is that the pad
+        # is not a second key path beside the keyboard's but the same one (482).
+        #
+        # Two MORE move that this declaration does not name, and both are pre-existing: a run on
+        # the tree before this change moves "a title box clears the WCAG minimum" and "the keyboard
+        # helper takes no pixel from the client" here too. They are left undeclared because this
+        # change did not cause them and declaring them would claim a diagnosis nobody has made.
         "clauses": ["a tap puts the keyboard in the window",
-                    "a reader can type a command and the shell runs it"],
+                    "a reader can type a command and the shell runs it",
+                    "the pad holds three keys at once",
+                    "the pad releases every key when the fingers lift"],
     },
     "title-boxes-ungrown": {
         "why": "the two WCAG floors come off the title boxes and the tray, so the close box goes "
@@ -705,6 +827,13 @@ STATS = """(() => { const s = globalThis.INDEX.host.stats
            touchWheels: s.touchWheels|0, touchPresses: s.touchPresses|0,
            touchMenus: s.touchMenus|0, touchSuppressed: s.touchSuppressed|0,
            softKeys: s.softKeys|0, softText: s.softText|0, softFocus: s.softFocus|0,
+           /* THE RELEASE COUNTER AND THE PAD'S OWN. This object is an ALLOWLIST, so a field it does
+              not name reads as `undefined` on the Python side and every delta over it comes out 0 --
+              which is a clause that cannot fail rather than one that passes. Measured: the pad's
+              hold clauses reported `releasesAfterLift: 0` with the pad working perfectly, because
+              `keyReleases` was never in here. */
+           keyReleases: s.keyReleases|0, touchPadsOn: s.touchPadsOn|0,
+           touchPadsOff: s.touchPadsOff|0, touchPadKeys: s.touchPadKeys|0,
            touchCaptionMenus: s.touchCaptionMenus|0, tapPairs: s.tapPairs|0,
            touchTaps: s.touchTaps|0, touchDoubles: s.touchDoubles|0,
            touchCaptionDoubles: s.touchCaptionDoubles|0,
@@ -913,6 +1042,128 @@ DESKTOP_VIEWPORT_UNIT = """(() => {
     }
   }
   return { found: false }
+})()"""
+
+#: MAXIMIZE THE TERMINAL AND SAY WHAT IT WAS, so a clause can aim at its caption and hand the state
+#: back. `WST_MAX` and not `WST_NORMAL` for `MINIMIZED_EATS_PRESS`' reason: on a phone it is the one
+#: state that certainly has a box.
+RAISE_TERM = """(() => {
+  const h = globalThis.INDEX.host
+  for (const f of h.frames.values()) {
+    if (!String(f.prog || '').endsWith('term.mjs')) continue
+    const was = f.state
+    h.askState(f.id, 2)
+    return new Promise((done) => setTimeout(() => done({ id: f.id, was }), 500))
+  }
+  return { error: 'no terminal frame' }
+})()"""
+
+#: PUT ONE FRAME'S SHOW STATE BACK, given what `RAISE_TERM` answered.
+RESTORE_TERM = """((was) => {
+  if (!was || was.id === undefined) return 'nothing to restore'
+  globalThis.INDEX.host.askState(was.id, was.was)
+  return new Promise((done) => setTimeout(() => done(was.was), 500))
+})"""
+
+#: THE TERMINAL'S CAPTION, which is the one piece of chrome a hold raises the SHELL's window menu
+#: from. 40 px in from its left edge, clear of the three title buttons at the other end.
+TERM_CAPTION = """(() => {
+  for (const f of globalThis.INDEX.host.frames.values()) {
+    if (!String(f.prog || '').endsWith('term.mjs')) continue
+    const r = f.win.barEl.getBoundingClientRect()
+    if (!(r.width > 0) || !(r.height > 0)) return { error: 'the caption has no box' }
+    return { x: Math.round(r.x + 40), y: Math.round(r.y + r.height / 2), win: f.id }
+  }
+  return { error: 'no terminal frame' }
+})()"""
+
+#: The WINDOW menu's rows by verb, read off the real popup. `data-win-menu` and not the label: a
+#: label is prose and a verb is what the row DOES, so a clause keyed on the verb survives a rewording.
+WIN_MENU_ROWS = """(() => {
+  const p = document.querySelector('.shell-popup[data-popup="window"]')
+  if (!p || p.hidden) return { open: false }
+  return { open: true,
+    rows: [...p.querySelectorAll('[data-win-menu]')].map((r) => r.dataset.winMenu) }
+})()"""
+
+#: Where to tap for the touch-controls row, or nothing when it is not offered.
+PAD_MENU_AIM = """(() => {
+  const row = document.querySelector('[data-win-menu="touch-pad"]')
+  if (!row) return { error: 'no touch-pad row' }
+  const r = row.getBoundingClientRect()
+  if (!(r.width > 0) || !(r.height > 0)) return { error: 'the row has no box' }
+  return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2),
+           label: row.textContent.trim() }
+})()"""
+
+#: The pad as it stands: which keys are placed, where, how big, and which are DOWN.
+#:
+#: `data-pad-down` is the module's own mark, set on `pointerdown` and removed on every release path
+#: it wires, so the attribute and the key's held state cannot drift apart. A hidden key is excluded
+#: because a key with nowhere to go is hidden rather than left at its last position.
+PAD_STATE = """(() => {
+  const el = document.querySelector('[data-touch-pad="1"]')
+  if (!el) return { present: false }
+  return { present: true, declared: el.dataset.padKeys,
+    keys: [...el.querySelectorAll('[data-pad-key]')].filter((k) => !k.hidden).map((k) => {
+      const r = k.getBoundingClientRect()
+      return { id: k.dataset.padKey, down: Boolean(k.dataset.padDown),
+               x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2),
+               side: Math.round(r.width) } }) }
+})()"""
+
+#: EVERY CLAUSE THAT NEEDS THE PAD ON THE SCREEN, named once.
+#:
+#: The phase scores all of them false wherever it cannot reach the pad — a window with no caption to
+#: hold, a menu with no row. Listed rather than repeated at each `else`, because a clause added to
+#: one branch and forgotten in the other is a clause that silently stops being scored, which is what
+#: `CLEAN_LABELS` exists to catch and what this spares it.
+PAD_CLAUSES = (
+    "the pad holds three keys at once",
+    "the pad releases every key when the fingers lift",
+    "a pad key renders the size and spacing it declares",
+    "a hidden pad key is really hidden",
+    "one key held by two fingers releases on the last of them",
+)
+
+#: A PAD KEY'S RENDERED BOX AND THE RENDERED GAP BETWEEN TWO OF ONE GROUP.
+#:
+#: `getBoundingClientRect` and not the inline `width`, because the question is what a finger meets:
+#: a border grows the box unless `box-sizing` says otherwise, and that is the difference this reads.
+#: The gap is taken between `up` and `down`, which are one lane apart in the same group.
+PAD_RENDERED_GEOM = """(() => {
+  const el = document.querySelector('[data-touch-pad="1"]')
+  if (!el) return { error: 'no pad' }
+  const box = (id) => {
+    const k = el.querySelector(`[data-pad-key="${id}"]`)
+    if (!k || k.hidden) return null
+    const r = k.getBoundingClientRect()
+    return { y: r.y, side: Math.round(r.width), tall: Math.round(r.height) }
+  }
+  const up = box('up')
+  const down = box('down')
+  if (!up || !down) return { error: 'the d-pad is not laid out' }
+  if (up.side !== up.tall) return { error: `a key is ${up.side}x${up.tall} and not square` }
+  return { side: up.side, gap: Math.round(down.y - (up.y + up.side)) }
+})()"""
+
+#: DOES THE `hidden` ATTRIBUTE ACTUALLY HIDE A PAD KEY?
+#:
+#: An EXPERIMENT on the real element in the real document, because the question is about declaration
+#: precedence and nothing short of a computed style answers it: an inline `display` outranks every
+#: stylesheet rule, so a key carrying one is drawn and pressable however the attribute is set. The
+#: attribute is put back exactly as it was found — a clause may not leave a key hidden for the ones
+#: after it.
+PAD_HIDDEN_WORKS = """(() => {
+  const k = document.querySelector('[data-pad-key]')
+  if (!k) return { error: 'no pad key' }
+  const was = k.hasAttribute('hidden')
+  const shownDisplay = getComputedStyle(k).display
+  k.hidden = true
+  const hiddenDisplay = getComputedStyle(k).display
+  if (!was) k.removeAttribute('hidden')
+  return { shownDisplay, hiddenDisplay, restored: k.hasAttribute('hidden') === was,
+           inlineHasDisplay: /(^|;)\\s*display\\s*:/.test(k.getAttribute('style') || '') }
 })()"""
 
 #: BARE THE DESKTOP, AND SAY WHAT THAT COST: `[[id, state], ...]` for every frame moved.
@@ -1415,6 +1666,170 @@ def phone_phase(page, out) -> None:
     c["a minimized window takes no press"] = (
         (hitq.get("asked") or 0) > 0 and hitq.get("eaten") == 0)
 
+    # ---- 6d. THE ON-SCREEN CONTROL PAD: KEYS THAT STAY DOWN, AND SEVERAL AT ONCE.
+    #
+    #          The one thing a phone cannot otherwise give a program. Every gesture
+    #          `src/wm/touch.mjs` translates is an INSTANT -- even the hold reaches a process as a
+    #          press and a release in the same turn -- and the platform keyboard a phone offers has
+    #          no arrows, cannot deliver a bare modifier, and for a character arriving as TEXT sends
+    #          a press with no release at all. `src/bin/doom.mjs` is built on "which keys are down
+    #          right now" (`HELD_ACTIONS`, `thrustHeld`), so none of that reaches it.
+    #
+    #          ON THE TERMINAL AND NOT ON `doom`. The pad is SHELL chrome and nothing in it names a
+    #          program, so the subject is reachable on any window -- and a WAD takes about twenty
+    #          seconds to load, which is `SAVER_SLEEP_AFTER_S` exactly, so a phase that waited for
+    #          one would be measuring a blanked screen. Doom's own half is asserted where it
+    #          belongs: `bench/m37-doom/controls.mjs` resolves a TAB record to the `use` action.
+    #
+    #          WHAT IS ASSERTED IS `keys` AND `keyReleases`, the host's own counters, because a pad
+    #          key and a physical key are indistinguishable by the time they are records -- which is
+    #          the design (`setTouchPad` dispatches a real `KeyboardEvent` at the window's keyboard
+    #          helper rather than building a record). A clause reading the pad's own counter would
+    #          say a button was pressed and not that a program was told.
+    #
+    #          THE TERMINAL IS RAISED FIRST, and that is a consequence of this change rather than
+    #          setup for its own sake: `.aero-desktop .window[hidden]` now really is `display: none`
+    #          (constraint 477), so a MINIMIZED frame has no box at all and its caption cannot be
+    #          aimed at. Before that fix it had one and could be, which is the whole defect. The
+    #          state is put back afterwards, per docs/PRACTICES.md P11.
+    termWas = page.evaluate(RAISE_TERM, await_promise=True)
+    r["padTermWas"] = termWas
+    pad = page.evaluate(TERM_CAPTION)
+    if pad.get("x") is not None:
+        hold(page, pad["x"], pad["y"])
+        m26.settle(page, 900)
+        rows = page.evaluate(WIN_MENU_ROWS)
+        r["padMenu"] = rows
+        c["the window menu offers touch controls"] = "touch-pad" in (rows.get("rows") or [])
+        aim = page.evaluate(PAD_MENU_AIM)
+        if aim.get("x") is not None:
+            tap(page, aim["x"], aim["y"])
+            m26.settle(page, 1200)
+            up = page.evaluate(PAD_STATE)
+            r["pad"] = up
+            s0 = page.evaluate(STATS)
+            keys = {k["id"]: k for k in (up.get("keys") or [])}
+            want = ("up", "right", "fire")
+            if all(k in keys for k in want):
+                # THREE TOUCH POINTS, one per key, all down together. The pad is DOM elements for
+                # exactly this reason: each finger is its own `pointerId` on its own element, so
+                # three keys held are three independent downs and no release until each lifts.
+                touch(page, "touchStart",
+                      [{"x": keys[k]["x"], "y": keys[k]["y"]} for k in want])
+                time.sleep(0.25)
+                lit = sorted(k["id"] for k in (page.evaluate(PAD_STATE).get("keys") or [])
+                             if k["down"])
+                s1 = page.evaluate(STATS)
+                touch(page, "touchEnd", [])
+                m26.settle(page, 600)
+                s2 = page.evaluate(STATS)
+                after = page.evaluate(PAD_STATE)
+                stuck = sorted(k["id"] for k in (after.get("keys") or []) if k["down"])
+                r["padHold"] = {
+                    "lit": lit, "stuck": stuck,
+                    "padKeys": [s0.get("touchPadKeys"), s1.get("touchPadKeys"),
+                                s2.get("touchPadKeys")],
+                    # `present` BESIDE `stuck`, or an empty `stuck` reads as "nothing is held" when
+                    # the truth is "there is no pad left to hold anything" -- two states one list
+                    # cannot tell apart.
+                    "presentAfter": after.get("present"),
+                    "keysWhileHeld": (s1.get("keys") or 0) - (s0.get("keys") or 0),
+                    "releasesWhileHeld": (s1.get("keyReleases") or 0) - (s0.get("keyReleases") or 0),
+                    "releasesAfterLift": (s2.get("keyReleases") or 0)
+                    - (s1.get("keyReleases") or 0)}
+                # THREE DOWNS AND NOTHING RELEASED WHILE THE FINGERS ARE STILL THERE. The second
+                # half is the clause: three presses that released themselves would satisfy the
+                # first and would be exactly the instant every other gesture here already is.
+                c["the pad holds three keys at once"] = (
+                    lit == ["fire", "right", "up"]
+                    and r["padHold"]["keysWhileHeld"] >= 3
+                    and r["padHold"]["releasesWhileHeld"] == 0)
+                # AND LETS GO. A key stuck down is the one failure a pad may not have: a program
+                # built on held keys would walk into a wall for ever.
+                c["the pad releases every key when the fingers lift"] = (
+                    not stuck and r["padHold"]["releasesAfterLift"] >= 3)
+            else:
+                c["the pad holds three keys at once"] = False
+                c["the pad releases every key when the fingers lift"] = False
+            # ---- A KEY'S BOX IS THE SIZE THE MODULE DECLARED, border and all. The skin adds a 1 px
+            #      border, so without `box-sizing: border-box` a key laid out at 44 renders 46 and
+            #      the gap between two keys of a group comes out 6 against a declared 8 — the WCAG
+            #      spacing argument `PAD_GAP_PX` is justified by, failing for the thing on screen.
+            #      Asserted against the module's own figures, read out of the file, so the clause is
+            #      about the AGREEMENT and not about either number.
+            r["padGeom"] = page.evaluate(PAD_RENDERED_GEOM)
+            # `TARGET_MIN_PX` and not `PAD_KEY_PX`: the latter is DERIVED from it
+            # (`PAD_KEY_PX = TARGET_MIN_PX`) rather than written as a literal, so there is no
+            # `export const PAD_KEY_PX = <n>;` to read — and reading the figure it is derived from is
+            # the same assertion with one fewer hop.
+            c["a pad key renders the size and spacing it declares"] = (
+                r["padGeom"].get("side") == _const("TARGET_MIN_PX")
+                and r["padGeom"].get("gap") == _const("PAD_GAP_PX", "src/wm/touchpad.mjs"))
+            # ---- AND `hidden` REALLY HIDES ONE. `layout` hides a key with nowhere to go, and an
+            #      inline `display` would outrank the sheet's `[hidden]` rule and leave it drawn and
+            #      pressable over the program's picture — constraint 477's trap inside the change
+            #      that fixed 477. Driven as an EXPERIMENT on the real element in the real document:
+            #      set the attribute, read the computed display, put it back.
+            r["padHides"] = page.evaluate(PAD_HIDDEN_WORKS)
+            c["a hidden pad key is really hidden"] = r["padHides"].get("hiddenDisplay") == "none"
+
+            # ---- TWO FINGERS ON ONE KEY, AND ONE OF THEM LIFTS. The down-state is a set of pointer
+            #      ids per key, not a flag, so the key is released when the LAST finger comes off.
+            #      With a flag the second finger's lift dispatched the release while the first was
+            #      still down — a trigger let go with a finger on it.
+            fire = keys.get("fire")
+            if fire:
+                s3 = page.evaluate(STATS)
+                a = {"x": fire["x"] - 8, "y": fire["y"]}
+                b2 = {"x": fire["x"] + 8, "y": fire["y"]}
+                touch(page, "touchStart", [a])
+                time.sleep(0.08)
+                touch(page, "touchStart", [a, b2])
+                time.sleep(0.08)
+                # The SECOND finger lifts; CDP's point list is the whole live set, so this is "only
+                # the first is still down".
+                touch(page, "touchEnd", [a])
+                time.sleep(0.15)
+                s4 = page.evaluate(STATS)
+                still = [k["id"] for k in (page.evaluate(PAD_STATE).get("keys") or [])
+                         if k["down"]]
+                touch(page, "touchEnd", [])
+                m26.settle(page, 400)
+                s5 = page.evaluate(STATS)
+                r["padTwoOnOne"] = {
+                    "downs": (s4.get("keys") or 0) - (s3.get("keys") or 0),
+                    "releasesAfterFirstLift": (s4.get("keyReleases") or 0)
+                    - (s3.get("keyReleases") or 0),
+                    "stillDown": still,
+                    "releasesAfterLast": (s5.get("keyReleases") or 0) - (s4.get("keyReleases") or 0)}
+                # ONE down for two fingers, NO release while one is still there, and one release
+                # when it goes. All three, because any two of them hold in the broken world.
+                c["one key held by two fingers releases on the last of them"] = (
+                    r["padTwoOnOne"]["downs"] == 1
+                    and r["padTwoOnOne"]["releasesAfterFirstLift"] == 0
+                    and still == ["fire"]
+                    and r["padTwoOnOne"]["releasesAfterLast"] == 1)
+            else:
+                c["one key held by two fingers releases on the last of them"] = False
+
+            # And it goes away again, so the clauses after this run over the shell they expect.
+            hold(page, pad["x"], pad["y"])
+            m26.settle(page, 900)
+            off = page.evaluate(PAD_MENU_AIM)
+            if off.get("x") is not None:
+                tap(page, off["x"], off["y"])
+                m26.settle(page, 800)
+            r["padAfterOff"] = page.evaluate(PAD_STATE)
+        else:
+            for label in PAD_CLAUSES:
+                c[label] = False
+    else:
+        c["the window menu offers touch controls"] = False
+        for label in PAD_CLAUSES:
+            c[label] = False
+    r["padTermRestored"] = page.evaluate(f"({RESTORE_TERM})({json.dumps(termWas)})",
+                                         await_promise=True)
+
     # ---- The tap's missing up. A tap's compatibility `mousedown` arrives AFTER its `pointerup`,
     # so the UP this host sends from `pointerup` precedes the DOWN and nothing follows it — the
     # kernel is left holding `{down: true}` for ever and `beginDrag`'s "a drag needs a live press"
@@ -1905,6 +2320,11 @@ def main(argv=None) -> int:
     # at 4000 characters and this reading sits past it, so a red clause printed no evidence.
     print(f"          caption double {json.dumps(r.get('captionDouble'))} "
           f"restored {r.get('captionDoubleRestored')}")
+    # The pad's own readings, printed for the reason above: they sit past the dump's cut, and a red
+    # hold clause with no numbers beside it says only that something about three fingers went wrong.
+    print(f"          pad {json.dumps(r.get('padHold'))} menu "
+          f"{json.dumps((r.get('padMenu') or {}).get('rows'))} "
+          f"off {json.dumps((r.get('padAfterOff') or {}).get('present'))}")
 
     if not names:
         # the registry first, because a clause that was never scored is invisible to `red`. A run

@@ -272,6 +272,14 @@ src/
                   calls `libinput`, and it invents no event for the toolkit. `TouchTrack` reads NO
                   CLOCK and touches no DOM, so `bench/m35-touch/probe.mjs` scores all five decisions
                   under plain node. The thresholds are CITED, not measured (D48)
+    touchpad.mjs  the on-screen CONTROL PAD: keys that STAY DOWN, and several at once — the one
+                  thing neither `touch.mjs` nor a phone's own keyboard can give a program, since
+                  every gesture that file translates is an INSTANT and a software keyboard has no
+                  arrows and sends some characters with no release at all. Four arrows and four
+                  NAMED keys, each a `KeyboardEvent.key` the shell's own two translators already
+                  answer, so a pad press and a physical key are one record. DOM elements and not
+                  canvas regions, because multi-touch is then the pointer events' own. Raised per
+                  WINDOW from the window menu, and only on a coarse PRIMARY pointer (482)
 www/
   index.html      the landing page: the boot preflight, and then the desktop. It carries no
                   proofs and reads no query string, so the bare URL is the product (283)

@@ -260,6 +260,12 @@ export const DESKTOP_HELP = Object.freeze([
   "  right-click a taskbar button for its jump list; hover one for a thumbnail",
   "  hover the strip at the far right to peek, click it to minimize everything",
   "  turn the wheel over a file list or the task table: the rows move and the header stays",
+  /* ON A TOUCHSCREEN THE GESTURES ABOVE STILL READ AS A MOUSE'S, and this is the one line that
+   * names what a finger does differently. It is here rather than only in `src/doc/doom.txt` for
+   * this list's own reason: a feature a reader cannot find is a feature that did not land, and the
+   * pad is reached through the WINDOW MENU, which nothing else advertises (constraint 482). */
+  "  on a touchscreen: hold a title bar for the window menu, and choose Touch controls for a pad",
+  "  of arrows and four keys that STAY DOWN — several at once, which is what `doom` needs",
   "  `files` opens the session's own tree — a writable copy of the read-only base, made once",
   "  DRAG A FILE IN FROM YOUR OWN COMPUTER and drop it on the desktop or on a folder window: the",
   "  bytes are staged by the kernel and the file lands where you dropped it, and it is still there",
