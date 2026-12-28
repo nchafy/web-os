@@ -107,12 +107,46 @@ export const SCROLL_UNIT_RATIO = 1;
  * already resting on it. The most generous CITED figure is taken rather than a wider one invented
  * for a finger, which is the rule the two target floors are under as well.
  *
- * The distance is `SLOP_PX` and is not a second constant. Android's own double-tap slop is its
- * touch slop — `DOUBLE_TAP_TOUCH_SLOP = TOUCH_SLOP` in `ViewConfiguration` — so one number already
- * answers "did the finger stay put" for both questions, and a second one here would be the figure
- * that drifts from it.
+ * The distance is `DOUBLE_TAP_SLOP_PX` and is a second constant deliberately. It was `SLOP_PX`,
+ * on the claim that Android answers both questions with its touch slop; it does not, and that
+ * constant's own docstring carries the two figures and what the conflation cost a reader.
  */
 export const DOUBLE_TAP_MS = 500;
+
+/**
+ * How far apart the two taps of A double tap MAY land, in CSS px.
+ *
+ * IT IS NOT `SLOP_PX`, AND IT WAS, WHICH IS WHY IT IS SPELLED SEPARATELY. The two answer different
+ * questions and the platforms that supply them say so in as many words. Android's
+ * `getScaledTouchSlop()` is "Distance in pixels a touch can wander before we think the user is
+ * scrolling"
+ * <https://developer.android.com/reference/android/view/ViewConfiguration#getScaledTouchSlop()>,
+ * and that one IS 8. `getScaledDoubleTapSlop()` is "Distance in pixels between the first touch and
+ * second touch to still be considered a double tap"
+ * <https://developer.android.com/reference/android/view/ViewConfiguration#getScaledDoubleTapSlop()>
+ * and it is a different figure: `DOUBLE_TAP_SLOP = 100` dips, against `TOUCH_SLOP = 8`, in
+ * `ViewConfiguration.java`
+ * <https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-14.0.0_r1/core/java/android/view/ViewConfiguration.java#214>.
+ *
+ * WHAT THE ONE-NUMBER VERSION COST. `TapCounter`'s docstring claimed Android answered both questions
+ * with its touch slop, citing `DOUBLE_TAP_TOUCH_SLOP = TOUCH_SLOP`
+ * (`ViewConfiguration.java:195`) — a real constant, and the wrong one: it bounds how far the SECOND
+ * TAP ITSELF may wander, not how far the second tap may land from the first. So a reader's two taps
+ * had to land inside 8 CSS px of each other to count as a double, which is a mouse's accuracy and
+ * not a hand's, and on a phone nothing a reader double-tapped opened. A long press still raised its
+ * menu, so the shell looked alive and only the open was dead.
+ *
+ * 12.5x `SLOP_PX` IS WIDER THAN A DESKTOP ICON, and that is answered where the targets are known
+ * rather than by shrinking this. The desktop grid's pitch is 86 CSS px (`src/bin/files.mjs`'s
+ * `DESKTOP_VIEW.cellW` 80 plus `CELL_GAP` 6), so two taps this far apart can straddle two icons —
+ * and `files` activates whatever row the SECOND press landed on, which would open a neighbour from
+ * one tap each on two icons. Android has the same figure and not the same defect because its
+ * `GestureDetector` is per-`View`: both taps are the same target by construction. The equivalent
+ * scoping here is the item, and the item is the program's, so `src/bin/files.mjs` requires the two
+ * presses to resolve to the SAME row before it opens one. A narrower distance here would be the
+ * same guard expressed as a number that only approximately holds. (constraint 478)
+ */
+export const DOUBLE_TAP_SLOP_PX = 100;
 
 /** What a sample stream has been decided to be. One of these, and never two at once. */
 export const T_UNDECIDED = "undecided";
@@ -301,9 +335,9 @@ export class TouchTrack {
  * gesture would hand the next tap a count of 2 and a reader would open a row they aimed to select.
  */
 export class TapCounter {
-  constructor(windowMs = DOUBLE_TAP_MS, slopPx = SLOP_PX) {
+  constructor(windowMs = DOUBLE_TAP_MS, slopPx = DOUBLE_TAP_SLOP_PX) {
     this.windowMs = Number.isFinite(windowMs) ? windowMs : DOUBLE_TAP_MS;
-    this.slopPx = Number.isFinite(slopPx) ? slopPx : SLOP_PX;
+    this.slopPx = Number.isFinite(slopPx) ? slopPx : DOUBLE_TAP_SLOP_PX;
     this.reset();
   }
 
@@ -317,6 +351,9 @@ export class TapCounter {
 
   /**
    * One tap landed at `x`,`y` and pressed at `t`. Returns 1, 2 or 3.
+   *
+   * The distance is `DOUBLE_TAP_SLOP_PX` and NOT `SLOP_PX`; that constant carries both figures and
+   * what taking the wrong one cost a reader on a phone.
    *
    * `t` is the PRESS and never the lift, which is the conventional definition and is also the one
    * that cannot be gamed by how long the finger stayed down: two 400 ms contacts 100 ms apart are
@@ -673,10 +710,29 @@ export function selfTest() {
   if (late.count(0, 0, DOUBLE_TAP_MS + 1) !== 1) fail.push("a tap past the window still doubled");
   const far = new TapCounter();
   far.count(0, 0, 0);
-  if (far.count(SLOP_PX + 1, 0, 10) !== 1) fail.push("a tap outside the slop still doubled");
+  if (far.count(DOUBLE_TAP_SLOP_PX + 1, 0, 10) !== 1) {
+    fail.push("a tap outside the double-tap slop still doubled");
+  }
   const near = new TapCounter();
   near.count(0, 0, 0);
-  if (near.count(SLOP_PX, 0, 10) !== 2) fail.push("the slop's own edge did not double");
+  if (near.count(DOUBLE_TAP_SLOP_PX, 0, 10) !== 2) {
+    fail.push("the double-tap slop's own edge did not double");
+  }
+  /* AND THE FIGURE A HAND ACTUALLY MAKES, asserted against the two constants rather than against a
+   * number written here: a second tap `SLOP_PX + 1` away is a different gesture only if this
+   * counter is using the drag threshold, which is the defect. MEASURED on a 390x844 phone with real
+   * `Input.dispatchTouchEvent`: at 10 px of spread `WinHost.stats.touchDoubles` stopped
+   * incrementing, so the finger's own count — the ONLY count WebKit leaves a reader (390) — was
+   * lost at a spacing every hand makes. */
+  const hand = new TapCounter();
+  hand.count(0, 0, 0);
+  if (hand.count(SLOP_PX + 2, 0, 10) !== 2) {
+    fail.push("two taps a finger's width apart did not double");
+  }
+  if (!(DOUBLE_TAP_SLOP_PX > SLOP_PX)) {
+    fail.push("the double-tap slop is not wider than the drag threshold, which is the defect "
+      + "that made a double tap a mouse's gesture");
+  }
   // Three is the last count the ABI spells, and a fourth tap starts again rather than sticking.
   const run = new TapCounter();
   const counts = [0, 100, 200, 300, 400].map((t) => run.count(0, 0, t));

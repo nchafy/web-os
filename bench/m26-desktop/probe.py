@@ -261,6 +261,32 @@ def served_tree(names: tuple[str, ...]) -> dict[str, bytes]:
     return out
 
 
+#: What an overridden path is served AS, by suffix. A module is the common case and stays the
+#: default; the product page is the one that must not be answered as JavaScript. An HTML document
+#: with a `text/javascript` type renders nothing, so a control patching it changed the bytes the
+#: server held and nothing the browser read — inert, not broken, which is the one outcome a control
+#: may never be.
+_CONTENT_TYPES = {
+    ".mjs": "text/javascript",
+    ".js": "text/javascript",
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css",
+    ".json": "application/json",
+}
+
+
+def _content_type(path: str) -> str:
+    """What an overridden `path` is answered as.
+
+    A DIRECTORY IS HTML. An override may be registered under the URL a page is navigated by —
+    `/www/`, which the real server resolves to its index — and that path has no suffix at all, so a
+    suffix lookup alone falls to the module default and answers the product page as JavaScript.
+    """
+    if path.endswith("/"):
+        return _CONTENT_TYPES[".html"]
+    return _CONTENT_TYPES.get(pathlib.PurePosixPath(path).suffix, "text/javascript")
+
+
 def serve_repo(override: dict[str, bytes]) -> tuple[object, int]:
     """The repo root with COOP/COEP, with `override` paths answered from memory.
 
@@ -308,7 +334,11 @@ def serve_repo(override: dict[str, bytes]) -> tuple[object, int]:
                 partial = True
             chunk = body[start:end + 1]
             self.send_response(206 if partial else 200)
-            self.send_header("Content-Type", "text/javascript")
+            # THE TYPE COMES OFF THE PATH, and it was hardcoded `text/javascript`. Every override
+            # until now was a module, so the constant was right by accident; an overridden
+            # `www/index.html` came back as JavaScript and the browser rendered no document at all,
+            # which made a control that patched the PRODUCT PAGE silently inert rather than red.
+            self.send_header("Content-Type", _content_type(self.path.split("?")[0]))
             if partial:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{len(body)}")
             self.send_header("Accept-Ranges", "bytes")

@@ -416,6 +416,27 @@ export function styleSheet() {
   font: ${FONT_PX}px/1.4 ${UI_FONT};
   display: block;
 }
+/* AND 'hidden' MUST STILL HIDE THE FRAME ITSELF. The rule above carries an AUTHOR 'display: block',
+ * and an author declaration of 'display' beats the UA stylesheet's '[hidden] { display: none }'
+ * whatever the specificity — the same trap '.title-box', '.snap-preview', '.band-chev' and
+ * '.shell-popup' are each already guarded against in this file, and the one place it was missed.
+ *
+ * MEASURED, AND IT IS WHAT MINIMIZE DID INSTEAD OF HIDING. 'src/wm/window.mjs''s 'apply()' sets
+ * 'el.hidden' for 'WST_MIN' and nothing else, so a minimized window kept 'display: block' and a
+ * live 390x804 border box: it stayed DRAWN, and 'document.elementFromPoint' at its middle still
+ * answered its own canvas, so it swallowed every press aimed at whatever was beneath it. On a phone
+ * that is the whole product — 'screenMustFill' maximizes every window to the work area, so ONE
+ * minimized window covered the entire desktop and no icon on it could be double-tapped at all,
+ * while the long press still reached the shell's own listener and made the surface look alive.
+ * Readings: '{state: 1, hiddenAttr: true, display: "block", rect: {x: 176, y: 40, w: 390, h: 804}}'
+ * against a bare '[hidden]' div's computed 'none' in the same document.
+ *
+ * NOT 'visibility: hidden' AND NOT 'opacity: 0'. Visibility leaves the box in the layout, and
+ * opacity does not take an element out of hit testing at all (constraint 477; the trap
+ * 'bench/m35-touch/probe.py''s
+ * CLIENT_CORNER records for the keyboard helper). Only 'display: none' takes the frame out of both,
+ * which is what the attribute already means everywhere else in this sheet. */
+.aero-desktop .window[hidden] { display: none }
 
 /* Each strip's own border box IS part of the ring, which is the point. The filter chain carries
  * brightness(${BLUR_BALANCE}) because Aero scales the blurred backdrop by blurBalance before

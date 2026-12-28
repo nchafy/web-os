@@ -8275,3 +8275,133 @@ and
     world that shipped and moves four of them — and the drawn label is not one, which is why this
     reached a reader: a renamed filename is drawn as that filename, which is the very text the
     reader typed, so the desktop looks correct in both worlds.
+
+477. **An author `display` beats the UA stylesheet's `[hidden] { display: none }`, so `el.hidden`
+    hid nothing and a minimized window went on swallowing every press aimed through it.**
+    `src/wm/window.mjs`'s `apply()` marks a `WST_MIN` frame by setting `el.hidden` and does nothing
+    else; `src/wm/aero.mjs`'s `.aero-desktop .window` rule carries `display: block`. An author
+    declaration of `display` wins over the UA sheet whatever the specificity, so the attribute was
+    inert on the one element it mattered most on: the frame kept a live border box, stayed DRAWN,
+    and `document.elementFromPoint` at its middle kept answering its own canvas.
+    **On a phone that is the entire product.** `screenMustFill` maximizes every window to the work
+    area (constraint 372), so ONE minimized window covers the whole desktop — and the reader's
+    report was "can't double click to open anything, only long press works", which is exactly the
+    shape: the long press is `wireLongPress`'s, on page-side chrome the dead frame does not cover,
+    so the shell looked alive while every icon under it was unreachable.
+    **The same file already guarded four other elements against this and `.window` was the miss.**
+    `.title-box[hidden]`, `.snap-preview[hidden]`, `.band-chev[hidden]` and `.shell-popup[hidden]`
+    each carry an explicit `display: none`, and the `.title-box` one carries the reasoning in as
+    many words. The fix is the fifth rule, not a new mechanism.
+    **NOT `visibility` AND NOT `opacity`.** Visibility leaves the box in the layout; opacity does
+    not take an element out of hit testing at all, which is the trap `bench/m35-touch/probe.py`'s
+    `CLIENT_CORNER` already records for the 1x1 keyboard helper. Only `display: none` takes a frame
+    out of both, which is what the attribute already means everywhere else in that sheet.
+    **Measured.** `{state: 1, hiddenAttr: true, display: "block", rect: {x: 176, y: 40, w: 390,
+    h: 804}}` for a minimized terminal on a 390x844 phone, against a bare `[hidden]` div's computed
+    `none` in the same document. Driving every desktop icon before and after: 5 of 9 opened
+    something, 9 of 9 after, and every one of the nine opens the program its label names.
+    `bench/m35-touch/probe.py`'s `a minimized window takes no press` is the clause, scored off the
+    HIT TEST and not off the computed style — `display: none` is one way to be out of the way and a
+    moved box is another — and `--control minimized-stays-hit` is the world that shipped.
+
+478. **A double tap's distance is not a drag threshold, and taking one number for both put the
+    gesture out of a hand's reach.** `src/wm/touch.mjs`'s `TapCounter` used `SLOP_PX`, 8 CSS px, on
+    the written claim that "Android's own double-tap slop is its touch slop —
+    `DOUBLE_TAP_TOUCH_SLOP = TOUCH_SLOP`". That constant is real and is the wrong one: it bounds how
+    far the SECOND TAP ITSELF may wander, not how far the second tap may land from the first.
+    Android answers the second question with `DOUBLE_TAP_SLOP = 100` dips
+    (`ViewConfiguration.java:214`, against `TOUCH_SLOP = 8` at `:181`), published as
+    `getScaledDoubleTapSlop()` — "Distance in pixels between the first touch and second touch to
+    still be considered a double tap" — beside `getScaledTouchSlop()`, "Distance in pixels a touch
+    can wander before we think the user is scrolling".
+    **It is the second half of constraint 390 and not a restatement of it.** There the count was not
+    taken at all on WebKit; here it is taken and refuses. A reader on an engine that counts for
+    itself is carried to about 16 px by the engine, so Chrome hid this and a phone did not.
+    **12.5x `SLOP_PX` is wider than a desktop icon, and the answer to that is where the targets
+    are.** The desktop grid's pitch is 86 CSS px (`DESKTOP_VIEW.cellW` 80 plus `CELL_GAP` 6), so two
+    taps this far apart can straddle two icons, and `files` activated whatever row the SECOND press
+    landed on — one tap each on two icons would have opened a neighbour. Android has the same
+    distance and not the same defect because its `GestureDetector` is per-`View`: both taps are the
+    same target by construction. The equivalent scoping here is the ITEM, which only the program
+    knows, so `src/bin/files.mjs` keeps `pressedRow` and opens nothing unless both presses resolved
+    to the same row (`dblSplit` counts the rest). Narrowing the host's figure instead would be that
+    guard written as a number that merely usually holds.
+    **Measured.** On a 390x844 phone with real `Input.dispatchTouchEvent`, `touchDoubles` stopped
+    incrementing at 10 CSS px of spread before the fix and carries 20 px after it; at 60 px the
+    second tap leaves the cell and the `pressedRow` guard correctly opens nothing.
+    `a double tap a hand's width apart is still a double` is the clause, asserted at `SLOP_PX + 12`
+    so it stays the question "is this a finger's gesture or a mouse's" however either figure is next
+    edited; `--control tap-slop-is-drag-slop` is the world that shipped, and it needs three edits
+    because `src/wm/touch.mjs`'s own `selfTest` refuses the broken table at module load.
+
+479. **"A second touch is ignored rather than tracked" was the comment and cancelling was the code,
+    so a thumb on the glass ended a scroll the other finger was still making.** Both of
+    `#wireTouch`'s listeners tested `e.touches.length !== 1` and dropped the track. Ignoring and
+    cancelling differ in exactly the case that matters: because only a fresh `touchstart` carrying
+    exactly one touch could begin another track, the content stopped dead under a moving finger and
+    stayed dead until EVERY finger lifted. On a phone held one-handed that is frequent and
+    completely invisible, and it is the likeliest literal reading of "can't swipe to scroll well".
+    **Identity replaces the count.** `trackId` is the `Touch.identifier` the track follows and
+    `mine(list)` finds that finger's sample by identity, never by index — a browser reorders
+    `touches` freely as fingers land and lift, so `touches[0]` is not a finger. `touchend` and
+    `touchcancel` take the same test, or another finger lifting ends this gesture, which is the same
+    defect from the other end.
+    **Measured.** `a second finger does not end the first one's scroll` drives five moves, lands a
+    second contact 90 px away that never moves, and drives five more; what is asserted is the
+    notches AFTER the intruder, because a run that scrolled well before it and not at all after has
+    the same total as a short clean swipe. `--control second-finger-cancels` is the world that
+    shipped. The clause also needs `Emulation.setPageScaleFactor(1)` afterwards: two fingers are a
+    PINCH to a browser that is allowed one, so under `--control no-touch-action` the page zooms and
+    every later clause aims at the wrong coordinate — an artefact of the probe's gesture and not of
+    the world under test, measured as 8 red + 4 absent against that control's declared 5.
+
+480. **A wheel record carries a LENGTH, and two programs read only its sign — which is right for a
+    notch and makes a finger unusable.** `src/bin/mdview.mjs` and `src/bin/pdfview.mjs` both scrolled
+    by a fixed 0.18 of the view per record whatever the delta, on the reasoning that "one notch is
+    one gesture at any dpr". That is sound for a mouse: 0.18 of a 720 CSS px window is about 130 CSS
+    px, close to the 100 CSS px Blink sends per notch. A touchscreen delivers the finger's travel,
+    one record per `touchmove`, so a 9 px drag past the slop scrolled about 127 CSS px of document —
+    a 14x over-scroll — and did it again for every sample of the gesture.
+    **In `pdfview` it also turned pages.** `scrollBy` turns the page when there is no room left, so
+    a short flick near the foot of a page advanced several pages from one gesture.
+    **The host cannot tell the two apart and must not try.** Both are pixels by the time they are a
+    record, so the honest answer is to use the pixels — which the eight other scrolling programs in
+    this tree already do (`files`, `editor`, `top`, `inspect` and the four views). This is that
+    inconsistency removed, not a new rule, and a notch loses nothing by it: 100 CSS px of wheel
+    becomes 100 CSS px of document, the gesture every other scrollport on the machine makes.
+    **`scrollBy` becomes `scrollByPx` with the view's own box as the multiplier**, so the
+    page-crossing rule has ONE definition and a key and a wheel cannot come to disagree about where
+    a page ends. The turn still fires on "no room" and is still tested before the move, which is
+    what keeps a flick to one page: the first record that asks to go past the foot turns and lands
+    at the top, and every record after it in the same gesture has room on the new page.
+    **A key keeps its fraction and a wheel has no step at all.** A key is a discrete ask with no
+    magnitude of its own; supplying one for a wheel instead is the whole defect, so `WHEEL_STEP` is
+    deleted from both programs rather than left unused, and out of `PDFVIEW_METRICS` with it.
+
+481. **A phone resolves `vh` against the viewport it would have WITHOUT its URL bar, so the desktop
+    was taller than the screen and the taskbar sat below the fold.** `www/index.html` sized
+    `body.live` at `height: 100vh`. `vh` is the LARGE viewport — the height the browser would have
+    with its retractable chrome retracted — so while that bar is on screen the page overflows the
+    visible area, and because the desktop is a column whose last row is the taskbar, the surplus
+    fell off the BOTTOM: the tray and the clock were unreachable without scrolling the document, on
+    a surface whose own rule is that the desktop IS the viewport (constraint 283). In the reader's
+    words, "the entire view doesn't fit in one screen and I have to scroll down to see the app
+    tray".
+    **`100vh` then `100dvh`, in that order, and not `svh`.** The dynamic viewport is the viewport as
+    it stands and reflows as the bar comes and goes; both declarations are kept so a browser without
+    `dvh` takes the first and one with it takes the second. The SMALL viewport would leave a strip of
+    wallpaper under the taskbar whenever the bar retracted, which is the same defect upside down.
+    **What the clause asserts is the declaration and not the pixels, and that is a limit of the rig.**
+    `Emulation.setDeviceMetricsOverride` models no retractable URL bar, so in this harness the
+    large, small and dynamic viewports are one number and a clause reading geometry would be green
+    in the broken world too. So `the desktop is sized to the dynamic viewport` reads the CSSOM — a
+    rule the browser did not parse is not a rule — and the pixels want a real handset.
+    **The control that proved it was inert first, which is the finding behind the finding.**
+    `--control desktop-is-large-viewport` reported "moved 0 red" against a declared red with no
+    anchor error: `boot` navigates to `/www/` and the server resolves the directory index itself, so
+    an override keyed `/www/index.html` was never consulted, and `serve_repo` answered every override
+    as `text/javascript` — an HTML document served as JavaScript renders nothing. A control that is
+    INERT rather than red is the one outcome a negative control may not have, so the rig gained a
+    suffix-derived content type and an alias under the URL the page is actually fetched by. Every
+    override until now was a module, so the hardcoded type was right by accident and no clause could
+    have seen it.

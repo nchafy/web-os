@@ -34,8 +34,11 @@
      TOP LEFT AND NOT CENTRED, which is the whole of the aesthetic: a log grows downwards from the
      corner. `place-items: start` rather than a flow change, so `#splash` keeps being centred by the
      same grid when it is the one thing displayed. */
-  body { margin: 0; min-height: 100vh; display: grid; place-items: start stretch;
-         background: #000; color: #c7d3e0; }
+  /* The `dvh` pair again, for `body.live`'s reason. It matters less here — a boot log MAY scroll —
+     but a floor set to the large viewport puts the verdict line under the URL bar on the one screen
+     a reader reads when nothing else has rendered yet. */
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid;
+         place-items: start stretch; background: #000; color: #c7d3e0; }
   #desktop { display: none; }
   body:not(.live) #diag { padding: .35rem .6rem; }
   /* The preflight IS the page until it passes, so there is nothing to disclose yet. */
@@ -102,8 +105,20 @@
      because the refusal path and the error path both render into it and both make it `open`
      again, and because a second engine gives no other channel than a log the page printed itself
      (CLAUDE.md's second-engine rule). */
-  body.live { display: flex; flex-direction: column; height: 100vh; min-height: 0;
-              align-items: stretch; overflow: hidden; }
+  /* `100vh` FIRST AND `100dvh` SECOND, and the pair is the whole fix for a phone: a mobile browser
+     resolves `vh` against the LARGE viewport — the one it would have with the URL bar retracted —
+     so a page sized `100vh` is taller than what the reader can see for as long as that bar is on
+     screen <https://drafts.csswg.org/css-values-4/#large-viewport-size>. The desktop is the page
+     and the taskbar is its last row, so the overflow fell off the BOTTOM: the tray and the clock
+     sat below the fold and a reader had to scroll the document to reach them — on a surface whose
+     own rule is that the desktop IS the viewport. `100dvh` is the viewport as it stands right now
+     and reflows as the bar comes and goes
+     <https://drafts.csswg.org/css-values-4/#dynamic-viewport-size>. (constraint 481)
+     Both declarations, in this order: a browser without `dvh` keeps the `vh` line, and one with it
+     takes the second. NOT `svh` — the SMALL viewport would leave a strip of wallpaper under the
+     taskbar whenever the bar is retracted, which is the same defect upside down. */
+  body.live { display: flex; flex-direction: column; height: 100vh; height: 100dvh;
+              min-height: 0; align-items: stretch; overflow: hidden; }
   body.live #desktop { display: block; flex: 1 1 auto; min-height: 0; }
   body.live #diag { flex: 0 0 auto; width: auto; max-height: 40vh; overflow: auto;
                     border-top: 1px solid #1b2430; background: #070b10; }

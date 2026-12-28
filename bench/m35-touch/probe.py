@@ -73,6 +73,28 @@ HOLD_S = 0.9
 sys.path.insert(0, str(REPO))
 
 
+def _const(name: str) -> int:
+    """One `export const <name> = <n>;` out of `src/wm/touch.mjs`, by regex.
+
+    `_target_min`'s rule generalised to a second constant rather than copied: a gate carrying its
+    own copy of a figure stops testing the product the moment the product's copy changes.
+    """
+    text = (REPO / "src" / "wm" / "touch.mjs").read_text()
+    m = re.search(rf"^export const {re.escape(name)} = (\d+);", text, re.M)
+    if not m:
+        raise SystemExit(
+            "bench/m35-touch/probe.py is stale as a rig: src/wm/touch.mjs no longer declares\n"
+            f"  export const {name} = <n>;\n"
+            "so a clause cannot read the figure it is about. Fix the anchor, not the clause.")
+    return int(m.group(1))
+
+
+def _slop() -> int:
+    """`SLOP_PX` — the DRAG threshold, which is NOT the double-tap distance. Keeping the two apart
+    is the whole of what clause 6b asserts."""
+    return _const("SLOP_PX")
+
+
 def _target_min() -> int:
     """`TARGET_MIN_PX` out of `src/wm/touch.mjs`, by regex.
 
@@ -125,6 +147,64 @@ PATCHES = {
         ("src/wm/touch.mjs",
          "      if (taps.count(got.x, got.y, downAt) === 2) {",
          "      if (taps.count(got.x, got.y, downAt) === 0) {  // --control webkit-no-count"),
+    ),
+    # The shipped world before the double-tap distance was told apart from the drag threshold: one
+    # number answered both questions, so two taps had to land inside 8 CSS px of each other.
+    # THREE edits and they are ONE world, for `webkit-no-count`'s reason: `src/wm/touch.mjs`'s own
+    # `selfTest` runs at module load and refuses a threshold table that disagrees with itself, so
+    # the first edit alone does not produce a broken product — it produces a page that never boots,
+    # and a FATAL rather than a red clause. The audit earning its keep is the reason the other two
+    # edits exist; they are the audit stood down, not the defect widened.
+    "tap-slop-is-drag-slop": (
+        ("src/wm/touch.mjs",
+         "export const DOUBLE_TAP_SLOP_PX = 100;",
+         "export const DOUBLE_TAP_SLOP_PX = SLOP_PX;  // --control tap-slop-is-drag-slop"),
+        ("src/wm/touch.mjs",
+         '  if (hand.count(SLOP_PX + 2, 0, 10) !== 2) {\n'
+         '    fail.push("two taps a finger\'s width apart did not double");\n'
+         '  }',
+         "  // the hand clause stood down by --control tap-slop-is-drag-slop"),
+        ("src/wm/touch.mjs",
+         "  if (!(DOUBLE_TAP_SLOP_PX > SLOP_PX)) {",
+         "  if (false) {  // --control tap-slop-is-drag-slop"),
+    ),
+    # The shipped world before the page was sized in a unit a phone agrees with: `100vh` alone, so
+    # the desktop is as tall as the browser would be WITHOUT its URL bar and the taskbar is below
+    # the fold while that bar is up.
+    "desktop-is-large-viewport": (
+        "www/index.html",
+        "  body.live { display: flex; flex-direction: column; height: 100vh; height: 100dvh;\n"
+        "              min-height: 0; align-items: stretch; overflow: hidden; }",
+        "  body.live { display: flex; flex-direction: column; height: 100vh;\n"
+        "              min-height: 0; align-items: stretch; overflow: hidden; }"
+        "  /* --control desktop-is-large-viewport */",
+    ),
+    # The shipped world before a track followed a FINGER rather than a count: both listeners tested
+    # the size of the live touch set, so any second contact ended the gesture.
+    "second-finger-cancels": (
+        ("src/wm/winhost.mjs",
+         "      if (track) return;\n"
+         "      const t = e.changedTouches[0];\n"
+         "      if (!t) return;",
+         "      if (e.touches.length !== 1) { clearTimer(); track = null; taps.reset(); return; }\n"
+         "      const t = e.touches[0];  // --control second-finger-cancels"),
+        ("src/wm/winhost.mjs",
+         "      if (!track) return;\n"
+         "      // The tracked finger's own sample, or nothing. A move that carries only another"
+         " finger is\n"
+         "      // another finger's move.\n"
+         "      const t = mine(e.changedTouches) || mine(e.touches);\n"
+         "      if (!t) return;",
+         "      if (!track || e.touches.length !== 1) return;  // --control second-finger-cancels\n"
+         "      const t = e.touches[0];"),
+    ),
+    # The shipped world before `hidden` could hide a frame: the author `display: block` on
+    # `.aero-desktop .window` beat the UA sheet's `[hidden] { display: none }`, so a minimized
+    # window kept a live box and went on catching every press aimed through it.
+    "minimized-stays-hit": (
+        "src/wm/aero.mjs",
+        ".aero-desktop .window[hidden] { display: none }",
+        "/* the frame's own hidden rule removed by --control minimized-stays-hit */",
     ),
     # The SAME engine with the fix in place, which is why this one must move NOTHING.
     "engine-counts-nothing": (
@@ -259,13 +339,17 @@ CLEAN_LABELS = (
     "every window is inside the viewport",
     "the window that did not fit was mapped maximized",
     "a maximized window offers no resize grip",
+    "the desktop is sized to the dynamic viewport",
     "a long press raises the shell's context menu",
     "the menu is the process's own rows",
     "a one-finger drag scrolls",
     "a scroll leaks no buttoned moves to the program",
+    "a second finger does not end the first one's scroll",
     "a long press then a drag rubber-bands a selection",
     "a double tap still opens a window",
     "the finger counted the double tap itself",
+    "a double tap a hand's width apart is still a double",
+    "a minimized window takes no press",
     "a tap on a surface sends its own UP",
     "a tap puts the keyboard in the window",
     "the keyboard helper takes no pixel from the client",
@@ -297,9 +381,45 @@ MOVES = {
         # TWO, and no clause about the long press or the scroll is among them: a count is not a
         # gesture, and a control that moved those would mean the floor had been wired into the
         # decision rather than beside it.
+        # FOUR. The hand's-width clause joins them because this world removes the COUNTER and not
+        # its distance: with neither counter consulted, no spacing doubles. It is declared here as
+        # well as under `tap-slop-is-drag-slop` because the two worlds break it for different
+        # reasons — not consulted, against consulted-and-refusing — which is the distinction the
+        # subset scoring exists to draw.
         "clauses": ["a double tap still opens a window",
                     "the finger counted the double tap itself",
+                    "a double tap a hand's width apart is still a double",
                     "a double tap on the caption toggles maximize"],
+    },
+    "tap-slop-is-drag-slop": {
+        # The reader's own world again, and a DIFFERENT cause from `webkit-no-count`: there the
+        # counter was not consulted, here it is consulted and refuses. Only the hand's-width clause
+        # moves, which is the point of scoring it apart from clause 6 — clause 6 taps 3 px over, a
+        # spacing this world still counts, and that is exactly how the defect stayed green.
+        "why": "the double-tap distance is the DRAG threshold, so two taps must land inside 8 CSS "
+               "px of each other and no hand does -- the world a phone reader met",
+        "clauses": ["a double tap a hand's width apart is still a double"],
+    },
+    "desktop-is-large-viewport": {
+        "why": "the page is sized in `vh`, which a phone resolves against the viewport it would "
+               "have with the URL bar retracted -- so the desktop is taller than the screen and "
+               "the taskbar sits below the fold until the reader scrolls the document",
+        "clauses": ["the desktop is sized to the dynamic viewport"],
+    },
+    "second-finger-cancels": {
+        "why": "a track is dropped whenever the live touch set is not exactly one, so a thumb "
+               "landing on the glass ends the scroll the other finger is still making -- and only "
+               "lifting EVERY finger can begin another",
+        "clauses": ["a second finger does not end the first one's scroll"],
+    },
+    "minimized-stays-hit": {
+        # The whole product on a phone, from one missing stylesheet rule. The desktop clauses do
+        # NOT move with it, and that is a fact about this suite's order rather than about the
+        # defect: every gesture scored before this point is made while nothing is minimized.
+        "why": "an author `display: block` beats the UA sheet's `[hidden] { display: none }`, so a "
+               "minimized window keeps a live box and swallows every press aimed through it -- and "
+               "on a phone it is maximized, so that box is the whole desktop",
+        "clauses": ["a minimized window takes no press"],
     },
     "engine-counts-nothing": {
         # A POSITIVE control, and the only one in this file: the same engine with the fix in place.
@@ -486,7 +606,18 @@ def served_tree(names: tuple[str, ...]) -> dict[str, bytes]:
                     f"so --control {name} cannot be served. Fix the anchor rather than dropping "
                     "the clause.")
             texts[rel] = text.replace(find, replace, 1)
-    return {f"/{rel}": text.encode() for rel, text in texts.items()}
+    served = {f"/{rel}": text.encode() for rel, text in texts.items()}
+    # AND THE PRODUCT PAGE IS ALSO REGISTERED UNDER THE URL IT IS ACTUALLY FETCHED BY.
+    #
+    # `boot` navigates to `/www/` and the server resolves the directory index itself, so an override
+    # keyed `/www/index.html` is never consulted and a control patching the page changes nothing a
+    # browser reads. MEASURED: `--control desktop-is-large-viewport` reported "moved 0 red" against
+    # a declared red, with no anchor error — the patch applied to the TEXT and never to the SERVING.
+    # A control that is inert rather than red is the one outcome a negative control may not have, so
+    # the alias is added here rather than the clause being trusted.
+    if "/www/index.html" in served:
+        served["/www/"] = served["/www/index.html"]
+    return served
 
 
 # ---- the gestures, as touch and nothing else ----
@@ -749,6 +880,140 @@ TERM_AIM = """(() => {
            y: Math.round(r.y + r.height / 2) }
 })()"""
 
+#: IS THE DESKTOP SIZED TO THE VIEWPORT THE READER CAN SEE, OR TO THE ONE THE BROWSER WOULD HAVE?
+#:
+#: A mobile browser resolves `vh` against the LARGE viewport — the height it would have with the URL
+#: bar retracted — so `height: 100vh` makes the page TALLER than the visible area while that bar is
+#: on screen. The desktop is the page and the taskbar is its last row, so the surplus falls off the
+#: BOTTOM and the tray and the clock sit below the fold, on a surface whose own rule is that the
+#: desktop IS the viewport. `100dvh` is the viewport as it stands and reflows with the bar.
+#:
+#: WHAT THIS ASSERTS IS THE DECLARATION AND NOT THE PIXELS, AND THAT IS A LIMIT OF THE RIG RATHER
+#: THAN A CHOICE. `Emulation.setDeviceMetricsOverride` models no retractable URL bar, so in THIS
+#: harness the large, small and dynamic viewports are all one number and a clause reading geometry
+#: would be green in the broken world too — the vacuous pass `CLAUDE.md`'s harness-honesty rule
+#: forbids. So the mechanism is read instead, and it is read off the CSSOM rather than off the file:
+#: a rule the browser did not parse is not a rule, and `--control desktop-is-large-viewport` is what
+#: shows this can go red. The pixels want a real handset.
+#:
+#: `cssText` carries ONE `height`, because the CSSOM collapses a duplicated property to the winner.
+#: That is the reading wanted: the winner is the `dvh` line in the fixed world and the `vh` line in
+#: the broken one.
+DESKTOP_VIEWPORT_UNIT = """(() => {
+  for (const sheet of document.styleSheets) {
+    let rules
+    try { rules = sheet.cssRules } catch (e) { continue }
+    if (!rules) continue
+    for (const rule of rules) {
+      if (!rule.selectorText || rule.selectorText.trim() !== 'body.live') continue
+      const h = rule.style.getPropertyValue('height')
+      return { found: true, height: h, dynamic: h.includes('dvh'),
+               bodyPx: Math.round(document.body.getBoundingClientRect().height),
+               innerH: innerHeight }
+    }
+  }
+  return { found: false }
+})()"""
+
+#: BARE THE DESKTOP, AND SAY WHAT THAT COST: `[[id, state], ...]` for every frame moved.
+#:
+#: NOT A `Show desktop` TAP, and that is the whole reason it exists. Show desktop is a TOGGLE, so a
+#: clause that pressed it to reach the desktop flipped the minimize parity of every clause after it
+#: — and the parity then differed between control worlds, because whether a window was open at that
+#: point depended on whether the clause before had opened one. Measured: one extra toggle inserted
+#: here took two later clauses red and four ABSENT under `--control webkit-no-count`, a world whose
+#: subject is the click count and not the taskbar. `askState(WST_MIN)` is idempotent, so this says
+#: what it does whatever it finds.
+#:
+#: The desktop is excluded by ROLE: `WROLE_DESKTOP` never minimizes, and asking it to would be
+#: asking for a state it cannot hold.
+BARE_DESKTOP = """(() => {
+  const h = globalThis.INDEX.host
+  const WST_MIN = 1, WROLE_DESKTOP = 1
+  const was = []
+  for (const f of h.frames.values()) {
+    if (f.role === WROLE_DESKTOP) continue
+    was.push([f.id, f.state])
+    h.askState(f.id, WST_MIN)
+  }
+  return new Promise((done) => setTimeout(() => done(was), 500))
+})()"""
+
+#: PUT THE SHOW STATES BACK, given what `BARE_DESKTOP` returned. One definition, because a clause
+#: that bares the desktop and does not hand it back is a clause the next one inherits.
+RESTORE_STATES = """((was) => {
+  const h = globalThis.INDEX.host
+  for (const [id, state] of was) h.askState(id, state)
+  return new Promise((done) => setTimeout(() => done(was.length), 500))
+})"""
+
+#: DOES A MINIMIZED WINDOW STILL CATCH A PRESS AIMED THROUGH IT?
+#:
+#: Minimizes every frame that is not the desktop, then asks `document.elementFromPoint` at the
+#: middle of each one's LAST box whether that frame is still what a finger would land on. `eaten` is
+#: how many answered yes, and the fixed world's answer is 0.
+#:
+#: THE BOX IS READ BEFORE THE MINIMIZE and the hit test is made after, because a frame that really
+#: has gone has no box to aim at afterwards — so a reading taken only after the fact cannot tell
+#: "it moved out of the way" from "there was never anything there". The desktop is excluded by ROLE
+#: and not by position: `WROLE_DESKTOP` never minimizes, and asking it to would be asking for a
+#: state it cannot hold.
+#:
+#: `state`, `hidden` and `display` ride along as the diagnosis rather than as the assertion. The
+#: clause is about the hit test; these say WHY it failed when it does.
+MINIMIZED_EATS_PRESS = """(() => {
+  const h = globalThis.INDEX.host
+  const WST_MIN = 1, WST_MAX = 2, WROLE_DESKTOP = 1
+  const wait = (ms) => new Promise((go) => setTimeout(go, ms))
+  const subjects = () => [...h.frames.values()].filter((f) => f.role !== WROLE_DESKTOP
+    && f.win && f.win.el)
+  return (async () => {
+    /* EVERY FRAME'S STATE ON THE WAY IN, so this clause can both set up its own world and hand the
+     * screen back exactly as it found it. Both halves were learned the hard way: reading the boxes
+     * as found meant a world where an earlier clause had minimized everything had no box to aim at
+     * (`asked` 0, failed by the vacuity guard for a reason that is not this clause's subject), and
+     * handing back WST_NORMAL instead of the state each frame HELD un-maximized a phone's windows
+     * and took four clauses three sections later ABSENT. */
+    const was = new Map()
+    for (const f of subjects()) was.set(f.id, f.state)
+    /* MAXIMIZED TO MEASURE, and it is the one state that has a box on BOTH devices this suite
+     * drives: a phone's windows are maximized already and a tablet's floating window has a box
+     * either way, while WST_NORMAL on a phone is a frame the layout never sized for the screen. */
+    for (const f of subjects()) h.askState(f.id, WST_MAX)
+    await wait(500)
+    const aims = []
+    for (const f of subjects()) {
+      const el = f.win.el
+      const r = el.getBoundingClientRect()
+      if (!(r.width > 0) || !(r.height > 0)) continue
+      aims.push({ id: f.id, el,
+        x: Math.max(0, Math.min(innerWidth - 1, Math.round(r.x + r.width / 2))),
+        y: Math.max(0, Math.min(innerHeight - 1, Math.round(r.y + r.height / 2))) })
+    }
+    for (const a of aims) h.askState(a.id, WST_MIN)
+    await wait(500)
+    const rows = []
+    for (const a of aims) {
+      const f = h.get(a.id)
+      const hit = document.elementFromPoint(a.x, a.y)
+      rows.push({ id: a.id, at: [a.x, a.y],
+        state: f ? f.state : null,
+        hidden: a.el.hasAttribute('hidden'),
+        display: getComputedStyle(a.el).display,
+        stillHit: Boolean(hit && a.el.contains(hit)) })
+    }
+    /* A frame that refused to minimize is not evidence either way about hiding, so it is reported
+     * and excluded: what is asserted is that a frame which IS minimized takes no press. */
+    const min = rows.filter((q) => q.state === WST_MIN)
+    /* AND THE SCREEN IS PUT BACK TO THE STATE IT WAS IN, because the clauses after this one are
+     * not about minimizing. The shared-state class docs/PRACTICES.md P11 records. */
+    for (const [id, state] of was) h.askState(id, state)
+    await wait(500)
+    return { asked: min.length, restored: aims.length, rows,
+             was: [...was], eaten: min.filter((q) => q.stillHit).length }
+  })()
+})()"""
+
 SHOW_DESKTOP = """(() => {
   const b = document.querySelector('[data-show-desktop="1"]')
   if (!b) return { error: 'no Show desktop button in the taskbar' }
@@ -906,6 +1171,13 @@ def phone_phase(page, out) -> None:
         isinstance(grips, dict) and not grips.get("error")
         and all(w * h == 0 for w, h in grips.values()))
 
+    # ---- 1b. The taskbar must be ON the screen, which is a question about the UNIT the page is
+    #          sized in. See `DESKTOP_VIEWPORT_UNIT` for what this can and cannot reach.
+    unit = page.evaluate(DESKTOP_VIEWPORT_UNIT)
+    r["viewportUnit"] = unit
+    c["the desktop is sized to the dynamic viewport"] = (
+        unit.get("found") is True and unit.get("dynamic") is True)
+
     # ---- 2. Show desktop, which is how a phone reaches the desktop at all.
     show = page.evaluate(SHOW_DESKTOP)
     r["showDesktop"] = show
@@ -965,6 +1237,60 @@ def phone_phase(page, out) -> None:
     else:
         c["a one-finger drag scrolls"] = False
         c["a scroll leaks no buttoned moves to the program"] = False
+
+    # ---- 4b. A SECOND FINGER MUST NOT END THE FIRST ONE'S SCROLL, and the clause above cannot see
+    #          this because it drives exactly one contact for the whole gesture.
+    #
+    #          `#wireTouch`'s own docstring said a second touch was "ignored rather than tracked",
+    #          and both its listeners tested `e.touches.length !== 1` and dropped the track — which
+    #          is CANCELLED and not ignored. A thumb resting on the glass, or a finger landing
+    #          mid-swipe, ended the gesture outright, and because only a fresh `touchstart` with
+    #          exactly one touch could begin another, the content stopped dead under a finger that
+    #          was still moving and stayed dead until EVERY finger lifted. On a phone held one-handed
+    #          that is a frequent and completely invisible failure, and it is the likeliest literal
+    #          reading of "can't swipe to scroll well".
+    #
+    #          WHAT IS ASSERTED IS THE NOTCHES AFTER THE INTRUDER, not the total: a run that scrolled
+    #          well before the second finger and not at all after it has the same total as a short
+    #          clean swipe. The second contact lands at a DIFFERENT point and never moves, so it
+    #          contributes no travel of its own and every notch counted after it is the first
+    #          finger's.
+    if paper.get("x") is not None:
+        y0 = paper["y"]
+        y_end = max(y0 - 240, 30)
+        touch(page, "touchStart", [{"x": paper["x"], "y": y0}])
+        half = (y0 + y_end) // 2
+        for i in range(1, 6):
+            touch(page, "touchMove", [{"x": paper["x"], "y": y0 + (half - y0) * i // 5}])
+            time.sleep(0.03)
+        s_mid = page.evaluate(STATS)
+        # The intruder, 90 px to the side and held still for the rest of the gesture. Both points
+        # are sent from here on, because `touchPoints` is the WHOLE live set in CDP.
+        intruder = {"x": min(paper["x"] + 90, 380), "y": y0}
+        touch(page, "touchStart", [{"x": paper["x"], "y": half}, intruder])
+        for i in range(1, 6):
+            touch(page, "touchMove",
+                  [{"x": paper["x"], "y": half + (y_end - half) * i // 5}, intruder])
+            time.sleep(0.03)
+        touch(page, "touchEnd", [])
+        m26.settle(page, 500)
+        s_end = page.evaluate(STATS)
+        r["twoFingerScroll"] = {
+            "beforeIntruder": s_mid["touchWheels"], "after": s_end["touchWheels"],
+            "notchesAfterIntruder": s_end["touchWheels"] - s_mid["touchWheels"]}
+        c["a second finger does not end the first one's scroll"] = (
+            s_end["touchWheels"] - s_mid["touchWheels"] >= 4)
+        # RESET THE PAGE SCALE, BECAUSE TWO FINGERS ARE A PINCH TO A BROWSER THAT IS ALLOWED ONE.
+        # In the product `touch-action: none` on the frame refuses the pinch and this is a no-op;
+        # under `--control no-touch-action` the browser takes the gesture, zooms the page, and every
+        # coordinate a later clause aims at is wrong -- measured as 8 red + 4 absent against that
+        # control's declared 5, where the pristine tree moved exactly 5. The zoom is an artefact of
+        # THIS PROBE'S gesture and not of the world under test, so undoing it is a rig correction
+        # and not a mask: the five clauses the control declares still go red with it in place.
+        page.call("Emulation.setPageScaleFactor", pageScaleFactor=1)
+        m26.settle(page, 300)
+    else:
+        c["a second finger does not end the first one's scroll"] = False
 
     # ---- 5. The long-press drag. The rubber band, which the scroll took the press away from.
     rects = page.evaluate("""(() => {
@@ -1027,6 +1353,67 @@ def phone_phase(page, out) -> None:
     else:
         c["a double tap still opens a window"] = False
         c["the finger counted the double tap itself"] = False
+
+    # ---- 6b. THE SAME GESTURE AT THE SPACING A HAND ACTUALLY MAKES, and it is a separate clause
+    #          from the one above rather than a wider version of it. The clause above taps 3 px
+    #          over, which is a mouse's accuracy, and it is what let `TapCounter` ship with the
+    #          DRAG threshold as its distance: Android's `getScaledTouchSlop()` is 8 and its
+    #          `getScaledDoubleTapSlop()` is 100, and the module took the first for both
+    #          (`ViewConfiguration.java:181` and `:214`). MEASURED here before the fix: at 10 CSS px
+    #          of spread `touchDoubles` stopped incrementing, so the finger's own count — the only
+    #          count WebKit leaves a reader (390) — was gone at a spacing no hand avoids.
+    #
+    #          `SLOP_PX + 12` and not a bare number: the point is that it is PAST the drag threshold
+    #          and well inside one icon cell, so the clause keeps asking "is this a finger's gesture
+    #          or a mouse's" however either constant is next edited.
+    bared = page.evaluate(BARE_DESKTOP, await_promise=True)
+    at = (page.evaluate("globalThis.INDEX.deskAimAt('Computer')") or {}).get("at") or {}
+    if at.get("x") is not None:
+        n0 = page.evaluate("globalThis.INDEX.host.frames.size")
+        d0 = page.evaluate(STATS)
+        spread = _slop() + 12
+        tap(page, at["x"], at["y"])
+        time.sleep(0.20)
+        tap(page, at["x"] + spread, at["y"] + 2)
+        m26.settle(page, 6000)
+        d1 = page.evaluate(STATS)
+        r["handDoubleTap"] = {
+            "spreadPx": spread,
+            "framesBefore": n0, "framesAfter": page.evaluate("globalThis.INDEX.host.frames.size"),
+            "touchDoubles": [d0.get("touchDoubles"), d1.get("touchDoubles")],
+        }
+        # THE TRANSLATOR AND NOT THE OUTCOME, for the reason clause 6's second half gives: Blink
+        # counts for itself over a spacing this wide, so a clause reading only "did a window open"
+        # is green in the engine the suite drives and says nothing about the one it cannot.
+        c["a double tap a hand's width apart is still a double"] = (
+            (d1.get("touchDoubles") or 0) > (d0.get("touchDoubles") or 0))
+    else:
+        c["a double tap a hand's width apart is still a double"] = False
+    # AND THE SCREEN GOES BACK, including whatever this clause's own double tap opened: a frame
+    # `BARE_DESKTOP` never saw is left where it is, which is what an open window is for.
+    r["handDoubleTapRestored"] = page.evaluate(f"({RESTORE_STATES})({json.dumps(bared)})",
+                                               await_promise=True)
+
+    # ---- 6c. A MINIMIZED WINDOW MUST TAKE NO PRESS, and this is the clause whose absence cost the
+    #          whole product on a phone. `src/wm/window.mjs` hides a minimized frame by setting
+    #          `el.hidden`; `src/wm/aero.mjs` gives `.aero-desktop .window` an author
+    #          `display: block`, and an author `display` beats the UA sheet's
+    #          `[hidden] { display: none }` whatever the specificity. So a minimized window kept a
+    #          live border box and `elementFromPoint` kept answering its canvas — and because
+    #          `screenMustFill` maximizes every window on a phone, ONE minimized window covered the
+    #          entire desktop and no icon on it could be opened at all.
+    #
+    #          IT IS SCORED OFF THE HIT TEST AND NOT OFF THE COMPUTED STYLE. `display: none` is one
+    #          way to be out of the way and `visibility`/`opacity`/a moved box are others — only
+    #          two of which actually stop a press — so what is asserted is the thing a reader hits
+    #          (`~/.claude/rules/verification.md`: assert what the reader would hit).
+    hitq = page.evaluate(MINIMIZED_EATS_PRESS, await_promise=True)
+    r["minimizedHit"] = hitq
+    # `asked > 0` IS PART OF THE CLAUSE. Without it a phase that had no minimizable frame left
+    # would score "nothing ate a press" as a pass, which is the vacuous green the harness-honesty
+    # rule forbids: a check must fail when it cannot reach what it was pointed at.
+    c["a minimized window takes no press"] = (
+        (hitq.get("asked") or 0) > 0 and hitq.get("eaten") == 0)
 
     # ---- The tap's missing up. A tap's compatibility `mousedown` arrives AFTER its `pointerup`,
     # so the UP this host sends from `pointerup` precedes the DOWN and nothing follows it — the

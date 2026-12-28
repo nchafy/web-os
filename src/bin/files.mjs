@@ -1522,6 +1522,10 @@ export async function run(env) {
     clamped: { top: 0, bottom: 0 },
     maxRows: START_ROWS, shownRows: 0, firstRow: 0,
     focus: -1, keysyms: 0, dblclicks: 0, activations: 0, relists: 0, backs: 0,
+    /* Double-click records whose two presses landed on DIFFERENT rows, so nothing was opened. It is
+     * counted and not silent because the alternative reading — "the reader double-clicked and this
+     * program did nothing" — is indistinguishable from a defect without it (`pressedRow`). */
+    dblSplit: 0,
     spawned: [], refused: 0, refusals: [], refusalWhy: "", history: 0,
     sort: { key: SORT_DEFAULT.key, dir: SORT_DEFAULT.dir, chosen: false }, sorts: 0,
     selected: [], anchor: -1, selects: 0,
@@ -1755,6 +1759,22 @@ export async function run(env) {
    *  because a resize re-reads them. */
   let press = null;
   let dragging = false;
+  /**
+   * THE ROW THE PREVIOUS PRESS LANDED ON, `-1` for empty paper. It is what makes a double-click
+   * mean one row rather than two.
+   *
+   * WHY A PROGRAM OWNS THIS AND NOT THE HOST. The click count arrives on the second press alone
+   * (`WPTR_CLICK2`), so without a memory of the first press this loop opens whatever the SECOND one
+   * landed on — and the two may be different rows. A mouse never reaches that case, because a
+   * browser's own double-click distance is a few pixels; a FINGER does, because
+   * `src/wm/touch.mjs`'s `DOUBLE_TAP_SLOP_PX` is Android's 100 dip and the desktop's cell pitch is
+   * 86 CSS px. Android has the same distance and not the same defect because its `GestureDetector`
+   * is per-`View` — both taps are the same target by construction — and the equivalent scoping here
+   * is the ITEM, which only this side knows. Narrowing the host's figure instead would be this
+   * guard written as a number that merely usually holds, and would put the double tap back out of a
+   * hand's reach.
+   */
+  let pressedRow = -1;
   /** THE ROW A LIVE DRAG PUBLISHED, or null — `{name, path}`. It outlives the gesture's samples
    *  because the RECEIPT is what acts on it: a MOVE is completed by the source when the kernel
    *  reports the effect, which is several events after the press that chose the row. */
@@ -4848,8 +4868,16 @@ export async function run(env) {
           }
           if (ev.mods & WPTR_CLICK2) {
             account.dblclicks += 1;
-            if (i >= 0 && activate(i)) repaint = true;
+            /* BOTH PRESSES MUST BE THE SAME ROW. `pressedRow` carries the first one; see its
+             * declaration for why the host cannot answer this. A count of 2 whose two presses
+             * landed on different rows is two single clicks that happened to be close, and
+             * opening on it would open a neighbour from one tap each on two icons. */
+            if (i >= 0 && i === pressedRow && activate(i)) repaint = true;
+            else if (i >= 0 && i !== pressedRow) account.dblSplit += 1;
           }
+          // AFTER the branch above and not before it, or the row this press landed on would be the
+          // one it is compared against and every double-click would be its own first press.
+          pressedRow = i;
           continue;
         }
         if (ev.mods & WPTR_LEAVE) {

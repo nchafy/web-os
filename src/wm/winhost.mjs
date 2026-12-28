@@ -967,8 +967,26 @@ export class WinHost {
     const body = win.bodyEl;
     /** The live track, or null. ONE finger: a second touch is ignored rather than tracked, because
      *  every gesture this translates is a one-finger gesture and a pinch has nothing to mean on a
-     *  surface whose extent the kernel owns. */
+     *  surface whose extent the kernel owns.
+     *
+     *  IGNORED MEANS IGNORED, AND IT USED TO MEAN CANCELLED. Both listeners tested
+     *  `e.touches.length !== 1` and dropped the track, so a second contact — a thumb resting on the
+     *  glass, a finger landing mid-scroll — ended the gesture outright, and only a fresh
+     *  `touchstart` with exactly one touch could start another: the content stopped dead under a
+     *  finger that was still moving and stayed dead until EVERY finger lifted. `trackId` is what
+     *  makes the first finger the subject instead of the count: the track follows one
+     *  `Touch.identifier` and the rest of the stream is not its business. (constraint 479) */
     let track = null;
+    /** `Touch.identifier` of the finger `track` is following, or `-1`. Identity and not position,
+     *  which is `~/.claude/rules/code-design.md`'s own rule: a repeating event may not be used to
+     *  recognise a thing. */
+    let trackId = -1;
+    /** The touch `track` is following in `list`, or null — by identity, never by index. A browser
+     *  reorders `touches` freely as fingers land and lift, so `touches[0]` is not a finger. */
+    const mine = (list) => {
+      for (let i = 0; i < list.length; i += 1) if (list[i].identifier === trackId) return list[i];
+      return null;
+    };
     let timer = 0;
     const clearTimer = () => { if (timer) { clearTimeout(timer); timer = 0; } };
     /* One run per WINDOW, and not one per host: two taps on two windows are two gestures however
@@ -1002,8 +1020,13 @@ export class WinHost {
     };
 
     body.addEventListener("touchstart", (e) => {
-      if (e.touches.length !== 1) { clearTimer(); track = null; taps.reset(); return; }
-      const t = e.touches[0];
+      /* A SECOND FINGER LANDING IS NOT THIS GESTURE'S BUSINESS. While a track is live the extra
+       * contact is dropped on the floor and the track is left exactly as it was — the first finger
+       * keeps scrolling. Only a press with no track in flight starts one. */
+      if (track) return;
+      const t = e.changedTouches[0];
+      if (!t) return;
+      trackId = t.identifier;
       track = new TouchTrack(t.clientX, t.clientY, e.timeStamp);
       /* The hold is A timer and NOT A POLL. `tick` is pure and needs calling, and the only thing
        * that happens while a finger is still is time passing — so there is nothing to poll. The
@@ -1021,8 +1044,11 @@ export class WinHost {
      * needs
      * the listener to be cancelable. */
     body.addEventListener("touchmove", (e) => {
-      if (!track || e.touches.length !== 1) return;
-      const t = e.touches[0];
+      if (!track) return;
+      // The tracked finger's own sample, or nothing. A move that carries only another finger is
+      // another finger's move.
+      const t = mine(e.changedTouches) || mine(e.touches);
+      if (!t) return;
       const got = track.move(t.clientX, t.clientY, e.timeStamp);
       if (got.kind === T_SCROLL) {
         clearTimer();
@@ -1064,11 +1090,15 @@ export class WinHost {
     }, true);
 
     const lift = (e) => {
+      // ANOTHER FINGER LIFTING IS NOT THIS GESTURE ENDING. Without the identity test a thumb coming
+      // off the glass ended the scroll the index finger was still making — the mirror of the
+      // `touchstart` defect `trackId` records.
+      if (!track || !mine(e.changedTouches)) return;
       clearTimer();
-      if (!track) return;
       const downAt = track.t0;
       const got = track.end(e.timeStamp);
       track = null;
+      trackId = -1;
       /* The finger's own click COUNT, counted here because the engine's is not a fact everywhere.
        * `taps.count` is handed the PRESS's timestamp and not this lift's, which is the conventional
        * definition and the one a long contact cannot skew (`src/wm/touch.mjs`). Every other
@@ -1099,7 +1129,12 @@ export class WinHost {
     /* A cancelled touch is NOT A LIFT. The browser took the gesture away, so a right press from it
      * would be a menu for a hold the reader never finished — the same rule `pointercancel` already
      * follows one method up. */
-    body.addEventListener("touchcancel", () => { clearTimer(); track = null; }, { passive: true });
+    body.addEventListener("touchcancel", (e) => {
+      if (!track || !mine(e.changedTouches)) return;
+      clearTimer();
+      track = null;
+      trackId = -1;
+    }, { passive: true });
   }
 
   /** One key press into one window. `sym` is the keysym and is used only when there are no

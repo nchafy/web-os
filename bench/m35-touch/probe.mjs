@@ -20,7 +20,7 @@
 
 import {
   TouchTrack, TapCounter, wireLongPress, wheelDeltaFor, screenMustFill, isCoarsePrimary,
-  LONG_PRESS_MS, DOUBLE_TAP_MS, SLOP_PX, TARGET_MIN_PX, TARGET_MIN_AA_PX,
+  LONG_PRESS_MS, DOUBLE_TAP_MS, DOUBLE_TAP_SLOP_PX, SLOP_PX, TARGET_MIN_PX, TARGET_MIN_AA_PX,
   T_UNDECIDED, T_TAP, T_LONG, T_SCROLL, T_PRESS_DRAG,
 } from "../../src/wm/touch.mjs";
 
@@ -300,8 +300,14 @@ const clause = (name, got, want = true) => {
 
 {
   clause("the double-tap window is Windows' 500 ms", DOUBLE_TAP_MS === 500);
-  // The distance is SLOP_PX and is not a second constant: Android's own double-tap slop is its
-  // touch slop, so one number answers "did the finger stay put" for both questions.
+  /* The distance is DOUBLE_TAP_SLOP_PX and IS a second constant. It was SLOP_PX, on the claim that
+   * Android answers both questions with its touch slop; it does not — `getScaledTouchSlop()` is
+   * "how far a touch may wander before we think the user is scrolling" and is 8,
+   * `getScaledDoubleTapSlop()` is "distance between the first touch and second touch to still be
+   * considered a double tap" and is 100 (ViewConfiguration.java:181 and :214). These three clauses
+   * are what the one-number version passed: every one of them asks about a tap that did NOT double,
+   * so a threshold tightened to a mouse's accuracy satisfied all three while no reader on a phone
+   * could open anything. The clause after them is the one that fails in that world. */
   const taps = new TapCounter();
   clause("the first tap is a single", taps.count(100, 100, 0) === 1);
   clause("a second tap at the same place is a double", taps.count(100, 100, 200) === 2);
@@ -313,7 +319,20 @@ const clause = (name, got, want = true) => {
 
   const far = new TapCounter();
   far.count(0, 0, 0);
-  clause("a tap outside the slop is a single again", far.count(SLOP_PX + 1, 0, 10) === 1);
+  clause("a tap outside the double-tap slop is a single again",
+    far.count(DOUBLE_TAP_SLOP_PX + 1, 0, 10) === 1);
+  clause("the double-tap slop is Android's 100 dip", DOUBLE_TAP_SLOP_PX === 100);
+  /* THE CLAUSE THE DEFECT WOULD HAVE FAILED, and it is about a HAND rather than about a constant.
+   * MEASURED on a 390x844 phone with real `Input.dispatchTouchEvent`: two taps 10 CSS px apart
+   * stopped incrementing `WinHost.stats.touchDoubles`, so the finger's own count — the only count
+   * WebKit leaves a reader, constraint 390 — was gone at a spacing every hand makes. Asserted
+   * against `SLOP_PX` and not against a literal, so it stays the question "is a double tap a
+   * finger's gesture or a mouse's" however either figure is next edited. */
+  const hand = new TapCounter();
+  hand.count(0, 0, 0);
+  clause("two taps a finger's width apart still double", hand.count(SLOP_PX + 2, 0, 200) === 2);
+  clause("the double-tap slop is wider than the drag threshold",
+    DOUBLE_TAP_SLOP_PX > SLOP_PX);
 
   /* The clause the real defect's shape demands, and the reason the count is taken from the PRESS.
    * A reader aiming at a 48 px icon holds each contact a few hundred ms; taking the lift would

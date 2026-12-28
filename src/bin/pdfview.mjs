@@ -100,10 +100,13 @@ const PROPS_TITLE_CSS = 13;
 const PROPS_MAX_W_CSS = 460;
 const PROPS_MARGIN_CSS = 24;
 
-/** How far one arrow press or one wheel notch scrolls, as a fraction of the view. A fraction and
- *  not a pixel count, so the step is the same gesture on a phone and on a desktop. */
+/** How far one arrow press scrolls, as a fraction of the view. A fraction and not a pixel count,
+ *  so the step is the same gesture on a phone and on a desktop.
+ *
+ *  A WHEEL HAS NO STEP HERE AND THAT IS DELIBERATE. A key is a discrete ask with no magnitude of
+ *  its own, so this program supplies one; a wheel record already carries a length, and supplying
+ *  one for it instead turned a finger's flick into several page turns (`scrollByPx`). */
 const SCROLL_STEP = 0.12;
-const WHEEL_STEP = 0.18;
 
 /** The zoom steps, as surface pixels per point. 1.0 is 72 dpi — a point per pixel — and the set is
  *  what a reader cycles with `+` and `-`. Fit is `0` and is the state a page opens in. */
@@ -262,7 +265,7 @@ export function propsBoxCss(wCss, hCss, rowCount) {
 
 export const PDFVIEW_METRICS = Object.freeze({
   WIN_W_CSS, WIN_H_CSS, BAND_H_CSS, BAND_PX_CSS, INSET_CSS, BAR_W,
-  SCROLL_STEP, WHEEL_STEP, ZOOM_STEPS,
+  SCROLL_STEP, ZOOM_STEPS,
   PROPS_PAD_CSS, PROPS_PX_CSS, PROPS_ROW_CSS, PROPS_LABEL_CSS, PROPS_TITLE_CSS,
   viewBoxCss, barBoxes, propsBoxCss,
 });
@@ -1300,15 +1303,38 @@ export function run(env) {
    */
   const scrollBy = (dx, dy) => {
     const paper = paperBox();
+    return scrollByPx(dx * paper.w, dy * paper.h);
+  };
+
+  /**
+   * THE SAME THING IN SURFACE PX — the unit `view.scroll` is in and the unit a `WEV_WHEEL` carries
+   * (constraint 248). `scrollBy` is now this function with the view's own box as the multiplier,
+   * so the page-crossing rule above has ONE definition and a key and a wheel cannot come to
+   * disagree about where a page ends.
+   *
+   * IT EXISTS BECAUSE A FINGER IS NOT A NOTCH, and here that cost more than a jumpy scroll. The
+   * wheel branch read only the SIGN and applied a fixed 0.18 of the paper, so a touchscreen — which
+   * delivers the finger's travel, one record per `touchmove` — got an 18% jump per sample; and
+   * because the clauses above TURN THE PAGE when there is no room left, a short flick near the foot
+   * of a page advanced several pages from one gesture. The eight other scrolling programs in this
+   * tree already scroll by the delta; this is that inconsistency removed. (constraint 480)
+   *
+   * THE TURN STILL HAPPENS ON "NO ROOM", AND THAT IS WHAT KEEPS A FLICK TO ONE PAGE. The test is
+   * made before the move, as it always was: the first record that asks to go past the foot turns
+   * the page and lands at its top, and every record after it in the same gesture has room on the
+   * new page and simply scrolls. So a gesture crosses at most one edge, which is what a mouse
+   * notch already did.
+   */
+  const scrollByPx = (dxPx, dyPx) => {
     const max = scrollMax();
     const atTop = view.scroll.y <= 0;
     const atBottom = view.scroll.y >= max.y;
-    if (dy > 0 && atBottom) return turn(1, "top");
-    if (dy < 0 && atTop) return turn(-1, "bottom");
+    if (dyPx > 0 && atBottom) return turn(1, "top");
+    if (dyPx < 0 && atTop) return turn(-1, "bottom");
     return refresh(() => {
       view.edge = "";
-      view.scroll.x += Math.round(dx * paper.w);
-      view.scroll.y += Math.round(dy * paper.h);
+      view.scroll.x += Math.round(dxPx);
+      view.scroll.y += Math.round(dyPx);
       clampScroll();
     });
   };
@@ -1562,8 +1588,9 @@ export function run(env) {
       }
       if (ev.type === WEV_WHEEL) {
         const w = wheelAt(ev);
-        // A wheel carries surface px for a surfaced window (constraint 248). Only the direction is
-        // read: the step is this program's, so one notch is one gesture at any dpr.
+        // A wheel carries surface px for a surfaced window (constraint 248). ZOOM reads only the
+        // direction, because a zoom step is a rung on `ZOOM_STEPS` and has no length; a SCROLL
+        // reads the length, for the reason `scrollByPx` gives.
         if (ev.mods & WMOD_CTRL) {
           /* CTRL AND A WHEEL IS ZOOM, EVERYWHERE, and it is aimed: the point under the pointer is
            * the one the reader is enlarging, so it is passed as the anchor. `wheelAt`'s point is
@@ -1577,12 +1604,11 @@ export function run(env) {
         /* SHIFT AND A WHEEL IS THE OTHER AXIS, which is the convention every toolkit has, and it
          * is what gives a trackpad with one axis a way to reach a page wider than the view. */
         if (ev.mods & WMOD_SHIFT) {
-          if (w.dy) scrollBy(w.dy > 0 ? WHEEL_STEP : -WHEEL_STEP, 0);
-          else if (w.dx) scrollBy(w.dx > 0 ? WHEEL_STEP : -WHEEL_STEP, 0);
+          scrollByPx(w.dy || w.dx, 0);
           continue;
         }
-        if (w.dy) scrollBy(0, w.dy > 0 ? WHEEL_STEP : -WHEEL_STEP);
-        else if (w.dx) scrollBy(w.dx > 0 ? WHEEL_STEP : -WHEEL_STEP, 0);
+        if (w.dy) scrollByPx(0, w.dy);
+        else if (w.dx) scrollByPx(w.dx, 0);
         continue;
       }
       if (ev.type === WEV_KEY) {

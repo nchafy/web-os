@@ -94,10 +94,13 @@ const WIN_H_CSS = 720;
 const BAND_H_CSS = 22;
 const BAND_PX_CSS = 11;
 
-/** How far one arrow press or one wheel notch scrolls, as a fraction of the view. A fraction and
- *  not a pixel count, so the step is the same gesture on a phone and on a desktop. */
+/** How far one arrow press scrolls, as a fraction of the view. A fraction and not a pixel count,
+ *  so the step is the same gesture on a phone and on a desktop.
+ *
+ *  A WHEEL HAS NO STEP HERE AND THAT IS DELIBERATE. A key is a discrete ask with no magnitude of
+ *  its own, so this program supplies one; a wheel record already carries a length, and supplying
+ *  one for it instead is what made a finger scroll unusable (`scrollByPx`). */
 const SCROLL_STEP = 0.1;
-const WHEEL_STEP = 0.18;
 /** PageUp and PageDown keep a line of overlap, which is what makes a long document readable across
  *  a page turn: a reader finds the line they were on at the top of the next view. */
 const PAGE_STEP = 0.9;
@@ -484,6 +487,33 @@ export function run(env) {
     repaint();
   };
 
+  /**
+   * SCROLL BY A LENGTH AND NOT BY A FRACTION OF THE VIEW — surface px, the unit `view.scroll` is
+   * already in and the unit a `WEV_WHEEL` already carries (constraint 248).
+   *
+   * IT EXISTS BECAUSE A FINGER IS NOT A NOTCH. A mouse wheel delivers discrete clicks, so reading
+   * the SIGN and applying a step of this program's own is defensible for one: 0.18 of a 720 CSS px
+   * window is about 130 CSS px, close to the 100 CSS px Blink sends per notch, and that is the
+   * figure this program used.
+   * A touchscreen delivers the finger's TRAVEL, one record per `touchmove`, and the sign-only
+   * reading threw the magnitude away: a 9 px drag past the slop scrolled about 127 CSS px of
+   * document — a 14x over-scroll — and it did it again for every sample of the gesture, so the page
+   * shot away from the hand. `src/wm/winhost.mjs` cannot tell the two apart for us; both are pixels
+   * by the time they are a record, which is why the honest answer is to USE the pixels. The eight
+   * other scrolling programs in this tree already do (`src/bin/files.mjs`, `src/bin/editor.mjs`,
+   * `src/bin/top.mjs` and the five views), so this is the inconsistency removed rather than a new
+   * rule. (constraint 480)
+   *
+   * A notch loses nothing by it. 100 CSS px of wheel is 100 CSS px of document, which is the
+   * gesture a reader expects from every other scrollport on the machine.
+   */
+  const scrollByPx = (px) => {
+    if (!px) return;
+    view.scroll += Math.round(px);
+    clampScroll();
+    repaint();
+  };
+
   /** Say why something was refused, in one sentence, on fd 2. A verb that cannot be carried out
    *  MUST say so rather than silently doing nothing. */
   const refuse = (what, why) => {
@@ -697,9 +727,9 @@ export function run(env) {
       }
       if (ev.type === WEV_WHEEL) {
         const w = wheelAt(ev);
-        // A wheel carries surface px for a surfaced window (constraint 248). Only the direction is
-        // read: the step is this program's, so one notch is one gesture at any dpr.
-        if (w.dy) scrollBy(w.dy > 0 ? WHEEL_STEP : -WHEEL_STEP);
+        // A wheel carries surface px for a surfaced window (constraint 248), and the LENGTH is read
+        // and not only the direction — see `scrollByPx` for the finger this cost.
+        scrollByPx(w.dy);
         continue;
       }
       if (ev.type === WEV_KEY) {
