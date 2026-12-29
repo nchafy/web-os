@@ -26,7 +26,7 @@ import {
   SWITCH_NEXT, SWITCH_PREV, SELECT_SLOTS, slotChord, takeChord,
   CHORD_SWITCH, CHORD_SELECT,
 } from "./chords.mjs";
-import { wireLongPress } from "./touch.mjs";
+import { wireLongPress, hasHover } from "./touch.mjs";
 
 /** How long the pointer must rest on a button before its thumbnails appear. Windows 7 waits about
  *  this long; shorter and the previews flash past as the pointer crosses the bar. */
@@ -244,8 +244,15 @@ export class Taskbar {
     this.showBtn.setAttribute("aria-label", "Show desktop");
     /* HOVER PEEKS AND CLICK MINIMIZES, which is Windows 7's own pair and is why both are wired to
      * this one button: peek is a look and the click is the action. */
-    this.showBtn.addEventListener("pointerenter", () => this.peek(true));
-    this.showBtn.addEventListener("pointerleave", () => this.peek(false));
+    /* THE POINTER HALF IS WIRED ONLY WHERE A POINTER CAN HOVER. On a touchscreen `pointerenter`
+     * arrives when a FINGER LANDS, so peek would fire on the way to the click — and WebKit withholds
+     * a first tap that mutates the DOM, treating it as the hover, so a reader had to tap twice to
+     * minimize anything (`hasHover` in src/wm/touch.mjs). The KEYBOARD half below stays wired on
+     * every device: focus is not hover, and a reader who tabbed here has asked to look. */
+    if (hasHover(this.showBtn.ownerDocument.defaultView)) {
+      this.showBtn.addEventListener("pointerenter", () => this.peek(true));
+      this.showBtn.addEventListener("pointerleave", () => this.peek(false));
+    }
     this.showBtn.addEventListener("focus", () => this.peek(true));
     this.showBtn.addEventListener("blur", () => this.peek(false));
     this.showBtn.addEventListener("click", () => this.showDesktop());
@@ -702,8 +709,13 @@ export class Taskbar {
       e.preventDefault();
       this.openJumpList(group, btn);
     });
-    btn.addEventListener("pointerenter", () => this.#hoverIn(group, btn));
-    btn.addEventListener("pointerleave", () => this.#hoverOut());
+    /* The thumbnail is a HOVER affordance and is wired only where hovering exists, for the reason
+     * Show desktop's own pair carries: on a finger this opened a popup OVER the button the tap was
+     * aimed at, and WebKit withheld that tap as the hover. */
+    if (hasHover(btn.ownerDocument.defaultView)) {
+      btn.addEventListener("pointerenter", () => this.#hoverIn(group, btn));
+      btn.addEventListener("pointerleave", () => this.#hoverOut());
+    }
     return btn;
   }
 

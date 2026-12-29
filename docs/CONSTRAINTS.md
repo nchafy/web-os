@@ -8387,10 +8387,12 @@ and
     a surface whose own rule is that the desktop IS the viewport (constraint 283). In the reader's
     words, "the entire view doesn't fit in one screen and I have to scroll down to see the app
     tray".
-    **`100vh` then `100dvh`, in that order, and not `svh`.** The dynamic viewport is the viewport as
-    it stands and reflows as the bar comes and goes; both declarations are kept so a browser without
-    `dvh` takes the first and one with it takes the second. The SMALL viewport would leave a strip of
-    wallpaper under the taskbar whenever the bar retracted, which is the same defect upside down.
+    **`100vh` then `100dvh` WAS THE FIRST ANSWER AND IT WAS WRONG; constraint 488 carries why and
+    what replaced it.** The dynamic viewport reflows as the bar comes and goes, and the bar comes and
+    goes when a finger touches near the bottom of the screen — which is where the taskbar is — so the
+    page moved out from under the press and the tap was lost. `100svh` fits and holds still, which is
+    the pair this needs. The strip `svh` leaves when the bar retracts is answered by a background
+    colour and not by a second unit.
     **What the clause asserts is the declaration and not the pixels, and that is a limit of the rig.**
     `Emulation.setDeviceMetricsOverride` models no retractable URL bar, so in this harness the
     large, small and dynamic viewports are one number and a clause reading geometry would be green
@@ -8593,3 +8595,63 @@ and
     ask rather than hoping a window happens not to fit. `--control clamp-to-desktop` is the world
     that shipped. `bench/m4a-window/probe.mjs` carries the pure half: six clauses over an inset work
     area, including the top bound an origin-blind clamp gets wrong.
+
+487. **A hover affordance on a device with no hover does not merely waste itself: it takes the
+    reader's press.** `pointerenter` arrives when a FINGER LANDS, so `src/wm/taskbar.mjs` ran Aero
+    Peek and the window thumbnail on the way to every click — and the thumbnail opens a popup OVER
+    the button the tap was aimed at. WebKit then withholds the tap: a first tap that mutates the DOM
+    is treated as the HOVER, and a second is needed to activate. Reported from an iPhone, in those
+    words: "a press is a hover because I'm still unable to use buttons".
+    **`(hover: none)` IS THE QUERY AND IT IS A SEPARATE QUESTION FROM COARSENESS.** `hasHover` in
+    `src/wm/touch.mjs` sits beside `isCoarsePrimary` and is asked beside it, never derived from it:
+    all four combinations exist on real hardware — a coarse pointer that hovers is a stylus with
+    detection, a fine one that cannot is a touchscreen laptop's — and `selfTest` scores all four. A
+    host that cannot answer `matchMedia` at all keeps hovering, which is the direction that loses
+    nothing.
+    **THE KEYBOARD HALF STAYS WIRED ON EVERY DEVICE.** Show desktop peeks on `focus` as well as on
+    `pointerenter`, and focus is not hover: a reader who tabbed to that button has asked to look
+    through it. Only the POINTER pair is gated, which is why the gate is around two listeners and
+    not around the affordance.
+    **IT IS A FIX TO A SYMPTOM I COULD NOT REPRODUCE, and that is stated rather than implied.** This
+    suite drives Blink, `scripts/bidi.py` drives Gecko, and there is no WebKit in the tree — the
+    engine-split constraint 390 already records. `safaridriver` exists on the host and would not
+    settle it either: desktop Safari is not an iPhone, and the behaviour is about touch. So what is
+    asserted is the MECHANISM, which is checkable: `no hover affordance arms on a touchscreen`
+    dispatches `pointerenter` at the two pieces of chrome and reads the shell's own `peeks` and
+    `thumbOpens`, which must not move, with `(hover: none)` asserted beside them or the clause is
+    about a device that can hover. `--control hover-on-a-finger` is the world that shipped, and it
+    needs a second edit because `selfTest` refuses a predicate that answers a touchscreen wrongly.
+    Whether this was the reader's whole defect is theirs to say; that these two ran on a finger is
+    measured.
+
+488. **`dvh` fits the screen and does not hold still, and a page that reflows under a finger loses
+    the tap.** Constraint 481 sized the desktop `100dvh` so the taskbar would stop falling below the
+    fold, and that part worked. What it bought was worse: the dynamic viewport is the viewport AS IT
+    STANDS, so every retraction or restoration of a phone's URL bar re-lays-out the page — and that
+    bar comes and goes when a finger touches near the BOTTOM of the screen, which is exactly where
+    the taskbar is. The press lands on a button, the viewport changes, the button moves, and the
+    compatibility `click` is never delivered. The button HIGHLIGHTS, because the press reached it,
+    and nothing happens, on the first tap and on every retry.
+    **Reported, then measured, and the report was the better diagnosis.** A reader on an iPhone said
+    "it seems that on iphone a press is a hover because i'm still unable to use buttons", and the two
+    answers that settled it were theirs: a second tap on the same button does nothing — which ruled
+    out WebKit's sticky hover — and desktop ICONS still open, which said the pointer-record path
+    through the canvas was fine and the DOM `click` path was not. Driving a viewport resize between
+    `touchStart` and `touchEnd` reproduced it here: the Show desktop button moved from y 809 to y 753
+    and `showDesktops` did not advance, against a control tap at the same point that fired.
+    **`100svh`, which is the viewport with every dynamic toolbar SHOWN and does not change when they
+    retract** <https://drafts.csswg.org/css-values-4/#small-viewport-size>. It both fits and holds
+    still. The cost is a strip below the page while the bar is retracted, and it is answered where it
+    appears: `body.live` carries the wallpaper gradient's own last colour, so the strip reads as more
+    desktop rather than as the preflight's black. That duplicates a colour this repo would rather
+    declare once, and the comment says so and names the owner.
+    **HALF OF THIS IS THE SPEC'S AND IS NOT MEASURED.** `Emulation.setDeviceMetricsOverride` models no
+    retractable toolbar, so in this rig `vh`, `svh` and `dvh` are one number and no clause can tell
+    the units apart by behaviour. So there are two clauses and they divide honestly: `the desktop is
+    sized to a viewport that holds still` reads the CSSOM for the unit — `dvh` being present is now a
+    failure — and `a reflow under a finger is what loses a tap` drives the mechanism, scored against
+    a control tap that fires so it cannot pass on a button that never worked.
+    **The general shape.** A tap is delivered to whatever is under the finger when it LIFTS, so any
+    layout that can move between the two touch events can eat it: a rotation, a keyboard appearing, a
+    program resizing its own window. Sizing the shell in a unit that holds still is one defence and
+    not a general one.

@@ -93,6 +93,47 @@ def _const(name: str, rel: str = "src/wm/touch.mjs") -> int:
     return int(m.group(1))
 
 
+#: What a phone browser's retractable URL bar is worth, in CSS px. Safari's is about this on a
+#: 390 px-wide phone. It is the SIZE OF A REFLOW and never a layout figure: nothing is positioned
+#: against it, and the clause that uses it only needs the viewport to change by enough that a
+#: bottom-anchored element moves.
+URL_BAR_PX = 56
+
+
+def _tap_show_desktop(page, resize_to=None) -> dict:
+    """Tap Show desktop, optionally shortening the viewport mid-gesture, and say whether it fired.
+
+    `showDesktops` is the shell's own counter for that button's action, so this reads whether the
+    CLICK was delivered rather than whether a press was felt — which is the whole distinction: a
+    button that highlights and does nothing has had the press and not the click.
+    """
+    shows = "(() => (globalThis.INDEX.shell.stats.showDesktops | 0))()"
+    where = """(() => {
+      const b = document.querySelector('[data-show-desktop="1"]')
+      if (!b) return { error: 'no show-desktop button' }
+      const r = b.getBoundingClientRect()
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+    })()"""
+    before = page.evaluate(shows)
+    aim = page.evaluate(where)
+    if aim.get("x") is None:
+        return {"error": aim.get("error")}
+    touch(page, "touchStart", [{"x": aim["x"], "y": aim["y"]}])
+    time.sleep(0.05)
+    if resize_to is not None:
+        page.emulate_device(width=VIEW_W, height=resize_to, scale_factor=VIEW_DPR, mobile=True)
+        time.sleep(0.10)
+    touch(page, "touchEnd", [])
+    m26.settle(page, 900)
+    after = page.evaluate(shows)
+    moved = page.evaluate(where)
+    if resize_to is not None:
+        page.emulate_device(width=VIEW_W, height=VIEW_H, scale_factor=VIEW_DPR, mobile=True)
+        m26.settle(page, 600)
+    return {"showDesktops": [before, after], "fired": after > before,
+            "movedPx": abs((moved.get("y") or aim["y"]) - aim["y"])}
+
+
 def _slop() -> int:
     """`SLOP_PX` — the DRAG threshold, which is NOT the double-tap distance. Keeping the two apart
     is the whole of what clause 6b asserts."""
@@ -172,6 +213,21 @@ PATCHES = {
          "  if (!(DOUBLE_TAP_SLOP_PX > SLOP_PX)) {",
          "  if (false) {  // --control tap-slop-is-drag-slop"),
     ),
+    # The world before a hover affordance asked whether hovering exists: `pointerenter` arrives when
+    # a finger LANDS, so Aero Peek and the thumbnail run on the way to the click.
+    # TWO edits and they are ONE world, for `tap-slop-is-drag-slop`'s reason: `src/wm/touch.mjs`'s
+    # `selfTest` refuses a predicate that answers a touchscreen wrongly, so the first edit alone
+    # produces a page that never boots — a FATAL rather than a red clause.
+    "hover-on-a-finger": (
+        ("src/wm/touch.mjs",
+         "  if (!mm) return true;\n  return !mm(\"(hover: none)\");",
+         "  if (!mm) return true;\n  return true;  // --control hover-on-a-finger"),
+        ("src/wm/touch.mjs",
+         '  if (hasHover(world({ "(hover: none)": true })) !== false) {\n'
+         '    fail.push("a touchscreen was told it can hover");\n'
+         '  }',
+         "  // the touchscreen clause stood down by --control hover-on-a-finger"),
+    ),
     # The world before a floating window was clamped to the WORK AREA: `apply()` is handed the whole
     # desktop, so a window too tall for the work area keeps its last rows under the taskbar.
     "clamp-to-desktop": (
@@ -237,10 +293,8 @@ PATCHES = {
     # the fold while that bar is up.
     "desktop-is-large-viewport": (
         "www/index.html",
-        "  body.live { display: flex; flex-direction: column; height: 100vh; height: 100dvh;\n"
-        "              min-height: 0; align-items: stretch; overflow: hidden; }",
-        "  body.live { display: flex; flex-direction: column; height: 100vh;\n"
-        "              min-height: 0; align-items: stretch; overflow: hidden; }"
+        "  body.live { display: flex; flex-direction: column; height: 100vh; height: 100svh;",
+        "  body.live { display: flex; flex-direction: column; height: 100vh;"
         "  /* --control desktop-is-large-viewport */",
     ),
     # The shipped world before a track followed a FINGER rather than a count: both listeners tested
@@ -410,7 +464,10 @@ CLEAN_LABELS = (
     "every window is inside the viewport",
     "the window that did not fit was mapped maximized",
     "a maximized window offers no resize grip",
-    "the desktop is sized to the dynamic viewport",
+    "no hover affordance arms on a touchscreen",
+    "the desktop is sized to a viewport that holds still",
+    "a tap survives nothing moving under it",
+    "a reflow under a finger is what loses a tap",
     "a long press raises the shell's context menu",
     "the menu is the process's own rows",
     "a one-finger drag scrolls",
@@ -478,6 +535,12 @@ MOVES = {
                "px of each other and no hand does -- the world a phone reader met",
         "clauses": ["a double tap a hand's width apart is still a double"],
     },
+    "hover-on-a-finger": {
+        "why": "every hover affordance is armed on a touchscreen, so a finger landing on a taskbar "
+               "button peeks and opens a thumbnail over the button the tap was aimed at -- and "
+               "WebKit withholds that first tap as the hover",
+        "clauses": ["no hover affordance arms on a touchscreen"],
+    },
     "clamp-to-desktop": {
         "why": "a floating window is clamped to the whole desktop instead of to the work area, so "
                "one asking for more height than the work area has keeps its last rows under the "
@@ -528,7 +591,7 @@ MOVES = {
         "why": "the page is sized in `vh`, which a phone resolves against the viewport it would "
                "have with the URL bar retracted -- so the desktop is taller than the screen and "
                "the taskbar sits below the fold until the reader scrolls the document",
-        "clauses": ["the desktop is sized to the dynamic viewport"],
+        "clauses": ["the desktop is sized to a viewport that holds still"],
     },
     "second-finger-cancels": {
         "why": "a track is dropped whenever the live touch set is not exactly one, so a thumb "
@@ -1029,7 +1092,8 @@ TERM_AIM = """(() => {
 #: bar retracted — so `height: 100vh` makes the page TALLER than the visible area while that bar is
 #: on screen. The desktop is the page and the taskbar is its last row, so the surplus falls off the
 #: BOTTOM and the tray and the clock sit below the fold, on a surface whose own rule is that the
-#: desktop IS the viewport. `100dvh` is the viewport as it stands and reflows with the bar.
+#: desktop IS the viewport. `100svh` is the viewport with every dynamic toolbar SHOWN, and it
+#: does not change when they retract -- which `100dvh` does, losing a tap to the reflow (488).
 #:
 #: WHAT THIS ASSERTS IS THE DECLARATION AND NOT THE PIXELS, AND THAT IS A LIMIT OF THE RIG RATHER
 #: THAN A CHOICE. `Emulation.setDeviceMetricsOverride` models no retractable URL bar, so in THIS
@@ -1040,7 +1104,7 @@ TERM_AIM = """(() => {
 #: shows this can go red. The pixels want a real handset.
 #:
 #: `cssText` carries ONE `height`, because the CSSOM collapses a duplicated property to the winner.
-#: That is the reading wanted: the winner is the `dvh` line in the fixed world and the `vh` line in
+#: That is the reading wanted: the winner is the `svh` line in the fixed world and the `vh` line in
 #: the broken one.
 DESKTOP_VIEWPORT_UNIT = """(() => {
   for (const sheet of document.styleSheets) {
@@ -1050,7 +1114,11 @@ DESKTOP_VIEWPORT_UNIT = """(() => {
     for (const rule of rules) {
       if (!rule.selectorText || rule.selectorText.trim() !== 'body.live') continue
       const h = rule.style.getPropertyValue('height')
-      return { found: true, height: h, dynamic: h.includes('dvh'),
+      return { found: true, height: h,
+               /* `svh` AND NOT `dvh`. Both fit the screen; only the SMALL viewport holds still when
+                  a dynamic toolbar retracts, and a page that reflows under a finger loses the tap
+                  (constraint 488). So `dynamic` being true is now a FAILURE and is read as one. */
+               stable: h.includes('svh'), dynamic: h.includes('dvh'),
                bodyPx: Math.round(document.body.getBoundingClientRect().height),
                innerH: innerHeight }
     }
@@ -1124,6 +1192,37 @@ PAD_STATE = """(() => {
       return { id: k.dataset.padKey, down: Boolean(k.dataset.padDown),
                x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2),
                side: Math.round(r.width) } }) }
+})()"""
+
+#: DOES A FINGER LANDING ON A TASKBAR BUTTON RAISE A HOVER AFFORDANCE?
+#:
+#: `pointerenter` arrives when a finger LANDS, so a hover handler runs on the way to the click. The
+#: thumbnail one opens a popup OVER the button the tap was aimed at, and WebKit withholds a first tap
+#: that mutates the DOM — treating it as the hover — so the reader must tap twice. Reported from an
+#: iPhone: "a press is a hover because I'm still unable to use buttons".
+#:
+#: DISPATCHED AS A POINTER EVENT AND NOT AS A TOUCH, which is the one place in this file that is
+#: right: the subject is what a `pointerenter` LISTENER does, and on this engine a driven touch does
+#: not produce one at the moment a real finger does. What is asserted is that the listener is not
+#: THERE — `peeks` and `thumbs` are the shell's own counters for the two affordances, so a run where
+#: they do not move is a run where nothing armed.
+HOVER_AFFORDANCES = """(() => {
+  const sh = globalThis.INDEX.shell
+  if (!sh || !sh.stats) return { error: 'no shell' }
+  const before = { peeks: sh.stats.peeks | 0, thumbOpens: sh.stats.thumbOpens | 0 }
+  const show = document.querySelector('[data-show-desktop="1"]')
+  const btn = document.querySelector('.task-btn')
+  if (!show || !btn) return { error: 'no taskbar chrome to aim at' }
+  for (const el of [show, btn]) {
+    el.dispatchEvent(new PointerEvent('pointerenter',
+      { bubbles: false, composed: true, pointerType: 'touch', isPrimary: true, pointerId: 1 }))
+  }
+  return new Promise((done) => setTimeout(() => done({
+    ok: true, before,
+    after: { peeks: sh.stats.peeks | 0, thumbOpens: sh.stats.thumbOpens | 0 },
+    noHover: matchMedia('(hover: none)').matches,
+    popupOpen: !document.querySelector('.shell-popup').hidden,
+  }), 900))
 })()"""
 
 #: ASK A FLOATING WINDOW FOR MORE THAN THE WORK AREA, AND SEE WHAT IT IS GIVEN.
@@ -1241,8 +1340,18 @@ BARE_DESKTOP = """(() => {
   return new Promise((done) => setTimeout(() => done(was), 500))
 })()"""
 
-#: PUT THE SHOW STATES BACK, given what `BARE_DESKTOP` returned. One definition, because a clause
-#: that bares the desktop and does not hand it back is a clause the next one inherits.
+#: EVERY FRAME'S SHOW STATE, taken WITHOUT changing one: `[[id, state], ...]`.
+#:
+#: `BARE_DESKTOP` captures the same list and minimizes as it goes, which is what most clauses want.
+#: A clause that presses Show desktop needs the capture and NOT the minimize, because the press is
+#: the thing under test.
+SHOW_STATES = """(() => [...globalThis.INDEX.host.frames.values()]
+  .filter((f) => f.role !== 1)
+  .map((f) => [f.id, f.state]))()"""
+
+#: PUT THE SHOW STATES BACK, given what `BARE_DESKTOP` or `SHOW_STATES` returned. One definition,
+#: because a clause that moves the show states and does not hand them back is a clause the next one
+#: inherits.
 RESTORE_STATES = """((was) => {
   const h = globalThis.INDEX.host
   for (const [id, state] of was) h.askState(id, state)
@@ -1473,12 +1582,50 @@ def phone_phase(page, out) -> None:
         isinstance(grips, dict) and not grips.get("error")
         and all(w * h == 0 for w, h in grips.values()))
 
+    # ---- 1c. A REFLOW BETWEEN THE TWO TOUCH EVENTS LOSES THE TAP, which is the mechanism behind
+    #          the unit above and the half of it this rig CAN measure. `svh` vs `dvh` is unreachable
+    #          here — the emulator models no retractable toolbar, so all three viewport units are one
+    #          number — but what a mid-gesture reflow COSTS is not, and it is the reason `dvh` was
+    #          wrong: on iOS the URL bar comes and goes when a finger touches near the bottom of the
+    #          screen, which is exactly where the taskbar is.
+    #
+    #          DRIVEN BY RESIZING THE VIEWPORT between `touchStart` and `touchEnd`, which is the same
+    #          reflow by a different cause, and scored against a CONTROL TAP that does fire — or the
+    #          clause would pass on a button that never worked. The viewport is put back afterwards.
+    #          AND THE SHOW STATES ARE PUT BACK. Show desktop is a TOGGLE and this presses it twice,
+    #          of which exactly one press lands — so without this the phase continues with everything
+    #          minimized and the scroll, the band and the two-finger clauses are all scored against a
+    #          desktop that is not there. Measured: four of them went red the first time this section
+    #          ran. docs/PRACTICES.md P11's class, for the third time in this file.
+    held = page.evaluate(SHOW_STATES)
+    before_fired = _tap_show_desktop(page, resize_to=None)
+    after_fired = _tap_show_desktop(page, resize_to=VIEW_H - URL_BAR_PX)
+    page.evaluate(f"({RESTORE_STATES})({json.dumps(held)})", await_promise=True)
+    r["reflowTap"] = {"plain": before_fired, "reflowed": after_fired}
+    c["a tap survives nothing moving under it"] = before_fired.get("fired") is True
+    c["a reflow under a finger is what loses a tap"] = (
+        after_fired.get("fired") is False
+        and after_fired.get("movedPx", 0) > 0)
+
+    # ---- 1a. NO HOVER AFFORDANCE ARMS ON A DEVICE THAT CANNOT HOVER. See `HOVER_AFFORDANCES`:
+    #          `pointerenter` arrives when a finger lands, so Aero Peek and the window thumbnail ran
+    #          on the way to the click, and WebKit withholds a first tap that mutates the DOM as the
+    #          hover — which is why a reader on an iPhone could see buttons light up and not use them.
+    #          `(hover: none)` is asserted too, or this clause is about a device that CAN hover and
+    #          passes for the wrong reason.
+    hov = page.evaluate(HOVER_AFFORDANCES, await_promise=True)
+    r["hoverAffordances"] = hov
+    c["no hover affordance arms on a touchscreen"] = (
+        hov.get("ok") is True and hov.get("noHover") is True
+        and hov.get("after") == hov.get("before") and hov.get("popupOpen") is False)
+
     # ---- 1b. The taskbar must be ON the screen, which is a question about the UNIT the page is
     #          sized in. See `DESKTOP_VIEWPORT_UNIT` for what this can and cannot reach.
     unit = page.evaluate(DESKTOP_VIEWPORT_UNIT)
     r["viewportUnit"] = unit
-    c["the desktop is sized to the dynamic viewport"] = (
-        unit.get("found") is True and unit.get("dynamic") is True)
+    c["the desktop is sized to a viewport that holds still"] = (
+        unit.get("found") is True and unit.get("stable") is True
+        and unit.get("dynamic") is not True)
 
     # ---- 2. Show desktop, which is how a phone reaches the desktop at all.
     show = page.evaluate(SHOW_DESKTOP)

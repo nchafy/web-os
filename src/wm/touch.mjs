@@ -419,6 +419,39 @@ export function isCoarsePrimary(view = globalThis) {
 }
 
 /**
+ * CAN THIS READER HOVER AT ALL?
+ *
+ * `(hover: none)` is the query, and it is about the PRIMARY pointer exactly as `isCoarsePrimary`'s
+ * `(pointer: coarse)` is <https://drafts.csswg.org/mediaqueries-4/#hover>. A touchscreen answers it:
+ * a finger has no resting position, so there is no state between "not touching" and "pressing".
+ *
+ * IT IS A SEPARATE QUESTION FROM `isCoarsePrimary` AND IS ASKED SEPARATELY. A coarse pointer that
+ * CAN hover exists — a stylus with detection, a TV remote — and so does a fine pointer that cannot.
+ * Collapsing the two would be deciding one from the other, which is what `isCoarsePrimary`'s own
+ * docstring refuses for `pointer` and `any-pointer`.
+ *
+ * WHAT IT IS FOR, and it is not cosmetic. A hover affordance on a device with no hover is dead
+ * weight at best. At worst it takes the reader's press: WebKit delivers `pointerover`/`pointerenter`
+ * to the element a finger lands on BEFORE the compatibility click, so a handler that opens or
+ * mutates something on hover runs first — and a first tap that changes the DOM is the pattern that
+ * makes Safari treat that tap as a HOVER and withhold the click entirely, so a reader must tap
+ * twice. Reported from an iPhone, in those words: "a press is a hover because I'm still unable to
+ * use buttons" (constraint 487). `src/wm/taskbar.mjs` arms three of these — Aero Peek, the jump-list grace and the
+ * window thumbnails — and each now asks this first.
+ *
+ * Takes the window, so a probe can score both worlds in one document without a reload.
+ */
+export function hasHover(view = globalThis) {
+  const mm = view && typeof view.matchMedia === "function"
+    ? (q) => view.matchMedia(q).matches
+    : null;
+  // NO MEDIA QUERIES IS NOT "NO HOVER". A host that cannot answer is a host where the affordance
+  // should behave as it always did, which is the direction that loses nothing.
+  if (!mm) return true;
+  return !mm("(hover: none)");
+}
+
+/**
  * Is this work area too small to float A window at all?
  *
  * The phone test. It is a question about the SCREEN and not about any one window, and the first
@@ -681,6 +714,20 @@ export function selfTest() {
   if (fill({ w: 1264, h: 780 }) !== false) fail.push("m16's own desktop was told to fill");
   if (screenMustFill({ w: 0, h: 0 }, 560, 360, 72) !== false) {
     fail.push("an unlaid-out desktop read as a small screen");
+  }
+  /* HOVER IS ASKED ABOUT SEPARATELY FROM COARSENESS, and these four worlds are why: all four
+   * combinations exist on real hardware, so neither answer may be derived from the other. A host
+   * that cannot answer at all keeps hovering, which is the direction that loses nothing. */
+  const world = (q) => ({ matchMedia: (s) => ({ matches: Boolean(q[s]) }) });
+  if (hasHover(world({ "(hover: none)": true })) !== false) {
+    fail.push("a touchscreen was told it can hover");
+  }
+  if (hasHover(world({})) !== true) fail.push("a mouse was told it cannot hover");
+  if (hasHover({}) !== true) fail.push("a host with no media queries lost its hover");
+  // A COARSE POINTER THAT HOVERS, which is a stylus with detection: coarse and hovering at once.
+  const stylus = world({ "(pointer: coarse)": true });
+  if (isCoarsePrimary(stylus) !== true || hasHover(stylus) !== true) {
+    fail.push("a hovering coarse pointer was answered from one query instead of two");
   }
   // A hold that never moved is A right press, and nothing else is. The host branches on this one
   // field, so all five decisions are asserted against it rather than the one that must be true.

@@ -34,10 +34,11 @@
      TOP LEFT AND NOT CENTRED, which is the whole of the aesthetic: a log grows downwards from the
      corner. `place-items: start` rather than a flow change, so `#splash` keeps being centred by the
      same grid when it is the one thing displayed. */
-  /* The `dvh` pair again, for `body.live`'s reason. It matters less here — a boot log MAY scroll —
-     but a floor set to the large viewport puts the verdict line under the URL bar on the one screen
-     a reader reads when nothing else has rendered yet. */
-  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid;
+  /* The same pair, for `body.live`'s reason, and the same unit so the two cannot drift. It matters
+     less here — a boot log MAY scroll and has no button at its foot — but a floor set to the large
+     viewport puts the verdict line under the URL bar on the one screen a reader reads when nothing
+     else has rendered yet. */
+  body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid;
          place-items: start stretch; background: #000; color: #c7d3e0; }
   #desktop { display: none; }
   body:not(.live) #diag { padding: .35rem .6rem; }
@@ -105,20 +106,37 @@
      because the refusal path and the error path both render into it and both make it `open`
      again, and because a second engine gives no other channel than a log the page printed itself
      (CLAUDE.md's second-engine rule). */
-  /* `100vh` FIRST AND `100dvh` SECOND, and the pair is the whole fix for a phone: a mobile browser
-     resolves `vh` against the LARGE viewport — the one it would have with the URL bar retracted —
-     so a page sized `100vh` is taller than what the reader can see for as long as that bar is on
-     screen <https://drafts.csswg.org/css-values-4/#large-viewport-size>. The desktop is the page
-     and the taskbar is its last row, so the overflow fell off the BOTTOM: the tray and the clock
-     sat below the fold and a reader had to scroll the document to reach them — on a surface whose
-     own rule is that the desktop IS the viewport. `100dvh` is the viewport as it stands right now
-     and reflows as the bar comes and goes
-     <https://drafts.csswg.org/css-values-4/#dynamic-viewport-size>. (constraint 481)
-     Both declarations, in this order: a browser without `dvh` keeps the `vh` line, and one with it
-     takes the second. NOT `svh` — the SMALL viewport would leave a strip of wallpaper under the
-     taskbar whenever the bar is retracted, which is the same defect upside down. */
-  body.live { display: flex; flex-direction: column; height: 100vh; height: 100dvh;
-              min-height: 0; align-items: stretch; overflow: hidden; }
+  /* `100vh` FIRST AND `100svh` SECOND. A mobile browser resolves `vh` against the LARGE viewport —
+     the one it would have with its URL bar retracted — so a page sized `100vh` is taller than what
+     the reader can see for as long as that bar is up
+     <https://drafts.csswg.org/css-values-4/#large-viewport-size>. The desktop is the page and the
+     taskbar is its last row, so the overflow fell off the BOTTOM and the tray sat below the fold
+     (constraint 481).
+     `svh` AND NOT `dvh`, WHICH WAS TRIED AND IS WORSE. The dynamic viewport is the viewport AS IT
+     STANDS, so it reflows every time the bar comes or goes — and the bar comes and goes when a
+     finger touches near the bottom of the screen, which is exactly where the taskbar is. The press
+     lands on a button, the viewport changes, the page re-lays-out, the button moves out from under
+     the finger, and the compatibility `click` is never delivered: the button HIGHLIGHTS and does
+     nothing, on the first tap and on every retry. Reported from an iPhone and then measured here by
+     resizing the viewport between `touchstart` and `touchend` — the Show desktop button moved from
+     y 809 to y 753 and `showDesktops` did not advance, against a control tap that fired.
+     The SMALL viewport is the height with every dynamic toolbar SHOWN, and it does NOT change when
+     they retract <https://drafts.csswg.org/css-values-4/#small-viewport-size> — so it both fits and
+     holds still, which is the pair this needs. The cost is a strip below the page when the bar is
+     retracted, and the `background` below is why that strip is not visible as one: it is the
+     wallpaper gradient's own last colour.
+     THE NO-REFLOW HALF IS THE SPEC'S AND IS NOT MEASURED HERE. `Emulation.setDeviceMetricsOverride`
+     models no retractable toolbar, so in this rig all three viewport units are one number and a
+     clause cannot tell `svh` from `dvh`. What IS measured is the mechanism: that a reflow between
+     the two touch events loses the tap.
+     Both declarations, in this order: a browser without `svh` keeps the `vh` line. (constraint 488) */
+  body.live { display: flex; flex-direction: column; height: 100vh; height: 100svh;
+              min-height: 0; align-items: stretch; overflow: hidden;
+              /* The wallpaper gradient's last stop (`src/wm/aero.mjs`'s `.aero-desktop`), so the
+                 strip `svh` leaves when the bar retracts reads as more desktop rather than as the
+                 black the preflight sets. One fact, two renderers — which this repo forbids — so if
+                 that gradient's foot changes this must follow it. */
+              background: #0d2944; }
   body.live #desktop { display: block; flex: 1 1 auto; min-height: 0; }
   body.live #diag { flex: 0 0 auto; width: auto; max-height: 40vh; overflow: auto;
                     border-top: 1px solid #1b2430; background: #070b10; }
