@@ -8513,27 +8513,35 @@ and
     change did is print all three readings whole beside the deltas, because a delta that disagrees
     with another delta cannot be diagnosed from the deltas — which is how this one was found at all.
 
-484. **`src/doc/doom.txt` uses the whole of a manual page's budget, to the line, so the next
-    sentence added to it breaks a check that does not name it.** `src/bin/man.mjs`'s own header sets
-    the contract — one page per invocation, "and the budget is per page" — and the budget is
-    `src/wm/terminal.mjs`'s `MAX_LINES`, 400. That page is 394 lines. Adding the touchscreen
-    paragraph the on-screen pad needed (482) took it to 414 and `scripts/check.py --only landing`
-    came back BROKEN rather than failed: "'man doom' printed past the whole scrollback ring, so the
-    screen no longer carries the 240 characters this read was anchored to". Trimming to 401 did not
-    fix it, nor 395; the page fits at 394 and not at 395, which is zero headroom and was measured
-    one line at a time.
-    **The trap is the DISTANCE between the cause and the message.** Nothing in the failure names
+484. **`src/doc/doom.txt` has outgrown a manual page's budget, and the check that says so names
+    neither the file nor the reason.** `src/bin/man.mjs`'s header sets the contract — one page per
+    invocation, "and the budget is per page" — and the budget is `src/wm/terminal.mjs`'s
+    `MAX_LINES`, 400. That page is 451 lines on `origin/main` at 88620dd, and
+    `scripts/check.py --only landing` comes back BROKEN rather than failed: "'man doom' printed past
+    the whole scrollback ring, so the screen no longer carries the 240 characters this read was
+    anchored to". It is broken on main with no change of mine in the tree, which is how it was
+    attributed — a pristine worktree at that commit reports the identical message.
+    **It was 394 when this was first written, which was one line under the ceiling.** Adding the
+    touchscreen paragraph the on-screen pad needed (482) took it to 414 and broke the check; it was
+    trimmed to exactly four lines because the page fitted at 394 and not at 395, measured one line
+    at a time. Six Doom commits then landed on main — `b8e5b09` through `88620dd` — adding about 57
+    lines of documentation for real fixes, and the ceiling went with them. The trimming bought one
+    commit's grace.
+    **A SECOND BREAK WAS HIDING THE FIRST.** Before the ring could be reached, `landing` refused on
+    six lines of prose indented two spaces where `_DOC_KEY_ROW` reads a label and its gloss —
+    `b8e5b09`'s own paragraph about the exit switch. That is a formatting defect against the file's
+    own invariant and is fixed here, in six lines; it is what let the ring's message be seen at all.
+    **The trap is the DISTANCE between the cause and the message.** Nothing in either failure names
     `doom.txt`, nothing names a line count, and the obvious reading — "the terminal is broken" or
-    "the landing page regressed" — is wrong. A reader adding one sentence of documentation would
-    have no path from the symptom to their own edit short of bisecting it.
+    "the landing page regressed" — is wrong both times. A reader adding one sentence of
+    documentation has no path from the symptom to their own edit short of bisecting it.
     **It is recorded and NOT fixed, and the difference is deliberate.** Raising `MAX_LINES` is the
     obvious answer and it is the terminal's memory budget, with its own reasons and its own checks;
     changing it to make room for prose is a decision about the terminal taken for a documentation
     problem. Paging `man` through a screenful at a time is the answer a real `man` gives, and is a
     program-shaped change that file's header already gestures at. Either is a separate piece of
-    work. What this change did was fit: the touchscreen guidance in that page is four lines, and the
-    fuller version lives where there is room for it — `DESKTOP_HELP` in `www/shell.mjs`, which every
-    page prints, and this constraint.
+    work, and until one is done `landing` measures nothing — which is the cost, stated rather than
+    carried quietly.
 
 485. **A tap's synthesised UP reported the button as still HELD, so one tap made Doom fire for
     ever.** Constraint 378 added that record for a real reason — a tap's compatibility `mousedown`

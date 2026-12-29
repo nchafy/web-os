@@ -317,12 +317,12 @@ says which map it was rather than routing into episode one, which is what it did
 until it was measured: E2M1's exit sent the reader to E1M1, behind a screen that
 looked right.
 
-  Until this was built the exit switch SET A FLAG NOTHING READ. The press fired,
-  the line marked itself spent, and the level went on for ever -- so the switch
-  could be pressed once, did nothing visible, and then refused every later
-  press. It was the live-looking control this file names as the defect, in the
-  one place it cost a reader the whole game. The switch also did not change its
-  own texture, which is why it read as scenery.
+Until this was built the exit switch SET A FLAG NOTHING READ. The press fired,
+the line marked itself spent, and the level went on for ever -- so the switch
+could be pressed once, did nothing visible, and then refused every later
+press. It was the live-looking control this file names as the defect, in the
+one place it cost a reader the whole game. The switch also did not change its
+own texture, which is why it read as scenery.
 
 Two marks on the world map are absent and the data is why: Freedoom ships the
 splat, both pointer frames and all thirty animation frames as 1x1 patches with
