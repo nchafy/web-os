@@ -8534,3 +8534,54 @@ and
     work. What this change did was fit: the touchscreen guidance in that page is four lines, and the
     fuller version lives where there is room for it — `DESKTOP_HELP` in `www/shell.mjs`, which every
     page prints, and this constraint.
+
+485. **A tap's synthesised UP reported the button as still HELD, so one tap made Doom fire for
+    ever.** Constraint 378 added that record for a real reason — a tap's compatibility `mousedown`
+    arrives after its `pointerup`, so without it a program got UP-then-DOWN and nothing after, and
+    `WinMgr.feed` was left holding `{down: true}`. It is sent from the `mousedown` handler, and
+    `send` copies `event.buttons` into the record's `c`; on that event the primary button is DOWN,
+    because a press is what it describes. MEASURED, one tap on a surface, by wrapping `host.post`:
+    `UP c=0`, `LEAVE c=0`, `DOWN c=1`, `UP c=1`.
+    **The kernel was right and a program was not, which is why 378's own clause could not see it.**
+    `WinMgr.feed` reads the UP FLAG, so the state the kernel keeps was always correct and
+    `tapPairs` — the reading that clause asserts — was always 1. `c` is where the button MASK lives
+    (constraint 279), and a program reading it for a button STATE latched: `src/bin/doom.mjs` sets
+    `player.mouseFire` from exactly that bit and nothing else ever clears it, so one tap on a phone
+    left the trigger down for the rest of the session. A reader found it, in those words: "doom is
+    just shooting nonstop".
+    **`~(1 << event.button)` AND NOT A HARDCODED ZERO.** An UP reports the mask AFTER the named
+    button came up, so a release of the primary during a held right button must still say the right
+    button is down. A tap's compat `mousedown` names button 0 and carries mask 1, which this turns
+    into 0 — the only case it has to answer today, written as the rule rather than as its one
+    answer. The override is a third parameter on `send` and is passed at exactly one call site, so
+    every other record is byte-identical to the one it was before.
+    **The general shape, and it is the reason this is a constraint and not a fix.** A synthesised
+    record built from an event that describes a DIFFERENT moment carries that moment's fields. The
+    event here is a press and the record is a release; nothing in the types says so, and the fields
+    that disagree are the ones no clause was reading.
+
+486. **A floating window was clamped to the whole desktop, so "fits the screen" meant "fits behind
+    the taskbar".** `clampBox` has always bounded a window's SIZE as well as its position, and
+    `Win.apply` handed it `surface()` — the desktop — while `workArea()` existed and was given only
+    to MAXIMIZED windows through `boxForState`. A window asking for more height than the work area
+    had was therefore clamped to the desktop, and its last rows sat under the bar where nothing can
+    reach them. Measured on a 1280x620 viewport: `doom` asks 960x600 against a 580 px work area and
+    was placed 960x600; it is placed 960x580 now. The reader's ask was "all applications open
+    constrained to the size of the display", and the display a window may have is the work area —
+    which is what that function means.
+    **NOT A MAXIMIZE, which was the other reading and was offered.** A window smaller than the work
+    area keeps its own size and its own place; only one that does not fit is shrunk, and only to
+    what fits. `screenMustFill` remains the separate question of whether a device can float a window
+    at all (constraint 372), and a phone still maximizes.
+    **`clampBox` TOOK AN ORIGIN, defaulting to 0,0.** The work area is a rect and the desktop was a
+    size, so a clamp that read only `w`/`h` would be correct on this skin by luck — the bar is at the
+    bottom, so `y` is 0 — and wrong the moment a bar moved to the top. The default keeps every other
+    caller, and every clause written against them, byte-identical.
+    **WHERE IT COULD BE CHECKED IS NARROWER THAN WHERE IT MATTERS.** `www/m13.html` and
+    `www/m16.html` are the geometry proofs and carry no shell, so `workArea()` answers the whole
+    surface there and this change is a no-op on both — which is why all 38 and all 46 of their
+    expectations passed unmoved. The clause lives in `bench/m35-touch/probe.py`'s TABLET phase, the
+    one world with both a floating window and a taskbar, and it drives `apply()` with an oversized
+    ask rather than hoping a window happens not to fit. `--control clamp-to-desktop` is the world
+    that shipped. `bench/m4a-window/probe.mjs` carries the pure half: six clauses over an inset work
+    area, including the top bound an origin-blind clamp gets wrong.

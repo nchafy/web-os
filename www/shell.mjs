@@ -266,6 +266,13 @@ export const DESKTOP_HELP = Object.freeze([
    * pad is reached through the WINDOW MENU, which nothing else advertises (constraint 482). */
   "  on a touchscreen: hold a title bar for the window menu, and choose Touch controls for a pad",
   "  of arrows and four keys that STAY DOWN — several at once, which is what `doom` needs",
+  /* AND THE ONE GESTURE A READER GUESSES WRONG. A one-finger drag is the only scroll a finger has,
+   * so `src/wm/touch.mjs` spends it on scrolling and a DRAG has to be asked for — press, wait, then
+   * move. Android and GNOME Files resolve it the same way round. It was reported as "click and drag
+   * doesn't work", which is what an undiscoverable gesture looks like from outside: the behaviour
+   * was right and nothing said so anywhere a reader would look. */
+  "  ...and to DRAG with a finger — an icon, a selection band, a paint stroke — press and HOLD",
+  "  first, then move: a plain drag is the only scroll a finger has, so it scrolls",
   "  `files` opens the session's own tree — a writable copy of the read-only base, made once",
   "  DRAG A FILE IN FROM YOUR OWN COMPUTER and drop it on the desktop or on a folder window: the",
   "  bytes are staged by the kernel and the file lands where you dropped it, and it is still there",

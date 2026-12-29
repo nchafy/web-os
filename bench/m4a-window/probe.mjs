@@ -88,6 +88,49 @@ for (const [box, surface] of [
     clampBox(once, surface), once);
 }
 
+/* ---- THE WORK AREA, WHICH IS WHAT A WINDOW IS ACTUALLY CLAMPED TO -------------------------- */
+//
+// `Win.apply` hands `clampBox` the WORK AREA and not the desktop, so "fits the screen" means "fits
+// the part of the screen a reader can reach". It used to hand it `surface()`, and the difference is
+// the taskbar: a window asking for more height than the work area had was clamped to the DESKTOP
+// and its last rows sat under the bar, where nothing can reach them. Measured on a 1280x620
+// viewport before the change, `doom` asked for 960x600 and was placed 960x600 against a 580 px work
+// area; after it, 960x580.
+//
+// An area with an ORIGIN is the general case and is checked as such, even though this skin's bar is
+// at the bottom and so leaves `y` at 0: a clamp that ignored the origin would be correct here by
+// luck and wrong the moment a bar moved.
+{
+  //: A work area inset on every side, so an origin that is dropped shows up as a window at 0,0.
+  const WA = { x: 40, y: 24, w: 600, h: 400 };
+  checkBox("a box bigger than the work area is clamped to it",
+    clampBox({ x: WA.x, y: WA.y, w: 5000, h: 5000 }, WA),
+    { x: WA.x, y: WA.y, w: WA.w, h: WA.h });
+  checkBox("a box that fits inside the work area is untouched",
+    clampBox({ x: 100, y: 80, w: 300, h: 200 }, WA),
+    { x: 100, y: 80, w: 300, h: 200 });
+  // THE TOP BOUND IS THE AREA'S AND NOT THE DESKTOP'S: a window may not be pushed above a bar
+  // docked at the top, which is what dropping the origin would allow.
+  checkThat("a box above the work area is pulled down to its top",
+    clampBox({ x: 100, y: -500, w: 300, h: 200 }, WA).y === WA.y,
+    `y=${clampBox({ x: 100, y: -500, w: 300, h: 200 }, WA).y}, want ${WA.y}`);
+  // AND THE BOTTOM BOUND LEAVES THE CAPTION GRABBABLE INSIDE THE AREA, for the same reason the
+  // desktop case does -- `MIN_VISIBLE` px of title bar, measured from the area's own floor.
+  const low = clampBox({ x: 100, y: 1e6, w: 300, h: 200 }, WA);
+  checkThat("a box below the work area keeps a grabbable caption inside it",
+    low.y === WA.y + WA.h - MIN_VISIBLE,
+    `y=${low.y}, want ${WA.y + WA.h - MIN_VISIBLE}`);
+  // A BARE `{w, h}` MUST BEHAVE EXACTLY AS IT DID, which is what keeps every other caller and every
+  // clause above this one meaningful: the origin defaults to 0,0.
+  checkBox("an area with no origin is the desktop case, unchanged",
+    clampBox({ x: 100, y: 50, w: 300, h: 200 }, { w: DESKTOP.w, h: DESKTOP.h }),
+    clampBox({ x: 100, y: 50, w: 300, h: 200 }, DESKTOP));
+  // AND IT IS STILL IDEMPOTENT with an origin, which is the property `apply()` re-running on every
+  // resize rests on.
+  const once = clampBox({ x: 1e6, y: 1e6, w: 5000, h: 5000 }, WA);
+  checkBox("clamping to an offset work area twice changes nothing", clampBox(once, WA), once);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(JSON.stringify({
   ok: failed.length === 0, total: results.length, failed: failed.length, failures: failed,

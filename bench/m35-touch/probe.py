@@ -172,6 +172,13 @@ PATCHES = {
          "  if (!(DOUBLE_TAP_SLOP_PX > SLOP_PX)) {",
          "  if (false) {  // --control tap-slop-is-drag-slop"),
     ),
+    # The world before a floating window was clamped to the WORK AREA: `apply()` is handed the whole
+    # desktop, so a window too tall for the work area keeps its last rows under the taskbar.
+    "clamp-to-desktop": (
+        "src/wm/window.mjs",
+        "      : clampBox(this.box, this.workArea()));",
+        "      : clampBox(this.box, this.surface()));  // --control clamp-to-desktop",
+    ),
     # The tree before the pad existed: the window menu offers no way to raise one, so a phone has no
     # route to a held key at all.
     "no-touch-pad": (
@@ -425,6 +432,7 @@ CLEAN_LABELS = (
     "the keyboard helper takes no pixel from the client",
     "a reader can type a command and the shell runs it",
     "a tablet floats its windows",
+    "a window too big for the work area is clamped to it",
     "a corner grip is a finger-sized target",
     "an edge grip clears the WCAG minimum",
     "a finger drags a window by its caption",
@@ -469,6 +477,12 @@ MOVES = {
         "why": "the double-tap distance is the DRAG threshold, so two taps must land inside 8 CSS "
                "px of each other and no hand does -- the world a phone reader met",
         "clauses": ["a double tap a hand's width apart is still a double"],
+    },
+    "clamp-to-desktop": {
+        "why": "a floating window is clamped to the whole desktop instead of to the work area, so "
+               "one asking for more height than the work area has keeps its last rows under the "
+               "taskbar, where no reader can reach them",
+        "clauses": ["a window too big for the work area is clamped to it"],
     },
     "no-touch-pad": {
         "why": "the window menu offers no touch controls, so a phone has no route to a key that "
@@ -1110,6 +1124,43 @@ PAD_STATE = """(() => {
       return { id: k.dataset.padKey, down: Boolean(k.dataset.padDown),
                x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2),
                side: Math.round(r.width) } }) }
+})()"""
+
+#: ASK A FLOATING WINDOW FOR MORE THAN THE WORK AREA, AND SEE WHAT IT IS GIVEN.
+#:
+#: `box` is what a window asked for and `placed` is what the clamp settled on — `Win.apply` is the
+#: only writer of the second and never touches the first, which is why this can set one, re-run
+#: `apply()`, read the other, and put the ask back.
+#:
+#: `clampedToDesktop` IS THE READING THAT SEPARATES THE TWO WORLDS. A window clamped to the DESKTOP
+#: is as tall as the desktop, which on a shell with a bottom bar is taller than the work area; one
+#: clamped to the WORK AREA is exactly the work area's height. Asserting "inside the work area"
+#: alone would be satisfied by a window that happened to be small, so the height is asserted too.
+OVERSIZED_ASK = """(() => {
+  const h = globalThis.INDEX.host
+  const wa = h.workArea()
+  const s = h.into.getBoundingClientRect()
+  const desktop = { w: Math.round(s.width), h: Math.round(s.height) }
+  if (!(desktop.h > wa.h)) {
+    return { error: 'the shell reserves no strip, so this phase cannot tell the two apart',
+             workArea: wa, desktop }
+  }
+  for (const f of h.frames.values()) {
+    if (f.role !== 0 || !f.win) continue
+    const was = { ...f.win.box }
+    f.win.box = { x: wa.x, y: wa.y, w: desktop.w + 500, h: desktop.h + 500 }
+    f.win.apply()
+    const p = { ...f.win.placed }
+    f.win.box = was
+    f.win.apply()
+    return new Promise((done) => setTimeout(() => done({
+      ok: true, id: f.id, workArea: wa, desktop, placed: [p.x, p.y, p.w, p.h],
+      rightOver: (p.x + p.w) - (wa.x + wa.w),
+      bottomOver: (p.y + p.h) - (wa.y + wa.h),
+      clampedToDesktop: p.h === desktop.h,
+    }), 300))
+  }
+  return { error: 'no floating window to ask', workArea: wa, desktop }
 })()"""
 
 #: EVERY CLAUSE THAT NEEDS THE PAD ON THE SCREEN, named once.
@@ -1944,6 +1995,28 @@ def tablet_phase(page, out) -> None:
     # too then the fit test is wrong about this width and every clause below is about a docked
     # window — which is the stale-rig failure, so it is a clause and not a comment.
     c["a tablet floats its windows"] = len(normals) > 0 and all(f["state"] != 2 for f in normals)
+
+    # ---- A FLOATING WINDOW IS CLAMPED TO THE WORK AREA AND NOT TO THE DESKTOP, which is the ask
+    #      "all applications open constrained to the size of the display" read as the display a
+    #      reader can actually reach. `Win.apply` was handed `surface()` — the whole desktop — so a
+    #      window asking for more height than the work area had was clamped to the desktop and its
+    #      last rows sat under the taskbar. Measured on a 1280x620 viewport before the change:
+    #      `doom` asked 960x600 and was placed 960x600 against a 580 px work area; after it, 960x580.
+    #
+    #      THE TABLET PHASE AND NOT THE PHONE'S, because a phone maximizes every window
+    #      (`screenMustFill`) so the floating clamp never runs there and the clause would be
+    #      satisfied by `boxForState` instead of by the thing under test. It is also the only phase
+    #      here with BOTH a floating window and a taskbar; `www/m13.html` and `www/m16.html` carry no
+    #      shell, so `workArea()` answers the whole surface there and this change is a no-op on them.
+    #
+    #      DRIVEN THROUGH `apply()` WITH AN OVERSIZED ASK, rather than hoping a window happens not to
+    #      fit: `box` is the clamp's own input and `apply()` is the function being checked, so this
+    #      asks it the question directly and puts the box back.
+    r["workAreaClamp"] = page.evaluate(OVERSIZED_ASK, await_promise=True)
+    wac = r["workAreaClamp"]
+    c["a window too big for the work area is clamped to it"] = (
+        wac.get("ok") is True and wac.get("bottomOver") == 0 and wac.get("rightOver") == 0
+        and wac.get("clampedToDesktop") is False)
 
     grips = page.evaluate(GRIPS)
     r["tabletGrips"] = grips

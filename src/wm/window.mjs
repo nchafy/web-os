@@ -100,6 +100,11 @@ let serial = 0;
  *  `{w: 0, h: 0}`. Without the floor the window becomes 0×0; without the outer `Math.max` the upper
  *  bound on `x` goes negative and wins, placing the window at -72 with no title bar reachable. */
 export function clampBox(box, surface) {
+  /* THE ORIGIN IS THE AREA'S AND DEFAULTS TO 0,0, so a caller passing a bare `{w, h}` — which is
+   * what `surface()` answers and what every caller passed before the work area was clamped against
+   * — gets exactly the geometry it got before. */
+  const ox = surface.x | 0;
+  const oy = surface.y | 0;
   const w = Math.max(Math.min(Math.max(box.w, MIN_W), surface.w), MIN_W);
   const h = Math.max(Math.min(Math.max(box.h, MIN_H), surface.h), MIN_H);
   return {
@@ -107,8 +112,8 @@ export function clampBox(box, surface) {
     h,
     // Both bounds are on the LEFT edge: as negative as `MIN_VISIBLE - w`, and no further right
     // than `surface.w - MIN_VISIBLE`. Either way MIN_VISIBLE px of title bar stay grabbable.
-    x: Math.min(Math.max(box.x, MIN_VISIBLE - w), Math.max(surface.w - MIN_VISIBLE, 0)),
-    y: Math.min(Math.max(box.y, 0), Math.max(surface.h - MIN_VISIBLE, 0)),
+    x: Math.min(Math.max(box.x, ox + MIN_VISIBLE - w), Math.max(ox + surface.w - MIN_VISIBLE, ox)),
+    y: Math.min(Math.max(box.y, oy), Math.max(oy + surface.h - MIN_VISIBLE, oy)),
   };
 }
 
@@ -409,9 +414,23 @@ export class Win {
   apply() {
     /* A DOCKED WINDOW'S GEOMETRY IS THE STATE'S, NOT THE BOX'S, and `box` is left alone. */
     const docked = this.boxForState();
+    /* CLAMPED TO THE WORK AREA AND NOT TO THE WHOLE DESKTOP.
+     *
+     * `clampBox` has always bounded a floating window's SIZE as well as its position, but it was
+     * handed `surface()` — the desktop — so "fits the screen" meant "fits behind the taskbar": a
+     * window asking for more height than the work area had was clamped to the desktop and its last
+     * rows sat under the bar, where no reader can reach them. The ask was "all applications open
+     * constrained to the size of the display", and the display a window may have is the work area:
+     * that is what `workArea()` means and what a MAXIMIZED window has always been given
+     * (`boxForState`). This is the floating case brought into line with the docked one.
+     *
+     * NOT A MAXIMIZE. A window smaller than the work area keeps its own size and its own place;
+     * only one that does not fit is shrunk, and only to what fits. `screenMustFill` is still the
+     * separate question of whether a device can float a window at all (constraint 372).
+     * (constraint 486) */
     this.placed = docked || (geometryControls.noClamp
       ? { ...this.box }
-      : clampBox(this.box, this.surface()));
+      : clampBox(this.box, this.workArea()));
     /* A MINIMIZED WINDOW IS NOT ON SCREEN, and `hidden` is the whole of it: the frame keeps its
      * geometry, the window keeps its fd, its events keep queueing, and its process is told by
      * `WEV_STATE` rather than by noticing. */

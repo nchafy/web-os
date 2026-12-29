@@ -1406,7 +1406,10 @@ export class WinHost {
     /** Posts one `WEV_POINTER` and answers whether it went. The answer is read by the hover count:
      *  a sample whose point fell outside the backing store is not a hover the program was told
      *  about, and counting it would make the page's figure disagree with the kernel's. */
-    const send = (flags, event) => {
+    /** `buttons` OVERRIDES `event.buttons` FOR THE ONE CASE THE EVENT CANNOT DESCRIBE: see the
+     *  tap's own UP below. Omitted everywhere else, so every other record is byte-identical to the
+     *  one it was before this parameter existed. */
+    const send = (flags, event, buttons = null) => {
       if (!entry.surface) return false;
       const at = entry.surface.pointAt(event);
       if (!at) return false;
@@ -1415,7 +1418,8 @@ export class WinHost {
       this.post({
         t: "win-in",
         win: entry.id,
-        evs: [{ type: WEV_POINTER, mods, a: at.x, b: at.y, c: event.buttons | 0 }],
+        evs: [{ type: WEV_POINTER, mods, a: at.x, b: at.y,
+          c: buttons === null ? (event.buttons | 0) : (buttons | 0) }],
       });
       return true;
     };
@@ -1479,7 +1483,24 @@ export class WinHost {
        * adds the missing half of the pair rather than moving where a press comes from. */
       if (!entry.pointerLive) {
         this.stats.tapPairs = (this.stats.tapPairs | 0) + 1;
-        send(WPTR_UP, e);
+        /* AND IT REPORTS THE BUTTON AS RELEASED, WHICH THE EVENT IT IS BUILT FROM DOES NOT.
+         *
+         * This UP is sent from the compatibility `mousedown` handler, and on THAT event
+         * `buttons` is 1 — the press is what it describes. `send` copies `event.buttons` into the
+         * record's `c`, so the last thing a program saw for a whole tap was an UP saying the
+         * primary button is still HELD. The kernel was fine (`WinMgr.feed` reads the UP FLAG), and
+         * so was every program that reads the flag; a program that reads `c` for a BUTTON STATE
+         * latched on it. MEASURED, one tap on a surface: `UP c=0`, `LEAVE c=0`, `DOWN c=1`,
+         * `UP c=1`. `src/bin/doom.mjs` sets `player.mouseFire` from exactly that bit and nothing
+         * else ever clears it, so one tap on a phone made the gun fire for ever — which is how this
+         * was found, by a reader, and not by the 378 clause that added the record.
+         *
+         * `~(1 << e.button)` AND NOT A HARDCODED ZERO. An UP reports the mask AFTER the named
+         * button came up, so a release of the primary during a held right button must still say
+         * the right button is down. A tap's compat `mousedown` names button 0 and carries mask 1,
+         * which this turns into 0 — the only case it has to answer today, expressed as the rule
+         * rather than as its one answer. (constraint 485) */
+        send(WPTR_UP, e, (e.buttons | 0) & ~(1 << (e.button | 0)));
         // The floor is spent on the one press it was counted for. A tap that reaches no compat
         // press leaves it set, and the next tap overwrites it, so no count can outlive its gesture.
         entry.tapClicks = 0;
